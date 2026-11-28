@@ -2,7 +2,7 @@ import { useId, type ReactNode } from "react";
 import { MODULES, MODULE_NAMES, type ModuleId } from "./modules.ts";
 
 /** The panel's width, in CSS px. */
-export const PANEL_WIDTH = 280;
+export const PANEL_WIDTH = 340;
 
 interface ModulePanelProps {
   id: string;
@@ -13,7 +13,7 @@ interface ModulePanelProps {
 }
 
 /**
- * The 280 px column beside the module bar that shows the open module. Every module's content stays
+ * The 340 px column beside the module bar that shows the open module. Every module's content stays
  * mounted while another shows or the panel is folded, so a panel keeps its state, such as which
  * projects the Projects panel has collapsed.
  */
