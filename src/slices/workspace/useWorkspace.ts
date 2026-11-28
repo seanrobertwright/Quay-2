@@ -469,6 +469,28 @@ export function useWorkspace() {
     }
   };
 
+  /**
+   * Puts the projects in `order`, every project's path once. The new project order shows at
+   * once; when it cannot be saved, the list is read again and the promise rejects.
+   */
+  const reorderProjects = useCallback(
+    async (order: string[]) => {
+      setProjects((prev) => {
+        const byPath = new Map(prev.map((p) => [p.path, p]));
+        const next = order.flatMap((path) => byPath.get(path) ?? []);
+        return next.length === prev.length ? next : prev;
+      });
+      try {
+        setProjects(await invoke<Project[]>("reorder_projects", { order }));
+      } catch (err) {
+        console.error("Failed to reorder projects:", err);
+        await refreshProjects();
+        throw err;
+      }
+    },
+    [refreshProjects]
+  );
+
   // Open workspace settings modal
   const openWorkspaceSettings = (target?: Project | string) => {
     let proj: Project | undefined;
@@ -1475,6 +1497,7 @@ export function useWorkspace() {
     resumeSession,
     addProject,
     removeProject,
+    reorderProjects,
     renameTerminal,
     spawnTerminal,
     killTerminal,

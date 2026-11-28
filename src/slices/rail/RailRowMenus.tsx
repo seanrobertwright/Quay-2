@@ -6,7 +6,7 @@ import { ContextMenu, type MenuPoint } from "../overlay/ContextMenu.tsx";
 import { bindMenuItems, copyToClipboard, revealFolder } from "../overlay/menuActions.ts";
 import type { Project } from "../workspace/types.ts";
 import type { GitWorktree } from "../git/types.ts";
-import { projectMenu, projectMenuLabel, type ProjectMenuAction } from "./projectMenu.ts";
+import { projectMenu, projectMenuLabel, type ProjectMenuAction, type ProjectMenuState } from "./projectMenu.ts";
 import { worktreeBranch, worktreeMenu, worktreeMenuLabel, type WorktreeMenuAction } from "./worktreeMenu.ts";
 
 interface MenuProps<A extends string> {
@@ -19,14 +19,16 @@ interface MenuProps<A extends string> {
 /** What each of the project menu's items does; the clipboard and folder ones are the menu's own. */
 export type ProjectMenuHandlers = Record<Exclude<ProjectMenuAction, "copyPath" | "openFolder">, () => void>;
 
-export const ProjectMenu: FC<MenuProps<keyof ProjectMenuHandlers> & { project: Project; collapsed: boolean }> = ({
+export const ProjectMenu: FC<MenuProps<keyof ProjectMenuHandlers> & { project: Project } & ProjectMenuState> = ({
   project,
   collapsed,
+  first,
+  last,
   at,
   onClose,
   handlers,
 }) => {
-  const items = bindMenuItems<ProjectMenuAction>(projectMenu({ collapsed }), {
+  const items = bindMenuItems<ProjectMenuAction>(projectMenu({ collapsed, first, last }), {
     ...handlers,
     copyPath: () => copyToClipboard(project.path, "path"),
     openFolder: () => revealFolder(project.path),

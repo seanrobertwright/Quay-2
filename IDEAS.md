@@ -24,6 +24,7 @@ This document captures the strategic features, architectural proposals, and futu
 * **Context Menus & Open-Project Double-Click**: One shared context menu for Rail project, worktree and terminal rows, pane headers and the terminal body, with no browser menu elsewhere (spec #506, tickets #507 to #511). In the Open Project dialog, double-clicking goes into a folder and only **Open** opens the project (#512). This covers notebook ideas 7 and 8 below.
 * **Source Control Follows the Selected Repository**: Switching to a project in another repository clears the previous repository's lists, name and errors at once, shows "Loading ... for <project>" with a spinner until each list answers, and starts loading even while the module is closed. Every `gh` read behind the module runs under a time limit (#845). This covers enhancement 10 and priority P1 below.
 * **Opens Maximized**: Quay's main window opens maximized on every launch and restores down to 1280 × 800 (#848). This covers enhancement 5 and priority P2 below.
+* **Project Order**: Dragging a project's header row in the Projects panel moves its whole card, with a line marking where it lands; **Move up** and **Move down** in the project menu, and `Alt+Up` and `Alt+Down` on a focused row, do the same one place at a time. The order is saved through `reorder_projects` and kept between launches (#853). This covers the first step of notebook idea 10 and priority P6 below.
 * **Wider Panel**: The panel beside the module bar is now 340 px wide (`PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx`), matching the companion's minimum so the Projects panel header fits its **Swarm**, **Term**, and **Add** buttons. This covers the first step of enhancement 8 and priority P3 below.
 
 ---
@@ -213,8 +214,8 @@ Two notebook pages, kept in `.ideas/`. The numbers are the notebook's own.
   an elevated helper and a clear marker on elevated panes. Treat it as a
   security feature and design it before building.
 * **10.** **Drag and drop.** Projects should be draggable, and so should terminals.
-   Nothing in the Projects panel is draggable today. Reordering projects is the small
-   first step; dragging terminals between panes or worktrees needs a decision
+   Reordering projects by drag is done (#853); see the status overview. Still
+   open: dragging terminals between panes or worktrees, which needs a decision
    on what a drop changes.
 * **11.** **An attention queue.** Done in spec #527 (tickets #529 to #533); see
    the status overview.
@@ -225,8 +226,9 @@ Two notebook pages, kept in `.ideas/`. The numbers are the notebook's own.
 
 Re-prioritized 2026-11-28, after the attention queue, context menus and
 open-project double-click were done. P1 came first because it was critical
-and small; it was done the same day in #845, P2 after it in #848, and P3 next. All three
-keep their rows so the other numbers stay the same. P4 is next. The next
+and small; it was done the same day in #845, P2 after it in #848, and P3 next. P6
+was done out of turn in #853. All four keep their rows so the other numbers stay
+the same. P4 is next. The next
 items are the quickest to build: each is a small first step on code that
 already exists. The rest are ranked by value against effort. Effort is S, M
 or L.
@@ -238,7 +240,7 @@ or L.
 | **P3** ✅ | **Wider panel minimum** (first step of enhancement 8) | S | **Done.** Raised `PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx` from 280 px to 340 px, matching `MIN_COMPANION_WIDTH`, so the Projects panel header fits **Add**. |
 | **P4** | **Refresh button on every GitHub view** (part of enhancement 11) | S | The backup for automatic updates, and useful on its own before they exist. Each view already has a load function to call. |
 | **P5** | **Daily spend alert** (first step of spend budget caps, enhancement 4) | S | The spend meter already totals cost per day. Add one limit setting and raise an attention queue item and a chime when the day's total crosses it. Per-session caps and pausing come later. |
-| **P6** | **Reorder projects by drag** (first step of drag and drop, idea 10) | S | One list in the Projects panel and one saved order; no decision about panes or worktrees yet. Dragging terminals comes later. |
+| **P6** ✅ | **Reorder projects by drag** (first step of drag and drop, idea 10) | S | **Done in #853.** Drag a project's header row, or use **Move up**, **Move down**, `Alt+Up` and `Alt+Down`; the backend's project list is the saved order. Dragging terminals comes later. |
 | **P7** | **Resizable, collapsible panel** (rest of enhancement 8) | S–M | The companion's divider is a working pattern to copy; add a saved width, the 480 px cap, and a collapse button and shortcut. |
 | **P8** | **Configurable chord prefix** (first step of the shortcut manager, enhancement 3) | S–M | The prefix lives in one module, `src/slices/workspace/ctrlBPrefix.ts`. Make the key a setting with a small picker; per-key re-mapping comes later. |
 | **P9** | **ThinkingOrbs loading indicators** (enhancement 12) | M | A port of nine designs from SwiftUI to a React component. Replaces P1's plain spinner, then serves every other loading state. |

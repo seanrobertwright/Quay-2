@@ -98,6 +98,35 @@ fn get_storage_path() -> PathBuf {
     storage_dir().join("workspaces.json")
 }
 
+fn write_workspaces(file: &Path, persisted: &PersistedWorkspaces) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(persisted)
+        .map_err(|e| format!("Could not encode the workspaces file: {}", e))?;
+    std::fs::write(file, json).map_err(|e| format!("Could not write {}: {}", file.display(), e))
+}
+
+/// `projects` in `order`, when `order` names each project's path exactly once.
+fn reordered(projects: &[Project], order: &[String]) -> Result<Vec<Project>, String> {
+    if order.len() != projects.len() {
+        return Err(format!(
+            "The new order names {} projects, but there are {}",
+            order.len(),
+            projects.len()
+        ));
+    }
+    let mut reordered: Vec<Project> = Vec::with_capacity(projects.len());
+    for path in order {
+        if reordered.iter().any(|p| &p.path == path) {
+            return Err(format!("The new order names {} twice", path));
+        }
+        let project = projects
+            .iter()
+            .find(|p| &p.path == path)
+            .ok_or_else(|| format!("Project not found: {}", path))?;
+        reordered.push(project.clone());
+    }
+    Ok(reordered)
+}
+
 #[derive(Clone)]
 pub struct WorkspaceManager {
     projects: Arc<Mutex<Vec<Project>>>,
@@ -180,14 +209,20 @@ impl WorkspaceManager {
     }
 
     fn save_to_disk(&self) {
-        let path = get_storage_path();
-        let projects_guard = self.projects.lock();
+        let persisted = self.persisted(&self.projects.lock());
+        // A failed write is not reported yet (#854).
+        let _ = write_workspaces(&get_storage_path(), &persisted);
+    }
+
+    /// What the workspaces file holds for `projects`, in that order, with the rest of the
+    /// manager's state as it is now.
+    fn persisted(&self, projects: &[Project]) -> PersistedWorkspaces {
         let active_guard = self.active_project.lock();
         let views_guard = self.views.lock();
 
-        let persisted = PersistedWorkspaces {
+        PersistedWorkspaces {
             active_project: active_guard.clone(),
-            projects: projects_guard
+            projects: projects
                 .iter()
                 .map(|p| PersistedProject {
                     path: p.path.clone(),
@@ -202,10 +237,6 @@ impl WorkspaceManager {
                 .collect(),
             views: views_guard.clone(),
             recent: Some(self.recent.lock().clone()),
-        };
-
-        if let Ok(json) = serde_json::to_string_pretty(&persisted) {
-            let _ = std::fs::write(path, json);
         }
     }
 
@@ -255,6 +286,22 @@ impl WorkspaceManager {
 
         self.save_to_disk();
         self.list_projects()
+    }
+
+    /// Puts the projects in `order`, which must name every project's path once, and saves the
+    /// new order. On any error, a failed write included, the order stays as it was.
+    pub fn reorder_projects(&self, order: &[String]) -> Result<Vec<Project>, String> {
+        self.reorder_projects_in(order, &get_storage_path())
+    }
+
+    /// `reorder_projects`, saving to `file`.
+    fn reorder_projects_in(&self, order: &[String], file: &Path) -> Result<Vec<Project>, String> {
+        // Held across the write, so the order in memory changes only once it is on disk.
+        let mut projects = self.projects.lock();
+        let reordered = reordered(&projects, order)?;
+        write_workspaces(file, &self.persisted(&reordered))?;
+        *projects = reordered.clone();
+        Ok(reordered)
     }
 
     /// Makes `path` the active project. Opening or switching to a project (not a worktree)
@@ -442,6 +489,80 @@ mod tests {
         let (retrieved_envs, flags) = manager.get_project_settings("C:\\Test\\Alpha").unwrap();
         assert_eq!(retrieved_envs.get("ANTHROPIC_API_KEY").map(|s| s.as_str()), Some("sk-test-123"));
         assert_eq!(flags.as_deref(), Some("--model claude-sonnet-5-5"));
+    }
+
+    /// A manager holding projects at `paths`, in that order.
+    fn manager_with(paths: &[&str]) -> WorkspaceManager {
+        let manager = WorkspaceManager {
+            projects: Arc::new(Mutex::new(Vec::new())),
+            active_project: Arc::new(Mutex::new(None)),
+            views: Arc::new(Mutex::new(HashMap::new())),
+            recent: Arc::new(Mutex::new(Vec::new())),
+        };
+        for path in paths {
+            manager.add_project(path);
+        }
+        manager
+    }
+
+    fn paths(projects: &[Project]) -> Vec<&str> {
+        projects.iter().map(|p| p.path.as_str()).collect()
+    }
+
+    fn order(paths: &[&str]) -> Vec<String> {
+        paths.iter().map(|p| p.to_string()).collect()
+    }
+
+    #[test]
+    fn reordering_puts_the_projects_in_the_given_order_and_keeps_their_settings() {
+        let manager = manager_with(&["C:\\A", "C:\\B", "C:\\C"]);
+        manager
+            .update_project_settings("C:\\A", HashMap::new(), Some("--verbose".to_string()))
+            .unwrap();
+
+        let returned = manager.reorder_projects(&order(&["C:\\C", "C:\\A", "C:\\B"])).unwrap();
+
+        assert_eq!(paths(&returned), vec!["C:\\C", "C:\\A", "C:\\B"]);
+        assert_eq!(paths(&manager.list_projects()), vec!["C:\\C", "C:\\A", "C:\\B"]);
+        assert_eq!(returned[1].default_flags.as_deref(), Some("--verbose"));
+    }
+
+    #[test]
+    fn the_project_order_is_written_to_the_workspaces_file() {
+        let manager = manager_with(&["C:\\A", "C:\\B"]);
+        let file = storage_dir().join("reorder-written.json");
+
+        manager.reorder_projects_in(&order(&["C:\\B", "C:\\A"]), &file).unwrap();
+
+        let saved: PersistedWorkspaces = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let saved: Vec<&str> = saved.projects.iter().map(|p| p.path.as_str()).collect();
+        assert_eq!(saved, vec!["C:\\B", "C:\\A"]);
+    }
+
+    #[test]
+    fn an_order_that_is_not_exactly_the_projects_is_rejected_and_changes_nothing() {
+        let manager = manager_with(&["C:\\A", "C:\\B", "C:\\C"]);
+        let bad_orders: [(&str, &[&str]); 4] = [
+            ("an unknown path", &["C:\\A", "C:\\B", "C:\\X"]),
+            ("a missing path", &["C:\\B", "C:\\A"]),
+            ("a repeated path", &["C:\\A", "C:\\A", "C:\\B"]),
+            ("an extra path", &["C:\\A", "C:\\B", "C:\\C", "C:\\A"]),
+        ];
+        for (what, bad) in bad_orders {
+            assert!(manager.reorder_projects(&order(bad)).is_err(), "{what} was accepted");
+            assert_eq!(paths(&manager.list_projects()), vec!["C:\\A", "C:\\B", "C:\\C"], "{what}");
+        }
+    }
+
+    #[test]
+    fn a_reorder_that_cannot_be_saved_is_an_error_and_changes_nothing() {
+        let manager = manager_with(&["C:\\A", "C:\\B"]);
+        let unwritable = storage_dir().join("no-such-folder").join("workspaces.json");
+
+        let result = manager.reorder_projects_in(&order(&["C:\\B", "C:\\A"]), &unwritable);
+
+        assert!(result.is_err());
+        assert_eq!(paths(&manager.list_projects()), vec!["C:\\A", "C:\\B"]);
     }
 
     #[test]

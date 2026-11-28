@@ -46,6 +46,15 @@ The column beside the module bar that shows the open module. Clicking the open m
 folds it.
 _Avoid_: drawer, sidebar, side panel; and "node panel", which is the run canvas's panel
 
+**Project**:
+A folder added to Quay, shown as one card in the Projects panel with its terminals and worktrees.
+A worktree is not a project; it stays under the project it was made from.
+_Avoid_: workspace, repo
+
+**Project order**:
+The order of the projects in the Projects panel, set by the user and kept between launches.
+_Avoid_: sort order, ranking
+
 **Selected repository**:
 The root repository of the selected project; for a worktree, the repository it was made from. The
 Source control module shows it. Selecting another worktree of the same repository does not change it.
