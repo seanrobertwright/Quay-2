@@ -134,15 +134,16 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     }));
   };
 
-  // Removing a workspace or a worktree asks first. The trash buttons and the row menus both
-  // remove through these, so the question is asked in one place.
   const [removeError, setRemoveError] = useState<string | null>(null);
   /** What the panel could not do, shown at the top of the list until dismissed. */
   const panelError = removeError ?? reorder.error;
+
+  // Removing a workspace or a worktree asks first. The trash buttons and the row menus both
+  // remove through these, so the question is asked in one place.
   const removeProject = async (proj: Project) => {
     if (!window.confirm(`Remove workspace "${proj.name}"? Any active terminals in this workspace will be closed.`)) return;
     setRemoveError(null);
-    if ((await onRemoveProject(proj.path)) === false) setRemoveError(`Couldn't remove ${proj.name}`);
+    if ((await onRemoveProject(proj.path)) === false) setRemoveError(`Couldn't remove ${proj.name}. Nothing was changed.`);
   };
 
   const removeWorktree = async (repoPath: string, wt: GitWorktree) => {

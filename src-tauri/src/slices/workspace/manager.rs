@@ -99,15 +99,17 @@ fn get_storage_path() -> PathBuf {
     storage_dir().join("workspaces.json")
 }
 
-/// Where `write_workspaces` puts the new contents before they replace `file`.
+/// Where `write_workspaces` puts the new contents before they replace `file`. The name carries
+/// this process's id, since two Quay processes can share one data folder.
 fn temp_path(file: &Path) -> PathBuf {
     let mut name = file.file_name().unwrap_or_default().to_os_string();
-    name.push(".tmp");
+    name.push(format!(".{}.tmp", std::process::id()));
     file.with_file_name(name)
 }
 
 /// Replaces `file` with `persisted`. The new contents go to a temporary file beside it, which is
-/// then renamed over it, so a write that fails part-way leaves the old file as it was.
+/// then renamed over it, so a write that fails part-way leaves the old file as it was. The
+/// folder is not synced after the rename: Windows, Quay's platform, has no way to do it.
 fn write_workspaces(file: &Path, persisted: &PersistedWorkspaces) -> Result<(), String> {
     let json = serde_json::to_string_pretty(persisted)
         .map_err(|e| format!("Couldn't encode your projects: {}", e))?;
@@ -279,7 +281,8 @@ impl WorkspaceManager {
     }
 
     /// Makes a change the user must be able to rely on: it shows in memory only once it is in
-    /// the file. On any error, a failed write included, nothing changes.
+    /// the file. On any error, a failed write included, nothing changes. A change that leaves
+    /// the file's contents as they are writes nothing, so it cannot fail on the write.
     fn change<T>(
         &self,
         change: impl FnOnce(&mut Workspaces) -> Result<T, String>,
@@ -287,7 +290,9 @@ impl WorkspaceManager {
         let mut state = self.state.lock();
         let mut next = state.clone();
         let result = change(&mut next)?;
-        self.write(&next)?;
+        if serde_json::to_value(next.persisted()).ok() != serde_json::to_value(state.persisted()).ok() {
+            self.write(&next)?;
+        }
         *state = next;
         Ok(result)
     }
@@ -575,6 +580,15 @@ mod tests {
 
         assert!(result.is_err());
         assert_eq!(paths(&manager.list_projects()), vec!["C:\\A"]);
+    }
+
+    #[test]
+    fn a_change_that_changes_nothing_succeeds_even_when_nothing_can_be_saved() {
+        let manager = manager_that_cannot_save(&["C:\\A", "C:\\B"]);
+
+        assert_eq!(manager.add_project("C:\\A").map(|p| p.path), Ok("C:\\A".to_string()));
+        assert_eq!(manager.remove_project("C:\\X").map(|left| left.len()), Ok(2));
+        assert!(manager.reorder_projects(&order(&["C:\\A", "C:\\B"])).is_ok());
     }
 
     #[test]
