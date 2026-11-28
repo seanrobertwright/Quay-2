@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use parking_lot::Mutex;
@@ -98,10 +99,78 @@ fn get_storage_path() -> PathBuf {
     storage_dir().join("workspaces.json")
 }
 
+/// Where `write_workspaces` puts the new contents before they replace `file`.
+fn temp_path(file: &Path) -> PathBuf {
+    let mut name = file.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    file.with_file_name(name)
+}
+
+/// Replaces `file` with `persisted`. The new contents go to a temporary file beside it, which is
+/// then renamed over it, so a write that fails part-way leaves the old file as it was.
 fn write_workspaces(file: &Path, persisted: &PersistedWorkspaces) -> Result<(), String> {
     let json = serde_json::to_string_pretty(persisted)
-        .map_err(|e| format!("Could not encode the workspaces file: {}", e))?;
-    std::fs::write(file, json).map_err(|e| format!("Could not write {}: {}", file.display(), e))
+        .map_err(|e| format!("Couldn't encode your projects: {}", e))?;
+    let temp = temp_path(file);
+    std::fs::File::create(&temp)
+        .and_then(|mut new| {
+            new.write_all(json.as_bytes())?;
+            new.sync_all()
+        })
+        .and_then(|_| std::fs::rename(&temp, file))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&temp);
+            format!("Couldn't save your projects to {}: {}", file.display(), e)
+        })
+}
+
+/// What a workspaces file holds, or `None` when there is no usable file or it lists no projects.
+fn read_workspaces(file: &Path) -> Option<Workspaces> {
+    let content = std::fs::read_to_string(file).ok()?;
+    let persisted: PersistedWorkspaces = serde_json::from_str(&content).ok()?;
+    if persisted.projects.is_empty() {
+        return None;
+    }
+    let projects: Vec<Project> = persisted
+        .projects
+        .into_iter()
+        .map(|p| Project {
+            path: p.path,
+            name: p.name,
+            terminal_ids: Vec::new(),
+            last_viewed_terminal: None,
+            env_vars: p.env_vars.unwrap_or_default(),
+            default_flags: p.default_flags,
+        })
+        .collect();
+    let active_project = persisted
+        .active_project
+        .filter(|act| projects.iter().any(|p| &p.path == act))
+        .or_else(|| projects.first().map(|p| p.path.clone()));
+    let recent = persisted.recent.unwrap_or_else(|| {
+        recents::seed(
+            projects.iter().map(|p| (p.path.as_str(), p.name.as_str())),
+            active_project.as_deref(),
+        )
+    });
+    Some(Workspaces { projects, active_project, views: persisted.views, recent })
+}
+
+/// A project at `path` with no settings, named after its folder, or `fallback_name` when the
+/// path has no folder name.
+fn new_project(path: &str, fallback_name: &str) -> Project {
+    Project {
+        path: path.to_string(),
+        name: Path::new(path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(fallback_name)
+            .to_string(),
+        terminal_ids: Vec::new(),
+        last_viewed_terminal: None,
+        env_vars: HashMap::new(),
+        default_flags: None,
+    }
 }
 
 /// `projects` in `order`, when `order` names each project's path exactly once.
@@ -127,102 +196,22 @@ fn reordered(projects: &[Project], order: &[String]) -> Result<Vec<Project>, Str
     Ok(reordered)
 }
 
-#[derive(Clone)]
-pub struct WorkspaceManager {
-    projects: Arc<Mutex<Vec<Project>>>,
-    active_project: Arc<Mutex<Option<String>>>,
-    views: Arc<Mutex<HashMap<String, ProjectView>>>,
-    recent: Arc<Mutex<Vec<RecentProject>>>,
+/// Everything the workspaces file holds, as the running app has it.
+#[derive(Clone, Default)]
+struct Workspaces {
+    projects: Vec<Project>,
+    active_project: Option<String>,
+    views: HashMap<String, ProjectView>,
+    recent: Vec<RecentProject>,
 }
 
-impl WorkspaceManager {
-    pub fn new() -> Self {
-        let storage_path = get_storage_path();
-        if let Ok(content) = std::fs::read_to_string(&storage_path) {
-            if let Ok(persisted) = serde_json::from_str::<PersistedWorkspaces>(&content) {
-                if !persisted.projects.is_empty() {
-                    let projects: Vec<Project> = persisted
-                        .projects
-                        .into_iter()
-                        .map(|p| Project {
-                            path: p.path,
-                            name: p.name,
-                            terminal_ids: Vec::new(),
-                            last_viewed_terminal: None,
-                            env_vars: p.env_vars.unwrap_or_default(),
-                            default_flags: p.default_flags,
-                        })
-                        .collect();
-
-                    let active = persisted
-                        .active_project
-                        .filter(|act| projects.iter().any(|p| &p.path == act))
-                        .or_else(|| projects.first().map(|p| p.path.clone()));
-                    let recent = persisted.recent.unwrap_or_else(|| {
-                        recents::seed(
-                            projects.iter().map(|p| (p.path.as_str(), p.name.as_str())),
-                            active.as_deref(),
-                        )
-                    });
-
-                    return Self {
-                        projects: Arc::new(Mutex::new(projects)),
-                        active_project: Arc::new(Mutex::new(active)),
-                        views: Arc::new(Mutex::new(persisted.views)),
-                        recent: Arc::new(Mutex::new(recent)),
-                    };
-                }
-            }
-        }
-
-        // Initialize with default current directory if nothing stored
-        let default_path = std::env::current_dir()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_else(|_| "E:\\Projects\\Quay2".to_string());
-
-        let name = Path::new(&default_path)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("Quay2")
-            .to_string();
-
-        let initial_project = Project {
-            path: default_path.clone(),
-            name,
-            terminal_ids: Vec::new(),
-            last_viewed_terminal: None,
-            env_vars: HashMap::new(),
-            default_flags: None,
-        };
-
-        let manager = Self {
-            recent: Arc::new(Mutex::new(recents::seed(
-                [(initial_project.path.as_str(), initial_project.name.as_str())],
-                None,
-            ))),
-            projects: Arc::new(Mutex::new(vec![initial_project])),
-            active_project: Arc::new(Mutex::new(Some(default_path))),
-            views: Arc::new(Mutex::new(HashMap::new())),
-        };
-        manager.save_to_disk();
-        manager
-    }
-
-    fn save_to_disk(&self) {
-        let persisted = self.persisted(&self.projects.lock());
-        // A failed write is not reported yet (#854).
-        let _ = write_workspaces(&get_storage_path(), &persisted);
-    }
-
-    /// What the workspaces file holds for `projects`, in that order, with the rest of the
-    /// manager's state as it is now.
-    fn persisted(&self, projects: &[Project]) -> PersistedWorkspaces {
-        let active_guard = self.active_project.lock();
-        let views_guard = self.views.lock();
-
+impl Workspaces {
+    /// What the workspaces file holds for this state.
+    fn persisted(&self) -> PersistedWorkspaces {
         PersistedWorkspaces {
-            active_project: active_guard.clone(),
-            projects: projects
+            active_project: self.active_project.clone(),
+            projects: self
+                .projects
                 .iter()
                 .map(|p| PersistedProject {
                     path: p.path.clone(),
@@ -235,109 +224,154 @@ impl WorkspaceManager {
                     default_flags: p.default_flags.clone(),
                 })
                 .collect(),
-            views: views_guard.clone(),
-            recent: Some(self.recent.lock().clone()),
+            views: self.views.clone(),
+            recent: Some(self.recent.clone()),
         }
+    }
+}
+
+#[derive(Clone)]
+pub struct WorkspaceManager {
+    /// One lock for all of it, held across each write to the file, so two writes never overlap.
+    state: Arc<Mutex<Workspaces>>,
+    /// The workspaces file.
+    file: Arc<PathBuf>,
+}
+
+impl WorkspaceManager {
+    pub fn new() -> Self {
+        Self::load(get_storage_path())
+    }
+
+    /// A manager for the workspaces file at `file`. With no usable file, it starts with the
+    /// current directory as its one project.
+    fn load(file: PathBuf) -> Self {
+        if let Some(state) = read_workspaces(&file) {
+            return Self::holding(state, file);
+        }
+
+        let default_path = std::env::current_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| "E:\\Projects\\Quay2".to_string());
+        let initial_project = new_project(&default_path, "Quay2");
+        let state = Workspaces {
+            recent: recents::seed(
+                [(initial_project.path.as_str(), initial_project.name.as_str())],
+                None,
+            ),
+            projects: vec![initial_project],
+            active_project: Some(default_path),
+            views: HashMap::new(),
+        };
+        let manager = Self::holding(state, file);
+        // Quay starts without the file; a failed write is in the log.
+        let _ = manager.write(&manager.state.lock());
+        manager
+    }
+
+    fn holding(state: Workspaces, file: PathBuf) -> Self {
+        Self { state: Arc::new(Mutex::new(state)), file: Arc::new(file) }
+    }
+
+    /// Writes `state` to the workspaces file, and records a failure in the log.
+    fn write(&self, state: &Workspaces) -> Result<(), String> {
+        write_workspaces(&self.file, &state.persisted()).inspect_err(|e| tracing::error!("{}", e))
+    }
+
+    /// Makes a change the user must be able to rely on: it shows in memory only once it is in
+    /// the file. On any error, a failed write included, nothing changes.
+    fn change<T>(
+        &self,
+        change: impl FnOnce(&mut Workspaces) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut state = self.state.lock();
+        let mut next = state.clone();
+        let result = change(&mut next)?;
+        self.write(&next)?;
+        *state = next;
+        Ok(result)
+    }
+
+    /// Makes a change that is kept for the session even when it cannot be saved. These happen
+    /// often and in the background, so a failed write goes to the log and nowhere else.
+    fn change_and_keep(&self, change: impl FnOnce(&mut Workspaces)) {
+        let mut state = self.state.lock();
+        change(&mut state);
+        let _ = self.write(&state);
     }
 
     pub fn list_projects(&self) -> Vec<Project> {
-        self.projects.lock().clone()
+        self.state.lock().projects.clone()
     }
 
-    pub fn add_project(&self, path: &str) -> Project {
-        let mut projects = self.projects.lock();
-        if let Some(existing) = projects.iter().find(|p| p.path == path) {
-            return existing.clone();
-        }
-
-        let name = Path::new(path)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or(path)
-            .to_string();
-
-        let project = Project {
-            path: path.to_string(),
-            name,
-            terminal_ids: Vec::new(),
-            last_viewed_terminal: None,
-            env_vars: HashMap::new(),
-            default_flags: None,
-        };
-
-        projects.push(project.clone());
-        drop(projects);
-
-        self.save_to_disk();
-        project
+    /// Adds the project at `path` and saves it, or returns the project already there.
+    pub fn add_project(&self, path: &str) -> Result<Project, String> {
+        self.change(|state| {
+            if let Some(existing) = state.projects.iter().find(|p| p.path == path) {
+                return Ok(existing.clone());
+            }
+            let project = new_project(path, path);
+            state.projects.push(project.clone());
+            Ok(project)
+        })
     }
 
-    pub fn remove_project(&self, path: &str) -> Vec<Project> {
-        let mut projects = self.projects.lock();
-        projects.retain(|p| p.path != path);
-
-        let mut active = self.active_project.lock();
-        if active.as_deref() == Some(path) {
-            *active = projects.first().map(|p| p.path.clone());
-        }
-        drop(active);
-        drop(projects);
-        prune_views(&mut self.views.lock(), path);
-
-        self.save_to_disk();
-        self.list_projects()
+    /// Removes the project at `path`, with its views, and saves. Returns the projects left.
+    pub fn remove_project(&self, path: &str) -> Result<Vec<Project>, String> {
+        self.change(|state| {
+            state.projects.retain(|p| p.path != path);
+            if state.active_project.as_deref() == Some(path) {
+                state.active_project = state.projects.first().map(|p| p.path.clone());
+            }
+            prune_views(&mut state.views, path);
+            Ok(state.projects.clone())
+        })
     }
 
     /// Puts the projects in `order`, which must name every project's path once, and saves the
-    /// new order. On any error, a failed write included, the order stays as it was.
+    /// new order.
     pub fn reorder_projects(&self, order: &[String]) -> Result<Vec<Project>, String> {
-        self.reorder_projects_in(order, &get_storage_path())
-    }
-
-    /// `reorder_projects`, saving to `file`.
-    fn reorder_projects_in(&self, order: &[String], file: &Path) -> Result<Vec<Project>, String> {
-        // Held across the write, so the order in memory changes only once it is on disk.
-        let mut projects = self.projects.lock();
-        let reordered = reordered(&projects, order)?;
-        write_workspaces(file, &self.persisted(&reordered))?;
-        *projects = reordered.clone();
-        Ok(reordered)
+        self.change(|state| {
+            state.projects = reordered(&state.projects, order)?;
+            Ok(state.projects.clone())
+        })
     }
 
     /// Makes `path` the active project. Opening or switching to a project (not a worktree)
     /// also moves it to the front of the recent-projects list.
     pub fn set_active_project(&self, path: &str) {
-        *self.active_project.lock() = Some(path.to_string());
-        let project = self.projects.lock().iter().find(|p| p.path == path).cloned();
-        if let Some(project) = project {
-            recents::touch(&mut self.recent.lock(), &project.path, &project.name, recents::now_secs());
-        }
-        self.save_to_disk();
+        self.change_and_keep(|state| {
+            state.active_project = Some(path.to_string());
+            if let Some(project) = state.projects.iter().find(|p| p.path == path) {
+                recents::touch(&mut state.recent, &project.path, &project.name, recents::now_secs());
+            }
+        });
     }
 
     /// Recently opened projects, newest first.
     pub fn list_recent_projects(&self) -> Vec<RecentProject> {
-        self.recent.lock().clone()
+        self.state.lock().recent.clone()
     }
 
     pub fn get_active_project(&self) -> Option<String> {
-        self.active_project.lock().clone()
+        self.state.lock().active_project.clone()
     }
 
     /// Every saved project view, keyed by project or worktree path.
     pub fn get_project_views(&self) -> HashMap<String, ProjectView> {
-        self.views.lock().clone()
+        self.state.lock().views.clone()
     }
 
-    /// Saves how `path`'s stage is laid out and writes it to disk.
+    /// Saves how `path`'s stage is laid out.
     pub fn save_project_view(&self, path: &str, view: ProjectView) {
-        self.views.lock().insert(path.to_string(), view);
-        self.save_to_disk();
+        self.change_and_keep(|state| {
+            state.views.insert(path.to_string(), view);
+        });
     }
 
     pub fn associate_terminal(&self, project_path: &str, terminal_id: &str) {
-        let mut projects = self.projects.lock();
-        if let Some(proj) = projects.iter_mut().find(|p| p.path == project_path) {
+        let mut state = self.state.lock();
+        if let Some(proj) = state.projects.iter_mut().find(|p| p.path == project_path) {
             if !proj.terminal_ids.contains(&terminal_id.to_string()) {
                 proj.terminal_ids.push(terminal_id.to_string());
             }
@@ -351,25 +385,25 @@ impl WorkspaceManager {
         env_vars: HashMap<String, String>,
         default_flags: Option<String>,
     ) -> Result<Project, String> {
-        let mut projects = self.projects.lock();
-        if let Some(proj) = projects.iter_mut().find(|p| p.path == path) {
+        self.change(|state| {
+            let proj = state
+                .projects
+                .iter_mut()
+                .find(|p| p.path == path)
+                .ok_or_else(|| format!("Project not found: {}", path))?;
             proj.env_vars = env_vars;
             proj.default_flags = default_flags;
-            let updated = proj.clone();
-            drop(projects);
-            self.save_to_disk();
-            Ok(updated)
-        } else {
-            Err(format!("Project not found: {}", path))
-        }
+            Ok(proj.clone())
+        })
     }
 
     pub fn get_project_settings(
         &self,
         path: &str,
     ) -> Option<(HashMap<String, String>, Option<String>)> {
-        let projects = self.projects.lock();
-        projects
+        self.state
+            .lock()
+            .projects
             .iter()
             .find(|p| p.path == path)
             .map(|p| (p.env_vars.clone(), p.default_flags.clone()))
@@ -437,44 +471,69 @@ mod tests {
         assert_eq!(deserialized.projects[1].name, "AnotherApp");
     }
 
+    /// A workspaces file of this test's own, so tests running side by side never share one.
+    fn test_file(name: &str) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        storage_dir().join(format!("workspaces-{name}-{n}.json"))
+    }
+
+    /// A manager saving to `file`, holding projects at `paths`, in that order.
+    fn manager_at(file: PathBuf, paths: &[&str]) -> WorkspaceManager {
+        let projects = paths.iter().map(|path| new_project(path, path)).collect();
+        WorkspaceManager::holding(Workspaces { projects, ..Workspaces::default() }, file)
+    }
+
+    /// A manager holding projects at `paths`, in that order.
+    fn manager_with(paths: &[&str]) -> WorkspaceManager {
+        manager_at(test_file("manager"), paths)
+    }
+
+    /// A manager holding projects at `paths` whose every write fails: its file's folder is missing.
+    fn manager_that_cannot_save(paths: &[&str]) -> WorkspaceManager {
+        manager_at(storage_dir().join("no-such-folder").join("workspaces.json"), paths)
+    }
+
+    fn paths(projects: &[Project]) -> Vec<&str> {
+        projects.iter().map(|p| p.path.as_str()).collect()
+    }
+
+    fn order(paths: &[&str]) -> Vec<String> {
+        paths.iter().map(|p| p.to_string()).collect()
+    }
+
+    /// The paths of the projects in the workspaces file at `file`.
+    fn saved_paths(file: &Path) -> Vec<String> {
+        let saved: PersistedWorkspaces = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        saved.projects.into_iter().map(|p| p.path).collect()
+    }
+
     #[test]
     fn test_workspace_manager_add_and_remove() {
-        let manager = WorkspaceManager {
-            projects: Arc::new(Mutex::new(Vec::new())),
-            active_project: Arc::new(Mutex::new(None)),
-            views: Arc::new(Mutex::new(HashMap::new())),
-            recent: Arc::new(Mutex::new(Vec::new())),
-        };
+        let manager = manager_with(&[]);
 
-        manager.add_project("C:\\Test\\Alpha");
-        manager.add_project("C:\\Test\\Beta");
+        manager.add_project("C:\\Test\\Alpha").unwrap();
+        manager.add_project("C:\\Test\\Beta").unwrap();
         manager.set_active_project("C:\\Test\\Alpha");
 
         assert_eq!(manager.list_projects().len(), 2);
         assert_eq!(manager.get_active_project().as_deref(), Some("C:\\Test\\Alpha"));
 
         // Removing active project should fallback to Beta
-        let remaining = manager.remove_project("C:\\Test\\Alpha");
+        let remaining = manager.remove_project("C:\\Test\\Alpha").unwrap();
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].path, "C:\\Test\\Beta");
         assert_eq!(manager.get_active_project().as_deref(), Some("C:\\Test\\Beta"));
 
         // Removing Beta should result in empty list and None active
-        let empty = manager.remove_project("C:\\Test\\Beta");
+        let empty = manager.remove_project("C:\\Test\\Beta").unwrap();
         assert_eq!(empty.len(), 0);
         assert_eq!(manager.get_active_project(), None);
     }
 
     #[test]
     fn test_workspace_manager_update_settings() {
-        let manager = WorkspaceManager {
-            projects: Arc::new(Mutex::new(Vec::new())),
-            active_project: Arc::new(Mutex::new(None)),
-            views: Arc::new(Mutex::new(HashMap::new())),
-            recent: Arc::new(Mutex::new(Vec::new())),
-        };
-
-        manager.add_project("C:\\Test\\Alpha");
+        let manager = manager_with(&["C:\\Test\\Alpha"]);
         let mut envs = HashMap::new();
         envs.insert("ANTHROPIC_API_KEY".to_string(), "sk-test-123".to_string());
         envs.insert("NODE_ENV".to_string(), "development".to_string());
@@ -491,26 +550,81 @@ mod tests {
         assert_eq!(flags.as_deref(), Some("--model claude-sonnet-5-5"));
     }
 
-    /// A manager holding projects at `paths`, in that order.
-    fn manager_with(paths: &[&str]) -> WorkspaceManager {
-        let manager = WorkspaceManager {
-            projects: Arc::new(Mutex::new(Vec::new())),
-            active_project: Arc::new(Mutex::new(None)),
-            views: Arc::new(Mutex::new(HashMap::new())),
-            recent: Arc::new(Mutex::new(Vec::new())),
-        };
-        for path in paths {
-            manager.add_project(path);
-        }
+    #[test]
+    fn what_a_manager_saves_is_what_the_next_one_loads() {
+        let file = test_file("reload");
+        let manager = manager_at(file.clone(), &["C:\\A"]);
+        manager.add_project("C:\\B").unwrap();
         manager
+            .update_project_settings("C:\\A", HashMap::new(), Some("--verbose".to_string()))
+            .unwrap();
+        manager.set_active_project("C:\\B");
+
+        let reloaded = WorkspaceManager::load(file);
+
+        assert_eq!(paths(&reloaded.list_projects()), vec!["C:\\A", "C:\\B"]);
+        assert_eq!(reloaded.get_active_project().as_deref(), Some("C:\\B"));
+        assert_eq!(reloaded.list_projects()[0].default_flags.as_deref(), Some("--verbose"));
     }
 
-    fn paths(projects: &[Project]) -> Vec<&str> {
-        projects.iter().map(|p| p.path.as_str()).collect()
+    #[test]
+    fn adding_a_project_that_cannot_be_saved_is_an_error_and_adds_nothing() {
+        let manager = manager_that_cannot_save(&["C:\\A"]);
+
+        let result = manager.add_project("C:\\B");
+
+        assert!(result.is_err());
+        assert_eq!(paths(&manager.list_projects()), vec!["C:\\A"]);
     }
 
-    fn order(paths: &[&str]) -> Vec<String> {
-        paths.iter().map(|p| p.to_string()).collect()
+    #[test]
+    fn removing_a_project_that_cannot_be_saved_is_an_error_and_removes_nothing() {
+        let manager = manager_that_cannot_save(&["C:\\A", "C:\\B"]);
+        manager.set_active_project("C:\\A");
+        manager.save_project_view("C:\\A", ProjectView::default());
+
+        let result = manager.remove_project("C:\\A");
+
+        assert!(result.is_err());
+        assert_eq!(paths(&manager.list_projects()), vec!["C:\\A", "C:\\B"]);
+        assert_eq!(manager.get_active_project().as_deref(), Some("C:\\A"));
+        assert!(manager.get_project_views().contains_key("C:\\A"));
+    }
+
+    #[test]
+    fn project_settings_that_cannot_be_saved_are_an_error_and_are_not_applied() {
+        let manager = manager_that_cannot_save(&["C:\\A"]);
+        let env_vars = HashMap::from([("NODE_ENV".to_string(), "development".to_string())]);
+
+        let result = manager.update_project_settings("C:\\A", env_vars, Some("--verbose".to_string()));
+
+        assert!(result.is_err());
+        assert_eq!(manager.get_project_settings("C:\\A"), Some((HashMap::new(), None)));
+    }
+
+    #[test]
+    fn the_active_project_and_a_view_are_kept_for_the_session_when_they_cannot_be_saved() {
+        let manager = manager_that_cannot_save(&["C:\\A", "C:\\B"]);
+
+        manager.set_active_project("C:\\B");
+        manager.save_project_view("C:\\B", ProjectView::default());
+
+        assert_eq!(manager.get_active_project().as_deref(), Some("C:\\B"));
+        assert!(manager.get_project_views().contains_key("C:\\B"));
+    }
+
+    #[test]
+    fn a_write_that_fails_leaves_the_workspaces_file_as_it_was() {
+        let file = test_file("intact");
+        let manager = manager_at(file.clone(), &["C:\\A"]);
+        manager.add_project("C:\\B").unwrap();
+        // A folder where the new contents would go makes the next write fail.
+        std::fs::create_dir_all(temp_path(&file)).unwrap();
+
+        let result = manager.add_project("C:\\C");
+
+        assert!(result.is_err());
+        assert_eq!(saved_paths(&file), vec!["C:\\A", "C:\\B"]);
     }
 
     #[test]
@@ -529,14 +643,12 @@ mod tests {
 
     #[test]
     fn the_project_order_is_written_to_the_workspaces_file() {
-        let manager = manager_with(&["C:\\A", "C:\\B"]);
-        let file = storage_dir().join("reorder-written.json");
+        let file = test_file("reorder");
+        let manager = manager_at(file.clone(), &["C:\\A", "C:\\B"]);
 
-        manager.reorder_projects_in(&order(&["C:\\B", "C:\\A"]), &file).unwrap();
+        manager.reorder_projects(&order(&["C:\\B", "C:\\A"])).unwrap();
 
-        let saved: PersistedWorkspaces = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        let saved: Vec<&str> = saved.projects.iter().map(|p| p.path.as_str()).collect();
-        assert_eq!(saved, vec!["C:\\B", "C:\\A"]);
+        assert_eq!(saved_paths(&file), vec!["C:\\B", "C:\\A"]);
     }
 
     #[test]
@@ -556,10 +668,9 @@ mod tests {
 
     #[test]
     fn a_reorder_that_cannot_be_saved_is_an_error_and_changes_nothing() {
-        let manager = manager_with(&["C:\\A", "C:\\B"]);
-        let unwritable = storage_dir().join("no-such-folder").join("workspaces.json");
+        let manager = manager_that_cannot_save(&["C:\\A", "C:\\B"]);
 
-        let result = manager.reorder_projects_in(&order(&["C:\\B", "C:\\A"]), &unwritable);
+        let result = manager.reorder_projects(&order(&["C:\\B", "C:\\A"]));
 
         assert!(result.is_err());
         assert_eq!(paths(&manager.list_projects()), vec!["C:\\A", "C:\\B"]);
