@@ -44,7 +44,7 @@ _Avoid_: section, tool
 **Panel**:
 The column beside the module bar that shows the open module. Clicking the open module's icon
 folds it.
-_Avoid_: drawer, sidebar; and "node panel", which is the run canvas's panel
+_Avoid_: drawer, sidebar, side panel; and "node panel", which is the run canvas's panel
 
 **Selected repository**:
 The root repository of the selected project; for a worktree, the repository it was made from. The

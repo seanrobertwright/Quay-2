@@ -24,6 +24,7 @@ This document captures the strategic features, architectural proposals, and futu
 * **Context Menus & Open-Project Double-Click**: One shared context menu for Rail project, worktree and terminal rows, pane headers and the terminal body, with no browser menu elsewhere (spec #506, tickets #507 to #511). In the Open Project dialog, double-clicking goes into a folder and only **Open** opens the project (#512). This covers notebook ideas 7 and 8 below.
 * **Source Control Follows the Selected Repository**: Switching to a project in another repository clears the previous repository's lists, name and errors at once, shows "Loading ... for <project>" with a spinner until each list answers, and starts loading even while the module is closed. Every `gh` read behind the module runs under a time limit (#845). This covers enhancement 10 and priority P1 below.
 * **Opens Maximized**: Quay's main window opens maximized on every launch and restores down to 1280 × 800 (#848). This covers enhancement 5 and priority P2 below.
+* **Wider Panel**: The panel beside the module bar is now 340 px wide (`PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx`), matching the companion's minimum so the Projects panel header fits its **Swarm**, **Term**, and **Add** buttons. This covers the first step of enhancement 8 and priority P3 below.
 
 ---
 
@@ -141,17 +142,17 @@ Beyond the three strategic features above, several tactical enhancements have em
 * **Current Behavior**: Quay has no Settings dialog. App-wide preferences live in the Project panel's **Quay · every project** group (pie palette, pie label outline, pie display delay, merge undo window, what the companion opens on, the turn chime) and in the command palette's **Preferences** commands. The panel's **This project** group also holds app-wide entries, **Token spend** and **Logs folder**, beside the project's own **Workspace settings** (environment variables and default flags).
 * **Proposed Enhancement**: A Settings dialog for the whole app, opened from its own icon in the module bar (the icon bar on the window's left edge). The Project panel keeps only settings for the selected project. The dialog becomes the home for the app-wide settings other ideas add: the daily spend limit, the chord prefix, the status bar's items, the GitHub polling intervals, and how the window starts.
 
-### 8. A resizable, collapsible side panel with a wider minimum
-* **Current Behavior**: The panel beside the module bar, which shows the open module such as the Projects panel, is fixed at 280 px (`PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx`). That is too narrow for the Projects panel's header: its **Swarm**, **Term** and **Add** buttons sit beside the **Workspaces** label, and **Add** (add a project) gets cut off. The panel can already be folded, but only by clicking the open module's icon again, which is easy to miss. The companion on the other side already resizes with a draggable divider, between 340 and 560 px (`src/slices/companion/companionPrefs.ts`).
+### 8. A resizable, collapsible panel with a wider minimum
+* **Current Behavior**: The panel beside the module bar, which shows the open module such as the Projects panel, is fixed at 340 px (`PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx`), raised from 280 px so the Projects panel's header fits **Workspaces** alongside **Swarm**, **Term** and **Add**. The panel can already be folded, but only by clicking the open module's icon again, which is easy to miss. The companion on the other side already resizes with a draggable divider, between 340 and 560 px (`src/slices/companion/companionPrefs.ts`).
 * **Proposed Enhancement**:
-  * **Minimum width**: raise it so the whole Projects header fits. Recommended: **340 px**, the same minimum as the companion. Confirm it by checking that **Add** shows in full.
+  * **Minimum width**: **Done.** Raised to **340 px**, the same minimum as the companion (`MIN_COMPANION_WIDTH`).
   * **Resizable**: a draggable divider on the panel's edge, built the same way as the companion's (drag, or arrow keys when focused), with the width saved between launches.
   * **Maximum width**: recommended **480 px**. On a 1280 px window that still leaves the stage about 410 px beside a companion at its 340 px minimum, which is about the narrowest a terminal stays usable. On a maximized 1920 px window it leaves over 1,000 px. A fixed cap is simpler than a share of the window and behaves the same on every screen.
   * **Collapsible**: a visible collapse button in the panel's header and a keyboard shortcut, alongside the existing click on the open module's icon. A collapsed panel leaves only the module bar.
 
-### 9. A file explorer in the side panel
+### 9. A file explorer in the panel
 * **Current Behavior**: Quay shows no files. Seeing a project's folders means opening VS Code or Explorer.
-* **Proposed Enhancement**: A file icon at the top of the side panel, in the Projects panel header, that opens the selected project's folder as a folder and file tree. Folders load their contents only when expanded, so a large repository stays fast, and long folders are capped or paged. Files that git ignores, such as `node_modules`, are hidden or dimmed. Picking a file could open it in VS Code or in the companion; the tree could later show each file's git status.
+* **Proposed Enhancement**: A file icon at the top of the panel, in the Projects panel header, that opens the selected project's folder as a folder and file tree. Folders load their contents only when expanded, so a large repository stays fast, and long folders are capped or paged. Files that git ignores, such as `node_modules`, are hidden or dimmed. Picking a file could open it in VS Code or in the companion; the tree could later show each file's git status.
 
 ### 10. Source control follows the selected project at once [COMPLETED ✅]
 * **Implementation**: Done in #845. A change of the selected repository clears the previous repository's lists, header name, errors, search text and label filter at once; moving between worktrees of one repository changes nothing. Each list shows a spinner and "Loading pull requests for <project>" (or issues) until its own first page answers, and a failure reads "Couldn't read GitHub for <project>" with **Retry**. Late answers for the earlier repository never show under the new one. Loading starts once the repository has stayed selected for 300 ms, even while the module is closed, and at once if the module is open. Every `gh` read behind the module runs under a time limit, so a hung call ends in an error.
@@ -224,8 +225,8 @@ Two notebook pages, kept in `.ideas/`. The numbers are the notebook's own.
 
 Re-prioritized 2026-11-28, after the attention queue, context menus and
 open-project double-click were done. P1 came first because it was critical
-and small; it was done the same day in #845, and P2 after it in #848. Both
-keep their rows so the other numbers stay the same. P3 is next. The next
+and small; it was done the same day in #845, P2 after it in #848, and P3 next. All three
+keep their rows so the other numbers stay the same. P4 is next. The next
 items are the quickest to build: each is a small first step on code that
 already exists. The rest are ranked by value against effort. Effort is S, M
 or L.
@@ -234,17 +235,17 @@ or L.
 | :--- | :--- | :--- | :--- |
 | **P1** ✅ | **Source control follows the selected project** (enhancement 10) | S | **Done in #845.** The module clears the old lists at once, shows a loading message with the new repository's name, and starts loading on the switch even while the module is closed. A plain spinner stands in until P9's orbs land. |
 | **P2** ✅ | **Start the app maximized** (enhancement 5) | S | **Done in #848.** A one-line window setting in `src-tauri/tauri.conf.json`. Remembering the last size and position comes later. |
-| **P3** | **Wider side panel minimum** (first step of enhancement 8) | S | Fixes the cut-off **Add** button today. One constant, `PANEL_WIDTH`, goes from 280 px to the recommended 340 px. |
+| **P3** ✅ | **Wider panel minimum** (first step of enhancement 8) | S | **Done.** Raised `PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx` from 280 px to 340 px, matching `MIN_COMPANION_WIDTH`, so the Projects panel header fits **Add**. |
 | **P4** | **Refresh button on every GitHub view** (part of enhancement 11) | S | The backup for automatic updates, and useful on its own before they exist. Each view already has a load function to call. |
 | **P5** | **Daily spend alert** (first step of spend budget caps, enhancement 4) | S | The spend meter already totals cost per day. Add one limit setting and raise an attention queue item and a chime when the day's total crosses it. Per-session caps and pausing come later. |
 | **P6** | **Reorder projects by drag** (first step of drag and drop, idea 10) | S | One list in the Projects panel and one saved order; no decision about panes or worktrees yet. Dragging terminals comes later. |
-| **P7** | **Resizable, collapsible side panel** (rest of enhancement 8) | S–M | The companion's divider is a working pattern to copy; add a saved width, the 480 px cap, and a collapse button and shortcut. |
+| **P7** | **Resizable, collapsible panel** (rest of enhancement 8) | S–M | The companion's divider is a working pattern to copy; add a saved width, the 480 px cap, and a collapse button and shortcut. |
 | **P8** | **Configurable chord prefix** (first step of the shortcut manager, enhancement 3) | S–M | The prefix lives in one module, `src/slices/workspace/ctrlBPrefix.ts`. Make the key a setting with a small picker; per-key re-mapping comes later. |
 | **P9** | **ThinkingOrbs loading indicators** (enhancement 12) | M | A port of nine designs from SwiftUI to a React component. Replaces P1's plain spinner, then serves every other loading state. |
 | **P10** | **Settings dialog** (enhancement 7) | M | Gives every app-wide setting one home and leaves the Project panel to the selected project. Move the **Quay · every project** group, **Token spend** and **Logs folder** into it, and add a module bar icon. The settings that P5, P8 and P11 add move into it once it exists. |
 | **P11** | **GitHub views update themselves** (rest of enhancement 11) | M–L | Polling first: a direct HTTP client with conditional requests, 15 s in front and 60 s in the background, fetch on push, and the **Live** or **Polling** marker. Then the `gh webhook forward` supervisor for repositories you administer. Builds on P1 and P4. |
 | **P12** | **Status bar** (enhancement 6) | M | Puts spend, usage, waiting sessions and Archon health in view at all times. Most of the data exists already; the work is the bar, its items and a show or hide setting. Releases up to 0.7.0 had a status strip, removed in #657; it showed the selected terminal, so it is not this bar already built, but its one-line layout in `StatusStrip.tsx` at `v0.7.0` is a starting point. Its spend item shows progress toward P5's daily limit; P5's alert stays separate. Plugin items come later. |
-| **P13** | **File explorer** (enhancement 9) | M | A backend command that lists one folder at a time, honoring `.gitignore`, and a tree in the side panel. Benefits from the wider, resizable panel (P3, P7). |
+| **P13** | **File explorer** (enhancement 9) | M | A backend command that lists one folder at a time, honoring `.gitignore`, and a tree in the panel. Benefits from the wider, resizable panel (P3, P7). |
 | **P14** | **Visual "What's Next?" Pipeline Runner** | M | Removes prompt copy-pasting from the `/ask-sean` workflow. The Projects panel's ticket pipeline lanes (#651) and the attention queue already cover part of it; what is left is the action cards that send a prompt to a terminal. |
 | **P15** | **"System One" Laya Process Supervisor** | M | Self-contained in the backend, but no current work depends on it. |
 | **P16** | **Administrator PowerShell** (idea 9) | M–L | Needed for admin tasks such as the kill audit, but a security boundary; design first. |
