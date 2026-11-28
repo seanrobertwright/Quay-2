@@ -315,6 +315,18 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
 
         {/* Tree Container */}
         <div ref={reorder.listRef} data-project-list className="relative flex-1 overflow-y-auto p-2 space-y-2">
+          {/*
+            Where a dragged project would land. It comes first so that the last card stays the
+            list's last child: `space-y-2` gives every child but the last a bottom margin.
+          */}
+          {reorder.drag && reorder.drag.lineTop !== null && (
+            <div
+              aria-hidden="true"
+              data-project-drop-line
+              className="absolute left-2 right-2 h-0.5 rounded bg-[#58a6ff] pointer-events-none"
+              style={{ top: reorder.drag.lineTop }}
+            />
+          )}
           {reorder.error && (
             <div
               role="alert"
@@ -642,16 +654,6 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
               </div>
             );
           })}
-
-          {/* Where a dragged project would land. The inline margin undoes the list's `space-y-2`. */}
-          {reorder.drag && reorder.drag.lineTop !== null && (
-            <div
-              aria-hidden="true"
-              data-project-drop-line
-              className="absolute left-2 right-2 h-0.5 rounded bg-[#58a6ff] pointer-events-none"
-              style={{ top: reorder.drag.lineTop, marginTop: 0 }}
-            />
-          )}
 
           {/* Any Terminals without an explicitly matching Project folder */}
           {orphanTerminals.length > 0 && (

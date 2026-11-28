@@ -146,9 +146,12 @@ export function useProjectReorder({ projects, onReorder }: Options) {
     onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
       swallowClick.current = false;
       if (!canReorder || e.button !== 0) return;
-      // The row's own buttons keep their presses.
-      if ((e.target as Element).closest("button")) return;
+      // The row's own buttons and fields keep their presses.
+      if ((e.target as Element).closest("button, input, textarea")) return;
       press.current = { pointerId: e.pointerId, project, x: e.clientX, y: e.clientY, dragging: false };
+      // Captured at the press, not at the first move: a quick pointer can leave the row before any
+      // move reaches it, and the drag would never start.
+      e.currentTarget.setPointerCapture?.(e.pointerId);
     },
     onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
       const p = press.current;
@@ -156,7 +159,6 @@ export function useProjectReorder({ projects, onReorder }: Options) {
       if (!p.dragging) {
         if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_THRESHOLD) return;
         p.dragging = true;
-        e.currentTarget.setPointerCapture?.(e.pointerId);
       }
       p.x = e.clientX;
       p.y = e.clientY;
