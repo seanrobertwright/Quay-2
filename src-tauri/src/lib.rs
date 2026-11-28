@@ -75,7 +75,8 @@ use slices::surface::{
 };
 use slices::workspace::{
     add_project, get_active_project, get_project_views, inspect_folder, list_folder, list_projects,
-    list_recent_projects, open_in_vscode, open_project_places, remove_project, save_project_view, set_active_project,
+    list_recent_projects, open_in_vscode, open_project_places, remove_project, reorder_projects, save_project_view,
+    set_active_project,
     update_project_settings, validate_path, WorkspaceManager,
 };
 
@@ -231,6 +232,7 @@ pub fn run() {
             list_projects,
             add_project,
             remove_project,
+            reorder_projects,
             set_active_project,
             get_active_project,
             update_project_settings,

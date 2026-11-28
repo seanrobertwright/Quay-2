@@ -185,6 +185,7 @@ export function App() {
     resumeSession,
     addProject,
     removeProject,
+    reorderProjects,
     renameTerminal,
     spawnTerminal,
     killTerminal,
@@ -1231,6 +1232,7 @@ export function App() {
                   if (removed) praxisBuilder.current?.forgetProjects([path, ...worktrees]);
                 });
               }}
+              onReorderProjects={reorderProjects}
               onRenameTerminal={renameTerminal}
               onOpenSettings={(proj) => openWorkspaceSettings(proj)}
               onOpenSwarm={openSwarmBuilder}

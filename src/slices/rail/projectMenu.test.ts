@@ -6,8 +6,10 @@ import assert from "node:assert/strict";
 import { shownMenu as shown } from "../../test-support/menuEntries.ts";
 import { projectMenu, projectMenuLabel } from "./projectMenu.ts";
 
-test("an expanded project's menu lists its items in their groups, ending with Collapse and Remove workspace…", () => {
-  assert.deepEqual(shown(projectMenu({ collapsed: false })), [
+const MIDDLE = { collapsed: false, first: false, last: false };
+
+test("an expanded project's menu lists its items in their groups, ending with the moves, Collapse and Remove workspace…", () => {
+  assert.deepEqual(shown(projectMenu(MIDDLE)), [
     "New terminal",
     "New worktree… [Ctrl+Shift+B w]",
     "Swarm preset…",
@@ -18,13 +20,22 @@ test("an expanded project's menu lists its items in their groups, ending with Co
     "Copy path",
     "Open folder in Explorer",
     "---",
+    "Move up [Alt+Up]",
+    "Move down [Alt+Down]",
     "Collapse",
     "Remove workspace…",
   ]);
 });
 
+test("the first project cannot move up, nor the last down, and each says why", () => {
+  const moves = (state: { first: boolean; last: boolean }) =>
+    shown(projectMenu({ collapsed: false, ...state }).filter((i) => i.action === "moveUp" || i.action === "moveDown"));
+  assert.deepEqual(moves({ first: true, last: false }), ["Move up (disabled: Already first)", "Move down [Alt+Down]"]);
+  assert.deepEqual(moves({ first: false, last: true }), ["Move up [Alt+Up]", "Move down (disabled: Already last)"]);
+});
+
 test("a collapsed project's menu offers Expand in Collapse's place", () => {
-  const fold = projectMenu({ collapsed: true }).find((i) => i.action === "toggleCollapse");
+  const fold = projectMenu({ ...MIDDLE, collapsed: true }).find((i) => i.action === "toggleCollapse");
   assert.equal(fold?.name, "Expand");
 });
 

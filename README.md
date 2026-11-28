@@ -125,6 +125,7 @@ flowchart LR
   - Top-and-Bottom Vertical Split (`Ctrl+Shift+B "`)
   - 2x2 Quad Grid Layout (`Ctrl+Shift+B G`)
   - Zoom Active Pane (`Ctrl+Shift+B Z`)
+- Put your projects in the order you want: drag a project's row in the Projects panel, or press `Alt+Up` or `Alt+Down` on it. Quay keeps the order between launches.
 - **1-Click Multi-Agent Swarms** (`Ctrl+Shift+B S`):
   <!-- BEGIN GENERATED: builtin-swarm-presets. `pnpm docs:presets` writes this list from BUILTIN_SWARM_PRESETS in src/slices/orchestrator/swarmTypes.ts, and `pnpm docs:build` runs it first. Edit the presets there, not this list. -->
   - *Dev & Watcher* (`lead-dev`, `build-watcher`): Claude Code paired with an active PowerShell terminal running build watchers or tests.
