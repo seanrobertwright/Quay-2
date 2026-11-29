@@ -17,6 +17,7 @@ import { waitingTerminals, nextWaitingTerminal, prevWaitingTerminal, statusRows,
 import { useOpenPrCount } from "./slices/github/useOpenPrCount";
 import { ModulePanel } from "./slices/shell/ModulePanel";
 import { ProjectPanel, type ProjectPanelFocus } from "./slices/shell/ProjectPanel";
+import { SettingsDialog, type SettingsFocusRequest } from "./slices/shell/SettingsDialog";
 import { useShellPrefs } from "./slices/shell/useShellPrefs";
 import { applyShellAccent } from "./slices/shell/shellAccent";
 import { PieMenuHost } from "./slices/pie/PieMenuHost";
@@ -81,6 +82,7 @@ import { useTerminalSelectionRequests } from "./slices/terminal/useTerminalSelec
 import { PrePrAuditModal } from "./slices/audit/PrePrAuditModal";
 import { AuditViolation } from "./slices/audit/types";
 import { TokenSpendModal } from "./slices/metrics/TokenSpendModal";
+import { playAttentionChime, playTurnCompletedChime } from "./slices/metrics/audioChime";
 import { ArchonGraphModal, type ArchonTab } from "./slices/archon/ArchonGraphModal";
 import { ArchonWorkflow, type SpecTask } from "./slices/archon/types";
 import { workflowTerminalName } from "./slices/archon/workflowName";
@@ -205,6 +207,7 @@ export function App() {
     agentOpeners,
     workflowOpeners,
     projectOpeners,
+    settingsToggler,
     openRepoDiffs,
     openPrePrAudit,
   } = useWorkspace();
@@ -670,7 +673,7 @@ export function App() {
     }),
     [companionFolded, activeTerminalId, askingInCompanion, waitingItems, toggleCompanion]
   );
-  // The Project panel's Quay · every project settings, kept per machine in the same storage.
+  // The Settings dialog's app-wide preferences, kept per machine in the same storage.
   const { prefs: shellPrefs, setPref: setShellPref } = useShellPrefs(window.localStorage);
   // The pie palette sets the shell accent; before paint, so the first frame is already lit right.
   useLayoutEffect(() => applyShellAccent(document.documentElement, shellPrefs.piePalette), [shellPrefs.piePalette]);
@@ -1118,18 +1121,44 @@ export function App() {
     [events, trailMessages, waitingItems, attentionQueue.permissionsRead, attentionQueue.answerPermission]
   );
 
-  // Chords `t` and `$` open the Project panel on This project, `u` on Check for updates. A link to
-  // the Connect row opens it on that row.
+  // Chords `t` and `$` open the Project panel on This project. Chord `u` opens the Settings dialog
+  // on Check for updates, and a link to the Connect row opens Settings on Connections.
   const [projectFocus, setProjectFocus] = useState<ProjectPanelFocus | null>(null);
   const openProjectPanel = useCallback((target: ProjectPanelFocus["target"]) => {
     setOpenModule("project");
     setProjectFocus((prev) => ({ target, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
+  const [settingsState, setSettingsState] = useState<{
+    open: boolean;
+    focus: SettingsFocusRequest | null;
+    seq: number;
+  }>({ open: false, focus: null, seq: 0 });
+  const openSettings = useCallback(
+    () => setSettingsState((prev) => ({ ...prev, open: true, focus: null })),
+    []
+  );
+  const closeSettings = useCallback(
+    () => setSettingsState((prev) => ({ ...prev, open: false, focus: null })),
+    []
+  );
+  const toggleSettings = useCallback(
+    () => setSettingsState((prev) => ({ ...prev, open: !prev.open, focus: null })),
+    []
+  );
+  const openSettingsOn = useCallback(
+    (target: SettingsFocusRequest["target"]) =>
+      setSettingsState((prev) => {
+        const seq = prev.seq + 1;
+        return { open: true, focus: { target, seq }, seq };
+      }),
+    []
+  );
+  settingsToggler.current = toggleSettings;
   projectOpeners.current = {
     openThisProject: () => openProjectPanel("this-project"),
-    openCheckForUpdates: () => openProjectPanel("check-for-updates"),
+    openCheckForUpdates: () => openSettingsOn("check-for-updates"),
   };
-  useEffect(() => onConnectRowAsked(() => openProjectPanel("connect-antigravity")), [openProjectPanel]);
+  useEffect(() => onConnectRowAsked(() => openSettingsOn("connect-antigravity")), [openSettingsOn]);
   const openUpdateModal = () => setIsUpdateModalOpen(true);
 
   // The palette's three most recent commands, which the pie's Palette slices copy and run (#649).
@@ -1230,6 +1259,7 @@ export function App() {
         panelId={modulePanelId}
         palette={shellPrefs.piePalette}
         onOpenPalette={() => setIsCommandPaletteOpen(true)}
+        onOpenSettings={openSettings}
         renderTerminalList={(maxHeight) => (
           <TerminalStatusList
             rows={terminalStatusRows}
@@ -1337,18 +1367,10 @@ export function App() {
             <ProjectPanel
               projectName={activeProjectObj?.name ?? null}
               hasProject={activeProject !== ""}
-              spendTodayUsd={spendTodayUsd}
-              appVersion={APP_CURRENT_VERSION}
-              prefs={shellPrefs}
               focusRequest={projectFocus}
-              connectRow={<AntigravityRow openRequest={projectFocus?.target === "connect-antigravity" ? projectFocus.seq : undefined} />}
               // A worktree's settings are its project's, so the selected worktree resolves to its root repo.
               onOpenWorkspaceSettings={() => openWorkspaceSettings(activeRootRepo)}
               onOpenInVsCode={() => void handleOpenInVsCode(activeProject)}
-              onOpenTokenSpend={() => setIsTokenSpendOpen(true)}
-              onOpenLogsFolder={openLogsFolder}
-              onCheckForUpdates={openUpdateModal}
-              onSetPref={setShellPref}
             />
           ),
         }}
@@ -1509,6 +1531,7 @@ export function App() {
           }
         }}
         onOpenWorkspaceSettings={() => openWorkspaceSettings(activeProject)}
+        onOpenSettings={openSettings}
         onOpenSwarmBuilder={openSwarmBuilder}
         onLaunchSwarmPreset={launchSwarm}
         savedSwarms={savedSwarms}
@@ -1640,7 +1663,30 @@ export function App() {
         onFixWithClaude={handleFixAuditWithClaude}
       />
 
-      {/* Token spend window, from the Project panel, the module bar's spend ticker and the palette */}
+      {/* Settings Dialog (Ctrl+,, module bar, palette) */}
+      <SettingsDialog
+        isOpen={settingsState.open}
+        onClose={closeSettings}
+        prefs={shellPrefs}
+        onSetPref={setShellPref}
+        spendTodayUsd={spendTodayUsd}
+        appVersion={APP_CURRENT_VERSION}
+        connectRow={
+          <AntigravityRow
+            openRequest={
+              settingsState.focus?.target === "connect-antigravity" ? settingsState.focus.seq : undefined
+            }
+          />
+        }
+        focusRequest={settingsState.focus}
+        onOpenTokenSpend={() => setIsTokenSpendOpen(true)}
+        onOpenLogsFolder={openLogsFolder}
+        onCheckForUpdates={openUpdateModal}
+        onTestCompletionChime={playTurnCompletedChime}
+        onTestAttentionChime={playAttentionChime}
+      />
+
+      {/* Token spend window, from the Settings dialog, the module bar's spend ticker and the palette */}
       <TokenSpendModal
         isOpen={isTokenSpendOpen}
         stats={claudeStats}
@@ -1701,7 +1747,7 @@ export function App() {
         onSelectTerminal={selectTerminal}
       />
 
-      {/* Software Update Checker & Installer Modal, from the Project panel's Check for updates and the palette */}
+      {/* Software Update Checker & Installer Modal, from the Settings dialog's Check for updates and the palette */}
       <UpdateModal
         isOpen={isUpdateModalOpen}
         onClose={() => setIsUpdateModalOpen(false)}

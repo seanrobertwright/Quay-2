@@ -88,7 +88,7 @@ export interface CtrlBActions {
   openPraxisBuilder(): void;
   /** The Topos view in the companion, for the selected terminal's repository. */
   openTopos(): void;
-  /** The Project panel, with its Check for updates button focused. */
+  /** The Settings dialog, on the Quay section with Check for updates focused. */
   openCheckForUpdates(): void;
   /** Selects the next terminal waiting on the operator. */
   selectNextWaiting(): void;

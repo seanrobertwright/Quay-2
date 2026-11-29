@@ -1,20 +1,10 @@
 import { useState, useEffect, useRef, FC } from "react";
 import { ClaudeTokenStats, DailySpend, UsageWindowKey } from "../sessions/types";
 import {
-  playTurnCompletedChime,
-  playAttentionChime,
-  isChimeEnabled,
-  getChimeVolume,
-  setChimeVolume,
-} from "./audioChime";
-import {
   X,
   Coins,
   Cpu,
-  Volume2,
-  VolumeX,
   RotateCw,
-  Bell,
   TrendingUp,
 } from "lucide-react";
 
@@ -33,8 +23,6 @@ export const TokenSpendModal: FC<TokenSpendModalProps> = ({
   onRefresh,
   onClose,
 }) => {
-  const [volume, setVolState] = useState(getChimeVolume());
-
   const [windowKey, setWindowKey] = useState<UsageWindowKey>("today");
 
   // Rescan transcripts each time the modal opens; the scanner only re-reads changed files
@@ -57,14 +45,6 @@ export const TokenSpendModal: FC<TokenSpendModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Sound chime is set in the Project panel; read it on each opening.
-  const chimeEnabled = isChimeEnabled();
-
-  const handleVolumeChange = (newVol: number) => {
-    setChimeVolume(newVol);
-    setVolState(newVol);
-  };
-
   const formatNumber = (num: number) => {
     if (num >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(1)}B`;
     if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`;
@@ -86,10 +66,10 @@ export const TokenSpendModal: FC<TokenSpendModalProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                <span>Token Spend & Audio Chime Meter</span>
+                <span>Token Spend</span>
               </h2>
               <p className="text-xs text-[#8b949e] mt-0.5">
-                API-equivalent spend from Claude Code transcripts & turn completion alerts
+                API-equivalent spend from Claude Code transcripts
               </p>
             </div>
           </div>
@@ -250,63 +230,6 @@ export const TokenSpendModal: FC<TokenSpendModalProps> = ({
               )}
               {" "}Days are UTC.
             </p>
-          </div>
-
-          {/* Background Turn Audio Chime Settings */}
-          <div className="p-4 rounded-lg bg-[#0d1117] border border-[#30363d] space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-[#d29922]" />
-                <div>
-                  <h4 className="text-xs font-semibold text-white">Background Turn Chimes</h4>
-                  <p className="text-[11px] text-[#8b949e]">
-                    Plays a gentle chord when a Claude Code, Codex, OpenCode or PiG turn completes, or when an agent asks for input
-                  </p>
-                </div>
-              </div>
-
-              <span className="flex items-center gap-1.5 text-xs text-[#8b949e]">
-                {chimeEnabled ? <Volume2 className="w-3.5 h-3.5 text-[#3fb950]" aria-hidden="true" /> : <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />}
-                <span>{chimeEnabled ? "On" : "Off"} · set Sound chime in the Project panel</span>
-              </span>
-            </div>
-
-            {chimeEnabled && (
-              <div className="flex items-center justify-between pt-2 border-t border-[#30363d]/40 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-[#8b949e]">Volume:</span>
-                  <input
-                    type="range"
-                    min="0.05"
-                    max="1.0"
-                    step="0.05"
-                    value={volume}
-                    onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-                    className="w-28 accent-[#58a6ff] cursor-pointer"
-                  />
-                  <span className="font-mono text-[10px] text-[#c9d1d9]">
-                    {Math.round(volume * 100)}%
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => playTurnCompletedChime()}
-                    className="px-2 py-1 rounded bg-[#21262d] hover:bg-[#30363d] text-[#58a6ff] hover:text-white text-[11px] font-medium border border-[#30363d] transition-colors"
-                  >
-                    Test Completion Chime
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => playAttentionChime()}
-                    className="px-2 py-1 rounded bg-[#21262d] hover:bg-[#30363d] text-[#d29922] hover:text-white text-[11px] font-medium border border-[#30363d] transition-colors"
-                  >
-                    Test Attention Ping
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
 

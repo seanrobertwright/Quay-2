@@ -128,6 +128,32 @@ test("a zero or unknown count shows no badge and leaves the plain module name", 
   assert.equal(nav.querySelectorAll("[data-badge]").length, 0);
 });
 
+test("the Settings icon sits below Command palette, obeys the edge rule, opens Settings, and leaves the panel as it was", () => {
+  let opened = 0;
+  const { buttons, named } = render("source-control", {
+    onOpenSettings: () => opened++,
+    spendTodayUsd: 4.5,
+    onOpenSpend: () => {},
+  });
+  const labels = buttons().map((b) => b.getAttribute("aria-label"));
+  assert.deepEqual(labels, [
+    "Projects",
+    "Source control",
+    "Agents",
+    "Workflows",
+    "Project",
+    "Command palette",
+    "Settings",
+    "Today's spend: $4.50",
+  ]);
+  const settings = named("Settings");
+  assert.equal(settings.getAttribute("aria-keyshortcuts"), "Control+,");
+  assert.equal(getComputedStyle(settings).width, "48px");
+  act(() => settings.click());
+  assert.equal(opened, 1);
+  assert.equal(named("Source control").getAttribute("aria-current"), "true");
+});
+
 test("the spend ticker at the bottom shows today's spend and opens the spend window", () => {
   let opened = 0;
   const { buttons } = render("projects", { spendTodayUsd: 4.5, onOpenSpend: () => opened++ });

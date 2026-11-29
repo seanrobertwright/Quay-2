@@ -25,7 +25,7 @@ import { removeWorktreeSafely, WorktreeRemovalResult } from "./worktreeRemoval";
 import { createCtrlBKeyHandler, type CtrlBActions } from "./ctrlBPrefix";
 import { useCtrlBPrefix } from "./useCtrlBPrefix";
 import { messageTitle, promptTitle } from "./taskTitle";
-import { opensCommandPalette } from "./paletteKey";
+import { opensCommandPalette, opensSettingsDialog } from "./paletteKey";
 import { chooseGridSlots } from "./gridSlots";
 import { areWorktreesEqual, findProjectsNeedingWorktreeRefresh } from "./worktreeSync";
 import {
@@ -48,7 +48,7 @@ const VIEW_SAVE_DEBOUNCE_MS = 500;
 export type AgentOpeners = Pick<CtrlBActions, "openSwarmBuilder" | "openSessionHistory" | "selectNextWaiting" | "openActivity">;
 /** What chords `r` and `f` open, owned by the app. */
 export type WorkflowOpeners = Pick<CtrlBActions, "openWorkflows" | "openEngineStrip">;
-/** What chords `t`, `$` and `u` open in the Project panel, owned by the app. */
+/** What chords `t`, `$` (Project panel) and `u` (Settings dialog) open, owned by the app. */
 export type ProjectOpeners = Pick<CtrlBActions, "openThisProject" | "openCheckForUpdates">;
 
 export function useWorkspace() {
@@ -1292,9 +1292,10 @@ export function useWorkspace() {
   // Chords `r` and `f` open the Workflows panel, `f` with its engine strip focused. The app sets
   // the openers each render.
   const workflowOpeners = useRef<WorkflowOpeners | null>(null);
-  // Chords `t` and `$` open the Project panel's This project group, `u` its Check for updates. The
-  // app sets the openers each render.
+  // Chords `t` and `$` open the Project panel's This project group, `u` opens Settings on Check
+  // for updates. `Ctrl+,` toggles the Settings dialog. The app sets these each render.
   const projectOpeners = useRef<ProjectOpeners | null>(null);
+  const settingsToggler = useRef<(() => void) | null>(null);
   // The repo-wide Diffs and the Pre-PR Audit open with the Source control panel, their home. The
   // chords and the app's palette and panel share these.
   const openSourceControl = useCallback(() => sourceControlOpener.current?.(), []);
@@ -1348,6 +1349,14 @@ export function useWorkspace() {
         e.preventDefault();
         e.stopPropagation();
         setIsCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      // Ctrl+, / Cmd+, from anywhere toggles the Settings dialog
+      if (opensSettingsDialog(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        settingsToggler.current?.();
         return;
       }
 
@@ -1481,6 +1490,7 @@ export function useWorkspace() {
     agentOpeners,
     workflowOpeners,
     projectOpeners,
+    settingsToggler,
     openRepoDiffs,
     openPrePrAudit,
     projectWorktrees,

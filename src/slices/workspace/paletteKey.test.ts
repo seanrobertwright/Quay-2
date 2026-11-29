@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { opensCommandPalette, isTerminalTarget } from "./paletteKey.ts";
+import { opensCommandPalette, opensSettingsDialog, isTerminalTarget } from "./paletteKey.ts";
 
 /** A stand-in for a DOM element; `insideXterm` says whether it sits inside an `.xterm` root. */
 function element(insideXterm: boolean): EventTarget {
@@ -44,4 +44,19 @@ test("other keys do not open the palette", () => {
   assert.equal(opensCommandPalette(keydown("k", elsewhere)), false, "plain K");
   assert.equal(opensCommandPalette(keydown("P", elsewhere, { shiftKey: true })), false, "Shift+P");
   assert.equal(opensCommandPalette(keydown("P", elsewhere, { ctrlKey: true, shiftKey: true, altKey: true })), false);
+});
+
+test("Ctrl+, opens the Settings dialog from anywhere, including inside a terminal", () => {
+  for (const target of [terminal, elsewhere, null]) {
+    assert.equal(opensSettingsDialog(keydown(",", target, { ctrlKey: true })), true);
+    assert.equal(opensSettingsDialog(keydown(",", target, { metaKey: true })), true);
+  }
+});
+
+test("other modifier combinations with comma do not open Settings", () => {
+  assert.equal(opensSettingsDialog(keydown(",", elsewhere)), false, "plain comma");
+  assert.equal(opensSettingsDialog(keydown(",", elsewhere, { ctrlKey: true, shiftKey: true })), false, "Ctrl+Shift+,");
+  assert.equal(opensSettingsDialog(keydown(",", elsewhere, { ctrlKey: true, altKey: true })), false, "Ctrl+Alt+,");
+  assert.equal(opensSettingsDialog(keydown(",", elsewhere, { ctrlKey: true, metaKey: true })), false, "Ctrl+Meta+,");
+  assert.equal(opensSettingsDialog(keydown(".", elsewhere, { ctrlKey: true })), false, "Ctrl+.");
 });

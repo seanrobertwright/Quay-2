@@ -1,6 +1,6 @@
 /// <reference types="node" />
-// Connecting Antigravity (#732): the Project panel's row, the offer at launch and the note in an
-// Antigravity terminal, with Rust faked at Tauri's `invoke`.
+// Connecting Antigravity (#732): the Settings dialog's Connect row, the offer at launch and the
+// note in an Antigravity terminal, with Rust faked at Tauri's `invoke`.
 import { fakeInvoke } from "../../test-support/dom.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";

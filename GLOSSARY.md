@@ -33,7 +33,8 @@ the stage header and the status strip with these.
 
 **Module bar**:
 The permanent 48 px icon bar on the window's left edge: one icon per module, the terminal status
-list, badges and the spend ticker. Its buttons start at x = 0.
+list, badges, the command palette and Settings buttons, and the spend ticker. Its buttons start at
+x = 0.
 _Avoid_: rail, sidebar, activity bar
 
 **Module**:
@@ -137,6 +138,11 @@ _Avoid_: status message, toast
 **Thinking orb**:
 The dotted 3D indicator Quay shows while a view loads or an agent works.
 _Avoid_: spinner, loader, loading dot
+
+**Settings dialog**:
+The modal dialog for Quay's app-wide settings, opened from the module bar. Distinct from the
+Project panel, which holds actions and settings for the selected project.
+_Avoid_: preferences modal, options, config
 
 ## Agent surfaces
 
