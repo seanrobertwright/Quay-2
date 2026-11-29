@@ -10,8 +10,8 @@ pub mod webview_recovery;
 use tauri::{Emitter, Manager};
 
 use slices::archon::{
-    archon_check_service, archon_get_run_detail, archon_get_runs, archon_get_workflows,
-    archon_parse_repo_specs, archon_run_action,
+    archon_check_health, archon_check_service, archon_get_run_detail, archon_get_runs,
+    archon_get_workflows, archon_parse_repo_specs, archon_run_action,
 };
 use slices::audit::run_pre_pr_audit;
 use slices::bridge::port::{parse_bridge_port, BRIDGE_PORT_VAR};
@@ -368,6 +368,7 @@ pub fn run() {
             run_pre_pr_audit,
             list_claude_sessions,
             get_claude_stats,
+            archon_check_health,
             archon_check_service,
             archon_get_workflows,
             archon_get_runs,

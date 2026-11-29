@@ -18,6 +18,9 @@ import { useOpenPrCount } from "./slices/github/useOpenPrCount";
 import { ModulePanel } from "./slices/shell/ModulePanel";
 import { ProjectPanel, type ProjectPanelFocus } from "./slices/shell/ProjectPanel";
 import { SettingsDialog, type SettingsFocusRequest } from "./slices/shell/SettingsDialog";
+import { StatusBar } from "./slices/shell/StatusBar";
+import { activeProjectBranch } from "./slices/shell/statusBarState";
+import { useArchonHealth } from "./slices/shell/useArchonHealth";
 import { useShellPrefs } from "./slices/shell/useShellPrefs";
 import { applyShellAccent } from "./slices/shell/shellAccent";
 import { PieMenuHost } from "./slices/pie/PieMenuHost";
@@ -173,6 +176,7 @@ export function App() {
     isDiffInspectorOpen,
     setIsDiffInspectorOpen,
     projectWorktrees,
+    refreshWorktrees,
     isNewWorktreeOpen,
     setIsNewWorktreeOpen,
     worktreeModalTarget,
@@ -969,12 +973,37 @@ export function App() {
     [workflowStore, builderPath],
   );
   const [picked, setPicked] = useState<{ key: string; source: RunSource } | null>(null);
+  const workflowsActive = openModule === "workflows" || picked !== null;
   const workflows = useWorkflowsData({
-    active: openModule === "workflows" || picked !== null,
+    active: workflowsActive,
     project: activeProject,
     praxisProject: builderPath,
     recentGraphs: recentGraphIds,
   });
+  const archonHealth = useArchonHealth({
+    enabled: shellPrefs.statusBar,
+    workflowsOnline: workflowsActive ? workflows.data.archon.online : null,
+  });
+  const statusBarProjectBranch = useMemo(
+    () => activeProjectBranch(activeProject, projects, projectWorktrees),
+    [activeProject, projects, projectWorktrees],
+  );
+  // Keep the active repository's checked-out branch fresh while the status bar is visible.
+  useEffect(() => {
+    if (!shellPrefs.statusBar || !activeRootRepo) return;
+    const refresh = () => {
+      if (document.visibilityState !== "hidden") void refreshWorktrees(activeRootRepo);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 15_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [shellPrefs.statusBar, activeRootRepo, activeProject, refreshWorktrees]);
   // The picked run as last read, or as it was picked until the engines are read again.
   const pickedSource = picked
     ? (runSources(workflows.data).find((source) => rowOf(source, workflows.now).key === picked.key) ?? picked.source)
@@ -1002,12 +1031,13 @@ export function App() {
   };
   const [engineFocus, setEngineFocus] = useState<{ seq: number } | null>(null);
   const openWorkflows = () => setOpenModule("workflows");
+  const openEngineStrip = () => {
+    setOpenModule("workflows");
+    setEngineFocus((prev) => ({ seq: (prev?.seq ?? 0) + 1 }));
+  };
   workflowOpeners.current = {
     openWorkflows,
-    openEngineStrip: () => {
-      setOpenModule("workflows");
-      setEngineFocus((prev) => ({ seq: (prev?.seq ?? 0) + 1 }));
-    },
+    openEngineStrip,
   };
   const [archonOpenOn, setArchonOpenOn] = useState<ArchonTab>("dag");
   const openArchonGraph = (tab: ArchonTab = "dag") => {
@@ -1252,7 +1282,8 @@ export function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#0d1117] text-[#c9d1d9]">
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#0d1117] text-[#c9d1d9]">
+      <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden">
       <ModuleBar
         openModule={openModule}
         onOpenModule={setOpenModule}
@@ -1272,7 +1303,7 @@ export function App() {
         waitingCount={waitingItems.length}
         openPrCount={openPrCount}
         spendTodayUsd={spendTodayUsd}
-        onOpenSpend={() => setIsTokenSpendOpen(true)}
+        onOpenSpend={shellPrefs.statusBar ? undefined : () => setIsTokenSpendOpen(true)}
       />
       <ModulePanel
         id={modulePanelId}
@@ -1487,6 +1518,23 @@ export function App() {
           companionTicket && pipelineMoves.onOpenTicket(companionTicket.repoPath, ref)
         }
       />
+      </div>
+
+      {shellPrefs.statusBar && (
+        <StatusBar
+          projectBranch={statusBarProjectBranch}
+          waitingCount={waitingItems.length}
+          spendTodayUsd={spendTodayUsd}
+          spendAllTimeUsd={claudeStats?.total_cost_usd ?? null}
+          archon={archonHealth}
+          onOpenProjects={() => setOpenModule("projects")}
+          onOpenBranch={() => (selectedTerminal ? openToposView() : setOpenModule("source-control"))}
+          onOpenAgents={() => setOpenModule("agents")}
+          onOpenWorkflows={openEngineStrip}
+          onOpenSpend={() => setIsTokenSpendOpen(true)}
+          onHide={() => setShellPref("statusBar", false)}
+        />
+      )}
 
       {/* The pie menu, opened at the pointer per surface: middle-click, Alt+Right-click, and plain right-click on the companion, empty stage and module bar */}
       <PieMenuHost
@@ -1758,7 +1806,7 @@ export function App() {
       {vscodeError && (
         <div
           role="alert"
-          className="fixed bottom-4 right-4 max-w-md bg-[#161b22] border border-[#f85149] text-white p-3 rounded-lg shadow-xl z-50 flex items-start gap-2.5 animate-in fade-in slide-in-from-bottom-2"
+          className={`fixed ${shellPrefs.statusBar ? "bottom-9" : "bottom-4"} right-4 max-w-md bg-[#161b22] border border-[#f85149] text-white p-3 rounded-lg shadow-xl z-50 flex items-start gap-2.5 animate-in fade-in slide-in-from-bottom-2`}
         >
           <AlertCircle className="w-5 h-5 text-[#f85149] shrink-0 mt-0.5" />
           <div className="flex-1 text-xs">

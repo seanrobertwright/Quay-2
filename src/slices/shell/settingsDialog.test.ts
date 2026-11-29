@@ -18,6 +18,7 @@ const DEFAULTS: ShellPrefs = {
   pieDisplayDelayMs: 150,
   mergeUndoSeconds: 5,
   companionOpensOn: "pull-request",
+  statusBar: true,
   soundChime: true,
   chimeVolume: 0.3,
 };
@@ -156,10 +157,12 @@ test("General holds companion, merge undo, and sound chime settings with volume 
     )!;
   await act(async () => radio("Companion opens on", "Activity").click());
   await act(async () => radio("Merge undo window", "10 s").click());
+  await act(async () => buttonNamed(dlg, "Status bar").click());
   await act(async () => buttonNamed(dlg, "Sound chime").click());
   assert.deepEqual(set, [
     ["companionOpensOn", "activity"],
     ["mergeUndoSeconds", 10],
+    ["statusBar", false],
     ["soundChime", false],
   ]);
 
