@@ -146,13 +146,14 @@ Beyond the three strategic features above, several tactical enhancements have em
 ### 7. A dedicated Settings dialog, opened from the module bar [COMPLETED ✅]
 * **Implementation**: Built as a two-column instant-apply modal (`src/slices/shell/SettingsDialog.tsx`) using Quay's overlay stack (`useOverlay` + `useDialogFocus`), opened from a **Settings** gear button in the module bar's bottom cluster, `Ctrl+,`, or **Open Settings** in the command palette. Moves all app-wide preferences (including chime volume and test chimes from `TokenSpendModal`), the live pie preview, the Antigravity Connect row, Token spend, Logs folder, and Check for updates into four sections (**General**, **Pie menu**, **Connections**, **Quay**), leaving the **Project** panel (`FolderCog` icon) with only the selected project's **Workspace settings** and **Open in VS Code**. Ready for the app-wide settings P5, P8, P11 and P12 will add.
 
-### 8. A resizable, collapsible panel with a wider minimum
+### 8. A resizable, collapsible panel with a wider minimum [CLOSED ✅]
 * **Current Behavior**: The panel beside the module bar, which shows the open module such as the Projects panel, is fixed at 340 px (`PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx`), raised from 280 px so the Projects panel's header fits **Workspaces** alongside **Swarm**, **Term** and **Add**. The panel can already be folded, but only by clicking the open module's icon again, which is easy to miss. The companion on the other side already resizes with a draggable divider, between 340 and 560 px (`src/slices/companion/companionPrefs.ts`).
-* **Proposed Enhancement**:
+* **Outcome**: Closed 2026-11-28. The wider minimum is done; the divider, the 480 px cap and the collapse button and shortcut were judged not needed and are not built. The panel stays fixed at 340 px and folds by clicking the open module's icon. The need for more stage width was met on the other side, by the companion's fold (enhancement 13).
+* **Proposed Enhancement** (as first written):
   * **Minimum width**: **Done.** Raised to **340 px**, the same minimum as the companion (`MIN_COMPANION_WIDTH`).
-  * **Resizable**: a draggable divider on the panel's edge, built the same way as the companion's (drag, or arrow keys when focused), with the width saved between launches.
-  * **Maximum width**: recommended **480 px**. On a 1280 px window that still leaves the stage about 410 px beside a companion at its 340 px minimum, which is about the narrowest a terminal stays usable. On a maximized 1920 px window it leaves over 1,000 px. A fixed cap is simpler than a share of the window and behaves the same on every screen.
-  * **Collapsible**: a visible collapse button in the panel's header and a keyboard shortcut, alongside the existing click on the open module's icon. A collapsed panel leaves only the module bar.
+  * **Resizable**: **Not built.** A draggable divider on the panel's edge, built the same way as the companion's (drag, or arrow keys when focused), with the width saved between launches.
+  * **Maximum width**: **Not built.** Recommended **480 px**. On a 1280 px window that still leaves the stage about 410 px beside a companion at its 340 px minimum, which is about the narrowest a terminal stays usable. On a maximized 1920 px window it leaves over 1,000 px. A fixed cap is simpler than a share of the window and behaves the same on every screen.
+  * **Collapsible**: **Not built.** A visible collapse button in the panel's header and a keyboard shortcut, alongside the existing click on the open module's icon. A collapsed panel leaves only the module bar.
 
 ### 9. A file explorer in the panel
 * **Current Behavior**: Quay shows no files. Seeing a project's folders means opening VS Code or Explorer.
@@ -175,7 +176,7 @@ Beyond the three strategic features above, several tactical enhancements have em
 * **Implementation**: Ported all nine designs and both presets to `src/slices/thinking-orbs/` (`orbEngine.ts`, `orbPaint.ts`, `orbClock.ts`, `ThinkingOrb.tsx`, `LICENSE.MIT`) with a single shared `requestAnimationFrame` clock, grayscale dark/light ink, offscreen and hidden-window pausing, and a static frame (`t = 0.6`) under `prefers-reduced-motion`. Replaced Quay's non-button loading indicators across Source control, Companion views and Diff lens, agent working states (`PaneStatus`, `TerminalRow`), Action Log, Archon run monitor, Pre-PR Audit, Update modal, Open Project, Topos, and Praxis Builder.
 
 ### 13. The companion folds [COMPLETED ✅]
-* **Implementation**: Done in #861. The companion already resized; now it also folds out of sight. This is not enhancement 8, which is about the panel on the other side and stays open.
+* **Implementation**: Done in #861. The companion already resized; now it also folds out of sight. This is not enhancement 8, which is about the panel on the other side; the rest of that one was closed as not needed.
   * **Toggle**: `Ctrl+Shift+B b`, **Fold companion** or **Unfold companion** in the command palette, and one button at the right end of the stage tab bar, after **Zoom pane**. A folded companion leaves no strip; it keeps its view, drafts and width.
   * **What unfolds it**: asking for something in it, such as the Activity, Topos or Run view, a ticket from the pipeline, or a lane's **Merge** confirm step. An agent's question, selecting another terminal, opening a lens and starting a merge with the undo window on leave it folded.
   * **While folded**: the toggle shows the amber waiting dot while the selected terminal has a question or a permission request waiting, the Merge undo toast shows at the window's bottom right corner, and a lens runs to the window's edge.
@@ -240,7 +241,8 @@ Re-prioritized 2026-11-28, after the attention queue, context menus and
 open-project double-click were done. P1 came first because it was critical
 and small; it was done the same day in #845, P2 after it in #848, P3 in #852, and P4 next. P6
 was done out of turn in #853. All five keep their rows so the other numbers stay
-the same. P5 is next. The next
+the same. P7 was closed without being built: the panel's divider and fold button
+were judged not needed once the companion could fold (#861). P5 is next. The next
 items are the quickest to build: each is a small first step on code that
 already exists. The rest are ranked by value against effort. Effort is S, M
 or L.
@@ -253,13 +255,13 @@ or L.
 | **P4** ✅ | **Refresh button on every GitHub view** (part of enhancement 11) | S | **Done.** Shared `RefreshButton` on Source control (and the open PR count badge), companion **Pull request** and **Ticket** views (with **Retry** on initial load failure), **Diff lens**, and each project's **Projects** panel ticket pipeline. |
 | **P5** | **Daily spend alert** (first step of spend budget caps, enhancement 4) | S | The spend meter already totals cost per day. Add one limit setting and raise an attention queue item and a chime when the day's total crosses it. Per-session caps and pausing come later. |
 | **P6** ✅ | **Reorder projects by drag** (first step of drag and drop, idea 10) | S | **Done in #853.** Drag a project's header row, or use **Move up**, **Move down**, `Alt+Up` and `Alt+Down`; the backend's project list is the saved order. Dragging terminals comes later. |
-| **P7** | **Resizable, collapsible panel** (rest of enhancement 8) | S–M | The companion's divider is a working pattern to copy; add a saved width, the 480 px cap, and a collapse button and shortcut. |
+| **P7** ✅ | **Resizable, collapsible panel** (rest of enhancement 8) | S–M | **Closed, not built.** Judged not needed: the companion folds instead (#861, enhancement 13), which gives the stage its width. The panel stays fixed at 340 px. |
 | **P8** | **Configurable chord prefix** (first step of the shortcut manager, enhancement 3) | S–M | The prefix lives in one module, `src/slices/workspace/ctrlBPrefix.ts`. Make the key a setting with a small picker; per-key re-mapping comes later. |
 | **P9** ✅ | **ThinkingOrbs loading indicators** (enhancement 12) | M | **Done.** Faithful TypeScript/canvas port of all nine designs in `regular` (64 px) and `small` (20 px) sizes (`src/slices/thinking-orbs/`) with a shared rAF clock, MIT attribution, grayscale dark/light ink, offscreen/hidden pausing, and reduced-motion still frame. Wired across Source control, Companion, agent working states, modals, Topos, and Praxis Builder. |
 | **P10** ✅ | **Settings dialog** (enhancement 7) | M | **Done.** Dedicated two-column instant-apply Settings dialog (`src/slices/shell/SettingsDialog.tsx`) opened from the module bar, `Ctrl+,`, or Command palette; moves all app-wide preferences, chime volume & tests, live pie preview, Antigravity Connect, Token spend, Logs folder, and Check for updates out of the Project panel and `TokenSpendModal`, leaving the Project panel to the selected project. |
 | **P11** | **GitHub views update themselves** (rest of enhancement 11) | M–L | Polling first: a direct HTTP client with conditional requests, 15 s in front and 60 s in the background, fetch on push, and the **Live** or **Polling** marker. Then the `gh webhook forward` supervisor for repositories you administer. Builds on P1 and P4. |
 | **P12** | **Status bar** (enhancement 6) | M | Puts spend, usage, waiting sessions and Archon health in view at all times. Most of the data exists already; the work is the bar, its items and a show or hide setting. Releases up to 0.7.0 had a status strip, removed in #657; it showed the selected terminal, so it is not this bar already built, but its one-line layout in `StatusStrip.tsx` at `v0.7.0` is a starting point. Its spend item shows progress toward P5's daily limit; P5's alert stays separate. Plugin items come later. |
-| **P13** | **File explorer** (enhancement 9) | M | A backend command that lists one folder at a time, honoring `.gitignore`, and a tree in the panel. Benefits from the wider, resizable panel (P3, P7). |
+| **P13** | **File explorer** (enhancement 9) | M | A backend command that lists one folder at a time, honoring `.gitignore`, and a tree in the panel. Benefits from the wider panel (P3); the panel does not resize, since P7 was closed. |
 | **P14** | **Visual "What's Next?" Pipeline Runner** | M | Removes prompt copy-pasting from the `/ask-sean` workflow. The Projects panel's ticket pipeline lanes (#651) and the attention queue already cover part of it; what is left is the action cards that send a prompt to a terminal. |
 | **P15** | **"System One" Laya Process Supervisor** | M | Self-contained in the backend, but no current work depends on it. |
 | **P16** | **Administrator PowerShell** (idea 9) | M–L | Needed for admin tasks such as the kill audit, but a security boundary; design first. |
