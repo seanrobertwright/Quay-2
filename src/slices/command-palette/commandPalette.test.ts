@@ -43,6 +43,7 @@ async function mount(isOpen: boolean) {
         onFocusNextPane: noop,
         onNewTerminal: noop,
         onOpenWorkspaceSettings: noop,
+        onOpenSettings: () => calls.push("settings"),
         onOpenSwarmBuilder: noop,
         onLaunchSwarmPreset: noop,
         savedSwarms: [],
@@ -80,4 +81,12 @@ test("the runner runs a command by id with the palette closed, and says when no 
   assert.deepEqual(calls, ["layout:split-vertical"]);
   assert.equal(runner.current?.("gone"), false);
   assert.deepEqual(ran, [], "a run from the pie is not a run from the palette");
+});
+
+test("Open Settings runs onOpenSettings and closes the palette", async () => {
+  const { calls } = await mount(true);
+  const openSettings = button("Open Settings");
+  assert.ok(openSettings, "Open Settings command");
+  await act(async () => openSettings.click());
+  assert.deepEqual(calls, ["settings", "close"]);
 });

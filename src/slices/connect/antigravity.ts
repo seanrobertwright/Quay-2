@@ -98,7 +98,7 @@ export const removeAntigravity = (seen: string): Promise<void> =>
 
 const ROW_ASKED = "quay:connect-row";
 
-/** Asks the window to open the Connect row in the Project panel. */
+/** Asks the window to open the Connect row in the Settings dialog. */
 export function askForConnectRow(): void {
   window.dispatchEvent(new CustomEvent(ROW_ASKED));
 }

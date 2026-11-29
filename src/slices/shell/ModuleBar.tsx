@@ -1,6 +1,6 @@
 import { neonPart } from "../../lib/neon.ts";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Bot, Command, FolderTree, GitPullRequest, Settings2, Workflow } from "lucide-react";
+import { Bot, Command, FolderCog, FolderTree, GitPullRequest, Settings, Workflow } from "lucide-react";
 import { MODULES, MODULE_NAMES, moduleAfterClick, type ModuleId } from "./modules.ts";
 import { badgeText, spendText } from "./barBadges.ts";
 import { moduleAccent } from "./shellAccent.ts";
@@ -14,7 +14,7 @@ const MODULE_ICONS: Record<ModuleId, ReactNode> = {
   "source-control": <GitPullRequest className="w-[22px] h-[22px]" aria-hidden="true" />,
   agents: <Bot className="w-[22px] h-[22px]" aria-hidden="true" />,
   workflows: <Workflow className="w-[22px] h-[22px]" aria-hidden="true" />,
-  project: <Settings2 className="w-[22px] h-[22px]" aria-hidden="true" />,
+  project: <FolderCog className="w-[22px] h-[22px]" aria-hidden="true" />,
 };
 
 // The edge rule: a pointer thrown at the window's left edge lands on a button. The bar and every
@@ -46,6 +46,8 @@ interface ModuleBarProps {
   /** The id of the panel the module icons show and fold. */
   panelId: string;
   onOpenPalette?: () => void;
+  /** Opens the Settings dialog, which shows only when this is set. */
+  onOpenSettings?: () => void;
   /**
    * Renders the terminal status list directly under the Projects icon, given the height left
    * for it in CSS px (null until the bar is measured).
@@ -139,14 +141,16 @@ function moduleBadges(waitingCount: number, openPrCount: number | null): Partial
 
 /**
  * The permanent icon bar on the window's left edge: one icon per module, top to bottom, with the
- * terminal status list under the Projects icon, then the palette icon and today's spend at the
- * bottom. A module icon shows its module's panel; the open module's icon folds it.
+ * terminal status list under the Projects icon, then the palette icon, the Settings icon and
+ * today's spend at the bottom. A module icon shows its module's panel; the open module's icon
+ * folds it.
  */
 export const ModuleBar = ({
   openModule,
   onOpenModule,
   panelId,
   onOpenPalette,
+  onOpenSettings,
   renderTerminalList,
   waitingCount = 0,
   openPrCount = null,
@@ -166,7 +170,10 @@ export const ModuleBar = ({
   }, []);
   // The list gets what the fixed buttons leave, so a short window drops rows, not buttons.
   const fixedHeight =
-    MODULES.length * MODULE_BAR_WIDTH + (onOpenPalette ? MODULE_BAR_WIDTH : 0) + (onOpenSpend ? SPEND_HEIGHT : 0);
+    MODULES.length * MODULE_BAR_WIDTH +
+    (onOpenPalette ? MODULE_BAR_WIDTH : 0) +
+    (onOpenSettings ? MODULE_BAR_WIDTH : 0) +
+    (onOpenSpend ? SPEND_HEIGHT : 0);
   const listHeight = navHeight === null ? null : Math.max(navHeight - fixedHeight, 0);
   const spendLabel = spendTodayUsd === null ? "$–" : spendText(spendTodayUsd);
   return (
@@ -201,6 +208,15 @@ export const ModuleBar = ({
           keyShortcuts="Control+Shift+P"
           icon={<Command className="w-5 h-5" aria-hidden="true" />}
           onClick={onOpenPalette}
+        />
+      )}
+      {onOpenSettings && (
+        <BarButton
+          label="Settings"
+          shortcut="Ctrl+,"
+          keyShortcuts="Control+,"
+          icon={<Settings className="w-5 h-5" aria-hidden="true" />}
+          onClick={onOpenSettings}
         />
       )}
       {onOpenSpend && (

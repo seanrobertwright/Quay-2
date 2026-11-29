@@ -79,6 +79,8 @@ interface CommandPaletteProps {
   onFocusNextPane: () => void;
   onNewTerminal: (runKind?: RunKind) => void;
   onOpenWorkspaceSettings: () => void;
+  /** Opens Quay's app-wide Settings dialog. */
+  onOpenSettings?: () => void;
   /** Opens the swarm builder stage tab. */
   onOpenSwarmBuilder: () => void;
   onLaunchSwarmPreset: (preset: SwarmPreset) => void;
@@ -142,6 +144,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onFocusNextPane,
   onNewTerminal,
   onOpenWorkspaceSettings,
+  onOpenSettings,
   onOpenSwarmBuilder,
   onLaunchSwarmPreset,
   savedSwarms,
@@ -613,14 +616,26 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       });
     }
 
-    // The Project panel's Quay · every project settings: one command per value, each one pick.
+    if (onOpenSettings) {
+      items.push({
+        id: "action-open-settings",
+        category: "Preferences",
+        title: "Open Settings",
+        subtitle: "Configure Quay's app-wide preferences, connections, logs and updates",
+        shortcut: "Ctrl+,",
+        icon: <Settings className="w-4 h-4 text-[#58a6ff]" />,
+        action: () => onOpenSettings(),
+      });
+    }
+
+    // The Settings dialog's app-wide preferences: one command per value, each one pick.
     if (shellPrefs && onSetShellPref) {
       for (const command of preferenceCommands(shellPrefs)) {
         items.push({
           id: command.id,
           category: "Preferences",
           title: command.title,
-          subtitle: "Quay · every project, in the Project panel",
+          subtitle: "Quay settings",
           icon: <Settings className="w-4 h-4 text-[#8b949e]" />,
           badge: command.current ? "Current" : undefined,
           action: () => onSetShellPref(command.key, command.value),
@@ -728,6 +743,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onFocusNextPane,
     onNewTerminal,
     onOpenWorkspaceSettings,
+    onOpenSettings,
     onOpenSwarmBuilder,
     onLaunchSwarmPreset,
     savedSwarms,

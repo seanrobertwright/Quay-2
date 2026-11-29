@@ -26,3 +26,8 @@ export function opensCommandPalette(e: PaletteKeyEvent): boolean {
   if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && key === "p") return true;
   return (e.ctrlKey || e.metaKey) && key === "k" && !isTerminalTarget(e.target);
 }
+
+/** Whether a keydown toggles the Settings dialog (`Ctrl+,` or `Cmd+,`, from anywhere). */
+export function opensSettingsDialog(e: PaletteKeyEvent): boolean {
+  return e.ctrlKey !== e.metaKey && !e.shiftKey && !e.altKey && e.key === ",";
+}

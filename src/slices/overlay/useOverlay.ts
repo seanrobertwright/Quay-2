@@ -56,13 +56,19 @@ export function usePopupLayer(isOpen: boolean, onClose: () => void, popupRef: Re
   }, [isOpen, popupRef]);
 }
 
-/** The controls a dialog's focus trap moves between. */
+/** The controls a dialog's focus trap moves between: enabled, visible, and in the tab order. */
 const DIALOG_CONTROLS = "input:not(:disabled), select:not(:disabled), button:not(:disabled)";
+
+function tabbableDialogControls(node: HTMLElement): HTMLElement[] {
+  return [...node.querySelectorAll<HTMLElement>(DIALOG_CONTROLS)].filter(
+    (el) => el.tabIndex >= 0 && el.closest("[hidden]") === null
+  );
+}
 
 /**
  * Focus for a modal dialog drawn inside an overlay while `isOpen`: it starts on the first enabled
- * control, Tab and Shift+Tab stay among the enabled controls, and on close it goes back where it
- * was, or to `fallbackRef` when that has gone.
+ * control, Tab and Shift+Tab stay among the enabled tabbable controls, and on close it goes back
+ * where it was, or to `fallbackRef` when that has gone.
  */
 export function useDialogFocus(
   isOpen: boolean,
@@ -74,10 +80,10 @@ export function useDialogFocus(
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const fallback = fallbackRef?.current ?? null;
     const node = panelRef.current;
-    node?.querySelector<HTMLElement>(DIALOG_CONTROLS)?.focus();
+    if (node) tabbableDialogControls(node)[0]?.focus();
     const trap = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || node === null) return;
-      const controls = [...node.querySelectorAll<HTMLElement>(DIALOG_CONTROLS)];
+      const controls = tabbableDialogControls(node);
       const target = trapTabTarget(controls, document.activeElement, e.shiftKey);
       if (target === null) return;
       e.preventDefault();

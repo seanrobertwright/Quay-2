@@ -4,7 +4,7 @@
 // label outline when that setting is on. A wedge whose command does not apply is a dim dashed
 // outline with no label. A parent carries a short tab past its outer edge, and while it is aimed
 // at its three second-ring slices show on the outer ring, which the wire draws past its own box.
-// The live pie and the Project panel's preview both draw this.
+// The live pie and the Settings dialog's preview both draw this.
 import type { CSSProperties } from "react";
 import { paletteColors, spectrumHue, type PiePaletteId } from "./piePalettes.ts";
 import { WEDGES, sliceSpan, type Wedge } from "./pieRecognizer.ts";
