@@ -28,7 +28,8 @@ import { requestTerminal } from "./slices/terminal/terminalRequests";
 import { revealFolder } from "./slices/overlay/menuActions";
 import { moduleAfterUnfold, type ModuleId } from "./slices/shell/modules";
 import { Stage } from "./slices/stage/Stage";
-import { Companion, COMPANION_VIEWS, type CompanionInspector, type CompanionShowRequest, type CompanionTicket } from "./slices/companion/Companion";
+import { companionToggleOf } from "./slices/stage/StageTabBar";
+import { Companion, COMPANION_VIEWS, inCompanion, type CompanionInspector, type CompanionShowRequest, type CompanionTicket } from "./slices/companion/Companion";
 import { MergeUndoToast } from "./slices/companion/MergeUndoToast";
 import { useMergeUndo, type MergeJob } from "./slices/companion/useMergeUndo";
 import { useSelectedPullRequest } from "./slices/companion/useSelectedPullRequest";
@@ -58,6 +59,10 @@ import { useToposFile } from "./slices/companion/useToposFile";
 import { ReplyStrip } from "./slices/lens/ReplyStrip";
 import { latestPermission } from "./slices/attention/attentionQueue";
 import { companionPrefs } from "./slices/companion/companionPrefs";
+import { useCompanionFold } from "./slices/companion/useCompanionFold";
+import { waitsInCompanion } from "./slices/companion/companionFold";
+import { useSurfacesIn } from "./slices/surface/surfacePlaces";
+import { askingOf } from "./slices/surface/surfaceAttention";
 import { useTerminalLinks } from "./slices/companion/useTerminalLinks";
 import { NewTerminalModal } from "./slices/terminal/NewTerminalModal";
 import { OpenProjectDialog } from "./slices/workspace/OpenProjectDialog";
@@ -197,6 +202,7 @@ export function App() {
     diffLensOpener,
     sourceControlOpener,
     toposOpener,
+    companionToggler,
     praxisBuilderOpener,
     agentOpeners,
     workflowOpeners,
@@ -643,6 +649,30 @@ export function App() {
   );
   // localStorage is the WebView's, so the companion's width is kept per machine.
   const companionStore = useMemo(() => companionPrefs(window.localStorage), []);
+  // The companion's fold (#861), which the operator's toggle, chord `b` and the palette change. It
+  // unfolds when the operator asks for something in it, and for the Praxis Builder's Inspector view
+  // while the builder's tab is in front.
+  const {
+    folded: companionFolded,
+    toggle: toggleCompanionFold,
+    unfold: unfoldCompanion,
+  } = useCompanionFold(companionStore, frontToolId === PRAXIS_BUILDER_TOOL);
+  const toggleCompanion = useCallback(() => {
+    // Folding takes what is focused in the companion out of sight, so its toggle takes the focus.
+    if (!companionFolded && inCompanion(document.activeElement)) companionToggleOf(document)?.focus();
+    toggleCompanionFold();
+  }, [companionFolded, toggleCompanionFold]);
+  companionToggler.current = toggleCompanion;
+  // A folded companion's toggle is marked while the selected terminal waits for an answer in it.
+  const askingInCompanion = askingOf(useSurfacesIn(activeTerminalId, "companion")).length;
+  const companionToggle = useMemo(
+    () => ({
+      folded: companionFolded,
+      waiting: waitsInCompanion(activeTerminalId, askingInCompanion, waitingItems),
+      onToggle: toggleCompanion,
+    }),
+    [companionFolded, activeTerminalId, askingInCompanion, waitingItems, toggleCompanion]
+  );
   // The Settings dialog's app-wide preferences, kept per machine in the same storage.
   const { prefs: shellPrefs, setPref: setShellPref } = useShellPrefs(window.localStorage);
   // The pie palette sets the shell accent; before paint, so the first frame is already lit right.
@@ -686,6 +716,7 @@ export function App() {
     if (!selectedTerminal) return;
     const terminalId = selectedTerminal.id;
     linking.pin(terminalId, slot, ref);
+    unfoldCompanion();
     setCompanionRequest((prev) => ({
       terminalId,
       view: slot === "ticket" ? "ticket" : "pull-request",
@@ -698,6 +729,8 @@ export function App() {
   const askPullRequestView = (pullRequest: PullRequestAsk) => {
     if (!selectedTerminal) return;
     const terminalId = selectedTerminal.id;
+    // The reload after a merge is not the operator asking for the view, so it unfolds nothing.
+    if (pullRequest.kind !== "reload") unfoldCompanion();
     setCompanionRequest((prev) => ({ terminalId, view: "pull-request", pullRequest, seq: (prev?.seq ?? 0) + 1 }));
   };
 
@@ -750,6 +783,7 @@ export function App() {
     if (!selectedTerminal) return;
     const terminalId = selectedTerminal.id;
     toposFile.release();
+    unfoldCompanion();
     setCompanionRequest((prev) => ({ terminalId, view: "topos", seq: (prev?.seq ?? 0) + 1 }));
     setToposFocus((n) => n + 1);
   };
@@ -819,8 +853,10 @@ export function App() {
   };
   const pipelineMoves = useMemo<PipelineMoves>(
     () => ({
-      onOpenTicket: (repoPath, ref) =>
-        setCompanionTicket((prev) => ({ repoPath, repo: ref.repo, number: ref.number, seq: (prev?.seq ?? 0) + 1 })),
+      onOpenTicket: (repoPath, ref) => {
+        unfoldCompanion();
+        setCompanionTicket((prev) => ({ repoPath, repo: ref.repo, number: ref.number, seq: (prev?.seq ?? 0) + 1 }));
+      },
       // A lane's Merge selects its terminal, so the companion follows, then starts the Merge undo
       // window; with the window Off the pull request view's confirm step opens instead.
       onMerge: (terminal, location, pr) => {
@@ -829,6 +865,7 @@ export function App() {
         setFrontToolId(null);
         setActiveTerminalId(terminal.id);
         if (shellPrefsRef.current.mergeUndoSeconds === 0) {
+          unfoldCompanion();
           setPendingView({ terminalId: terminal.id, view: "pull-request", pullRequest: { kind: "confirm-merge", method: DEFAULT_MERGE_METHOD } });
         } else {
           mergeUndoRef.current.start({ location, pr, method: DEFAULT_MERGE_METHOD });
@@ -857,6 +894,7 @@ export function App() {
   pipelineReload.current = reloadPipeline;
   const showCompanionView = (terminalId: string, view: CompanionViewId, entryId?: string) => {
     if (terminalId !== activeTerminalId) showTerminal(terminalId);
+    unfoldCompanion();
     setPendingView({ terminalId, view, entryId });
   };
   const openActivity = (terminalId: string, entryId?: string) => showCompanionView(terminalId, "activity", entryId);
@@ -883,6 +921,7 @@ export function App() {
       return;
     }
     if (terminal_id !== activeTerminalId) showTerminal(terminal_id);
+    unfoldCompanion();
     setPendingView({ terminalId: terminal_id, view: "surface", surfaceId: id, moved });
   };
   // A surface that its own frame moved is brought into view where it went.
@@ -943,6 +982,7 @@ export function App() {
   // Picking a run shows it in the Run view; a run with its own terminal selects that terminal too.
   const pickRun = (source: RunSource) => {
     setPicked({ key: rowOf(source, workflows.now).key, source });
+    unfoldCompanion();
     const terminalId = runTerminalId(source, terminals) ?? activeTerminalId;
     if (terminalId) showCompanionView(terminalId, "run");
   };
@@ -1383,6 +1423,7 @@ export function App() {
           if (!surfaceTabs.close(id)) closeTool(id);
         }}
         earlierTabs={surfaceTabs.earlier}
+        companion={companionToggle}
       />
       {diffLens && selectedTerminal && (
         <DiffLens
@@ -1417,9 +1458,16 @@ export function App() {
           replyStrip={replyStrip}
         />
       )}
+      {/* The Merge undo toast, at the window's corner while the companion it shows in is folded (#861) */}
+      {companionFolded && (
+        <div className="absolute right-0 bottom-0 z-40 w-[340px] max-w-full">
+          <MergeUndoToast undo={mergeUndo} />
+        </div>
+      )}
       </div>
 
       <Companion
+        folded={companionFolded}
         selectedTerminal={selectedTerminal}
         projects={projects}
         projectWorktrees={projectWorktrees}
@@ -1433,7 +1481,7 @@ export function App() {
         showRequest={companionRequest}
         run={companionRun}
         inspector={companionInspector}
-        toast={<MergeUndoToast undo={mergeUndo} />}
+        toast={companionFolded ? null : <MergeUndoToast undo={mergeUndo} />}
         ticket={companionTicket}
         onShowTicket={(ref) =>
           companionTicket && pipelineMoves.onOpenTicket(companionTicket.repoPath, ref)
@@ -1469,6 +1517,7 @@ export function App() {
         }}
         onSetLayout={setLayout}
         onToggleZoom={toggleZoom}
+        companion={companionToggle}
         onFocusNextPane={focusNextPane}
         onNewTerminal={(runKind) => {
           if (runKind) {

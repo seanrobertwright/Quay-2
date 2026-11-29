@@ -1,6 +1,6 @@
 import { neonPart } from "../../lib/neon.ts";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { Columns2, Grid2x2, Maximize2, Minimize2, Plus, Rows2, Square, X } from "lucide-react";
+import { Columns2, Grid2x2, Maximize2, Minimize2, PanelRightClose, PanelRightOpen, Plus, Rows2, Square, X } from "lucide-react";
 import type { StageLayout, TerminalInfo } from "../terminal/types";
 import type { StageToolTab } from "./stageTools.ts";
 
@@ -10,6 +10,20 @@ export const STAGE_TAB_BAR_HEIGHT = 34;
 /** The tab in `stage`'s tab bar that is current, if one is. */
 export const frontTabOf = (stage: Element): HTMLElement | null =>
   stage.querySelector<HTMLElement>('[aria-label="Stage tabs"] [aria-current="true"]');
+
+/** The companion's fold, as its toggle on the stage tab bar shows and changes it. */
+export interface CompanionToggle {
+  folded: boolean;
+  /** Whether the selected terminal has a question waiting in the companion. */
+  waiting: boolean;
+  onToggle: () => void;
+}
+
+const COMPANION_TOGGLE_MARK = { "data-companion-toggle": "" } as const;
+
+/** The companion's toggle in `root`, which takes the focus a folding companion had. */
+export const companionToggleOf = (root: ParentNode): HTMLElement | null =>
+  root.querySelector<HTMLElement>("[data-companion-toggle]");
 
 interface StageTabBarProps {
   /** The active project's terminals, in Projects panel order. */
@@ -34,6 +48,8 @@ interface StageTabBarProps {
   onCloseTool?: (id: string) => void;
   /** The menu that locked surface tabs are folded under, after the tabs. */
   earlierTabs?: ReactNode;
+  /** The companion's fold; without it the bar has no toggle for it. */
+  companion?: CompanionToggle;
 }
 
 interface LayoutChoice {
@@ -46,8 +62,8 @@ interface LayoutChoice {
 
 /**
  * The bar on top of the stage, `STAGE_TAB_BAR_HEIGHT` tall: a tab per terminal of the active
- * project, then a tab per open stage tab tool, then the locked surface tabs' menu, then New terminal, with the layout switchers and
- * Zoom on the right. A terminal tab selects its terminal: it focuses the pane that shows it, or
+ * project, then a tab per open stage tab tool, then the locked surface tabs' menu, then New terminal, with the layout switchers,
+ * Zoom and the companion's toggle on the right. A terminal tab selects its terminal: it focuses the pane that shows it, or
  * else takes over the focused pane. A tool tab brings its tool in front of the panes. Tabs are plain
  * buttons marked current, not ARIA tabs, since the panes they show are not tab panels.
  */
@@ -68,6 +84,7 @@ export const StageTabBar = ({
   onSelectTool,
   onCloseTool,
   earlierTabs,
+  companion,
 }: StageTabBarProps) => {
   const layoutRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const choices: LayoutChoice[] = [
@@ -225,7 +242,31 @@ export const StageTabBar = ({
         >
           {zoomed ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
         </button>
+
+        {companion && <CompanionToggleButton {...companion} />}
       </div>
     </div>
+  );
+};
+
+/**
+ * Folds the companion, or unfolds it while it is folded. A folded companion shows nothing of its
+ * own, so the amber waiting dot its view switch would carry shows here instead.
+ */
+const CompanionToggleButton = ({ folded, waiting, onToggle }: CompanionToggle) => {
+  const action = folded ? "Unfold companion" : "Fold companion";
+  const marked = folded && waiting;
+  return (
+    <button
+      type="button"
+      {...COMPANION_TOGGLE_MARK}
+      onClick={onToggle}
+      aria-label={marked ? `${action}, a question is waiting` : action}
+      title={`${action} (Ctrl+Shift+B b)`}
+      className="relative w-6 h-6 grid place-items-center rounded text-[#8b949e] hover:text-white hover:bg-[#21262d] transition-colors"
+    >
+      {folded ? <PanelRightOpen className="w-3.5 h-3.5" aria-hidden="true" /> : <PanelRightClose className="w-3.5 h-3.5" aria-hidden="true" />}
+      {marked && <span aria-hidden="true" data-waiting-dot className="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-[#d29922]" />}
+    </button>
   );
 };

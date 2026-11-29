@@ -44,6 +44,8 @@ import {
   Workflow,
   FolderOpen,
   X,
+  PanelRightClose,
+  PanelRightOpen,
 } from "lucide-react";
 import { useOverlay } from "../overlay/useOverlay.ts";
 import { GithubIcon } from "../github/GithubIcon.tsx";
@@ -90,6 +92,8 @@ interface CommandPaletteProps {
   onBroadcast: () => void;
   /** Opens the companion's Activity view for the selected terminal. */
   onOpenActivity?: () => void;
+  /** The companion's fold and its toggle; without it the palette has no command for it. */
+  companion?: { folded: boolean; onToggle: () => void };
   onOpenDiffInspector: () => void;
   onToggleLiveMode?: () => void;
   onAddProject: () => void;
@@ -151,6 +155,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenActionLog,
   onBroadcast,
   onOpenActivity,
+  companion,
   onOpenDiffInspector,
   onOpenNewWorktree,
   onOpenSourceControl,
@@ -501,6 +506,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       });
     }
 
+    if (companion) {
+      items.push({
+        id: "companion-fold",
+        category: "Layouts",
+        title: companion.folded ? "Unfold companion" : "Fold companion",
+        subtitle: companion.folded ? "Bring the companion back beside the stage" : "Give the stage the companion's width",
+        icon: companion.folded ? <PanelRightOpen className="w-4 h-4 text-[#58a6ff]" /> : <PanelRightClose className="w-4 h-4 text-[#58a6ff]" />,
+        shortcut: "Ctrl+Shift+B b",
+        action: () => companion.onToggle(),
+      });
+    }
+
     if (onOpenTokenSpend) {
       items.push({
         id: "action-token-spend",
@@ -750,6 +767,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onOpenActionLog,
     onBroadcast,
     onOpenActivity,
+    companion,
     onOpenDiffInspector,
     onOpenPrePrAudit,
     onOpenSessionHistory,

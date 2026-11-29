@@ -47,6 +47,7 @@ While a terminal pane has focus, the shell's control keys reach it, as in any ot
 | `Ctrl+Shift+B "` | **Split Vertical** | Splits the active viewport top-and-bottom (50% / 50%) |
 | `Ctrl+Shift+B G` | **Quad Grid** | Arranges 4 terminals into a 2x2 grid |
 | `Ctrl+Shift+B Z` | **Toggle Zoom** | Maximizes active pane to full stage, or restores previous split |
+| `Ctrl+Shift+B B` | **Fold companion** | Folds the companion, the right-hand column, so the stage runs to the window's edge, or unfolds it. The button at the right end of the stage tab bar does the same, and shows an amber dot while the selected terminal has a question waiting in the folded companion. Asking for a companion view, such as Activity or Topos, unfolds it; an agent's question does not. Quay remembers the fold between launches |
 | `Ctrl+Shift+B O` | **Cycle Focus** | Moves keyboard focus clockwise to next visible pane |
 | `Ctrl+Shift+B X` | **Unsplit** | Collapses splits back to single active view |
 | `Ctrl+Shift+B S` | **Swarm builder** | Opens the swarm builder in a stage tab: every swarm preset and the custom roster. Launching a swarm closes the tab |

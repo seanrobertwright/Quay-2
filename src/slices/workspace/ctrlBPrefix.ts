@@ -94,6 +94,8 @@ export interface CtrlBActions {
   selectNextWaiting(): void;
   /** The Activity view in the companion, for the selected terminal. */
   openActivity(): void;
+  /** Folds the companion, or unfolds it when it is folded. */
+  toggleCompanion(): void;
   focusNextPane(): void;
   toggleZoom(): void;
   unsplit(): void;
@@ -137,6 +139,7 @@ const CHORD_ACTIONS = new Map<string, Exclude<keyof CtrlBActions, "selectTermina
   ["u", "openCheckForUpdates"],
   ["q", "selectNextWaiting"],
   ["m", "openActivity"],
+  ["b", "toggleCompanion"],
   ["o", "focusNextPane"],
   ["z", "toggleZoom"],
   ["x", "unsplit"],

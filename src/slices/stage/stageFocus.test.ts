@@ -511,3 +511,21 @@ test("closing a terminal's search bar from outside it leaves the focus where it 
   assertBarClosed(container, "the header's search button closes the bar");
   assert.equal(document.activeElement === header, true, "the header's search button keeps the focus");
 });
+
+test("in a project with no terminals and no stage tabs, a folded companion still has its toggle (#861)", async () => {
+  const companion = { folded: true, waiting: false, onToggle: () => {} };
+  const { container } = await mountStage({ terminals: [], tools: [], stage: { companion } });
+  assert.ok(container.querySelector('button[aria-label="Unfold companion"]'));
+});
+
+test("in a project with no terminals and no stage tabs, an unfolded companion adds no tab bar (#861)", async () => {
+  const companion = { folded: false, waiting: false, onToggle: () => {} };
+  const { container } = await mountStage({ terminals: [], tools: [], stage: { companion } });
+  assert.equal(container.querySelector('[aria-label="Stage tabs"]'), null);
+});
+
+test("with terminals, the stage tab bar carries the companion's toggle (#861)", async () => {
+  const companion = { folded: false, waiting: false, onToggle: () => {} };
+  const { container } = await mountStage({ stage: { companion } });
+  assert.ok(container.querySelector('button[aria-label="Fold companion"]'));
+});

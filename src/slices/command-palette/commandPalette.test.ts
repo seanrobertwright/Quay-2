@@ -18,7 +18,7 @@ afterEach(() => {
   }
 });
 
-async function mount(isOpen: boolean) {
+async function mount(isOpen: boolean, companionFolded: boolean | null = null) {
   const calls: string[] = [];
   const ran: { id: string; title: string }[] = [];
   const runner: { current: ((id: string) => boolean) | null } = { current: null };
@@ -53,6 +53,7 @@ async function mount(isOpen: boolean) {
         onAddProject: noop,
         onRanCommand: (command: { id: string; title: string }) => ran.push(command),
         runnerRef: runner,
+        companion: companionFolded === null ? undefined : { folded: companionFolded, onToggle: () => calls.push("companion") },
       })
     )
   );
@@ -89,4 +90,18 @@ test("Open Settings runs onOpenSettings and closes the palette", async () => {
   assert.ok(openSettings, "Open Settings command");
   await act(async () => openSettings.click());
   assert.deepEqual(calls, ["settings", "close"]);
+});
+
+test("the palette folds the companion, under the name of what it will do (#861)", async () => {
+  const { calls, ran } = await mount(true, false);
+  await act(async () => button("Fold companion").click());
+  assert.deepEqual(calls, ["companion", "close"]);
+  assert.deepEqual(ran, [{ id: "companion-fold", title: "Fold companion" }]);
+});
+
+test("while the companion is folded the palette's command unfolds it (#861)", async () => {
+  const { calls, ran } = await mount(true, true);
+  await act(async () => button("Unfold companion").click());
+  assert.deepEqual(calls, ["companion", "close"]);
+  assert.deepEqual(ran, [{ id: "companion-fold", title: "Unfold companion" }]);
 });

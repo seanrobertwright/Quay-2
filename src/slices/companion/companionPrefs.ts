@@ -8,6 +8,7 @@ export const MAX_COMPANION_WIDTH = 560;
 import type { CompanionViewId } from "./companionViews.ts";
 
 const WIDTH_KEY = "quay_companion_width";
+const FOLDED_KEY = "quay_companion_folded";
 /** Where the Companion opens on setting is stored. */
 export const OPENS_ON_KEY = "quay_companion_opens_on";
 
@@ -32,7 +33,10 @@ export interface PrefsStorage {
 export interface CompanionPrefs {
   readWidth(): number;
   readOpensOn(): CompanionOpensOn;
+  /** Whether the operator left the companion folded. */
+  readFolded(): boolean;
   writeWidth(width: number): void;
+  writeFolded(folded: boolean): void;
 }
 
 /** A width the companion can take: whole px between the minimum and maximum, else the default. */
@@ -55,7 +59,9 @@ export function companionPrefs(storage: PrefsStorage): CompanionPrefs {
   return {
     readWidth: (): number => parseWidth(storage.getItem(WIDTH_KEY)),
     readOpensOn: (): CompanionOpensOn => parseOpensOn(storage.getItem(OPENS_ON_KEY)),
+    readFolded: (): boolean => storage.getItem(FOLDED_KEY) === "true",
     writeWidth: (width: number): void => storage.setItem(WIDTH_KEY, String(clampCompanionWidth(width))),
+    writeFolded: (folded: boolean): void => storage.setItem(FOLDED_KEY, String(folded)),
   };
 }
 
