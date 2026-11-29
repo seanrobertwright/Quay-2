@@ -8,7 +8,7 @@ import { Placeholder } from "./Placeholder";
 import { ShellWarningBanner } from "./ShellWarningBanner.tsx";
 import { singleLayoutTerminalId } from "./singlePane";
 import { STAGE_MARK } from "./stageElements.ts";
-import { StageTabBar } from "./StageTabBar";
+import { StageTabBar, type CompanionToggle } from "./StageTabBar";
 import type { StageTool } from "./stageTools.ts";
 import { useStageFocus } from "./useStageFocus.ts";
 import { Plus, GripVertical, GripHorizontal } from "lucide-react";
@@ -56,6 +56,8 @@ interface StageProps {
   onCloseTool?: (id: string) => void;
   /** The menu that locked surface tabs are folded under. */
   earlierTabs?: ReactNode;
+  /** The companion's fold, for its toggle on the stage tab bar; without it the bar has none. */
+  companion?: CompanionToggle;
 }
 
 export const Stage: FC<StageProps> = ({
@@ -92,6 +94,7 @@ export const Stage: FC<StageProps> = ({
   onSelectTool,
   onCloseTool,
   earlierTabs,
+  companion,
 }) => {
   const stageRef = useRef<HTMLElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -310,12 +313,13 @@ export const Stage: FC<StageProps> = ({
       {tool.content}
     </div>
   ));
-  const toolTabs = { tools, frontToolId: front, onSelectTool, onCloseTool, earlierTabs };
+  const toolTabs = { tools, frontToolId: front, onSelectTool, onCloseTool, earlierTabs, companion };
 
   if (!activeTerminal || visibleTerminals.length === 0) {
     return (
       <main ref={stageRef} {...STAGE_MARK} className="flex-1 flex flex-col h-full bg-[#0d1117] overflow-hidden relative select-none">
-        {(tools.length > 0 || earlierTabs) && (
+        {/* A folded companion has only the bar's toggle to unfold it by mouse, so the bar shows for it */}
+        {(tools.length > 0 || earlierTabs || companion?.folded) && (
           <StageTabBar
             terminals={[]}
             currentTerminalId=""

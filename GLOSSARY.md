@@ -44,7 +44,8 @@ _Avoid_: section, tool
 **Panel**:
 The column beside the module bar that shows the open module. Clicking the open module's icon
 folds it.
-_Avoid_: drawer, sidebar, side panel; and "node panel", which is the run canvas's panel
+_Avoid_: drawer, sidebar, side panel; "collapse" for folding it, since a project card collapses; and
+"node panel", which is the run canvas's panel
 
 **Project**:
 A folder added to Quay, shown as one card in the Projects panel with its terminals and worktrees.
@@ -70,12 +71,20 @@ tabs show.
 _Avoid_: workspace, main area
 
 **Stage tab bar**:
-The 34 px bar on top of the stage that holds terminal and tool tabs, the layout switchers and Zoom.
+The 34 px bar on top of the stage that holds terminal and tool tabs, the layout switchers, Zoom and
+the button that folds and unfolds the companion.
 _Avoid_: stage header, which it replaces
 
 **Companion**:
-The right-hand column that shows what the selected terminal is working on.
-_Avoid_: drawer, GitHub drawer, side panel
+The right-hand column that shows what the selected terminal is working on. The operator can fold
+it, which gives the stage its width; it unfolds when the operator asks for something in it, not when
+an agent does.
+_Avoid_: drawer, GitHub drawer, side panel; and "collapse" or "hide" for folding it
+
+**Fold**:
+To put the panel or the companion out of sight so the stage takes its room; unfolding brings it back
+as it was. A folded column keeps its state.
+_Avoid_: collapse, which is what a project card does; hide, close
 
 **Companion view**:
 One of the companion's views: Pull request, Ticket, Repository, Activity, Surface, Run, Topos or Inspector.
@@ -97,8 +106,9 @@ Blocked by, Comments, Pull request and Details cells.
 _Avoid_: issue summary
 
 **Lens**:
-A view that slides over the terminal, from the module bar side to the companion's edge, and leaves
-the companion in place: the diff lens, the run lens and the Topos lens.
+A view that slides over the terminal, from the module bar side to the companion's edge, or to the
+window's edge while the companion is folded, and leaves the companion as it is: the diff lens, the
+run lens and the Topos lens.
 _Avoid_: wide mode, overlay, flip
 
 **Lane**:

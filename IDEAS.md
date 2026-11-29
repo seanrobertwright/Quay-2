@@ -27,6 +27,7 @@ This document captures the strategic features, architectural proposals, and futu
 * **Project Order**: Dragging a project's header row in the Projects panel moves its whole card, with a line marking where it lands; **Move up** and **Move down** in the project menu, and `Alt+Up` and `Alt+Down` on a focused row, do the same one place at a time. The order is saved through `reorder_projects` and kept between launches (#853). This covers the first step of notebook idea 10 and priority P6 below.
 * **Wider Panel**: The panel beside the module bar is now 340 px wide (`PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx`), matching the companion's minimum so the Projects panel header fits its **Swarm**, **Term**, and **Add** buttons. This covers the first step of enhancement 8 and priority P3 below.
 * **Refresh Button on Every GitHub View**: One shared `RefreshButton` (`src/slices/github/RefreshButton.tsx`) sits on the Source control panel (also refreshing the module bar's open pull request count), the companion's **Pull request** and **Ticket** views (reloading open cell details without losing typed drafts, plus **Retry** on initial load failure), the **Diff lens**, and each project's ticket pipeline in the **Projects** panel. This covers the refresh backup of enhancement 11 and priority P4 below.
+* **The Companion Folds**: `Ctrl+Shift+B b`, the **Fold companion** command and a toggle at the right end of the stage tab bar fold the companion, so the stage and any lens run to the window's edge. It unfolds when you ask for something in it, not when an agent does; the toggle shows the amber waiting dot instead. The fold is kept between launches (#861). This covers enhancement 13 below.
 
 ---
 
@@ -171,6 +172,15 @@ Beyond the three strategic features above, several tactical enhancements have em
 ### 12. ThinkingOrbs loading indicators
 * **Source**: [ThinkingOrbs](https://github.com/haplollc/ThinkingOrbs), nine dotted loading indicators (Working, Searching, Solving, Listening, Connecting, Weaving, Composing, Breathing and Shaping), each in a regular and a small size. It is a SwiftUI library for Apple platforms under the MIT license, so Quay cannot use it directly.
 * **Proposed Enhancement**: Port all nine designs to a TypeScript React component drawn on canvas or SVG, keeping the MIT copyright notice. Keep the library's behavior: grayscale dots that suit Quay's dark theme, pausing offscreen, and a still frame when the system asks for reduced motion. First use: the loading state on a project switch (enhancement 10), with **Connecting** a natural fit for GitHub loads. Other loading states, such as an agent thinking or an Archon run starting, can pick their own design.
+
+### 13. The companion folds [COMPLETED ✅]
+* **Implementation**: Done in #861. The companion already resized; now it also folds out of sight. This is not enhancement 8, which is about the panel on the other side and stays open.
+  * **Toggle**: `Ctrl+Shift+B b`, **Fold companion** or **Unfold companion** in the command palette, and one button at the right end of the stage tab bar, after **Zoom pane**. A folded companion leaves no strip; it keeps its view, drafts and width.
+  * **What unfolds it**: asking for something in it, such as the Activity, Topos or Run view, a ticket from the pipeline, or a lane's **Merge** confirm step. An agent's question, selecting another terminal, opening a lens and starting a merge with the undo window on leave it folded.
+  * **While folded**: the toggle shows the amber waiting dot while the selected terminal has a question or a permission request waiting, the Merge undo toast shows at the window's bottom right corner, and a lens runs to the window's edge.
+  * **Praxis Builder**: its stage tab unfolds the companion for the Inspector view and folds it back on leaving, unless you changed it meanwhile.
+  * **Saved**: your own choice is kept in `localStorage` beside the width (`src/slices/companion/companionPrefs.ts`); the builder's unfold is not.
+* **Still open**: dragging the divider past its minimum to fold, and a floor for the stage's width when the window is narrow.
 
 ---
 

@@ -1280,6 +1280,9 @@ export function useWorkspace() {
   // Chord `c` opens the Topos view in the companion for the selected terminal, which the app owns.
   // The app sets the opener each render.
   const toposOpener = useRef<(() => void) | null>(null);
+  // Chord `b` folds and unfolds the companion, whose fold the app owns. The app sets the toggler
+  // each render.
+  const companionToggler = useRef<(() => void) | null>(null);
   // The app opens the Praxis Builder stage tab, whose tabs it owns.
   const praxisBuilderOpener = useRef<(() => void) | null>(null);
   // Chords `s`, `h`, `q` and `m` open the swarm builder stage tab, the Agents panel's Session
@@ -1327,6 +1330,7 @@ export function useWorkspace() {
       openCheckForUpdates: () => projectOpeners.current?.openCheckForUpdates(),
       selectNextWaiting: () => agentOpeners.current?.selectNextWaiting(),
       openActivity: () => agentOpeners.current?.openActivity(),
+      toggleCompanion: () => companionToggler.current?.(),
       focusNextPane,
       toggleZoom,
       unsplit,
@@ -1472,6 +1476,7 @@ export function useWorkspace() {
     diffLensOpener,
     sourceControlOpener,
     toposOpener,
+    companionToggler,
     praxisBuilderOpener,
     agentOpeners,
     workflowOpeners,
