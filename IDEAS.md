@@ -26,6 +26,7 @@ This document captures the strategic features, architectural proposals, and futu
 * **Opens Maximized**: Quay's main window opens maximized on every launch and restores down to 1280 × 800 (#848). This covers enhancement 5 and priority P2 below.
 * **Project Order**: Dragging a project's header row in the Projects panel moves its whole card, with a line marking where it lands; **Move up** and **Move down** in the project menu, and `Alt+Up` and `Alt+Down` on a focused row, do the same one place at a time. The order is saved through `reorder_projects` and kept between launches (#853). This covers the first step of notebook idea 10 and priority P6 below.
 * **Wider Panel**: The panel beside the module bar is now 340 px wide (`PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx`), matching the companion's minimum so the Projects panel header fits its **Swarm**, **Term**, and **Add** buttons. This covers the first step of enhancement 8 and priority P3 below.
+* **Refresh Button on Every GitHub View**: One shared `RefreshButton` (`src/slices/github/RefreshButton.tsx`) sits on the Source control panel (also refreshing the module bar's open pull request count), the companion's **Pull request** and **Ticket** views (reloading open cell details without losing typed drafts, plus **Retry** on initial load failure), the **Diff lens**, and each project's ticket pipeline in the **Projects** panel. This covers the refresh backup of enhancement 11 and priority P4 below.
 
 ---
 
@@ -160,12 +161,12 @@ Beyond the three strategic features above, several tactical enhancements have em
 * **Still open**: The spinner is plain; a ThinkingOrbs orb replaces it (enhancement 12). There is no list cache, so each switch still reads GitHub afresh; that belongs to enhancement 11.
 
 ### 11. GitHub views update themselves, with a refresh button as backup
-* **Goal**: Every part of Quay that shows GitHub data (the Source control lists, the open pull request count, the companion's issue and pull request views, the Projects panel's ticket pipeline lanes) updates by itself when an issue closes, a pull request merges, or commits are pushed to GitHub. Only the selected project stays live; other projects refresh when you switch to them.
+* **Goal**: Every part of Quay that shows GitHub data (the Source control lists, the open pull request count, the companion's **Ticket** and **Pull request** views, the diff lens, and the Projects panel's ticket pipeline lanes) updates by itself when an issue closes, a pull request merges, or commits are pushed to GitHub. Only the selected project stays live; other projects refresh when you switch to them.
 * **Webhooks first**: GitHub can only push events to a public address, so Quay uses the official `gh webhook forward` extension (`cli/gh-webhook`). While it runs, it creates a temporary webhook on the repository and relays `issues`, `pull_request` and `push` events to Quay over a connection it holds open; the webhook goes away when it stops. Requirements: admin or owner rights on the repository (automatic on your own repositories), a `gh` login allowed to manage webhooks (the `repo` scope you already have should cover repository webhooks; confirm on the first run), and the extension installed once. An organization owner can forward one org-wide webhook for every repository in the org with the `admin:org_hook` scope. Limits: GitHub calls it a testing tool, and only one forwarder may run per repository at a time, so a second Quay, or anyone else, gets "Hook already exists". Quay supervises the forwarder for the selected project and moves it on each switch.
 * **Polling as backup**: Whenever webhooks are unavailable (not an admin, another forwarder holds the repository, the forwarder stopped, or during a project switch), Quay polls instead. Defaults: every **15 s** while Quay is in front and **60 s** in the background, paused while minimized, with both intervals in the Settings dialog (enhancement 7). Quay also refreshes at once on a project switch, when the window regains focus, and after its own actions such as a merge. Polling uses a direct HTTP client with conditional requests (`If-None-Match` with the last ETag), not a new `gh` process each time; a `304 Not Modified` answer made with an authorized token does not count against the rate limit. Two small requests per tick cover it: the issues list sorted by last update (it includes pull requests, so a close or a merge shows up there) and the default branch's latest commit.
 * **Mode marker**: A quiet **Live** or **Polling 15 s** marker in the Source control header shows which mode the selected repository is in; falling back to polling never interrupts you.
 * **Fetch on push**: When a push to the selected repository is detected, Quay runs a background `git fetch` for that repository so Topos and the branch graph show the new commits. It never pulls, and never changes working files or local branches.
-* **Refresh button**: Every GitHub view gets a refresh icon button with an accessible label, for the times the automatic update misses something.
+* **Refresh button**: **Done.** Every GitHub view (Source control + open PR count badge, companion **Pull request** and **Ticket** views, **Diff lens**, and each project's ticket pipeline in the **Projects** panel) has a shared `RefreshButton` (`src/slices/github/RefreshButton.tsx`) with an accessible label and loading indicator.
 
 ### 12. ThinkingOrbs loading indicators
 * **Source**: [ThinkingOrbs](https://github.com/haplollc/ThinkingOrbs), nine dotted loading indicators (Working, Searching, Solving, Listening, Connecting, Weaving, Composing, Breathing and Shaping), each in a regular and a small size. It is a SwiftUI library for Apple platforms under the MIT license, so Quay cannot use it directly.
@@ -226,9 +227,9 @@ Two notebook pages, kept in `.ideas/`. The numbers are the notebook's own.
 
 Re-prioritized 2026-11-28, after the attention queue, context menus and
 open-project double-click were done. P1 came first because it was critical
-and small; it was done the same day in #845, P2 after it in #848, and P3 next. P6
-was done out of turn in #853. All four keep their rows so the other numbers stay
-the same. P4 is next. The next
+and small; it was done the same day in #845, P2 after it in #848, P3 in #852, and P4 next. P6
+was done out of turn in #853. All five keep their rows so the other numbers stay
+the same. P5 is next. The next
 items are the quickest to build: each is a small first step on code that
 already exists. The rest are ranked by value against effort. Effort is S, M
 or L.
@@ -238,7 +239,7 @@ or L.
 | **P1** ✅ | **Source control follows the selected project** (enhancement 10) | S | **Done in #845.** The module clears the old lists at once, shows a loading message with the new repository's name, and starts loading on the switch even while the module is closed. A plain spinner stands in until P9's orbs land. |
 | **P2** ✅ | **Start the app maximized** (enhancement 5) | S | **Done in #848.** A one-line window setting in `src-tauri/tauri.conf.json`. Remembering the last size and position comes later. |
 | **P3** ✅ | **Wider panel minimum** (first step of enhancement 8) | S | **Done.** Raised `PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx` from 280 px to 340 px, matching `MIN_COMPANION_WIDTH`, so the Projects panel header fits **Add**. |
-| **P4** | **Refresh button on every GitHub view** (part of enhancement 11) | S | The backup for automatic updates, and useful on its own before they exist. Each view already has a load function to call. |
+| **P4** ✅ | **Refresh button on every GitHub view** (part of enhancement 11) | S | **Done.** Shared `RefreshButton` on Source control (and the open PR count badge), companion **Pull request** and **Ticket** views (with **Retry** on initial load failure), **Diff lens**, and each project's **Projects** panel ticket pipeline. |
 | **P5** | **Daily spend alert** (first step of spend budget caps, enhancement 4) | S | The spend meter already totals cost per day. Add one limit setting and raise an attention queue item and a chime when the day's total crosses it. Per-session caps and pausing come later. |
 | **P6** ✅ | **Reorder projects by drag** (first step of drag and drop, idea 10) | S | **Done in #853.** Drag a project's header row, or use **Move up**, **Move down**, `Alt+Up` and `Alt+Down`; the backend's project list is the saved order. Dragging terminals comes later. |
 | **P7** | **Resizable, collapsible panel** (rest of enhancement 8) | S–M | The companion's divider is a working pattern to copy; add a saved width, the 480 px cap, and a collapse button and shortcut. |

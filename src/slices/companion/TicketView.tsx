@@ -1,6 +1,7 @@
-import { useId, useState, type ReactNode } from "react";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { GithubRepoInfo, IssueStatus } from "../github/types.ts";
+import { RefreshButton } from "../github/RefreshButton.tsx";
 import type { LinkRef } from "../terminal/types.ts";
 import { formatDateTime, formatRelative, parseUtcTimestamp } from "../../lib/dates.ts";
 import {
@@ -79,22 +80,36 @@ const HEADLINE_TONE: Record<StatusTone, string> = {
  */
 export const TicketView = ({ actions = null, showTicket = null, showPullRequest = null, ...location }: TicketViewProps) => {
   const read = useGithubRead<IssueStatus>("get_github_issue_status", { ...location });
+  const [refreshSeq, setRefreshSeq] = useState(0);
+  const refresh = useCallback(() => {
+    read.reload();
+    setRefreshSeq((n) => n + 1);
+  }, [read]);
   const issue = read.data;
   if (!issue) {
+    if (read.error) {
+      return (
+        <div role="alert" className={`p-4 space-y-2 text-xs ${MUTED}`}>
+          <p>Could not read ticket #{location.number}: {read.error}</p>
+          <button type="button" onClick={read.reload} className={SECONDARY}>
+            Retry
+          </button>
+        </div>
+      );
+    }
     return (
-      <p role={read.error ? "alert" : undefined} className={`p-4 text-xs ${MUTED}`}>
-        {read.error
-          ? `Could not read ticket #${location.number}: ${read.error}`
-          : read.loading
-            ? `Reading ticket #${location.number}…`
-            : null}
+      <p className={`p-4 text-xs ${MUTED}`}>
+        {read.loading ? `Reading ticket #${location.number}…` : null}
       </p>
     );
   }
   return (
     <TicketBody
       issue={issue}
+      loading={read.loading}
       error={read.error}
+      onRefresh={refresh}
+      refreshSeq={refreshSeq}
       acting={{ location, actions, showTicket, showPullRequest, onChanged: read.reload }}
     />
   );
@@ -104,13 +119,27 @@ export const TicketView = ({ actions = null, showTicket = null, showPullRequest 
  * The view once the ticket is read. It mounts on the first answer, so the cell it opens on arrival
  * comes from that answer and a later refresh leaves the operator's choice alone.
  */
-const TicketBody = ({ issue, error, acting }: { issue: IssueStatus; error: string | null; acting: Acting }) => {
+const TicketBody = ({
+  issue,
+  loading,
+  error,
+  onRefresh,
+  refreshSeq,
+  acting,
+}: {
+  issue: IssueStatus;
+  loading: boolean;
+  error: string | null;
+  onRefresh: () => void;
+  refreshSeq: number;
+  acting: Acting;
+}) => {
   const [arrival] = useState(() => ticketArrivalCell(issue));
   const [open, setOpen] = useState<TicketCellId | null>(arrival);
   const detailId = useId();
   return (
     <div className="p-3 space-y-3 text-xs">
-      <TicketHeader issue={issue} />
+      <TicketHeader issue={issue} loading={loading} onRefresh={onRefresh} />
       {error && (
         <p role="alert" className="text-[#f85149]">
           Could not refresh: {error}
@@ -130,7 +159,7 @@ const TicketBody = ({ issue, error, acting }: { issue: IssueStatus; error: strin
         </ul>
       </StatusCardView>
       {open ? (
-        <TicketCellDetail key={open} cell={open} id={detailId} issue={issue} acting={acting} />
+        <TicketCellDetail key={open} cell={open} id={detailId} issue={issue} acting={acting} refreshSeq={refreshSeq} />
       ) : (
         issue.body.trim() !== "" && (
           <section aria-label="Description" className="whitespace-pre-wrap break-words text-[#c9d1d9]">
@@ -174,14 +203,17 @@ function pill(issue: IssueStatus): { label: string; className: string } {
 }
 
 /** GitHub's issue header: title and number, state pill, type, and who opened it when. */
-const TicketHeader = ({ issue }: { issue: IssueStatus }) => {
+const TicketHeader = ({ issue, loading, onRefresh }: { issue: IssueStatus; loading: boolean; onRefresh: () => void }) => {
   const p = pill(issue);
   const opened = parseUtcTimestamp(issue.createdAt);
   return (
     <header data-ticket-header className="space-y-2">
-      <h2 className="text-sm font-semibold text-white break-words">
-        {issue.title} <span className={`font-normal ${MUTED}`}>#{issue.number}</span>
-      </h2>
+      <div className="flex items-start justify-between gap-2">
+        <h2 className="min-w-0 text-sm font-semibold text-white break-words">
+          {issue.title} <span className={`font-normal ${MUTED}`}>#{issue.number}</span>
+        </h2>
+        <RefreshButton label="Refresh ticket" refreshing={loading} onClick={onRefresh} />
+      </div>
       <div className={`flex flex-wrap items-center gap-1.5 ${MUTED}`}>
         <span data-state-pill className={`rounded-full px-2 py-0.5 font-medium text-white ${p.className}`}>
           {p.label}

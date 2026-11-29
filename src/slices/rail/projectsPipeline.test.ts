@@ -201,3 +201,16 @@ test("Ready to start and Blocked list their tickets with +N into Source control,
     'open E:/alpha {"repo":"o/r","number":650}',
   ]);
 });
+
+test("the pipeline refresh button refreshes only its project and reflects busy state", () => {
+  const { container, calls } = render({
+    onRefresh: (repoPath) => calls.push(`refresh ${repoPath}`),
+    isRefreshing: (repoPath) => repoPath === ALPHA.path,
+  });
+  const btn = button(container, "Refresh tickets for alpha");
+  assert.ok(btn, "pipeline refresh button");
+  assert.equal(btn.getAttribute("aria-busy"), "true");
+  assert.equal(btn.disabled, false);
+  act(() => btn.click());
+  assert.deepEqual(calls, ["refresh E:/alpha"]);
+});

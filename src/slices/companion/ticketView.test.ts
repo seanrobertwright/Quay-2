@@ -662,3 +662,92 @@ test("a ticket handed over after the last one was withdrawn shows, though it car
   await rerender({ showRequest: repositoryAsk, ticket: { repoPath: "E:/alpha", repo: null, number: 11, seq: 1 } });
   assert.ok(ticketOver());
 });
+
+test("the refresh button reloads the ticket and open Details choices, and works on loose tickets", async () => {
+  let title = "Initial ticket";
+  let holdNext = false;
+  let resolveNext: ((v: unknown) => void) | null = null;
+  let choices: IssueChoices = { labels: [{ name: "bug", color: "d73a4a" }], assignees: ["alice"], types: ["Feature"] };
+  const { container, calls } = await render(
+    github({}, (cmd) => {
+      if (cmd === "get_github_issue_status") {
+        if (holdNext) return new Promise((r) => { resolveNext = r; });
+        return issue({ title });
+      }
+      if (cmd === "get_github_issue_choices") return choices;
+      return undefined;
+    }),
+  );
+  // Open Details and Labels editor so get_github_issue_choices is mounted.
+  const detailsBtn = container.querySelector<HTMLButtonElement>('[data-ticket-cell="details"] button');
+  assert.ok(detailsBtn);
+  act(() => detailsBtn.click());
+  await settle();
+  const editLabels = [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "Edit labels");
+  assert.ok(editLabels);
+  act(() => editLabels.click());
+  await settle();
+  assert.equal(calls.filter(([cmd]) => cmd === "get_github_issue_choices").length, 1);
+
+  const btn = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh ticket"]');
+  assert.ok(btn, "refresh button");
+  assert.equal(btn.getAttribute("aria-busy"), null);
+  assert.equal(btn.disabled, false);
+
+  holdNext = true;
+  title = "Updated ticket";
+  choices = {
+    labels: [
+      { name: "bug", color: "d73a4a" },
+      { name: "urgent", color: "ff0000" },
+    ],
+    assignees: ["alice"],
+    types: ["Feature"],
+  };
+  act(() => btn.click());
+  assert.equal(btn.getAttribute("aria-busy"), "true");
+  assert.equal(btn.disabled, false);
+
+  act(() => resolveNext?.(issue({ title })));
+  await settle();
+  assert.equal(btn.getAttribute("aria-busy"), null);
+  assert.match(container.querySelector("[data-ticket-header] h2")?.textContent ?? "", /Updated ticket/);
+  assert.equal(calls.filter(([cmd]) => cmd === "get_github_issue_choices").length, 2);
+  assert.match(container.textContent ?? "", /urgent/);
+
+  // Loose tickets opened over the companion also carry the refresh button.
+  unmount();
+  holdNext = false;
+  const loose = await render(
+    github({ number: 9, title: "Loose ticket" }),
+    {
+      link: { ticket: null, pull_request: null, candidates: [] },
+      ticket: { repoPath: "E:/alpha", repo: null, number: 9, seq: 1 } satisfies CompanionTicket,
+    },
+  );
+  const looseBtn = loose.container.querySelector<HTMLButtonElement>('button[aria-label="Refresh ticket"]');
+  assert.ok(looseBtn, "loose ticket refresh button");
+  act(() => looseBtn.click());
+  await settle();
+  assert.equal(loose.calls.filter(([cmd]) => cmd === "get_github_issue_status").length, 2);
+});
+
+test("an initial ticket load error offers Retry, which reloads the ticket", async () => {
+  let fail = true;
+  const { container } = await render(
+    github({}, (cmd) => {
+      if (cmd === "get_github_issue_status") {
+        if (fail) throw new Error("gh timed out");
+        return issue({ title: "Recovered ticket" });
+      }
+      return undefined;
+    }),
+  );
+  assert.match(container.textContent ?? "", /Could not read ticket #5: gh timed out/);
+  const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Retry");
+  assert.ok(retry, "Retry button");
+  fail = false;
+  act(() => retry.click());
+  await settle();
+  assert.match(container.querySelector("[data-ticket-header] h2")?.textContent ?? "", /Recovered ticket/);
+});
