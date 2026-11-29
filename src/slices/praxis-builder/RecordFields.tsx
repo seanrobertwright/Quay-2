@@ -2,7 +2,8 @@
 // sections. Integer and time inputs refuse what can't be stored as the user types; the
 // SDK's issues, and any inline check a form adds, show under the field they are about.
 import { useId, useState, type FC, type KeyboardEvent, type ReactNode } from "react";
-import { CircleAlert, Info, LoaderCircle, Plus, X } from "lucide-react";
+import { CircleAlert, Info, Plus, X } from "lucide-react";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import {
   epochMsFromLocalParts,
   formatDateTime,
@@ -74,7 +75,7 @@ export const Summary: FC<{
   if (status.state === "checking") {
     return (
       <p role="status" className="flex items-center gap-1.5 text-[11px] text-[#8b949e]">
-        <LoaderCircle className="w-3 h-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <ThinkingOrb design="solving" size="small" />
         Checking…
       </p>
     );

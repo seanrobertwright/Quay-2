@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { MergeMethod, PullRequestReadiness, PullRequestState } from "../github/types.ts";
 import { RefreshButton } from "../github/RefreshButton.tsx";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import {
   arrivalCell,
   commitMessageDefaults,
@@ -103,10 +104,13 @@ export const PullRequestView = ({ lens = null, ask = null, onAskTaken, ...locati
         </div>
       );
     }
-    return (
-      <p className="p-4 text-xs text-[#8b949e]">
-        {loading ? `Reading pull request #${location.number}…` : null}
-      </p>
+    return loading ? (
+      <div role="status" className="p-4 flex items-center gap-2 text-xs text-[#8b949e]">
+        <ThinkingOrb design="connecting" size="small" />
+        <span>Reading pull request #{location.number}…</span>
+      </div>
+    ) : (
+      <p className="p-4 text-xs text-[#8b949e]" />
     );
   }
   return (

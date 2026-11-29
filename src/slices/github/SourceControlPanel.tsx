@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { FileDiff, GitGraph, GitPullRequest, LoaderCircle, Search, ShieldCheck, Zap } from "lucide-react";
+import { FileDiff, GitGraph, GitPullRequest, Search, ShieldCheck, Zap } from "lucide-react";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import type { LinkRef, LinkSlotName } from "../terminal/types.ts";
 import { LauncherList, type PanelLauncher } from "../shell/ModulePanel.tsx";
 import type { GithubIssue, GithubPullRequest, GithubRepoInfo } from "./types.ts";
@@ -394,8 +395,8 @@ export const SourceControlPanel = ({
             </button>
           </div>
         ) : repoPath && isLoading ? (
-          <div role="status" className="py-8 flex items-center justify-center gap-2 text-xs text-[#8b949e]">
-            <LoaderCircle aria-hidden="true" className="w-4 h-4 shrink-0 motion-safe:animate-spin" />
+          <div role="status" className="py-8 flex flex-col items-center justify-center gap-2.5 text-xs text-[#8b949e]">
+            <ThinkingOrb design="connecting" size="regular" />
             <span>
               Loading {kind === "prs" ? "pull requests" : "issues"}
               {forRepo}
