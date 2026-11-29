@@ -6,6 +6,12 @@ export interface ArchonServiceStatus {
   message: string;
 }
 
+export interface ArchonHealth {
+  running: boolean;
+  installed: boolean;
+  port: number;
+}
+
 export interface ArchonPlanNode {
   id: string;
   depends_on?: string[];

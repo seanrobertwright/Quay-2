@@ -33,8 +33,8 @@ the stage header and the status strip with these.
 
 **Module bar**:
 The permanent 48 px icon bar on the window's left edge: one icon per module, the terminal status
-list, badges, the command palette and Settings buttons, and the spend ticker. Its buttons start at
-x = 0.
+list, badges, the command palette and Settings buttons, and (while the status bar is hidden) the
+spend ticker. Its buttons start at x = 0.
 _Avoid_: rail, sidebar, activity bar
 
 **Module**:
@@ -143,6 +143,12 @@ _Avoid_: spinner, loader, loading dot
 The modal dialog for Quay's app-wide settings, opened from the module bar. Distinct from the
 Project panel, which holds actions and settings for the selected project.
 _Avoid_: preferences modal, options, config
+
+**Status bar**:
+The optional full-width bar along the bottom edge of Quay's window that shows app-wide signals
+(selected project and branch, today's spend, waiting count, and Archon health). Distinct from the
+removed stage-only status strip and from an agent surface's strip.
+_Avoid_: status strip, footer, bottom bar
 
 ## Agent surfaces
 

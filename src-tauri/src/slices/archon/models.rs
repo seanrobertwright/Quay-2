@@ -9,6 +9,14 @@ pub struct ArchonServiceStatus {
     pub message: String,
 }
 
+/// Lightweight Archon server health probe for the status bar (checks port and binary presence without spawning `archon.exe`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ArchonHealth {
+    pub running: bool,
+    pub installed: bool,
+    pub port: u16,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArchonPlanNode {
     pub id: String,

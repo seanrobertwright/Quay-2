@@ -13,6 +13,8 @@ export interface ShellPrefs {
   /** How long a Merge waits, with Cancel, before it runs, in s; 0 is Off. */
   mergeUndoSeconds: 0 | 3 | 5 | 10;
   companionOpensOn: CompanionOpensOn;
+  /** Whether the full-width status bar along the bottom of the window is shown. */
+  statusBar: boolean;
   soundChime: boolean;
   /** Master volume for turn completion and attention chimes, 0 to 1. */
   chimeVolume: number;
@@ -64,6 +66,7 @@ type SettingTable = {
   pieDisplayDelayMs: DiscreteShellSetting<"pieDisplayDelayMs">;
   mergeUndoSeconds: DiscreteShellSetting<"mergeUndoSeconds">;
   companionOpensOn: DiscreteShellSetting<"companionOpensOn">;
+  statusBar: DiscreteShellSetting<"statusBar">;
   soundChime: DiscreteShellSetting<"soundChime">;
   chimeVolume: RangeShellSetting<"chimeVolume">;
 };
@@ -138,6 +141,14 @@ const SETTINGS: SettingTable = {
       { value: "activity", label: "Activity" },
     ],
     defaultValue: "pull-request",
+  },
+  statusBar: {
+    key: "statusBar",
+    label: "Status bar",
+    storageKey: "quay_status_bar",
+    kind: "toggle",
+    options: ON_OFF,
+    defaultValue: true,
   },
   soundChime: {
     key: "soundChime",

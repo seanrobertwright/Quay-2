@@ -340,6 +340,14 @@ export const SettingsDialog = ({
                   value={prefs.mergeUndoSeconds}
                   onSet={(value) => onSetPref("mergeUndoSeconds", value)}
                 />
+                <div className="pt-4 border-t border-[#30363d]">
+                  <ToggleSetting
+                    label="Status bar"
+                    detail="Shows the selected project, branch, waiting count, Archon health, and today's spend at the bottom of the window"
+                    on={prefs.statusBar}
+                    onSet={(on) => onSetPref("statusBar", on)}
+                  />
+                </div>
 
                 <div className="pt-4 border-t border-[#30363d] space-y-3">
                   <h3 className="flex items-center gap-2 text-xs font-semibold text-white">

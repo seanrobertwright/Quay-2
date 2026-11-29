@@ -12,6 +12,7 @@ test("with nothing stored every setting reads its default", () => {
     pieDisplayDelayMs: 150,
     mergeUndoSeconds: 5,
     companionOpensOn: "pull-request",
+    statusBar: true,
     soundChime: true,
     chimeVolume: 0.3,
   });
@@ -24,6 +25,7 @@ test("a value set is read back by a later read of the same storage, as after a r
   writeShellPref(storage, "pieDisplayDelayMs", 0);
   writeShellPref(storage, "mergeUndoSeconds", 0);
   writeShellPref(storage, "companionOpensOn", "activity");
+  writeShellPref(storage, "statusBar", false);
   writeShellPref(storage, "soundChime", false);
   writeShellPref(storage, "chimeVolume", 0.75);
   assert.deepEqual(readShellPrefs(storage), {
@@ -32,6 +34,7 @@ test("a value set is read back by a later read of the same storage, as after a r
     pieDisplayDelayMs: 0,
     mergeUndoSeconds: 0,
     companionOpensOn: "activity",
+    statusBar: false,
     soundChime: false,
     chimeVolume: 0.75,
   });
@@ -45,6 +48,7 @@ test("a bad stored value reads as that setting's default and leaves the others a
       quay_pie_display_delay_ms: "200",
       quay_merge_undo_seconds: "NaN",
       quay_companion_opens_on: "repository",
+      quay_status_bar: "1",
       quay_chime_enabled: "",
       quay_chime_volume: "loud",
     })
@@ -55,6 +59,7 @@ test("a bad stored value reads as that setting's default and leaves the others a
     pieDisplayDelayMs: 150,
     mergeUndoSeconds: 5,
     companionOpensOn: "pull-request",
+    statusBar: true,
     soundChime: true,
     chimeVolume: 0.3,
   });
@@ -111,6 +116,7 @@ test("every choice is a Preferences palette command per value, and every toggle 
       ["Preferences: Companion opens on: Pull request", true],
       ["Preferences: Companion opens on: Ticket", false],
       ["Preferences: Companion opens on: Activity", false],
+      ["Preferences: Status bar: Turn off", false],
       ["Preferences: Sound chime: Turn on", false],
     ]
   );
