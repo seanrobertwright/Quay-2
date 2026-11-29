@@ -373,3 +373,60 @@ test("a repository visited before shows its GitHub name at once (#845)", async (
   assert.match(header(container), /o\/alpha/);
   assert.doesNotMatch(header(container), /o\/beta/);
 });
+
+/** What the list area says: its status line, or else its list's text. */
+const listArea = (container: HTMLElement) =>
+  container.querySelector('[role="status"], [aria-label="Pull requests"], [aria-label="Issues"]')?.textContent?.trim() ?? "";
+
+test("an empty Open list says the project has no open pull requests, or no open issues (#851)", async () => {
+  const { container } = await render(github([], []));
+  assert.equal(listArea(container), "No open pull requests in repo");
+  act(() => radio(container, "List", "Issues").click());
+  assert.equal(listArea(container), "No open issues in repo");
+});
+
+test("an empty All list drops the word open, and says it only once All has loaded (#851)", async () => {
+  const gh = heldGithub({ "E:/repo": { nwo: "o/r", prs: [], issues: [] } });
+  const { container } = await render(gh.answer);
+  await gh.release("E:/repo");
+  assert.equal(listArea(container), "No open pull requests in repo");
+
+  act(() => radio(container, "State", "All").click());
+  await settle();
+  assert.doesNotMatch(container.textContent ?? "", /No (open )?pull requests in repo/, "the Open answer does not speak for All");
+  assert.match(container.textContent ?? "", /Loading pull requests for repo/);
+
+  await gh.release("E:/repo");
+  assert.equal(listArea(container), "No pull requests in repo");
+  assert.doesNotMatch(container.textContent ?? "", /Loading pull requests/);
+});
+
+test("an empty All list of issues says the project has no issues (#851)", async () => {
+  const { container } = await render(github([], []));
+  act(() => radio(container, "List", "Issues").click());
+  act(() => radio(container, "State", "All").click());
+  await settle();
+  assert.equal(listArea(container), "No issues in repo");
+});
+
+test("an empty list whose project has no name says only what is empty (#851)", async () => {
+  const { container } = await render(github([], []), { repoName: "" });
+  assert.equal(listArea(container), "No open pull requests");
+});
+
+test("an empty list whose change of state fails shows the error, not the old answer (#851)", async () => {
+  const { container } = await render(
+    github([], [], (cmd, args) => (cmd === "list_github_prs" && args.state === "all" ? Promise.reject(new Error("gh exploded")) : undefined)),
+  );
+  assert.equal(listArea(container), "No open pull requests in repo");
+  act(() => radio(container, "State", "All").click());
+  await settle();
+  assert.match(container.querySelector('[role="alert"]')?.textContent ?? "", /Couldn.t read GitHub for repo.*gh exploded/);
+  assert.doesNotMatch(container.textContent ?? "", /No (open )?pull requests in repo/);
+});
+
+test("a search that hides every row says no row matches, not that the list is empty (#851)", async () => {
+  const { container } = await render(github([pr(12, "Source control panel")], []));
+  type(field<HTMLInputElement>(container, "Filter by title, number, branch or label"), "zzz");
+  assert.equal(listArea(container), "No pull request matches the filter");
+});
