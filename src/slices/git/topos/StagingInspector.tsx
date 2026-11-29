@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ChevronDown, ChevronRight, EyeOff, FolderTree, Loader2, Minus, Plus, RefreshCw, Undo2, X } from "lucide-react";
+import { ThinkingOrb } from "../../thinking-orbs/ThinkingOrb.tsx";
 import { CommitComposer } from "./CommitComposer";
 import { HeldBadge } from "./HeldBadge";
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
@@ -382,7 +383,7 @@ const ChangeList: React.FC<ChangeListProps> = ({
               </button>
             )}
             {rowBusy ? (
-              <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-[#8b949e]" aria-label="Working" />
+              <ThinkingOrb design="working" size="small" label="Working" />
             ) : (
               // The keyboard's way to this is `s` or `u` on the active row, so the button stays out of the tab order.
               <button

@@ -1,5 +1,6 @@
 import type { FC } from "react";
-import { Loader2, ShieldCheck, Sparkles } from "lucide-react";
+import { ShieldCheck, Sparkles } from "lucide-react";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { type PermissionMode, type TerminalInfo, isAgentRunKind, offersAskToggle } from "./types.ts";
 
 interface PaneStatusProps {
@@ -39,7 +40,7 @@ const AgentState: FC<{ terminal: TerminalInfo; activeTool?: string | null }> = (
       const text = `Working${tool ? `: ${tool}` : ""}${terminal.tool_detail ? ` (${terminal.tool_detail})` : ""}`;
       return (
         <span className="flex min-w-0 items-center gap-1 text-[#58a6ff]">
-          <Loader2 className="w-2.5 h-2.5 shrink-0 animate-spin" aria-hidden="true" />
+          <ThinkingOrb design="working" size="small" />
           <span className="truncate" title={text}>{text}</span>
         </span>
       );

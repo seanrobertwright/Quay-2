@@ -1,7 +1,8 @@
 // The collapsible Problems list under the canvas (#226): every validation issue with its node,
 // field, message and code. Choosing an issue on a node selects that node and zooms to it.
 import { useId, type FC, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, LoaderCircle } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { SeverityIcon } from "./ConfigForms.tsx";
 import { issueField, problemCounts, withKeys } from "./issues.ts";
 import type { Diagnostic, ValidationStatus } from "./types.ts";
@@ -68,9 +69,7 @@ export const ProblemsPanel: FC<ProblemsPanelProps> = ({ status, expanded, onTogg
             role="status"
             className={`ml-1 inline-flex items-center gap-1 ${tone}`}
           >
-            {status.state === "checking" && (
-              <LoaderCircle className="w-3 h-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            )}
+            {status.state === "checking" && <ThinkingOrb design="solving" size="small" />}
             {summary(status)}
           </p>
         </div>

@@ -124,6 +124,10 @@ A dismissible banner under the stage tab bar for a problem that affects the whol
 such as an inherited RedirectionGuard.
 _Avoid_: status message, toast
 
+**Thinking orb**:
+The dotted 3D indicator Quay shows while a view loads or an agent works.
+_Avoid_: spinner, loader, loading dot
+
 ## Agent surfaces
 
 The terms of the A2UI surfaces spec.

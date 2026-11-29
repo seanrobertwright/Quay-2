@@ -10,6 +10,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { UpdateInfo, UpdatePhase, UpdateProgress } from "./types";
 import {
   checkForUpdates,
@@ -121,8 +122,8 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         <div className="p-5 space-y-4">
           {/* Phase: Checking */}
           {phase === "checking" && (
-            <div className="py-12 flex flex-col items-center justify-center gap-3 text-center">
-              <RotateCw className="w-7 h-7 text-[#58a6ff] animate-spin" />
+            <div role="status" className="py-12 flex flex-col items-center justify-center gap-3 text-center">
+              <ThinkingOrb design="connecting" size="regular" />
               <p className="text-xs text-[#8b949e]">Checking GitHub and update endpoints for releases...</p>
             </div>
           )}
@@ -191,7 +192,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <div className="p-3 rounded-lg bg-[#0d1117] border border-[#58a6ff]/30 space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-[#58a6ff] font-medium flex items-center gap-1.5">
-                      <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                      <ThinkingOrb design={phase === "installing" ? "shaping" : "connecting"} size="small" />
                       {phase === "installing" ? "Applying update..." : "Downloading update package..."}
                     </span>
                     <span className="font-mono text-[#8b949e]">{progress.percentage}%</span>

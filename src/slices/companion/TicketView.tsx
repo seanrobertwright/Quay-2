@@ -2,6 +2,7 @@ import { useCallback, useId, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { GithubRepoInfo, IssueStatus } from "../github/types.ts";
 import { RefreshButton } from "../github/RefreshButton.tsx";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import type { LinkRef } from "../terminal/types.ts";
 import { formatDateTime, formatRelative, parseUtcTimestamp } from "../../lib/dates.ts";
 import {
@@ -97,10 +98,13 @@ export const TicketView = ({ actions = null, showTicket = null, showPullRequest 
         </div>
       );
     }
-    return (
-      <p className={`p-4 text-xs ${MUTED}`}>
-        {read.loading ? `Reading ticket #${location.number}…` : null}
-      </p>
+    return read.loading ? (
+      <div role="status" className={`p-4 flex items-center gap-2 text-xs ${MUTED}`}>
+        <ThinkingOrb design="connecting" size="small" />
+        <span>Reading ticket #{location.number}…</span>
+      </div>
+    ) : (
+      <p className={`p-4 text-xs ${MUTED}`} />
     );
   }
   return (

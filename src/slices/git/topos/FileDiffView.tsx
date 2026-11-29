@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ArrowLeft, Columns2, Loader2, Minus, Plus, RefreshCw, X } from "lucide-react";
+import { ThinkingOrb } from "../../thinking-orbs/ThinkingOrb.tsx";
 import { usePopupLayer } from "../../overlay/useOverlay";
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
 import { DiscardButton } from "./DiscardButton";
@@ -80,7 +81,7 @@ const PreviewImage: React.FC<{ worktreePath: string; path: string; source: ByteS
       </figcaption>
       <div className="flex-1 min-h-0 flex items-center justify-center rounded border border-[#30363d] bg-[repeating-conic-gradient(#161b22_0%_25%,#0d1117_0%_50%)] bg-[length:16px_16px] p-2">
         {preview.state === "loading" ? (
-          <Loader2 className="w-4 h-4 animate-spin text-[#8b949e]" aria-label="Loading preview" />
+          <ThinkingOrb design="searching" size="regular" label="Loading preview" />
         ) : preview.state === "failed" ? (
           <p className="text-[11px] text-[#8b949e] text-center break-words">No preview: {preview.message}</p>
         ) : (

@@ -9,10 +9,10 @@ import { onTerminalRequest, requestTerminal } from "../terminal/terminalRequests
 import { useTerminalMenu } from "../terminal/useTerminalMenu.ts";
 import { SurfaceChips, SurfaceDot } from "../surface/SurfaceChips.tsx";
 import type { SurfaceKey } from "../surface/surfaceTypes.ts";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import {
   Terminal as TerminalIcon,
   X,
-  Loader2,
   FileEdit,
   Search,
   Edit2,
@@ -109,7 +109,7 @@ export const TerminalRow = ({
     if (!tool) {
       return (
         <span className="flex items-center gap-1 text-[10px] text-[#58a6ff]">
-          <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />
+          <ThinkingOrb design="working" size="small" />
           <span>Working...</span>
         </span>
       );
@@ -153,7 +153,7 @@ export const TerminalRow = ({
 
     return (
       <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-[#1f6feb]/20 text-[#58a6ff] border border-[#1f6feb]/40 max-w-full">
-        <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />
+        <ThinkingOrb design="working" size="small" />
         <strong className="shrink-0 font-medium">{tool}</strong>
         {detail && <span className="truncate max-w-[120px]">{detail}</span>}
       </span>

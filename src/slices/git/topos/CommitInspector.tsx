@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeftRight, BadgeCheck, ChevronDown, ChevronRight, Copy, Loader2, ShieldAlert, ShieldQuestion, X } from "lucide-react";
+import { ThinkingOrb } from "../../thinking-orbs/ThinkingOrb.tsx";
 import { formatDateTime } from "../../../lib/dates";
 import { usePopupLayer } from "../../overlay/useOverlay";
 import {
@@ -343,7 +344,7 @@ export const CommitInspector: React.FC<CommitInspectorProps> = ({
         <h3 id={titleId} className="text-xs font-semibold text-white truncate min-w-0">
           Commit{oid !== null && <span className="ml-1 font-mono text-[#8b949e]">{shortOid(oid)}</span>}
         </h3>
-        {details.pending && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8b949e] shrink-0" aria-label="Loading the commit" />}
+        {details.pending && <ThinkingOrb design="searching" size="small" label="Loading the commit" />}
         <button
           type="button"
           onClick={onClose}
@@ -602,7 +603,7 @@ export const CompareInspector: React.FC<CompareInspectorProps> = ({
         <h3 id={titleId} className="text-xs font-semibold text-white truncate min-w-0">
           Comparing
         </h3>
-        {pending && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8b949e] shrink-0" aria-label="Loading the comparison" />}
+        {pending && <ThinkingOrb design="searching" size="small" label="Loading the comparison" />}
         <button
           type="button"
           onClick={onSwap}
