@@ -1,4 +1,4 @@
-// The shell's own preferences: the Project panel's Quay · every project group. They are kept in
+// The shell's own preferences: the Settings dialog's app-wide settings. They are kept in
 // the WebView's `localStorage`, so per machine and for every project, and each is validated as it
 // is read: a missing or unknown stored value reads as the setting's default.
 import { OPENS_ON_KEY, type CompanionOpensOn, type PrefsStorage } from "../companion/companionPrefs.ts";
@@ -13,7 +13,11 @@ export interface ShellPrefs {
   /** How long a Merge waits, with Cancel, before it runs, in s; 0 is Off. */
   mergeUndoSeconds: 0 | 3 | 5 | 10;
   companionOpensOn: CompanionOpensOn;
+  /** Whether the full-width status bar along the bottom of the window is shown. */
+  statusBar: boolean;
   soundChime: boolean;
+  /** Master volume for turn completion and attention chimes, 0 to 1. */
+  chimeVolume: number;
 }
 
 export type ShellPrefKey = keyof ShellPrefs;
@@ -21,21 +25,23 @@ export type ShellPrefKey = keyof ShellPrefs;
 /** Stores `value` for the setting `key`; the one signature every caller that sets a preference takes. */
 export type SetShellPref = <K extends ShellPrefKey>(key: K, value: ShellPrefs[K]) => void;
 
-/** One value a setting can take, as the panel and the palette name it. */
+/** One value a setting can take, as the Settings dialog and the palette name it. */
 export interface PrefOption<V> {
   value: V;
   label: string;
 }
 
-/** One shell setting: its name, where it is stored, the values it takes and its default. */
-export interface ShellSetting<K extends ShellPrefKey = ShellPrefKey> {
+interface ShellSettingBase<K extends ShellPrefKey> {
   key: K;
   label: string;
   storageKey: string;
-  /** "choice" shows as a set of radio buttons; "toggle" as one on/off switch. */
+  defaultValue: ShellPrefs[K];
+}
+
+/** A discrete shell setting: "choice" shows as radio buttons, "toggle" as an on/off switch. */
+export interface DiscreteShellSetting<K extends ShellPrefKey = ShellPrefKey> extends ShellSettingBase<K> {
   kind: "choice" | "toggle";
   options: readonly PrefOption<ShellPrefs[K]>[];
-  defaultValue: ShellPrefs[K];
   /**
    * The CSS background of the swatch each value's radio shows. A choice with swatches lays its
    * radios out as a grid of swatch buttons.
@@ -43,7 +49,27 @@ export interface ShellSetting<K extends ShellPrefKey = ShellPrefKey> {
   swatch?: (value: ShellPrefs[K]) => string;
 }
 
-type SettingTable = { [K in ShellPrefKey]: ShellSetting<K> };
+/** A bounded numeric shell setting, validated and clamped to `[min, max]`. */
+export interface RangeShellSetting<K extends ShellPrefKey = ShellPrefKey> extends ShellSettingBase<K> {
+  kind: "range";
+  min: number;
+  max: number;
+  step: number;
+}
+
+/** One shell setting: its name, where it is stored, the values it takes and its default. */
+export type ShellSetting<K extends ShellPrefKey = ShellPrefKey> = DiscreteShellSetting<K> | RangeShellSetting<K>;
+
+type SettingTable = {
+  piePalette: DiscreteShellSetting<"piePalette">;
+  pieLabelOutline: DiscreteShellSetting<"pieLabelOutline">;
+  pieDisplayDelayMs: DiscreteShellSetting<"pieDisplayDelayMs">;
+  mergeUndoSeconds: DiscreteShellSetting<"mergeUndoSeconds">;
+  companionOpensOn: DiscreteShellSetting<"companionOpensOn">;
+  statusBar: DiscreteShellSetting<"statusBar">;
+  soundChime: DiscreteShellSetting<"soundChime">;
+  chimeVolume: RangeShellSetting<"chimeVolume">;
+};
 
 const SPECTRUM_SWATCH = "linear-gradient(90deg,hsl(170,100%,62%),hsl(260,100%,62%),hsl(350,100%,62%),hsl(80,100%,62%))";
 
@@ -59,7 +85,7 @@ const ON_OFF = [
   { value: false, label: "Off" },
 ] as const;
 
-// The table's key order is the order the Project panel and the palette show the settings.
+// The table's key order is the order the command palette lists preferences.
 const SETTINGS: SettingTable = {
   piePalette: {
     key: "piePalette",
@@ -116,6 +142,14 @@ const SETTINGS: SettingTable = {
     ],
     defaultValue: "pull-request",
   },
+  statusBar: {
+    key: "statusBar",
+    label: "Status bar",
+    storageKey: "quay_status_bar",
+    kind: "toggle",
+    options: ON_OFF,
+    defaultValue: true,
+  },
   soundChime: {
     key: "soundChime",
     label: "Sound chime",
@@ -125,21 +159,42 @@ const SETTINGS: SettingTable = {
     options: ON_OFF,
     defaultValue: true,
   },
+  chimeVolume: {
+    key: "chimeVolume",
+    label: "Chime volume",
+    // Shared with the chime player, which reads it before each chime.
+    storageKey: "quay_chime_volume",
+    kind: "range",
+    min: 0.05,
+    max: 1,
+    step: 0.05,
+    defaultValue: 0.3,
+  },
 };
 
-/** The shell settings, in the order the Project panel shows them. */
+/** The shell settings, in the order the command palette lists them. */
 export const SHELL_SETTINGS: readonly ShellSetting[] = Object.values(SETTINGS) as ShellSetting[];
 
 /** The setting `key` names. */
-export function shellSetting<K extends ShellPrefKey>(key: K): ShellSetting<K> {
-  return SETTINGS[key] as ShellSetting<K>;
+export function shellSetting<K extends ShellPrefKey>(key: K): SettingTable[K] {
+  return SETTINGS[key];
 }
 
 /** A setting's value as it is stored: its value as a string. */
 const stored = (value: ShellPrefs[ShellPrefKey]): string => String(value);
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
 function readSetting<K extends ShellPrefKey>(storage: PrefsStorage, setting: ShellSetting<K>): ShellPrefs[K] {
   const raw = storage.getItem(setting.storageKey);
+  if (setting.kind === "range") {
+    if (raw === null || raw.trim() === "") return setting.defaultValue;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return setting.defaultValue;
+    return clamp(parsed, setting.min, setting.max) as ShellPrefs[K];
+  }
   const match = setting.options.find((option) => stored(option.value) === raw);
   return match ? match.value : setting.defaultValue;
 }
@@ -153,6 +208,11 @@ export function readShellPrefs(storage: PrefsStorage): ShellPrefs {
 /** Stores `value` for the setting `key`. A value the setting does not take is not stored. */
 export function writeShellPref<K extends ShellPrefKey>(storage: PrefsStorage, key: K, value: ShellPrefs[K]): void {
   const setting = shellSetting(key);
+  if (setting.kind === "range") {
+    if (typeof value !== "number" || !Number.isFinite(value)) return;
+    storage.setItem(setting.storageKey, stored(clamp(value, setting.min, setting.max)));
+    return;
+  }
   if (!setting.options.some((option) => option.value === value)) return;
   storage.setItem(setting.storageKey, stored(value));
 }
@@ -169,10 +229,11 @@ export interface PreferenceCommand {
 
 /**
  * The `Preferences: …` palette commands for `prefs`: one per value of a choice, so each change is
- * one pick, and one per toggle that flips it.
+ * one pick, and one per toggle that flips it. Range settings are adjusted in the Settings dialog.
  */
 export function preferenceCommands(prefs: ShellPrefs): PreferenceCommand[] {
   return SHELL_SETTINGS.flatMap((setting): PreferenceCommand[] => {
+    if (setting.kind === "range") return [];
     const now = prefs[setting.key];
     if (setting.kind === "toggle") {
       return [

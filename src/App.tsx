@@ -2,6 +2,11 @@ import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, use
 import { invoke } from "@tauri-apps/api/core";
 import { useWorkspace } from "./slices/workspace/useWorkspace";
 import { useBridgeEvents } from "./slices/bridge/useBridgeEvents";
+import { startSurfaces } from "./slices/surface/surfaceHost";
+import type { SurfaceKey } from "./slices/surface/surfaceTypes";
+import { openBoard } from "./slices/surface/strip/openBoards.ts";
+import { useSurfaceTabs } from "./slices/surface/useSurfaceTabs";
+import { onSurfaceRequest } from "./slices/surface/surfaceRequests";
 import { useAttentionQueue } from "./slices/attention/useAttentionQueue";
 import { AttentionSurfaces } from "./slices/attention/AttentionSurfaces";
 import { ProjectsPanel } from "./slices/rail/ProjectsPanel";
@@ -12,6 +17,10 @@ import { waitingTerminals, nextWaitingTerminal, prevWaitingTerminal, statusRows,
 import { useOpenPrCount } from "./slices/github/useOpenPrCount";
 import { ModulePanel } from "./slices/shell/ModulePanel";
 import { ProjectPanel, type ProjectPanelFocus } from "./slices/shell/ProjectPanel";
+import { SettingsDialog, type SettingsFocusRequest } from "./slices/shell/SettingsDialog";
+import { StatusBar } from "./slices/shell/StatusBar";
+import { activeProjectBranch } from "./slices/shell/statusBarState";
+import { useArchonHealth } from "./slices/shell/useArchonHealth";
 import { useShellPrefs } from "./slices/shell/useShellPrefs";
 import { applyShellAccent } from "./slices/shell/shellAccent";
 import { PieMenuHost } from "./slices/pie/PieMenuHost";
@@ -22,7 +31,8 @@ import { requestTerminal } from "./slices/terminal/terminalRequests";
 import { revealFolder } from "./slices/overlay/menuActions";
 import { moduleAfterUnfold, type ModuleId } from "./slices/shell/modules";
 import { Stage } from "./slices/stage/Stage";
-import { Companion, COMPANION_VIEWS, type CompanionInspector, type CompanionShowRequest, type CompanionTicket } from "./slices/companion/Companion";
+import { companionToggleOf } from "./slices/stage/StageTabBar";
+import { Companion, COMPANION_VIEWS, inCompanion, type CompanionInspector, type CompanionShowRequest, type CompanionTicket } from "./slices/companion/Companion";
 import { MergeUndoToast } from "./slices/companion/MergeUndoToast";
 import { useMergeUndo, type MergeJob } from "./slices/companion/useMergeUndo";
 import { useSelectedPullRequest } from "./slices/companion/useSelectedPullRequest";
@@ -30,6 +40,11 @@ import { canMerge, DEFAULT_MERGE_METHOD } from "./slices/companion/readiness";
 import type { PullRequestAsk } from "./slices/companion/PullRequestView";
 import type { MergeMethod } from "./slices/github/types";
 import { SlotLayer } from "./slices/stage/SlotLayer";
+import { warnOfRedirectionGuard } from "./slices/stage/redirectionGuard";
+import { offerConnectAgain, onConnectRowAsked } from "./slices/connect/antigravity";
+import { AntigravityRow } from "./slices/connect/AntigravityRow";
+import { CannotShowMark } from "./slices/connect/CannotShowMark";
+import { ConnectNote } from "./slices/connect/ConnectNote";
 import { CanvasHandlesIcon } from "./slices/praxis-builder/CanvasHandlesIcon";
 import type { CompanionActivity } from "./slices/companion/ActivityView";
 import { messageEntryId } from "./slices/companion/activity";
@@ -42,9 +57,15 @@ import { useDiffLens } from "./slices/companion/useDiffLens";
 import { DiffLens } from "./slices/companion/DiffLens";
 import { diffLensFor, type DiffLensTarget } from "./slices/companion/diffLensTarget";
 import { terminalRepository, worktreeDisplayName } from "./slices/companion/terminalRepository";
+import { toposTargetOf } from "./slices/companion/toposTarget";
+import { useToposFile } from "./slices/companion/useToposFile";
 import { ReplyStrip } from "./slices/lens/ReplyStrip";
 import { latestPermission } from "./slices/attention/attentionQueue";
 import { companionPrefs } from "./slices/companion/companionPrefs";
+import { useCompanionFold } from "./slices/companion/useCompanionFold";
+import { waitsInCompanion } from "./slices/companion/companionFold";
+import { useSurfacesIn } from "./slices/surface/surfacePlaces";
+import { askingOf } from "./slices/surface/surfaceAttention";
 import { useTerminalLinks } from "./slices/companion/useTerminalLinks";
 import { NewTerminalModal } from "./slices/terminal/NewTerminalModal";
 import { OpenProjectDialog } from "./slices/workspace/OpenProjectDialog";
@@ -60,9 +81,11 @@ import { SourceControlPanel } from "./slices/github/SourceControlPanel";
 import { GithubIssue, GithubPullRequest } from "./slices/github/types";
 import type { LinkRef, LinkSlotName, RunKind, TerminalInfo } from "./slices/terminal/types";
 import { getGlobalTerminalDimensions } from "./slices/terminal/useTerminal";
+import { useTerminalSelectionRequests } from "./slices/terminal/useTerminalSelectionRequests";
 import { PrePrAuditModal } from "./slices/audit/PrePrAuditModal";
 import { AuditViolation } from "./slices/audit/types";
 import { TokenSpendModal } from "./slices/metrics/TokenSpendModal";
+import { playAttentionChime, playTurnCompletedChime } from "./slices/metrics/audioChime";
 import { ArchonGraphModal, type ArchonTab } from "./slices/archon/ArchonGraphModal";
 import { ArchonWorkflow, type SpecTask } from "./slices/archon/types";
 import { workflowTerminalName } from "./slices/archon/workflowName";
@@ -90,7 +113,7 @@ import { APP_CURRENT_VERSION, checkForUpdates } from "./slices/updater/updaterSe
 import { UpdateInfo } from "./slices/updater/types";
 import { isSamePath, resolveRootRepo } from "./utils/paths";
 import { AlertCircle, Cpu, FileCode2, X, Zap } from "lucide-react";
-import type { StageTool } from "./slices/stage/Stage";
+import type { StageTool } from "./slices/stage/stageTools";
 
 /** What starting work on a ticket needs to know about it. */
 type IssueToStart = Pick<GithubIssue, "number" | "title">;
@@ -153,6 +176,7 @@ export function App() {
     isDiffInspectorOpen,
     setIsDiffInspectorOpen,
     projectWorktrees,
+    refreshWorktrees,
     isNewWorktreeOpen,
     setIsNewWorktreeOpen,
     worktreeModalTarget,
@@ -172,6 +196,7 @@ export function App() {
     resumeSession,
     addProject,
     removeProject,
+    reorderProjects,
     renameTerminal,
     spawnTerminal,
     killTerminal,
@@ -181,15 +206,18 @@ export function App() {
     diffLensOpener,
     sourceControlOpener,
     toposOpener,
+    companionToggler,
     praxisBuilderOpener,
     agentOpeners,
     workflowOpeners,
     projectOpeners,
+    settingsToggler,
     openRepoDiffs,
     openPrePrAudit,
   } = useWorkspace();
 
   const { events, activeTools, getTerminalEvents } = useBridgeEvents();
+  useEffect(startSurfaces, []);
   const attentionQueue = useAttentionQueue(terminals);
   const { items: waitingItems } = attentionQueue;
   // The A2A trail, newest first: the Activity view's messages and the Agents panel's reply previews.
@@ -207,6 +235,16 @@ export function App() {
   // The module whose panel shows beside the module bar; null while the panel is folded.
   const [openModule, setOpenModule] = useState<ModuleId | null>("projects");
   const modulePanelId = useId();
+
+  // Once at startup: whether Quay inherited RedirectionGuard, shown as a shell-wide warning (#629)
+  useEffect(() => {
+    void warnOfRedirectionGuard();
+  }, []);
+
+  // Once at startup: whether Antigravity's entry is gone or names an old relay (#732)
+  useEffect(() => {
+    void offerConnectAgain();
+  }, []);
 
   const handleOpenInVsCode = useCallback(
     async (projectPath: string) => {
@@ -270,6 +308,11 @@ export function App() {
   const activeRootRepo = useMemo(
     () => resolveRootRepo(activeProject, projects, projectWorktrees),
     [activeProject, projects, projectWorktrees]
+  );
+  // The selected repository's name as the Projects panel shows it, until GitHub names it.
+  const activeRootRepoName = useMemo(
+    () => projects.find((p) => isSamePath(p.path, activeRootRepo))?.name ?? activeRootRepo.split(/[\\/]/).filter(Boolean).pop() ?? "",
+    [projects, activeRootRepo]
   );
 
   // The open stage tabs, in the order they opened, and the one in front of the terminals.
@@ -594,13 +637,14 @@ export function App() {
     }
   };
 
-  // A terminal with a permission request or a finished turn waiting shows the amber waiting dot.
+  // A terminal with an attention item waiting shows the amber waiting dot.
   const asking = useMemo(() => waitingTerminals(waitingItems), [waitingItems]);
   const terminalStatusRows = useMemo(
     () => statusRows(terminals, projects, projectWorktrees, asking),
     [terminals, projects, projectWorktrees, asking]
   );
-  const openPrCount = useOpenPrCount(activeRootRepo);
+  const [openPrCountSeq, setOpenPrCountSeq] = useState(0);
+  const openPrCount = useOpenPrCount(activeRootRepo, openPrCountSeq);
   const spendTodayUsd = claudeStats?.windows?.find((w) => w.key === "today")?.cost_usd ?? null;
 
   const selectedTerminal = useMemo(
@@ -609,7 +653,31 @@ export function App() {
   );
   // localStorage is the WebView's, so the companion's width is kept per machine.
   const companionStore = useMemo(() => companionPrefs(window.localStorage), []);
-  // The Project panel's Quay · every project settings, kept per machine in the same storage.
+  // The companion's fold (#861), which the operator's toggle, chord `b` and the palette change. It
+  // unfolds when the operator asks for something in it, and for the Praxis Builder's Inspector view
+  // while the builder's tab is in front.
+  const {
+    folded: companionFolded,
+    toggle: toggleCompanionFold,
+    unfold: unfoldCompanion,
+  } = useCompanionFold(companionStore, frontToolId === PRAXIS_BUILDER_TOOL);
+  const toggleCompanion = useCallback(() => {
+    // Folding takes what is focused in the companion out of sight, so its toggle takes the focus.
+    if (!companionFolded && inCompanion(document.activeElement)) companionToggleOf(document)?.focus();
+    toggleCompanionFold();
+  }, [companionFolded, toggleCompanionFold]);
+  companionToggler.current = toggleCompanion;
+  // A folded companion's toggle is marked while the selected terminal waits for an answer in it.
+  const askingInCompanion = askingOf(useSurfacesIn(activeTerminalId, "companion")).length;
+  const companionToggle = useMemo(
+    () => ({
+      folded: companionFolded,
+      waiting: waitsInCompanion(activeTerminalId, askingInCompanion, waitingItems),
+      onToggle: toggleCompanion,
+    }),
+    [companionFolded, activeTerminalId, askingInCompanion, waitingItems, toggleCompanion]
+  );
+  // The Settings dialog's app-wide preferences, kept per machine in the same storage.
   const { prefs: shellPrefs, setPref: setShellPref } = useShellPrefs(window.localStorage);
   // The pie palette sets the shell accent; before paint, so the first frame is already lit right.
   useLayoutEffect(() => applyShellAccent(document.documentElement, shellPrefs.piePalette), [shellPrefs.piePalette]);
@@ -652,6 +720,7 @@ export function App() {
     if (!selectedTerminal) return;
     const terminalId = selectedTerminal.id;
     linking.pin(terminalId, slot, ref);
+    unfoldCompanion();
     setCompanionRequest((prev) => ({
       terminalId,
       view: slot === "ticket" ? "ticket" : "pull-request",
@@ -664,6 +733,8 @@ export function App() {
   const askPullRequestView = (pullRequest: PullRequestAsk) => {
     if (!selectedTerminal) return;
     const terminalId = selectedTerminal.id;
+    // The reload after a merge is not the operator asking for the view, so it unfolds nothing.
+    if (pullRequest.kind !== "reload") unfoldCompanion();
     setCompanionRequest((prev) => ({ terminalId, view: "pull-request", pullRequest, seq: (prev?.seq ?? 0) + 1 }));
   };
 
@@ -673,6 +744,7 @@ export function App() {
       terminalName={selectedTerminal.name}
       permission={latestPermission(waitingItems, selectedTerminal.id)}
       onAnswer={attentionQueue.answerPermission}
+      onShowActivity={() => openActivity(selectedTerminal.id)}
     />
   );
 
@@ -681,19 +753,12 @@ export function App() {
     () => (selectedTerminal ? terminalRepository(selectedTerminal, projects, projectWorktrees) : null),
     [selectedTerminal, projects, projectWorktrees]
   );
+  const selectedFolder = selectedTerminal?.project_path ?? null;
   const toposTarget = useMemo<ToposTarget | null>(
-    () =>
-      selectedTerminal && selectedRepository
-        ? {
-            path: selectedTerminal.project_path,
-            name: selectedRepository.worktree
-              ? worktreeDisplayName(selectedRepository.name, selectedRepository.branch)
-              : selectedRepository.name,
-            repoPath: selectedRepository.path,
-          }
-        : null,
-    [selectedTerminal, selectedRepository]
+    () => (selectedFolder === null ? null : toposTargetOf(selectedFolder, { projects, projectWorktrees })),
+    [selectedFolder, projects, projectWorktrees]
   );
+  const toposFile = useToposFile({ dock: toposDock, terminalId: activeTerminalId, own: toposTarget, projects, projectWorktrees });
   // The selected terminal's pull request, read so the pie's Merge shows only while it can merge.
   const selectedPrSlot = selectedTerminal ? linking.linkOf(selectedTerminal)?.pull_request : null;
   const { selected: selectedPr, reload: reloadSelectedPr } = useSelectedPullRequest(
@@ -716,10 +781,13 @@ export function App() {
   };
 
   // Chord `c`, the palette and the panels' Topos buttons show the Topos view in the companion for
-  // the selected terminal; with none selected there is no repository to show.
+  // the selected terminal, whose own worktree it works on again; with none selected there is no
+  // repository to show.
   const openToposView = () => {
     if (!selectedTerminal) return;
     const terminalId = selectedTerminal.id;
+    toposFile.release();
+    unfoldCompanion();
     setCompanionRequest((prev) => ({ terminalId, view: "topos", seq: (prev?.seq ?? 0) + 1 }));
     setToposFocus((n) => n + 1);
   };
@@ -769,24 +837,19 @@ export function App() {
     select(id);
   };
   const showTerminal = inFront(selectTerminal);
+  useTerminalSelectionRequests(terminals, showTerminal);
 
   // A companion view for a terminal, once it is the selected one: selecting a terminal in another
   // project lands a moment later, and the companion takes a request only for the selected terminal.
-  const [pendingView, setPendingView] = useState<{
-    terminalId: string;
-    view: CompanionViewId;
-    entryId?: string;
-    pullRequest?: PullRequestAsk;
-  } | null>(null);
+  const [pendingView, setPendingView] = useState<Omit<CompanionShowRequest, "seq"> | null>(null);
   useEffect(() => {
     if (!pendingView || pendingView.terminalId !== activeTerminalId) return;
-    const { terminalId, view, entryId, pullRequest } = pendingView;
     setPendingView(null);
-    setCompanionRequest((prev) => ({ terminalId, view, entryId, pullRequest, seq: (prev?.seq ?? 0) + 1 }));
+    setCompanionRequest((prev) => ({ ...pendingView, seq: (prev?.seq ?? 0) + 1 }));
   }, [pendingView, activeTerminalId]);
 
   // The Projects panel's ticket pipeline (#651). A ticket picked with no terminal, or a lane's
-  // blocker, opens in the companion; picking a terminal leaves it.
+  // blocker, opens in the companion; picking a terminal leaves it, and so does asking for a view.
   const [companionTicket, setCompanionTicket] = useState<CompanionTicket | null>(null);
   const selectFromPanel = (id: string) => {
     setCompanionTicket(null);
@@ -794,8 +857,10 @@ export function App() {
   };
   const pipelineMoves = useMemo<PipelineMoves>(
     () => ({
-      onOpenTicket: (repoPath, ref) =>
-        setCompanionTicket((prev) => ({ repoPath, repo: ref.repo, number: ref.number, seq: (prev?.seq ?? 0) + 1 })),
+      onOpenTicket: (repoPath, ref) => {
+        unfoldCompanion();
+        setCompanionTicket((prev) => ({ repoPath, repo: ref.repo, number: ref.number, seq: (prev?.seq ?? 0) + 1 }));
+      },
       // A lane's Merge selects its terminal, so the companion follows, then starts the Merge undo
       // window; with the window Off the pull request view's confirm step opens instead.
       onMerge: (terminal, location, pr) => {
@@ -804,6 +869,7 @@ export function App() {
         setFrontToolId(null);
         setActiveTerminalId(terminal.id);
         if (shellPrefsRef.current.mergeUndoSeconds === 0) {
+          unfoldCompanion();
           setPendingView({ terminalId: terminal.id, view: "pull-request", pullRequest: { kind: "confirm-merge", method: DEFAULT_MERGE_METHOD } });
         } else {
           mergeUndoRef.current.start({ location, pr, method: DEFAULT_MERGE_METHOD });
@@ -832,13 +898,46 @@ export function App() {
   pipelineReload.current = reloadPipeline;
   const showCompanionView = (terminalId: string, view: CompanionViewId, entryId?: string) => {
     if (terminalId !== activeTerminalId) showTerminal(terminalId);
+    unfoldCompanion();
     setPendingView({ terminalId, view, entryId });
   };
   const openActivity = (terminalId: string, entryId?: string) => showCompanionView(terminalId, "activity", entryId);
-  // A Waiting on you row selects its terminal; a permission request opens in Activity to answer.
+  const surfaceTabs = useSurfaceTabs({
+    terminals,
+    activeProject,
+    frontId: frontToolId,
+    onFront: setFrontToolId,
+    onSelectTerminal: ({ id, project_path }) => {
+      if (id !== activeTerminalId || !isSamePath(project_path, activeProject)) selectTerminal(id);
+    },
+  });
+  // A terminal row's chip and its pane title's button open one of the terminal's surfaces.
+  const openSurface = ({ terminal_id, id, moved }: SurfaceKey & Pick<CompanionShowRequest, "moved">) => {
+    if (surfaceTabs.open({ terminal_id, id })) {
+      // A lens lies over the stage, and over the tab with it
+      companionLens.dismiss();
+      dismissTopos();
+      setIsRunLensOpen(false);
+      return;
+    }
+    if (openBoard({ terminal_id, id })) {
+      showTerminal(terminal_id);
+      return;
+    }
+    if (terminal_id !== activeTerminalId) showTerminal(terminal_id);
+    unfoldCompanion();
+    setPendingView({ terminalId: terminal_id, view: "surface", surfaceId: id, moved });
+  };
+  // A surface that its own frame moved is brought into view where it went.
+  const openSurfaceRef = useRef(openSurface);
+  openSurfaceRef.current = openSurface;
+  useEffect(() => onSurfaceRequest((key) => openSurfaceRef.current({ ...key, moved: true })), []);
+  // A Waiting on you row selects its terminal; a permission request opens in Activity to answer, and
+  // an asking surface in the Surface view or its stage tab.
   const openWaiting = (item: AttentionItem) => {
     if (!item.terminalId) return;
     if (item.kind === "permission") openActivity(item.terminalId);
+    else if (item.kind === "surface") openSurface({ terminal_id: item.terminalId, id: item.surfaceId });
     else showTerminal(item.terminalId);
   };
   const [sessionHistoryRequest, setSessionHistoryRequest] = useState<SessionHistoryRequest | null>(null);
@@ -874,12 +973,37 @@ export function App() {
     [workflowStore, builderPath],
   );
   const [picked, setPicked] = useState<{ key: string; source: RunSource } | null>(null);
+  const workflowsActive = openModule === "workflows" || picked !== null;
   const workflows = useWorkflowsData({
-    active: openModule === "workflows" || picked !== null,
+    active: workflowsActive,
     project: activeProject,
     praxisProject: builderPath,
     recentGraphs: recentGraphIds,
   });
+  const archonHealth = useArchonHealth({
+    enabled: shellPrefs.statusBar,
+    workflowsOnline: workflowsActive ? workflows.data.archon.online : null,
+  });
+  const statusBarProjectBranch = useMemo(
+    () => activeProjectBranch(activeProject, projects, projectWorktrees),
+    [activeProject, projects, projectWorktrees],
+  );
+  // Keep the active repository's checked-out branch fresh while the status bar is visible.
+  useEffect(() => {
+    if (!shellPrefs.statusBar || !activeRootRepo) return;
+    const refresh = () => {
+      if (document.visibilityState !== "hidden") void refreshWorktrees(activeRootRepo);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 15_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [shellPrefs.statusBar, activeRootRepo, activeProject, refreshWorktrees]);
   // The picked run as last read, or as it was picked until the engines are read again.
   const pickedSource = picked
     ? (runSources(workflows.data).find((source) => rowOf(source, workflows.now).key === picked.key) ?? picked.source)
@@ -887,6 +1011,7 @@ export function App() {
   // Picking a run shows it in the Run view; a run with its own terminal selects that terminal too.
   const pickRun = (source: RunSource) => {
     setPicked({ key: rowOf(source, workflows.now).key, source });
+    unfoldCompanion();
     const terminalId = runTerminalId(source, terminals) ?? activeTerminalId;
     if (terminalId) showCompanionView(terminalId, "run");
   };
@@ -906,12 +1031,13 @@ export function App() {
   };
   const [engineFocus, setEngineFocus] = useState<{ seq: number } | null>(null);
   const openWorkflows = () => setOpenModule("workflows");
+  const openEngineStrip = () => {
+    setOpenModule("workflows");
+    setEngineFocus((prev) => ({ seq: (prev?.seq ?? 0) + 1 }));
+  };
   workflowOpeners.current = {
     openWorkflows,
-    openEngineStrip: () => {
-      setOpenModule("workflows");
-      setEngineFocus((prev) => ({ seq: (prev?.seq ?? 0) + 1 }));
-    },
+    openEngineStrip,
   };
   const [archonOpenOn, setArchonOpenOn] = useState<ArchonTab>("dag");
   const openArchonGraph = (tab: ArchonTab = "dag") => {
@@ -964,6 +1090,7 @@ export function App() {
   const companionRun = pickedSource && picked
     ? {
         key: picked.key,
+        undecided: rowOf(pickedSource, workflows.now).decision !== null,
         content: (
           <RunView
             key={picked.key}
@@ -1020,20 +1147,48 @@ export function App() {
   const stageTools: StageTool[] = openToolIds.flatMap((id) => (STAGE_TOOLS[id] ? [{ id, ...STAGE_TOOLS[id] }] : []));
 
   const companionActivity = useMemo<CompanionActivity>(
-    () => ({ events, messages: trailMessages, waiting: waitingItems, answer: attentionQueue.answerPermission }),
-    [events, trailMessages, waitingItems, attentionQueue.answerPermission]
+    () => ({ events, messages: trailMessages, waiting: waitingItems, permissionsRead: attentionQueue.permissionsRead, answer: attentionQueue.answerPermission }),
+    [events, trailMessages, waitingItems, attentionQueue.permissionsRead, attentionQueue.answerPermission]
   );
 
-  // Chords `t` and `$` open the Project panel on This project, `u` on Check for updates.
+  // Chords `t` and `$` open the Project panel on This project. Chord `u` opens the Settings dialog
+  // on Check for updates, and a link to the Connect row opens Settings on Connections.
   const [projectFocus, setProjectFocus] = useState<ProjectPanelFocus | null>(null);
-  const openProjectPanel = (target: ProjectPanelFocus["target"]) => {
+  const openProjectPanel = useCallback((target: ProjectPanelFocus["target"]) => {
     setOpenModule("project");
     setProjectFocus((prev) => ({ target, seq: (prev?.seq ?? 0) + 1 }));
-  };
+  }, []);
+  const [settingsState, setSettingsState] = useState<{
+    open: boolean;
+    focus: SettingsFocusRequest | null;
+    seq: number;
+  }>({ open: false, focus: null, seq: 0 });
+  const openSettings = useCallback(
+    () => setSettingsState((prev) => ({ ...prev, open: true, focus: null })),
+    []
+  );
+  const closeSettings = useCallback(
+    () => setSettingsState((prev) => ({ ...prev, open: false, focus: null })),
+    []
+  );
+  const toggleSettings = useCallback(
+    () => setSettingsState((prev) => ({ ...prev, open: !prev.open, focus: null })),
+    []
+  );
+  const openSettingsOn = useCallback(
+    (target: SettingsFocusRequest["target"]) =>
+      setSettingsState((prev) => {
+        const seq = prev.seq + 1;
+        return { open: true, focus: { target, seq }, seq };
+      }),
+    []
+  );
+  settingsToggler.current = toggleSettings;
   projectOpeners.current = {
     openThisProject: () => openProjectPanel("this-project"),
-    openCheckForUpdates: () => openProjectPanel("check-for-updates"),
+    openCheckForUpdates: () => openSettingsOn("check-for-updates"),
   };
+  useEffect(() => onConnectRowAsked(() => openSettingsOn("connect-antigravity")), [openSettingsOn]);
   const openUpdateModal = () => setIsUpdateModalOpen(true);
 
   // The palette's three most recent commands, which the pie's Palette slices copy and run (#649).
@@ -1127,13 +1282,15 @@ export function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#0d1117] text-[#c9d1d9]">
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#0d1117] text-[#c9d1d9]">
+      <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden">
       <ModuleBar
         openModule={openModule}
         onOpenModule={setOpenModule}
         panelId={modulePanelId}
         palette={shellPrefs.piePalette}
         onOpenPalette={() => setIsCommandPaletteOpen(true)}
+        onOpenSettings={openSettings}
         renderTerminalList={(maxHeight) => (
           <TerminalStatusList
             rows={terminalStatusRows}
@@ -1146,7 +1303,7 @@ export function App() {
         waitingCount={waitingItems.length}
         openPrCount={openPrCount}
         spendTodayUsd={spendTodayUsd}
-        onOpenSpend={() => setIsTokenSpendOpen(true)}
+        onOpenSpend={shellPrefs.statusBar ? undefined : () => setIsTokenSpendOpen(true)}
       />
       <ModulePanel
         id={modulePanelId}
@@ -1172,11 +1329,13 @@ export function App() {
               onAddProject={() => setIsAddProjectOpen(true)}
               onRemoveProject={(path) => {
                 const worktrees = projectWorktrees[path]?.map((w) => w.path) ?? [];
-                void removeProject(path).then((removed) => {
+                return removeProject(path).then((removed) => {
                   // Removing a project drops the builder's undo histories for it and its worktrees (#248).
                   if (removed) praxisBuilder.current?.forgetProjects([path, ...worktrees]);
+                  return removed;
                 });
               }}
+              onReorderProjects={reorderProjects}
               onRenameTerminal={renameTerminal}
               onOpenSettings={(proj) => openWorkspaceSettings(proj)}
               onOpenSwarm={openSwarmBuilder}
@@ -1186,6 +1345,7 @@ export function App() {
               onOpenInVsCode={handleOpenInVsCode}
               onRelaunchTerminal={relaunchTerminal}
               onToggleTerminalAsk={toggleTerminalLiveMode}
+              onOpenSurface={openSurface}
               pipeline={projectsPipeline}
             />
           ),
@@ -1193,12 +1353,14 @@ export function App() {
             <SourceControlPanel
               isOpen={openModule === "source-control"}
               repoPath={activeRootRepo}
+              repoName={activeRootRepoName}
               pickTarget={selectedTerminal?.name ?? null}
               onPick={pickForCompanion}
               onOpenTopos={openToposView}
               onOpenDiffs={openRepoDiffs}
               onOpenPrePrAudit={openPrePrAudit}
               onResolveConflicts={handleResolvePrConflicts}
+              onRefresh={() => setOpenPrCountSeq((n) => n + 1)}
             />
           ),
           agents: (
@@ -1236,17 +1398,10 @@ export function App() {
             <ProjectPanel
               projectName={activeProjectObj?.name ?? null}
               hasProject={activeProject !== ""}
-              spendTodayUsd={spendTodayUsd}
-              appVersion={APP_CURRENT_VERSION}
-              prefs={shellPrefs}
               focusRequest={projectFocus}
               // A worktree's settings are its project's, so the selected worktree resolves to its root repo.
               onOpenWorkspaceSettings={() => openWorkspaceSettings(activeRootRepo)}
               onOpenInVsCode={() => void handleOpenInVsCode(activeProject)}
-              onOpenTokenSpend={() => setIsTokenSpendOpen(true)}
-              onOpenLogsFolder={openLogsFolder}
-              onCheckForUpdates={openUpdateModal}
-              onSetPref={setShellPref}
             />
           ),
         }}
@@ -1281,10 +1436,25 @@ export function App() {
         onRelaunchTerminal={relaunchTerminal}
         onRenameTerminal={renameTerminal}
         onCloseTerminal={(id) => killTerminal(id)}
-        tools={stageTools}
+        onOpenSurface={openSurface}
+        terminalMark={(terminal, isVisible) =>
+          isVisible && terminal.claude_status !== "exited" && <CannotShowMark terminalId={terminal.id} kind={terminal.run_kind} />
+        }
+        terminalNote={(terminal, isVisible) =>
+          terminal.run_kind === "antigravity" && (
+            <ConnectNote terminalId={terminal.id} shown={isVisible && terminal.claude_status !== "exited"} />
+          )
+        }
+        tools={[...stageTools, ...surfaceTabs.tools]}
         frontToolId={frontToolId}
-        onSelectTool={setFrontToolId}
-        onCloseTool={closeTool}
+        onSelectTool={(id) => {
+          if (!surfaceTabs.select(id)) setFrontToolId(id);
+        }}
+        onCloseTool={(id) => {
+          if (!surfaceTabs.close(id)) closeTool(id);
+        }}
+        earlierTabs={surfaceTabs.earlier}
+        companion={companionToggle}
       />
       {diffLens && selectedTerminal && (
         <DiffLens
@@ -1315,13 +1485,20 @@ export function App() {
         <ToposLens
           dock={toposDock}
           terminalId={selectedTerminal.id}
-          title={toposTarget ? `Topos · ${toposTarget.name}` : "Topos"}
+          title={toposFile.target ? `Topos · ${toposFile.target.name}` : "Topos"}
           replyStrip={replyStrip}
         />
+      )}
+      {/* The Merge undo toast, at the window's corner while the companion it shows in is folded (#861) */}
+      {companionFolded && (
+        <div className="absolute right-0 bottom-0 z-40 w-[340px] max-w-full">
+          <MergeUndoToast undo={mergeUndo} />
+        </div>
       )}
       </div>
 
       <Companion
+        folded={companionFolded}
         selectedTerminal={selectedTerminal}
         projects={projects}
         projectWorktrees={projectWorktrees}
@@ -1335,12 +1512,29 @@ export function App() {
         showRequest={companionRequest}
         run={companionRun}
         inspector={companionInspector}
-        toast={<MergeUndoToast undo={mergeUndo} />}
+        toast={companionFolded ? null : <MergeUndoToast undo={mergeUndo} />}
         ticket={companionTicket}
         onShowTicket={(ref) =>
           companionTicket && pipelineMoves.onOpenTicket(companionTicket.repoPath, ref)
         }
       />
+      </div>
+
+      {shellPrefs.statusBar && (
+        <StatusBar
+          projectBranch={statusBarProjectBranch}
+          waitingCount={waitingItems.length}
+          spendTodayUsd={spendTodayUsd}
+          spendAllTimeUsd={claudeStats?.total_cost_usd ?? null}
+          archon={archonHealth}
+          onOpenProjects={() => setOpenModule("projects")}
+          onOpenBranch={() => (selectedTerminal ? openToposView() : setOpenModule("source-control"))}
+          onOpenAgents={() => setOpenModule("agents")}
+          onOpenWorkflows={openEngineStrip}
+          onOpenSpend={() => setIsTokenSpendOpen(true)}
+          onHide={() => setShellPref("statusBar", false)}
+        />
+      )}
 
       {/* The pie menu, opened at the pointer per surface: middle-click, Alt+Right-click, and plain right-click on the companion, empty stage and module bar */}
       <PieMenuHost
@@ -1371,6 +1565,7 @@ export function App() {
         }}
         onSetLayout={setLayout}
         onToggleZoom={toggleZoom}
+        companion={companionToggle}
         onFocusNextPane={focusNextPane}
         onNewTerminal={(runKind) => {
           if (runKind) {
@@ -1384,6 +1579,7 @@ export function App() {
           }
         }}
         onOpenWorkspaceSettings={() => openWorkspaceSettings(activeProject)}
+        onOpenSettings={openSettings}
         onOpenSwarmBuilder={openSwarmBuilder}
         onLaunchSwarmPreset={launchSwarm}
         savedSwarms={savedSwarms}
@@ -1515,7 +1711,30 @@ export function App() {
         onFixWithClaude={handleFixAuditWithClaude}
       />
 
-      {/* Token spend window, from the Project panel, the module bar's spend ticker and the palette */}
+      {/* Settings Dialog (Ctrl+,, module bar, palette) */}
+      <SettingsDialog
+        isOpen={settingsState.open}
+        onClose={closeSettings}
+        prefs={shellPrefs}
+        onSetPref={setShellPref}
+        spendTodayUsd={spendTodayUsd}
+        appVersion={APP_CURRENT_VERSION}
+        connectRow={
+          <AntigravityRow
+            openRequest={
+              settingsState.focus?.target === "connect-antigravity" ? settingsState.focus.seq : undefined
+            }
+          />
+        }
+        focusRequest={settingsState.focus}
+        onOpenTokenSpend={() => setIsTokenSpendOpen(true)}
+        onOpenLogsFolder={openLogsFolder}
+        onCheckForUpdates={openUpdateModal}
+        onTestCompletionChime={playTurnCompletedChime}
+        onTestAttentionChime={playAttentionChime}
+      />
+
+      {/* Token spend window, from the Settings dialog, the module bar's spend ticker and the palette */}
       <TokenSpendModal
         isOpen={isTokenSpendOpen}
         stats={claudeStats}
@@ -1559,13 +1778,14 @@ export function App() {
           isOpen={toposDock.placement !== null}
           wide={toposDock.placement === "lens"}
           focusKey={toposFocus}
-          project={toposTarget}
+          project={toposFile.target}
           terminals={terminals}
           onOpenTerminal={openToposTerminal}
           onNewAgent={startToposAgent}
           onShowWorktree={showToposWorktree}
           onRunInTerminal={runInToposTerminal}
           request={toposRequest}
+          fileRequest={toposFile.request}
         />
       </ToposLayer>
 
@@ -1575,7 +1795,7 @@ export function App() {
         onSelectTerminal={selectTerminal}
       />
 
-      {/* Software Update Checker & Installer Modal, from the Project panel's Check for updates and the palette */}
+      {/* Software Update Checker & Installer Modal, from the Settings dialog's Check for updates and the palette */}
       <UpdateModal
         isOpen={isUpdateModalOpen}
         onClose={() => setIsUpdateModalOpen(false)}
@@ -1586,7 +1806,7 @@ export function App() {
       {vscodeError && (
         <div
           role="alert"
-          className="fixed bottom-4 right-4 max-w-md bg-[#161b22] border border-[#f85149] text-white p-3 rounded-lg shadow-xl z-50 flex items-start gap-2.5 animate-in fade-in slide-in-from-bottom-2"
+          className={`fixed ${shellPrefs.statusBar ? "bottom-9" : "bottom-4"} right-4 max-w-md bg-[#161b22] border border-[#f85149] text-white p-3 rounded-lg shadow-xl z-50 flex items-start gap-2.5 animate-in fade-in slide-in-from-bottom-2`}
         >
           <AlertCircle className="w-5 h-5 text-[#f85149] shrink-0 mt-0.5" />
           <div className="flex-1 text-xs">

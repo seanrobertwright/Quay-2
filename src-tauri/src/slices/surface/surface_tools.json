@@ -1,0 +1,167 @@
+[
+  {
+    "name": "quay_ask",
+    "description": "Ask the operator one to four questions beside this terminal, when you need a decision or an answer before you go on. The call waits for it, up to 100 seconds, and returns {\"answers\": [{\"question\", \"chosen\", \"text\"}]}, one for each question in order: the labels picked, an empty list for none, and what they wrote, left out when empty. Nothing is picked for them, and every question has a text box, so add no option for \"other\".",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "context": {
+          "type": "string",
+          "description": "Why you ask: Markdown, at most 600 characters."
+        },
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string",
+                "description": "Plain text, at most 200 characters."
+              },
+              "options": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 6,
+                "description": "Two to six. Left out, the operator answers in their own words.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": { "type": "string", "description": "At most 60 characters, and no other option's." },
+                    "description": { "type": "string", "description": "At most 120 characters." },
+                    "recommended": { "type": "boolean", "description": "True on at most one option, marked as your pick." }
+                  },
+                  "required": ["label"],
+                  "additionalProperties": false
+                }
+              },
+              "multiple": {
+                "type": "boolean",
+                "description": "True to let them pick several, or send with none. Otherwise they pick one or write."
+              }
+            },
+            "required": ["question"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["questions"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "quay_review",
+    "description": "Show the operator a plan, results or findings in a tab, to read and decide on before you go on. They keep or drop each item, may comment, and approve, request changes or reject. The call waits for the verdict, up to 100 seconds, and returns {\"title\", \"verdict\", \"dropped\", \"comment\"}: verdict is approved, changes_requested or rejected, dropped the titles to leave out, and comment is left out when empty.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Plain text, at most 80 characters." },
+        "body": { "type": "string", "description": "Markdown, at most 20000 characters." },
+        "items": {
+          "type": "array",
+          "maxItems": 30,
+          "description": "Kept or dropped one by one. All start kept.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": { "type": "string", "description": "At most 120 characters, and no other item's." },
+              "detail": { "type": "string", "description": "Plain text, at most 300 characters." },
+              "file": { "type": "string", "description": "A path to show, which may end in :line." }
+            },
+            "required": ["title"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["title", "body"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "quay_board",
+    "description": "Show the operator how a long run stands, as a live line on this terminal's pane that opens into steps, progress and stats. Each call replaces the whole board, so send all of it. Returns {\"shown\": true} at once, and no answer. {\"dismissed\": true} means the operator closed it: stop updating it, and use a new id for a later run.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "What is running: plain text, at most 80 characters." },
+        "steps": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": { "type": "string", "description": "At most 80 characters." },
+              "state": { "type": "string", "enum": ["pending", "active", "done", "failed"] },
+              "note": { "type": "string", "description": "At most 120 characters." }
+            },
+            "required": ["label", "state"],
+            "additionalProperties": false
+          }
+        },
+        "progress": {
+          "type": "object",
+          "description": "For counted work. Drives the bar in place of the steps.",
+          "properties": { "done": { "type": "number" }, "total": { "type": "number", "description": "Above 0." } },
+          "required": ["done", "total"],
+          "additionalProperties": false
+        },
+        "stats": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": { "type": "string", "description": "At most 20 characters." },
+              "value": { "type": "string", "description": "At most 20 characters." }
+            },
+            "required": ["label", "value"],
+            "additionalProperties": false
+          }
+        },
+        "status": {
+          "type": "string",
+          "enum": ["running", "done", "failed"],
+          "description": "Left out, running. done and failed stop the clock; running after that starts it afresh."
+        },
+        "id": { "type": "string", "description": "At most 40 characters. The same id keeps its board and clock. Left out, board." }
+      },
+      "required": ["title"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "quay_surface",
+    "description": "Show the operator what no other tool can, as A2UI 1.0 messages. quay_surface_guide says how. One createSurface a call, each surface whole after it. deleteSurface takes back any of your surfaces. A call that makes or updates one with an action to you waits for it, up to 100 seconds, and returns the A2UI action message, else {\"shown\": true}.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "messages": { "type": "array", "minItems": 1, "items": { "type": "object" } },
+        "place": {
+          "enum": ["companion", "tab", "strip"],
+          "description": "To create. companion: narrow, for an answer. tab: full width, for long content. strip: compact, for status, with no action to you."
+        },
+        "title": { "type": "string", "description": "To create. At most 80 characters." }
+      },
+      "required": ["messages"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "quay_surface_guide",
+    "description": "How to write quay_surface calls: a call to copy, the rules, every component and function, and examples. Read it before your first, and when one is rejected.",
+    "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+  },
+  {
+    "name": "quay_surface_read",
+    "description": "Read where one of your surfaces stands, for an answer you did not get. Do not poll: the answer is typed into this terminal. Returns {\"surface_id\", \"state\", \"result\"}: state is shown, no_answer_yet, answered, dismissed, withdrawn when you deleted it unanswered, or ended when the terminal exited first, with result only when answered.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "surface_id": { "type": "string", "description": "Such as ask_1." }
+      },
+      "required": ["surface_id"],
+      "additionalProperties": false
+    }
+  }
+]

@@ -8,17 +8,17 @@ Quay 2 is designed as a universal desktop cockpit for all major autonomous AI co
 
 Each agent CLI sits at one of three levels on the [A2A bus](./a2a-orchestration.md), the level `quay_list_agents` reports:
 
-- **Full peer**: Quay gives it the `quay_*` tools, so it can send messages, and it answers a sender who waits.
-- **Responder**: it answers a sender who waits, but has no `quay_*` tools, so it can't start a conversation.
-- **Listener**: Quay types messages into it, but it has no `quay_*` tools and Quay can't read its answer.
+- **Full peer**: Quay gives it the messaging tools, so it can send messages, and it answers a sender who waits.
+- **Responder**: it answers a sender who waits, but has no messaging tools, so it can't start a conversation.
+- **Listener**: Quay types messages into it, but can't read its answer. It has no messaging tools, unless it is a Claude Code or PiG terminal that counts as a listener because its plugin or extension is silent: Quay's server still offers that terminal the tools.
 
 The model column lists the presets in the **New Terminal** dialog. Every agent can also start on its own default model, and **Custom CLI Arguments** passes any other model flag.
 
 | Agent / Shell | Program Quay starts | Model presets | A2A bus level | Turn status |
 | :--- | :--- | :--- | :--- | :--- |
 | **Claude Code** | `claude.exe` (`claude` off Windows) | Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5, the `fable`, `opus`, `sonnet` and `haiku` aliases, and earlier generations | Full peer, with its tools through `--mcp-config`. A listener while it shows Unknown, because its event-bridge plugin sent no event in the 30 seconds after its first output | Turn start and end, and the tool in use, from its event-bridge plugin |
-| **OpenAI Codex CLI** | `codex.exe` | o3, o4-mini, GPT-4.1, GPT-4o | Full peer, with its tools through `-c` overrides | Turn end, through Quay's `notify` helper |
-| **OpenCode** | `opencode.exe` from `PATH`, else from bun's `~/.bun/bin` | Claude Sonnet 5.5 and Opus 5.5, GPT-4o, Gemini 2.0 Flash, DeepSeek Chat | Full peer, with its tools through `OPENCODE_CONFIG_CONTENT` | Turn start and end, from the server its TUI runs |
+| **OpenAI Codex CLI** | `codex.exe` | o3, o4-mini, GPT-4.1, GPT-4o | Full peer, with its tools through `-c` overrides | Turn start and end, and Waiting while it is blocked, from its OSC 7501 turn reports; a Codex that prints none, only the turn end, through Quay's `notify` helper |
+| **OpenCode** | `opencode.exe` or npm's `opencode.cmd` from the terminal's `PATH`, else from bun's `~/.bun/bin` | Claude Sonnet 5.5 and Opus 5.5, GPT-4o, Gemini 2.0 Flash, DeepSeek Chat | Full peer, with its tools through `OPENCODE_CONFIG_CONTENT` | Turn start and end, from its OpenCode server: the one 1.x's TUI runs, or the `opencode serve` Quay starts for each 2.x terminal |
 | **Antigravity CLI** | `agy.exe` | Gemini 2.5 Pro, Gemini 2.5 Flash, Gemini 3.8 Flash | Responder, answering through its OSC 7501 turn reports | Turn start and end, and Waiting while it is blocked, from its OSC 7501 turn reports |
 | **Pi Coding Agent** | `pi`, through `cmd.exe /c`, or through `pwsh.exe` with a launch prompt | Claude Sonnet (latest), GPT-4o, DeepSeek Reasoner, and high or max thinking | Listener | None: Unknown from its first output |
 | [**PiG (Pi in Go)**](./pig.md) | `pig.exe -e quay-pig-bridge.exe`, with `pig.exe` from `PATH`, else behind npm's `pig.cmd` shim, else from `~/go/bin`. Without it, the pane says how to install PiG | Claude Sonnet (latest) with high thinking, Claude Opus (latest), and high or max thinking | Full peer, with its tools through Quay's PiG extension. A listener while it shows Unknown, because the extension sent no event in the 30 seconds after its first output | Turn start and end, from Quay's PiG extension |
@@ -29,6 +29,34 @@ The model column lists the presets in the **New Terminal** dialog. Every agent c
 | **GitHub Copilot CLI** | `copilot.exe` from `%LOCALAPPDATA%\GitHub CLI\copilot`, else `gh copilot`, which gets no `--allow-all-tools` under Skip Permissions and so asks before its tools | Claude Sonnet 5.5, GPT-4o, o3-mini | Listener | None: Unknown from its first output |
 | **PowerShell Console** | `pwsh.exe` | N/A | Not a peer | None |
 | **Custom Command** | Your command line, run by `pwsh.exe -NoProfile -NoLogo -NoExit -Command`, so `cmd.exe` or `wsl.exe -d Ubuntu` opens that shell. Your PowerShell profile isn't loaded | N/A | Not a peer | None |
+
+---
+
+## Surfaces
+
+A CLI with Quay's MCP server can show you [surfaces](../guide/surfaces.md): questions, reviews, boards and raw surfaces. The table says which CLIs the first release connects, how, and what Quay sets for the [surface tools](./a2a-orchestration.md#the-surface-tools) in each. For each CLI of the first release, Quay sets the limit on a call to its server to 150 seconds, so the 100-second wait for your answer fits.
+
+| CLI | Route | Where the 150 s limit is set | Approval of the surface tools | The server's `instructions` reach the model | First release |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Claude Code** | `--mcp-config` | `timeout` in the server's entry | `--allowedTools`, naming each of them | Yes, from the start | Yes |
+| **Codex** | `-c mcp_servers.quay.*` | `tool_timeout_sec` | Every tool on Quay's server | Only in front of a tool's description, when the model looks it up | Yes |
+| **Antigravity** | Quay's relay, once you [connect it](../guide/surfaces.md#connect-antigravity) | `timeoutSeconds` in the entry Connect writes | None from Quay. With **Interactive Approvals**, Antigravity asks you itself | Only if the model opens the `instructions.md` that `agy` writes | Yes |
+| **OpenCode 1.x** | `OPENCODE_CONFIG_CONTENT` | `timeout` in the server's entry | One `permission` rule for each, by its full name, such as `quay_quay_ask`. None for a tool your own configuration denies. An agent's own `permission` in your configuration wins over these | Yes, in full | Yes |
+| **PiG** | Quay's PiG extension | `timeout` in the extension's registration | None needed: PiG never asks | No | Yes |
+| **OpenCode 2.x** | `OPENCODE_CONFIG_CONTENT` | Not tested | Not tested | Yes, in full | Not yet checked in a Quay window. OpenCode 2.4.1 refuses `--port`, so each 2.x terminal gets an `opencode serve` of its own and its TUI connects to it (see [OpenCode CLI arguments](../reference/cli-flags.md#opencode-2x)). Quay's server entry has `"codemode": false`, without which 2.4.1 offers the model none of Quay's tools |
+
+Quay doesn't connect the CLIs below. The table says how it is planned to, where each one's limit is to be set, and how the surface tools are to be approved:
+
+| CLI | Planned route | Planned limit | Planned approval |
+| :--- | :--- | :--- | :--- |
+| **Copilot** | `--additional-mcp-config`, only when Quay starts Copilot directly | `timeout` in the server's entry | A launch flag, if there is one |
+| **Pi**, from 0.99.0 | `-e`, with a Quay extension | The extension's registration | A launch flag, if there is one |
+| **Gemini** | `GEMINI_CLI_SYSTEM_DEFAULTS_PATH`, to a file of Quay's | The server's entry, and `GEMINI_API_HEADERS_TIMEOUT_MS` | A launch flag, if there is one |
+| **Grok** | Quay's relay, once you connect it | `tool_timeout_sec` | `--allow` for Quay's server |
+| **Kiro** | Quay's relay, once you connect it | `requestTimeout` | A launch flag, if there is one |
+| **Aider** | None. It has no tool channel | | |
+
+A terminal that can't show surfaces [says so in its pane's title](../guide/surfaces.md#when-a-terminal-can-t-show-surfaces), with the reason and the remedy.
 
 ---
 
@@ -52,40 +80,43 @@ When spawning Claude Code, Quay 2 generates an MCP configuration pointing to its
   "mcpServers": {
     "quay": {
       "type": "http",
-      "url": "http://127.0.0.1:<bridge_port>/mcp",
-      "headers": { "Authorization": "Bearer ${CLAUDE_EVENTS_TOKEN}" }
+      "url": "http://127.0.0.1:<bridge_port>/mcp/<launch>",
+      "headers": { "Authorization": "Bearer ${CLAUDE_EVENTS_TOKEN}" },
+      "timeout": 150000
     }
   }
 }
 ```
-This is passed to Claude Code inline as JSON via `--mcp-config <json>`, so the token is neither written to a file nor visible on the command line, so a Claude Code terminal can call `quay_list_agents`, `quay_send_message` and the other tools without manual setup. Codex, OpenCode and PiG get the same server their own way, and the other CLIs get none (see [Peers and their levels](./a2a-orchestration.md#peers-and-their-levels)). The `/mcp` endpoint rejects calls that don't carry a live terminal's token.
+This is passed to Claude Code inline as JSON via `--mcp-config <json>`, so the token is neither written to a file nor visible on the command line, so a Claude Code terminal can call `quay_list_agents`, `quay_send_message` and the other tools without manual setup. `--allowedTools` before it lets Claude Code call the surface tools without asking you. Codex, OpenCode and PiG get the same server their own way, Antigravity reaches it once you [connect it](../guide/surfaces.md#connect-antigravity), and the other CLIs get none (see [Peers and their levels](./a2a-orchestration.md#peers-and-their-levels)). The `/mcp` endpoint rejects calls that don't carry a live terminal's token.
 
 ### Agent status
 In the Projects panel and each terminal's pane header, Quay 2 displays live agent status:
 - **`Starting`**: The terminal is launching. Other agent CLIs leave it on their first output: a listener (Copilot, Kiro, Gemini, Grok, Pi, Aider) goes to `Unknown`, and any other agent to `Idle`. A Claude Code terminal stays here until Quay hears from its [event-bridge plugin](../guide/installation.md#event-bridge-plugin), and a PiG terminal until Quay hears from its PiG extension.
-- **`Working`** (Amber / Spinner): Agent is executing tools, thinking, or streaming tokens. An A2A message shows its receiver Working only when Quay will also see that turn end, which today means a Codex or Antigravity terminal, or a Claude Code, OpenCode or PiG terminal not shown as `Unknown`. Any other receiver keeps its status. A Codex turn you start by typing into its pane doesn't show Working, because Codex reports only the end of a turn.
-- **`Waiting ◆`** (Purple): Agent has paused awaiting operator approval or input. An Antigravity terminal shows it while Antigravity reports itself blocked, on a tool approval, the folder-trust prompt or signing in. A Claude Code terminal shows it when Claude Code's notification is a permission prompt or a dialog, but not when it only says Claude Code has sat idle at its prompt for a minute: that terminal stays `Idle` and takes A2A messages.
+- **`Working`** (Amber / Spinner): Agent is executing tools, thinking, or streaming tokens. An A2A message shows its receiver Working only when Quay will also see that turn end, which today means a Codex or Antigravity terminal, or a Claude Code, OpenCode or PiG terminal not shown as `Unknown`. Any other receiver keeps its status. A Codex terminal shows it for every turn, whoever started it, unless its Codex prints no [turn reports](#codex-on-the-a2a-bus).
+- **`Waiting ◆`** (Purple): Agent has paused awaiting operator approval or input. An Antigravity terminal shows it while Antigravity reports itself blocked, on a tool approval, the folder-trust prompt or signing in. A Codex terminal shows it while Codex reports itself blocked, as on a permission prompt. A Claude Code terminal shows it when Claude Code's notification is a permission prompt or a dialog, but not when it only says Claude Code has sat idle at its prompt for a minute: that terminal stays `Idle` and takes A2A messages.
 - **`Idle`** (Green): Agent turn completed and awaiting new task prompt.
 - **`Exited`** (Gray): Process terminated.
-- **`Unknown`**: Quay can't read whether the agent is working. A listener shows this from its first output. A Claude Code terminal shows it after sending no plugin event for 30 seconds after its first output, and its pane shows the plugin hint. A PiG terminal shows it after its PiG extension sends no event for 30 seconds after its first output; the Agents panel then lists it as a listener. An OpenCode terminal shows it when Quay can't reach the server its TUI runs for 60 seconds.
+- **`Unknown`**: Quay can't read whether the agent is working. A listener shows this from its first output. A Claude Code terminal shows it after sending no plugin event for 30 seconds after its first output, and its pane shows the plugin hint. A PiG terminal shows it after its PiG extension sends no event for 30 seconds after its first output; the Agents panel then lists it as a listener. An OpenCode terminal shows it when Quay can't reach its OpenCode server for 60 seconds.
 
 ---
 
 ## Codex on the A2A Bus
 
-A Codex terminal is a full peer: it can call the `quay_*` tools, answer a sender who waits, and show Working until its turn ends.
+A Codex terminal is a full peer: it can call the `quay_*` tools, answer a sender who waits, and show whether it is working.
 
 - **Tools.** Quay adds its MCP server to each Codex terminal with `-c` overrides, for that run only, and approves every tool on it, so Codex never stops to ask. The token comes from the terminal's `QUAY_A2A_TOKEN` variable. See [Codex CLI Arguments](../reference/cli-flags.md#codex-cli-arguments).
-- **Turn end.** Codex runs Quay's turn-end helper, `quay-codex-notify.exe`, through its `notify` setting after every turn it completes. The helper ships beside Quay. It reports the turn's last message to Quay as the turn's answer, with the prompts the turn started with. Quay hands that answer to a waiting sender only when the turn started with the sender's message as Quay typed it, so a turn you typed, or the launch prompt's turn, never answers a peer. The helper ignores two kinds of turn that aren't the main conversation: a subagent's turn, whose `input-messages` is empty, and the hidden turn in which Codex's TUI names a new task.
-- **When Quay sees no turn end.** Codex doesn't run the helper for a turn you interrupt with Esc, and Windows can't start it for a turn whose prompt and answer together run past about 32,000 characters. Such a turn leaves the terminal Working, holding its messages, until the next turn Codex completes. A sender waiting on it gets the usual still-working answer after 60 seconds.
-- **Delivery.** Quay holds messages to a Codex terminal while it is starting or working, as for Claude Code, and types the next one in when Codex reports the turn end.
+- **Turn reports.** Codex prints an OSC 7501 sequence in its output each time its turn moves, and Quay reads them as the output arrives. No setting turns them on: Codex 0.163.0, 0.164.0 and 0.172.0 print them, and 0.154.0 doesn't. `working` shows the terminal Working, whoever started the turn, `blocked` shows it Waiting, and `done` and `idle` show it Idle. A terminal that a message has just reached stays Working until that message's turn has started and ended. Codex can also report `working` for a few seconds as it starts, before it has any prompt.
+- **Answers.** Codex runs Quay's turn-end helper, `quay-codex-notify.exe`, through its `notify` setting after every turn it completes. The helper ships beside Quay. It reports the turn's last message to Quay as the turn's answer, with the turn's id and every prompt of the conversation so far. Quay hands that answer to a waiting sender only when the sender's message, as Quay typed it, is among those prompts, and the turn began after the message went in and before Codex showed that message's turn over. So a turn you typed, or the launch prompt's turn, never answers a peer. A message that reaches a turn already running, as when you press Enter just as Quay types it in, is not answered, and its sender gets the usual still-working answer after 60 seconds. The report can come just before or just after Codex shows the turn over, and nobody is answered until it comes. When the turn's id doesn't say when the turn began, Quay goes by the prompts alone. The helper ignores two kinds of turn that aren't the main conversation: a subagent's turn, whose `input-messages` is empty, and the hidden turn in which Codex's TUI names a new task.
+- **When the helper doesn't report.** Codex doesn't run the helper for a turn you interrupt with Esc, and Windows can't start it for a turn whose prompt and answer together run past about 32,000 characters. Such a turn still leaves the terminal Idle, and its held messages go in. The message that started it is not answered, not even by a later turn. A sender waiting on it gets the usual still-working answer after 60 seconds.
+- **Delivery.** Quay holds messages to a Codex terminal while it is starting, working or waiting on a prompt, as for Claude Code, and types the next one in when its turn ends.
+- **A Codex that prints no turn reports.** Quay then hears only the helper. The terminal shows Working from the moment an A2A message reaches it until the helper reports a turn. A turn you type, or the launch prompt's turn, leaves it Idle, so a message can reach that turn, and a permission prompt doesn't show Waiting. A turn the helper doesn't report leaves the terminal Working, holding its messages, until the next turn Codex completes. A turn answers the oldest unanswered message among its prompts.
 - **Helper log.** Each turn the helper sees adds one line to `%LOCALAPPDATA%\Quay2\codex-notify.log`: whether it posted or dropped the turn, and the turn's `thread-id` and `client` (`codex-tui` in the interactive TUI). The log never holds message text, and it starts over once it reaches 256 KB.
 
 ---
 
 ## Antigravity on the A2A Bus
 
-An Antigravity terminal is a responder: it answers a sender who waits and shows whether it is working, but it has no `quay_*` tools, so it can't start a conversation.
+An Antigravity terminal is a responder: it answers a sender who waits and shows whether it is working, but it has no messaging tools, so it can't start a conversation. Once you [connect it](../guide/surfaces.md#connect-antigravity), it can show you surfaces.
 
 - **Turn reports.** Quay starts `agy` with `AGY_CLI_OSC7501=on`, so it prints an OSC 7501 sequence in its output each time its turn moves, and Quay reads them as the output arrives. `working` shows the terminal Working, `blocked` shows it Waiting, and `done` and `idle` show it Idle. Quay unsets `AGY_CLI_OSC7501_MESSAGES`, whose `brief` setting would drop the text Quay answers with. See [Antigravity Environment](../reference/cli-flags.md#antigravity-environment).
 - **Answers.** A sender waiting on Antigravity gets the text of the `done` that ends the turn its message started. Antigravity sends at most 200 characters of it: a longer answer arrives as its first 199 characters and `…`, followed by a note from Quay saying it was cut off. Ask for anything longer in a file. A turn that stops on a prompt answers with what it waits on instead, for example `blocked (permission): Trust this folder?` or `blocked (permission): Approve RunCommand: ...`. The turn goes on once you answer the prompt in its pane, but its sender already has its answer.

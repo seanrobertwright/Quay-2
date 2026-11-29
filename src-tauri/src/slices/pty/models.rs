@@ -67,9 +67,9 @@ impl RunKind {
     /// Whether Quay sees a turn of this CLI end, so it can show the terminal Working when a
     /// message reaches it and Idle again after. Claude's event-bridge plugin reports a turn
     /// end, so does Codex's turn-end helper, which Codex runs through its `notify` setting,
-    /// so does Antigravity's OSC 7501 `done` (`prints_osc7501`), Quay reads OpenCode's
-    /// from the server its TUI runs (see `opencode_watch`), and Quay's PiG extension reports
-    /// PiG's. The frontend's `TURN_END_RUN_KINDS` mirrors this.
+    /// so do Antigravity's and Codex's OSC 7501 sequences (see `osc7501`), Quay reads OpenCode's
+    /// from its OpenCode server (see `opencode_watch` and `opencode2_watch`), and Quay's PiG
+    /// extension reports PiG's. The frontend's `TURN_END_RUN_KINDS` mirrors this.
     pub fn reports_turn_end(&self) -> bool {
         matches!(
             self,
@@ -77,17 +77,24 @@ impl RunKind {
         )
     }
 
-    /// Whether Quay hears a turn of this CLI start: from Claude's event-bridge plugin, from
-    /// Antigravity's OSC 7501 `working`, from OpenCode's watcher seeing its main session
-    /// go busy, and from Quay's PiG extension. Codex's turn-end helper runs only once a turn
-    /// has ended, so `A2ARouter::turn_completed` pairs a Codex turn with its message then.
-    pub fn reports_turn_start(&self) -> bool {
+    /// Whether a turn of this CLI is paired with the message it answers as it starts: at the start
+    /// Claude's event-bridge plugin reports, at Antigravity's OSC 7501 `working`, when OpenCode's
+    /// watcher sees its main session go busy, and at the start Quay's PiG extension reports. Codex's
+    /// `working` doesn't say which prompt it works on, so `A2ARouter::turn_completed` pairs a Codex
+    /// turn with its message when Codex's turn-end helper reports it.
+    pub fn pairs_at_turn_start(&self) -> bool {
         matches!(self, RunKind::Claude | RunKind::Antigravity | RunKind::OpenCode | RunKind::Pig)
     }
 
-    /// Whether Quay turns on this CLI's OSC 7501 turn reports and reads them from its
-    /// output (see `osc7501`). The spawn and the PTY reader both read this.
-    pub fn prints_osc7501(&self) -> bool {
+    /// Whether the CLI starts its MCP servers, Quay's among them, at a launch's first prompt and not as it
+    /// starts. Measured with Antigravity 1.5.16.
+    pub fn connects_at_first_prompt(&self) -> bool {
+        matches!(self, RunKind::Antigravity)
+    }
+
+    /// Whether this CLI prints its OSC 7501 turn reports only when its own variables ask for them,
+    /// which the spawn then sets (see `osc7501`). Codex prints them unasked.
+    pub fn takes_osc7501_vars(&self) -> bool {
         matches!(self, RunKind::Antigravity)
     }
 
@@ -129,11 +136,19 @@ impl RunKind {
         }
     }
 
-    /// Whether Quay injects its MCP server (and so the `quay_*` tools) into this CLI. The
-    /// team briefing reads this. `build_command` wires each such CLI its own way, and its
-    /// tests check the two agree.
-    pub fn gets_quay_mcp(&self) -> bool {
+    /// Whether Quay connects this CLI to its MCP server at launch. `build_command` wires each
+    /// such CLI its own way, and its tests check the two agree. Which tools a terminal has there
+    /// is another matter (see `gets_bus_tools`).
+    pub fn is_connected(&self) -> bool {
         matches!(self, RunKind::Claude | RunKind::Codex | RunKind::OpenCode | RunKind::Pig)
+    }
+
+    /// Whether a terminal of this CLI has the tools of Quay's MCP server besides the surface
+    /// tools, as every full peer does. A silent plugin lowers a terminal's level
+    /// (`TerminalInfo::bus_level`) and leaves it its tools. The server and the team briefing
+    /// read this.
+    pub fn gets_bus_tools(&self) -> bool {
+        self.bus_level() == Some(BusLevel::FullPeer)
     }
 
     /// How this CLI takes a launch prompt on its command line, or `None` when it takes none.
@@ -198,8 +213,8 @@ impl RunKind {
 pub enum BusLevel {
     /// Sends messages, answers a waiting sender and shows whether it is working.
     FullPeer,
-    /// Answers a waiting sender and shows whether it is working, but has no `quay_*`
-    /// tools, so it can't start a conversation.
+    /// Answers a waiting sender and shows whether it is working, but has no bus tools
+    /// (`RunKind::gets_bus_tools`), so it can't start a conversation.
     Responder,
     /// Gets messages but can't answer them.
     Listener,
@@ -277,6 +292,11 @@ pub struct TerminalInfo {
     /// Extra CLI flags the terminal was launched with (model, resume, ...); reused on relaunch.
     #[serde(default)]
     pub custom_flags: Option<String>,
+    /// The environment variables the terminal was opened with, without the workspace's; `None`
+    /// when it had none of its own. A relaunch starts from them. They may hold secrets, so they
+    /// are never sent to the frontend.
+    #[serde(skip)]
+    pub env_vars: Option<std::collections::HashMap<String, String>>,
     /// Command line for `Command` terminals; reused on relaunch.
     #[serde(default)]
     pub command_text: Option<String>,
@@ -502,6 +522,9 @@ pub struct PersistedTerminalSession {
     pub command_text: Option<String>,
     #[serde(default)]
     pub custom_flags: Option<String>,
+    /// The terminal's own environment variables (see `TerminalInfo::env_vars`).
+    #[serde(default)]
+    pub env_vars: Option<std::collections::HashMap<String, String>>,
     #[serde(default)]
     pub claude_session_id: Option<String>,
     #[serde(default)]
@@ -529,6 +552,7 @@ pub fn test_terminal(id: &str, run_kind: RunKind, claude_status: ClaudeStatus) -
         current_tool: None,
         custom_name: false,
         custom_flags: None,
+        env_vars: None,
         command_text: None,
         claude_session_id: None,
         created_at: 0,
@@ -633,10 +657,12 @@ mod tests {
     }
 
     #[test]
-    fn listeners_get_no_quay_mcp_server() {
-        for kind in kinds_at(Some(BusLevel::Listener)) {
-            assert!(!kind.gets_quay_mcp(), "{:?} is a listener", kind);
-        }
+    fn only_full_peers_get_the_bus_tools() {
+        let kinds: Vec<RunKind> = ALL_RUN_KINDS
+            .into_iter()
+            .filter(|kind| kind.gets_bus_tools())
+            .collect();
+        assert_eq!(kinds, [RunKind::Claude, RunKind::Codex, RunKind::OpenCode, RunKind::Pig]);
     }
 
     #[test]
@@ -702,28 +728,28 @@ mod tests {
     }
 
     #[test]
-    fn only_claude_antigravity_opencode_and_pig_report_a_turn_start() {
+    fn only_claude_antigravity_opencode_and_pig_pair_a_turn_as_it_starts() {
         let kinds: Vec<RunKind> = ALL_RUN_KINDS
             .into_iter()
-            .filter(|kind| kind.reports_turn_start())
+            .filter(|kind| kind.pairs_at_turn_start())
             .collect();
         assert_eq!(kinds, [RunKind::Claude, RunKind::Antigravity, RunKind::OpenCode, RunKind::Pig]);
     }
 
     #[test]
-    fn only_antigravity_prints_osc7501() {
+    fn only_antigravity_takes_osc7501_variables() {
         let kinds: Vec<RunKind> = ALL_RUN_KINDS
             .into_iter()
-            .filter(|kind| kind.prints_osc7501())
+            .filter(|kind| kind.takes_osc7501_vars())
             .collect();
         assert_eq!(kinds, [RunKind::Antigravity]);
     }
 
     #[test]
-    fn only_claude_codex_opencode_and_pig_get_the_quay_mcp_server() {
+    fn only_claude_codex_opencode_and_pig_are_connected_at_launch() {
         let kinds: Vec<RunKind> = ALL_RUN_KINDS
             .into_iter()
-            .filter(|kind| kind.gets_quay_mcp())
+            .filter(|kind| kind.is_connected())
             .collect();
         assert_eq!(kinds, [RunKind::Claude, RunKind::Codex, RunKind::OpenCode, RunKind::Pig]);
     }

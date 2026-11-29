@@ -1,5 +1,5 @@
 // The shell-wide warning stack (#635): problems that affect the whole window, shown as one
-// dismissible line each under the stage tab bar. Per-terminal notices, such as the Skip banner,
+// dismissible row each under the stage tab bar. Per-terminal notices, such as the Skip banner,
 // are not shell-wide and stay with their pane.
 import { useSyncExternalStore } from "react";
 
@@ -7,6 +7,10 @@ import { useSyncExternalStore } from "react";
 export interface ShellWarning {
   id: string;
   message: string;
+  /** What the operator can do about it: a button that says `label`. */
+  action?: { label: string; run: () => void };
+  /** Called when the operator dismisses it, before it leaves the screen. */
+  onDismiss?: () => void;
 }
 
 /** The stack with `warning` on top, and any earlier warning with the same id removed. */

@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::models::{
-    AdrItem, ArchonRun, ArchonRunDetail, ArchonServiceStatus, ArchonWorkflow, RepoSpecSummary,
-    SpecTask,
+    AdrItem, ArchonHealth, ArchonRun, ArchonRunDetail, ArchonServiceStatus, ArchonWorkflow,
+    RepoSpecSummary, SpecTask,
 };
 use super::monitor::{action_request, archon_request, build_run_detail, parse_run, validate_id};
 
@@ -86,6 +86,53 @@ fn is_port_listening(port: u16) -> bool {
         Duration::from_millis(400),
     )
     .is_ok()
+}
+
+fn build_archon_health(
+    configured_port: u16,
+    configured_listening: bool,
+    fallback_listening: bool,
+    installed: bool,
+) -> ArchonHealth {
+    if configured_listening {
+        ArchonHealth {
+            running: true,
+            installed,
+            port: configured_port,
+        }
+    } else if configured_port != 3737 && fallback_listening {
+        ArchonHealth {
+            running: true,
+            installed,
+            port: 3737,
+        }
+    } else {
+        ArchonHealth {
+            running: false,
+            installed,
+            port: configured_port,
+        }
+    }
+}
+
+/// Lightweight status-bar health probe: checks whether Archon's port is listening and whether the
+/// binary exists, without spawning `archon --version`.
+#[tauri::command]
+pub async fn archon_check_health() -> Result<ArchonHealth, String> {
+    blocking(|| {
+        let configured_port = resolve_archon_port();
+        let configured_listening = is_port_listening(configured_port);
+        let fallback_listening =
+            !configured_listening && configured_port != 3737 && is_port_listening(3737);
+        let installed = get_archon_binary().is_some();
+        Ok(build_archon_health(
+            configured_port,
+            configured_listening,
+            fallback_listening,
+            installed,
+        ))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -632,5 +679,25 @@ We need to record architecture decisions in docs/adr.
         assert_eq!(adr.status, "Accepted");
         assert_eq!(adr.date, Some("2026-10-15".to_string()));
         assert!(adr.summary.unwrap().contains("record architecture decisions"));
+    }
+
+    #[test]
+    fn build_archon_health_prefers_configured_port_and_falls_back_to_3737() {
+        assert_eq!(
+            build_archon_health(3090, true, false, true),
+            ArchonHealth { running: true, installed: true, port: 3090 }
+        );
+        assert_eq!(
+            build_archon_health(3090, false, true, true),
+            ArchonHealth { running: true, installed: true, port: 3737 }
+        );
+        assert_eq!(
+            build_archon_health(3090, false, false, true),
+            ArchonHealth { running: false, installed: true, port: 3090 }
+        );
+        assert_eq!(
+            build_archon_health(3090, false, false, false),
+            ArchonHealth { running: false, installed: false, port: 3090 }
+        );
     }
 }

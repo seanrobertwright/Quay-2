@@ -3,16 +3,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use parking_lot::Mutex;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 use uuid::Uuid;
 
+use super::handshake::Handshake;
 use super::models::{
     ClaudeStatus, PermissionMode, PersistedTerminalSession, RunKind, SpawnTerminalRequest,
     TerminalInfo, TerminalLink, TerminalOutputPayload, TerminalStatusPayload,
 };
-use super::osc7501::{AntigravityTurn, TurnReport};
+use super::osc7501::{TurnReader, TurnReport};
 use super::plugin_watch::{LaunchRef, PluginWatch, PLUGIN_SILENCE};
-use super::session::{Osc7501Hook, PtySession};
+use super::opencode_serve::OpenCodeLaunch;
+use super::session::{opencode_launch, same_variable, ExitReport, Osc7501Hook, PtySession};
+use crate::dates::now_ms;
+use crate::webview::WebviewEvents;
 
 /// Pause between typing a prompt and pressing Enter, so the two arrive as separate reads
 const PROMPT_SUBMIT_DELAY: Duration = Duration::from_millis(250);
@@ -27,9 +31,30 @@ const END_KEY: &str = "\x1b[F";
 /// What the status watcher runs, with the id of the terminal whose status moved.
 type StatusWatcher = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// What the server watcher runs, with a launch whose CLI serves its own events and the
-/// loopback port it serves them on.
-type ServerWatcher = Arc<dyn Fn(LaunchRef, u16) + Send + Sync>;
+/// What the input watcher runs, with a terminal's id and what the operator typed into it.
+type InputWatcher = Arc<dyn Fn(&str, &str) + Send + Sync>;
+
+/// What the server watcher runs, with a launch whose CLI serves its own events and how it was
+/// launched, which says where it serves them.
+type ServerWatcher = Arc<dyn Fn(LaunchRef, OpenCodeLaunch) + Send + Sync>;
+
+/// What becomes of a terminal's launches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LaunchEvent {
+    /// The terminal is listed, with this launch's process started in it.
+    Listed(LaunchRef),
+    /// The launch's CLI has shaken hands with Quay's MCP server, for the first time.
+    ShookHands(LaunchRef),
+    /// The launch's CLI works for the first time, and is one that connects to Quay's MCP server then.
+    Prompted(LaunchRef),
+    /// The launch is over: its process exited, or a later launch has begun.
+    Over(LaunchRef),
+    /// The terminal with this id closed.
+    Closed(String),
+}
+
+/// What a launch watcher runs.
+type LaunchWatcher = Arc<dyn Fn(LaunchEvent) + Send + Sync>;
 
 /// A free loopback port for a launch's CLI to serve its events on, for a CLI that serves
 /// them (OpenCode), or `None`.
@@ -43,16 +68,28 @@ fn server_port_for(run_kind: RunKind) -> Result<Option<u16>, String> {
         .map_err(|e| format!("Failed to find a free port for OpenCode's server: {}", e))
 }
 
-/// What a terminal's own output says about its turn, as the turn watcher hears it.
+/// How an OpenCode `request` is launched, on a free loopback port, from a probe of its version
+/// (see `opencode_launch`), which can block for some seconds on a busy machine. `None` for other CLIs,
+/// which aren't probed.
+fn opencode_launch_for(request: &SpawnTerminalRequest) -> Result<Option<OpenCodeLaunch>, String> {
+    Ok(server_port_for(request.run_kind)?.map(|port| opencode_launch(request, port)))
+}
+
+/// What a terminal's own output says about its turn, as the turn watchers hear it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TurnEvent {
     /// A turn started.
     Started,
     /// What a sender waiting on the running turn is told.
     Answered(String),
+    /// The running turn ended. It comes after that turn's answer.
+    Ended,
+    /// The output shows the running turn over, while its answer comes another way: before this,
+    /// after it, or never. The agent may still wait on a call of that turn.
+    Stopped,
 }
 
-/// What the turn watcher runs, with the id of the terminal whose output reported the turn.
+/// What a turn watcher runs, with the id of the terminal whose output reported the turn.
 type TurnWatcher = Arc<dyn Fn(&str, TurnEvent) + Send + Sync>;
 
 static LAST_CREATED_AT: Mutex<u64> = Mutex::new(0);
@@ -89,7 +126,7 @@ fn read_session_list(path: &Path) -> Vec<PersistedTerminalSession> {
             return Vec::new();
         }
     };
-    match serde_json::from_slice::<Vec<PersistedTerminalSession>>(&content) {
+    match parse_session_list(&content) {
         Ok(list) => list,
         Err(e) => {
             let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
@@ -108,11 +145,20 @@ fn read_session_list(path: &Path) -> Vec<PersistedTerminalSession> {
     }
 }
 
+/// The session list `content` holds, or where it can't be parsed. The error is logged, so it
+/// quotes nothing of the list, as serde_json's own message would: the terminals' environment
+/// variables may hold secrets.
+fn parse_session_list(content: &[u8]) -> Result<Vec<PersistedTerminalSession>, String> {
+    serde_json::from_slice(content)
+        .map_err(|e| format!("{:?} error at line {} column {}", e.classify(), e.line(), e.column()))
+}
+
 /// Saves the session list to `path` through a temp file and rename, so a crash
-/// mid-save leaves the previous list in place.
+/// mid-save leaves the previous list in place. It is written private, since the terminals'
+/// environment variables may hold secrets.
 fn write_session_list(path: &Path, list: &[PersistedTerminalSession]) -> Result<(), String> {
     let json = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
-    crate::atomic_file::write_atomic(path, json.as_bytes())
+    crate::atomic_file::write_atomic_private(path, json.as_bytes())
         .map_err(|e| format!("cannot write {}: {}", path.display(), e))
 }
 
@@ -176,6 +222,7 @@ fn persisted_session(info: &TerminalInfo, now: u64) -> PersistedTerminalSession 
         auto_approved_count: info.auto_approved_count,
         command_text: info.command_text.clone(),
         custom_flags: info.custom_flags.clone(),
+        env_vars: info.env_vars.clone(),
         claude_session_id: info.claude_session_id.clone(),
         last_updated: now,
         created_at: info.created_at,
@@ -201,6 +248,7 @@ fn restored_terminal(item: PersistedTerminalSession, created_at: u64) -> Termina
         current_tool: None,
         custom_name: item.custom_name,
         custom_flags: item.custom_flags,
+        env_vars: item.env_vars,
         command_text: item.command_text,
         claude_session_id: item.claude_session_id,
         created_at,
@@ -220,13 +268,34 @@ fn relaunch_flags(info: &TerminalInfo) -> Option<String> {
     }
 }
 
-/// The spawn request that restarts a terminal from its stored info. It carries no launch
-/// prompt: that was the first turn of the terminal's first run, and is never resent.
+/// `env`, or `None` when there is no variable in it.
+fn non_empty(env: Option<HashMap<String, String>>) -> Option<HashMap<String, String>> {
+    env.filter(|env| !env.is_empty())
+}
+
+/// The environment variables a terminal is launched with, before Quay's: its own, and the
+/// workspace's for the names it doesn't set itself. `None` when there are none.
+fn launch_env(
+    own: Option<&HashMap<String, String>>,
+    workspace: Option<HashMap<String, String>>,
+) -> Option<HashMap<String, String>> {
+    let mut merged = own.cloned().unwrap_or_default();
+    for (name, value) in workspace.unwrap_or_default() {
+        if !merged.keys().any(|set| same_variable(set, &name)) {
+            merged.insert(name, value);
+        }
+    }
+    non_empty(Some(merged))
+}
+
+/// The spawn request that restarts a terminal from its stored info, with the workspace's
+/// environment variables as they are now. It carries no launch prompt: that was the first turn
+/// of the terminal's first run, and is never resent.
 fn relaunch_request(
     info: &TerminalInfo,
     rows: Option<u16>,
     cols: Option<u16>,
-    env_vars: Option<HashMap<String, String>>,
+    workspace_env: Option<HashMap<String, String>>,
 ) -> SpawnTerminalRequest {
     SpawnTerminalRequest {
         id: Some(info.id.clone()),
@@ -237,7 +306,7 @@ fn relaunch_request(
         command_text: info.command_text.clone(),
         rows,
         cols,
-        env_vars,
+        env_vars: launch_env(info.env_vars.as_ref(), workspace_env),
         custom_flags: relaunch_flags(info),
         initial_prompt: None,
     }
@@ -252,6 +321,27 @@ fn settle_after_first_output(info: &mut TerminalInfo) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+/// Shows `info` as far as the launch `watch` tracks got before the terminal was listed: out of
+/// Starting once it has printed, then Exited with its exit code once its process has exited,
+/// which wins. Returns whether it has exited, so the caller tells the status watcher.
+fn show_launch_so_far(watch: &PluginWatch, info: &mut TerminalInfo) -> bool {
+    if watch.has_output() {
+        settle_after_first_output(info);
+    }
+    if watch.exited() {
+        info.claude_status = ClaudeStatus::Exited;
+        info.exit_code = watch.exit_code();
+    }
+    watch.exited()
+}
+
+/// Shows a terminal a message reached as Working (see `TerminalInfo::shows_working_on_delivery`).
+fn show_delivered(info: &mut TerminalInfo) {
+    if info.shows_working_on_delivery() {
+        info.claude_status = ClaudeStatus::Working;
     }
 }
 
@@ -272,9 +362,16 @@ pub struct PtyManager {
     plugin_watches: Arc<Mutex<HashMap<String, PluginWatch>>>,
     /// One lock per terminal, held from a prompt's text to its Enter, so two prompts never interleave.
     submit_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    /// One lock per terminal, held through a relaunch, so a second relaunch starts only once the
+    /// first is done, and numbers on from the session it put in place. `kill` never takes it.
+    relaunch_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     status_watcher: Arc<Mutex<Option<StatusWatcher>>>,
+    /// Held while a status is read and sent (see `send_status`). Lock before any other lock here.
+    status_sending: Arc<Mutex<()>>,
     server_watcher: Arc<Mutex<Option<ServerWatcher>>>,
-    turn_watcher: Arc<Mutex<Option<TurnWatcher>>>,
+    launch_watchers: Arc<Mutex<Vec<LaunchWatcher>>>,
+    turn_watchers: Arc<Mutex<Vec<TurnWatcher>>>,
+    input_watcher: Arc<Mutex<Option<InputWatcher>>>,
     /// What tests typed into each test terminal, which stands in for its PTY.
     #[cfg(test)]
     test_input: Arc<Mutex<HashMap<String, Vec<String>>>>,
@@ -288,9 +385,13 @@ impl PtyManager {
             dormant_buffers: Arc::new(Mutex::new(HashMap::new())),
             plugin_watches: Arc::new(Mutex::new(HashMap::new())),
             submit_locks: Arc::new(Mutex::new(HashMap::new())),
+            relaunch_locks: Arc::new(Mutex::new(HashMap::new())),
             status_watcher: Arc::new(Mutex::new(None)),
+            status_sending: Arc::new(Mutex::new(())),
             server_watcher: Arc::new(Mutex::new(None)),
-            turn_watcher: Arc::new(Mutex::new(None)),
+            launch_watchers: Arc::new(Mutex::new(Vec::new())),
+            turn_watchers: Arc::new(Mutex::new(Vec::new())),
+            input_watcher: Arc::new(Mutex::new(None)),
             #[cfg(test)]
             test_input: Arc::new(Mutex::new(HashMap::new())),
         };
@@ -343,36 +444,62 @@ impl PtyManager {
         }
     }
 
+    /// Opens a terminal from `request`, whose environment variables are the terminal's own, with
+    /// the workspace's added to them (see `launch_env`). It fails, and leaves the terminal as it
+    /// was, when `request` names the id of a terminal already listed or running.
     pub fn spawn(
         &self,
         request: SpawnTerminalRequest,
+        workspace_env: Option<HashMap<String, String>>,
         bridge_port: u16,
         bridge_token: String,
         app_handle: AppHandle,
     ) -> Result<TerminalInfo, String> {
+        let webview = WebviewEvents::to_app(app_handle);
+        self.spawn_to(request, workspace_env, bridge_port, bridge_token, webview)
+    }
+
+    /// `spawn`, with the new session's events sent to `webview`.
+    fn spawn_to(
+        &self,
+        mut request: SpawnTerminalRequest,
+        workspace_env: Option<HashMap<String, String>>,
+        bridge_port: u16,
+        bridge_token: String,
+        webview: WebviewEvents,
+    ) -> Result<TerminalInfo, String> {
+        let own_env = non_empty(request.env_vars.take());
+        request.env_vars = launch_env(own_env.as_ref(), workspace_env);
         let terminal_id = request
             .id
             .clone()
             .unwrap_or_else(|| format!("term-{}", Uuid::new_v4().simple()));
+        // Spawning over a terminal would replace its session without draining it; `relaunch`
+        // restarts one.
+        if self.terminals_info.lock().contains_key(&terminal_id) || self.sessions.lock().contains_key(&terminal_id) {
+            return Err(format!("Terminal {} is already open; relaunch it instead", terminal_id));
+        }
 
         let start_seq = self.last_seq(&terminal_id);
-        let server_port = server_port_for(request.run_kind)?;
+        let opencode = opencode_launch_for(&request)?;
         let launch_ref = self.begin_launch(&terminal_id, request.run_kind);
-        let on_first_output = self.first_output_hook(launch_ref.clone(), app_handle.clone());
-        let on_osc7501 = self.osc7501_hook(request.run_kind, &launch_ref, &app_handle);
+        let on_first_output = self.first_output_hook(launch_ref.clone(), webview.clone());
+        let on_osc7501 = self.osc7501_hook(request.run_kind, &launch_ref, webview.clone());
         let on_exit = self.exit_hook(launch_ref.clone());
-        let session = PtySession::spawn(
+        let mut session = PtySession::spawn(
             request.clone(),
-            terminal_id.clone(),
+            launch_ref.clone(),
             start_seq,
             bridge_port,
             bridge_token,
-            server_port,
-            app_handle,
+            opencode.clone(),
+            webview,
             on_first_output,
             on_osc7501,
             on_exit,
-        )?;
+        )?
+        .of_launch(launch_ref.launch);
+        let exit_report = session.take_exit_report();
 
         let created_at = next_created_at();
 
@@ -394,6 +521,7 @@ impl PtyManager {
             current_tool: None,
             custom_name: request.name.is_some(),
             custom_flags: request.custom_flags.clone(),
+            env_vars: own_env,
             command_text: request.command_text.clone(),
             claude_session_id: None,
             created_at,
@@ -405,9 +533,9 @@ impl PtyManager {
         self.sessions.lock().insert(terminal_id, session);
         let info = self.insert_launched(&launch_ref, info);
         self.save_sessions_to_disk();
-        self.notify_server_watcher(launch_ref, server_port);
+        self.notify_server_watcher(launch_ref, opencode);
 
-        Ok(info)
+        Ok(self.end_without_process(exit_report, info))
     }
 
     pub fn relaunch(
@@ -417,9 +545,29 @@ impl PtyManager {
         cols: Option<u16>,
         bridge_port: u16,
         bridge_token: String,
-        env_vars: Option<HashMap<String, String>>,
+        workspace_env: Option<HashMap<String, String>>,
         app_handle: AppHandle,
     ) -> Result<TerminalInfo, String> {
+        let webview = WebviewEvents::to_app(app_handle);
+        self.relaunch_to(terminal_id, rows, cols, bridge_port, bridge_token, workspace_env, webview)
+    }
+
+    /// `relaunch`, with the new session's events sent to `webview`.
+    fn relaunch_to(
+        &self,
+        terminal_id: &str,
+        rows: Option<u16>,
+        cols: Option<u16>,
+        bridge_port: u16,
+        bridge_token: String,
+        workspace_env: Option<HashMap<String, String>>,
+        webview: WebviewEvents,
+    ) -> Result<TerminalInfo, String> {
+        // Held to the end, so a second relaunch of this terminal finds this one's session in
+        // place, ends it, and numbers on from the last chunk it sent. Without it, the second
+        // would find no session while this one ends the old, and number from the dormant seq.
+        let relaunch_lock = self.relaunch_locks.lock().entry(terminal_id.to_string()).or_default().clone();
+        let _relaunching = relaunch_lock.lock();
         let info = {
             let info_map = self.terminals_info.lock();
             info_map.get(terminal_id).cloned().ok_or_else(|| {
@@ -427,38 +575,43 @@ impl PtyManager {
             })?
         };
 
-        // Read before the old session goes: its pane stays mounted and has seen up to this seq
-        let start_seq = self.last_seq(terminal_id);
-
-        let server_port = server_port_for(info.run_kind)?;
+        let request = relaunch_request(&info, rows, cols, workspace_env);
+        let opencode = opencode_launch_for(&request)?;
         // Begin the new launch before the old session goes, so the old process's exit, which
         // dropping its session causes, finds its launch over and leaves the terminal alone
         let launch_ref = self.begin_launch(terminal_id, info.run_kind);
 
         // If an active session is running, terminate it before relaunching. Its screen is
-        // saved first and it saves nothing after, so the new session starts from it.
+        // saved first and it saves nothing after, so the new session starts from it. Its pane
+        // stays mounted and sees every chunk it sends, the one its PTY writes as it closes
+        // included, so the new session numbers on from the last of them (see `PtySession::end`).
         let old_session = self.sessions.lock().remove(terminal_id);
-        if let Some(old_session) = old_session {
-            old_session.save_screen();
-            old_session.discard_screen();
-        }
+        let start_seq = match old_session {
+            Some(old_session) => {
+                old_session.save_screen();
+                old_session.discard_screen();
+                old_session.end()
+            }
+            None => self.last_seq(terminal_id),
+        };
 
-        let request = relaunch_request(&info, rows, cols, env_vars);
-        let on_first_output = self.first_output_hook(launch_ref.clone(), app_handle.clone());
-        let on_osc7501 = self.osc7501_hook(info.run_kind, &launch_ref, &app_handle);
+        let on_first_output = self.first_output_hook(launch_ref.clone(), webview.clone());
+        let on_osc7501 = self.osc7501_hook(info.run_kind, &launch_ref, webview.clone());
         let on_exit = self.exit_hook(launch_ref.clone());
-        let session = PtySession::spawn(
+        let mut session = PtySession::spawn(
             request,
-            terminal_id.to_string(),
+            launch_ref.clone(),
             start_seq,
             bridge_port,
             bridge_token,
-            server_port,
-            app_handle,
+            opencode.clone(),
+            webview,
             on_first_output,
             on_osc7501,
             on_exit,
-        )?;
+        )?
+        .of_launch(launch_ref.launch);
+        let exit_report = session.take_exit_report();
 
         let mut updated_info = info;
         updated_info.claude_status = if updated_info.run_kind.is_agent() {
@@ -470,6 +623,7 @@ impl PtyManager {
         updated_info.plugin_hint = false;
 
         let new_screen = session.screen_keeper();
+        let close_new_output = session.output_closer();
         let sessions = self.sessions.clone();
         let id = terminal_id.to_string();
         let attach = move || {
@@ -479,8 +633,10 @@ impl PtyManager {
             Ok(info) => info,
             Err(unattached) => {
                 // Dropping the session ends its process. Its reader may have written a
-                // new log, or saved a screen, after the close deleted the old ones.
+                // new log, or saved a screen, after the close deleted the old ones; from here
+                // it writes neither.
                 new_screen.discard();
+                close_new_output();
                 drop(unattached);
                 if self.get_info(terminal_id).is_none() {
                     remove_saved_output(terminal_id);
@@ -493,31 +649,76 @@ impl PtyManager {
         };
         self.dormant_buffers.lock().remove(terminal_id);
         self.save_sessions_to_disk();
-        self.notify_server_watcher(launch_ref, server_port);
+        self.notify_server_watcher(launch_ref, opencode);
 
-        Ok(updated_info)
+        Ok(self.end_without_process(exit_report, updated_info))
+    }
+
+    /// Runs `exit_report`, the end of a just-listed launch whose session runs no process (see
+    /// `PtySession::take_exit_report`), and returns the terminal as listed after it, Exited, for
+    /// the caller to answer with. Without a report, or with the terminal closed meanwhile, it
+    /// returns `listed`.
+    fn end_without_process(&self, exit_report: Option<ExitReport>, listed: TerminalInfo) -> TerminalInfo {
+        let Some(report) = exit_report else {
+            return listed;
+        };
+        report();
+        self.get_info(&listed.id).unwrap_or(listed)
+    }
+
+    /// Writes `data`, which the operator typed into the terminal's pane. The input watcher hears it
+    /// first.
+    pub fn write_from_operator(&self, terminal_id: &str, data: &str) -> Result<(), String> {
+        let watcher = self.input_watcher.lock().clone();
+        if let Some(watcher) = watcher {
+            watcher(terminal_id, data);
+        }
+        self.write(terminal_id, data)
     }
 
     pub fn write(&self, terminal_id: &str, data: &str) -> Result<(), String> {
+        self.write_for(terminal_id, None, data)
+    }
+
+    /// `write`, into the session `launch` started and no other when there is a `launch`: a relaunch
+    /// in between fails it.
+    fn write_for(&self, terminal_id: &str, launch: Option<&LaunchRef>, data: &str) -> Result<(), String> {
         #[cfg(test)]
         if let Some(input) = self.test_input.lock().get_mut(terminal_id) {
+            if launch.is_some_and(|launch| !self.launch_current(launch)) {
+                return Err(format!("Terminal {} was relaunched", terminal_id));
+            }
             input.push(data.to_string());
             return Ok(());
         }
         let sessions = self.sessions.lock();
-        if let Some(session) = sessions.get(terminal_id) {
-            session.write(data)
-        } else {
-            Err(format!("Terminal {} not found or inactive", terminal_id))
+        match sessions.get(terminal_id) {
+            None => Err(format!("Terminal {} not found or inactive", terminal_id)),
+            Some(session) if launch.is_some_and(|launch| !session.is_of_launch(launch.launch)) => {
+                Err(format!("Terminal {} was relaunched", terminal_id))
+            }
+            Some(session) => session.write(data),
         }
     }
 
     /// Types `prompt` into an agent terminal and presses Enter, as one unit: another prompt
-    /// to the same terminal waits until this one's Enter is in. Agent TUIs read text and
+    /// to the same terminal waits until this one's Enter is in. Returns a time, in Unix
+    /// milliseconds, just before the Enter: the turn it starts begins no earlier. Agent TUIs read text and
     /// Enter that arrive in one chunk as a paste and leave it unsent, so Enter is a separate
     /// write `PROMPT_SUBMIT_DELAY` later, and the call blocks for that long. A Codex terminal
     /// also gets `END_KEY` straight after the prompt. It fails when any write fails.
-    pub fn submit_prompt(&self, terminal_id: &str, prompt: &str) -> Result<(), String> {
+    pub fn submit_prompt(&self, terminal_id: &str, prompt: &str) -> Result<i64, String> {
+        self.submit(terminal_id, None, prompt)
+    }
+
+    /// `submit_prompt` into the session `launch` started. It fails when the terminal has another
+    /// session by then, or none, so nothing of it reaches a later launch. An exit by itself doesn't
+    /// fail it.
+    pub fn submit_prompt_to(&self, launch: &LaunchRef, prompt: &str) -> Result<i64, String> {
+        self.submit(&launch.terminal_id, Some(launch), prompt)
+    }
+
+    fn submit(&self, terminal_id: &str, launch: Option<&LaunchRef>, prompt: &str) -> Result<i64, String> {
         let unit = self
             .submit_locks
             .lock()
@@ -525,13 +726,15 @@ impl PtyManager {
             .or_default()
             .clone();
         let _unit = unit.lock();
-        self.write(terminal_id, prompt)?;
+        self.write_for(terminal_id, launch, prompt)?;
         if self.get_info(terminal_id).is_some_and(|info| info.run_kind == RunKind::Codex) {
-            self.write(terminal_id, END_KEY)
+            self.write_for(terminal_id, launch, END_KEY)
                 .map_err(|e| format!("Typed the prompt but couldn't press End: {}", e))?;
         }
         std::thread::sleep(PROMPT_SUBMIT_DELAY);
-        self.write(terminal_id, "\r")
+        let entering = now_ms();
+        self.write_for(terminal_id, launch, "\r")
+            .map(|()| entering)
             .map_err(|e| format!("Typed the prompt but couldn't press Enter: {}", e))
     }
 
@@ -545,7 +748,9 @@ impl PtyManager {
     }
 
     /// The last output seq sent under `terminal_id`, from its session or its dormant buffer
-    /// (0 when there is neither). A session that replaces it numbers its output above this.
+    /// (0 when there is neither). A session started for a terminal with no session numbers its
+    /// output above this; one that replaces a session numbers on from that session's
+    /// `PtySession::end`, since a session can still send output as it ends.
     fn last_seq(&self, terminal_id: &str) -> u64 {
         if let Some(session) = self.sessions.lock().get(terminal_id) {
             return session.last_seq();
@@ -593,12 +798,16 @@ impl PtyManager {
         //    closed and never lists it or its session again (see `relist_launched`)
         self.plugin_watches.lock().remove(terminal_id);
         self.submit_locks.lock().remove(terminal_id);
+        self.relaunch_locks.lock().remove(terminal_id);
 
-        // 2. Terminate running session process if active. It saves no screen from here on,
-        //    so its reader finishing can't bring back the file step 4 deletes.
+        // 2. Terminate running session process if active. It saves no screen and logs and sends
+        //    no output from here on, so its reader finishing, which can take a chunk the PTY
+        //    writes as it closes, can't bring back the files step 4 deletes. The close waits
+        //    for no reader.
         let session = self.sessions.lock().remove(terminal_id);
         if let Some(session) = session {
             session.discard_screen();
+            session.close_output();
         }
 
         // 3. Remove from terminals_info and dormant_buffers
@@ -607,6 +816,7 @@ impl PtyManager {
             info_map.remove(terminal_id).is_some()
         };
         self.dormant_buffers.lock().remove(terminal_id);
+        self.notify_launch_watchers(LaunchEvent::Closed(terminal_id.to_string()));
 
         // 4. Clean up disk files
         remove_saved_output(terminal_id);
@@ -629,6 +839,17 @@ impl PtyManager {
         }
     }
 
+    /// Ends every OpenCode 2.x terminal's server, and waits for each to exit, for Quay's exit. A
+    /// tied process tree would end with Quay on Windows anyway; elsewhere nothing else ends it,
+    /// since Quay exits without dropping its sessions.
+    pub fn end_sidecars(&self) {
+        // Collected first, so the kills never hold up the sessions lock
+        let enders: Vec<_> = self.sessions.lock().values().filter_map(|session| session.sidecar_ender()).collect();
+        for ender in enders {
+            ender.end();
+        }
+    }
+
     /// Runs `watcher` with a terminal's id when its status moves outside the bridge's event
     /// route: its first output moves it out of Starting, the plugin silence clock makes it
     /// Unknown, an OSC 7501 sequence moves it (`apply_turn_report`), or the terminal closes.
@@ -644,17 +865,31 @@ impl PtyManager {
         }
     }
 
-    /// Runs `watcher` with each launch whose CLI serves its own events (OpenCode), and the
-    /// loopback port it serves them on, once the launch's terminal is listed. It runs on the
-    /// thread that spawned the terminal, with no lock of this manager held.
-    pub fn set_server_watcher(&self, watcher: impl Fn(LaunchRef, u16) + Send + Sync + 'static) {
+    /// Runs `watcher` with each launch whose CLI serves its own events (OpenCode), and how it
+    /// was launched, which says where it serves them, once the launch's terminal is listed. It
+    /// runs on the thread that spawned the terminal, with no lock of this manager held.
+    pub fn set_server_watcher(&self, watcher: impl Fn(LaunchRef, OpenCodeLaunch) + Send + Sync + 'static) {
         *self.server_watcher.lock() = Some(Arc::new(watcher));
     }
 
-    fn notify_server_watcher(&self, launch: LaunchRef, server_port: Option<u16>) {
+    fn notify_server_watcher(&self, launch: LaunchRef, opencode: Option<OpenCodeLaunch>) {
         let watcher = self.server_watcher.lock().clone();
-        if let (Some(watcher), Some(port)) = (watcher, server_port) {
-            watcher(launch, port);
+        if let (Some(watcher), Some(opencode)) = (watcher, opencode) {
+            watcher(launch, opencode);
+        }
+    }
+
+    /// Runs `watcher` with what becomes of each terminal's launches, on the thread that did it and
+    /// with no lock of this manager held, after the watchers added before it. So an event can come
+    /// after a later one of its terminal: `launch_running` says what holds now.
+    pub fn add_launch_watcher(&self, watcher: impl Fn(LaunchEvent) + Send + Sync + 'static) {
+        self.launch_watchers.lock().push(Arc::new(watcher));
+    }
+
+    fn notify_launch_watchers(&self, event: LaunchEvent) {
+        let watchers = self.launch_watchers.lock().clone();
+        for watcher in watchers {
+            watcher(event.clone());
         }
     }
 
@@ -666,14 +901,17 @@ impl PtyManager {
 
     /// Whether `launch` is its terminal's current launch and the terminal hasn't exited.
     pub fn launch_running(&self, launch: &LaunchRef) -> bool {
+        self.with_running(launch, |_| ()).is_some()
+    }
+
+    /// Runs `change` on the terminal's info if `launch` is running (see `launch_running`), which it
+    /// stays meanwhile.
+    fn with_running<T>(&self, launch: &LaunchRef, change: impl FnOnce(&mut TerminalInfo) -> T) -> Option<T> {
         let mut watches = self.plugin_watches.lock();
-        if launch.current_in(&mut watches).is_none() {
-            return false;
-        }
-        self.terminals_info
-            .lock()
-            .get(&launch.terminal_id)
-            .is_some_and(|info| info.claude_status != ClaudeStatus::Exited)
+        launch.current_in(&mut watches)?;
+        let mut info_map = self.terminals_info.lock();
+        let info = info_map.get_mut(&launch.terminal_id)?;
+        (info.claude_status != ClaudeStatus::Exited).then(|| change(info))
     }
 
     /// Shows the terminal Unknown when `launch` is still running and Quay can no longer see
@@ -694,17 +932,43 @@ impl PtyManager {
         Some(payload)
     }
 
-    /// Runs `watcher` with a terminal's id and what its own output says about its turn, from
-    /// Antigravity's OSC 7501 sequences (see `apply_turn_report`). It runs on the PTY reader
-    /// thread, with no lock of this manager held.
-    pub fn set_turn_watcher(&self, watcher: impl Fn(&str, TurnEvent) + Send + Sync + 'static) {
-        *self.turn_watcher.lock() = Some(Arc::new(watcher));
+    /// Runs `watcher` with a terminal's id and what its own output says about its turn, from its
+    /// OSC 7501 sequences (see `apply_turn_report`). It runs on the PTY reader
+    /// thread, with no lock of this manager held, after the watchers added before it.
+    pub fn add_turn_watcher(&self, watcher: impl Fn(&str, TurnEvent) + Send + Sync + 'static) {
+        self.turn_watchers.lock().push(Arc::new(watcher));
+    }
+
+    /// Runs `watcher` with a terminal's id and what the operator typed into it, before that is
+    /// written to it (see `write_from_operator`) and with no lock of this manager held.
+    pub fn set_input_watcher(&self, watcher: impl Fn(&str, &str) + Send + Sync + 'static) {
+        *self.input_watcher.lock() = Some(Arc::new(watcher));
     }
 
     pub fn list(&self) -> Vec<TerminalInfo> {
         let mut list: Vec<TerminalInfo> = self.terminals_info.lock().values().cloned().collect();
         list.sort_by_key(|t| t.created_at);
         list
+    }
+
+    /// The terminals that may call Quay's MCP server: each listed one, and each whose launch has
+    /// begun but which is not listed yet. An OpenCode 2.x terminal's server connects while its
+    /// terminal is still starting, and OpenCode does not try again after a refusal. A closed
+    /// terminal is neither, since closing ends its launch first.
+    pub fn mcp_caller_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.terminals_info.lock().keys().cloned().collect();
+        for id in self.plugin_watches.lock().keys() {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+        ids
+    }
+
+    /// The CLI of `terminal_id`: its listed one, or, while it is still starting, its launch's.
+    pub fn run_kind_of(&self, terminal_id: &str) -> Option<RunKind> {
+        let listed = self.terminals_info.lock().get(terminal_id).map(|info| info.run_kind);
+        listed.or_else(|| self.plugin_watches.lock().get(terminal_id).map(PluginWatch::run_kind))
     }
 
     pub fn get_info(&self, terminal_id: &str) -> Option<TerminalInfo> {
@@ -715,8 +979,14 @@ impl PtyManager {
     /// for `test_input` until `close_test_input`.
     #[cfg(test)]
     pub fn insert_test_terminal(&self, info: TerminalInfo) {
-        self.test_input.lock().insert(info.id.clone(), Vec::new());
+        self.open_test_input(&info.id);
         self.terminals_info.lock().insert(info.id.clone(), info);
+    }
+
+    /// Has test terminal `terminal_id` take writes, none so far.
+    #[cfg(test)]
+    pub fn open_test_input(&self, terminal_id: &str) {
+        self.test_input.lock().insert(terminal_id.to_string(), Vec::new());
     }
 
     /// Everything typed into test terminal `terminal_id`, one entry per write.
@@ -738,14 +1008,24 @@ impl PtyManager {
         }
     }
 
-    /// Starts a new launch of `terminal_id`: no plugin heard and no clock running.
+    /// `update_status`, if `launch` is running.
+    pub fn update_status_of(&self, launch: &LaunchRef, status: ClaudeStatus) {
+        self.with_running(launch, |info| info.claude_status = status);
+    }
+
+    /// Starts a new launch of `terminal_id`: no plugin heard, no silence clock running, and
+    /// the grace for its handshake running from now. The one before it, if there was one, is over.
     pub fn begin_launch(&self, terminal_id: &str, run_kind: RunKind) -> LaunchRef {
         let watch = PluginWatch::new(run_kind);
         let launch = LaunchRef {
             terminal_id: terminal_id.to_string(),
             launch: watch.launch(),
         };
-        self.plugin_watches.lock().insert(terminal_id.to_string(), watch);
+        let before = self.plugin_watches.lock().insert(terminal_id.to_string(), watch);
+        if let Some(before) = before {
+            let over = LaunchRef { terminal_id: terminal_id.to_string(), launch: before.launch() };
+            self.notify_launch_watchers(LaunchEvent::Over(over));
+        }
         launch
     }
 
@@ -755,13 +1035,13 @@ impl PtyManager {
     fn first_output_hook(
         &self,
         launch: LaunchRef,
-        app_handle: AppHandle,
+        webview: WebviewEvents,
     ) -> Box<dyn FnOnce() + Send> {
         let manager = self.clone();
         Box::new(move || {
             let starts_clock = manager.note_first_output(&launch, Instant::now());
             if let Some(status) = manager.apply_first_output_status(&launch) {
-                let _ = app_handle.emit("terminal-status", status);
+                webview.emit("terminal-status", status);
             }
             if !starts_clock {
                 return;
@@ -769,7 +1049,7 @@ impl PtyManager {
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(PLUGIN_SILENCE).await;
                 if let Some(status) = manager.check_plugin_silence(&launch, Instant::now()) {
-                    let _ = app_handle.emit("terminal-status", status);
+                    webview.emit("terminal-status", status);
                     manager.notify_status_watcher(&launch.terminal_id);
                 }
             });
@@ -803,22 +1083,25 @@ impl PtyManager {
     }
 
     /// Lists `info` as the terminal `launch` started, and returns it as listed. The PTY reader
-    /// can print before the terminal is listed, so a launch that already has output is moved
-    /// out of Starting here.
+    /// can print, and the process can exit, before the terminal is listed, so a launch that
+    /// already has output is moved out of Starting here, and one whose process has exited is
+    /// listed Exited with its exit code (see `exit_launch`) and the status watcher told.
     pub fn insert_launched(&self, launch: &LaunchRef, mut info: TerminalInfo) -> TerminalInfo {
         let mut watches = self.plugin_watches.lock();
-        if launch
-            .current_in(&mut watches)
-            .is_some_and(|watch| watch.has_output())
-        {
-            settle_after_first_output(&mut info);
-        }
+        let exited =
+            launch.current_in(&mut watches).is_some_and(|watch| show_launch_so_far(watch, &mut info));
         self.terminals_info.lock().insert(info.id.clone(), info.clone());
+        drop(watches);
+        self.notify_launch_watchers(LaunchEvent::Listed(launch.clone()));
+        if exited {
+            self.notify_status_watcher(&launch.terminal_id);
+        }
         info
     }
 
     /// Lists `info` again as the terminal `launch` restarted, running `attach` in the same step
-    /// to put the new session in place, and returns it as listed. A terminal closed while it
+    /// to put the new session in place, and returns it as listed, out of Starting or Exited as
+    /// `insert_launched` lists it. A terminal closed while it
     /// relaunched stays closed: when it is no longer listed, or `launch` is no longer its
     /// current launch, nothing is listed and `attach` comes back unrun, for the caller to drop
     /// outside this manager's locks. `kill` ends the launch before it removes the session and
@@ -834,14 +1117,11 @@ impl PtyManager {
         let Some(watch) = launch.current_in(&mut watches) else {
             return Err(attach);
         };
-        let has_output = watch.has_output();
+        let exited = show_launch_so_far(watch, &mut info);
         if !self.terminals_info.lock().contains_key(&launch.terminal_id) {
             // Closed before this launch began, so the launch is the closed terminal's last trace
             watches.remove(&launch.terminal_id);
             return Err(attach);
-        }
-        if has_output {
-            settle_after_first_output(&mut info);
         }
         attach();
         let mut info_map = self.terminals_info.lock();
@@ -850,6 +1130,12 @@ impl PtyManager {
             info.link = listed.link.clone();
         }
         info_map.insert(info.id.clone(), info.clone());
+        drop(info_map);
+        drop(watches);
+        self.notify_launch_watchers(LaunchEvent::Listed(launch.clone()));
+        if exited {
+            self.notify_status_watcher(&launch.terminal_id);
+        }
         Ok(info)
     }
 
@@ -880,13 +1166,16 @@ impl PtyManager {
     /// Applies an authenticated event from the event-bridge plugin to the terminal's status,
     /// and returns the status it leaves. The event marks the plugin heard for this launch
     /// and clears the plugin hint. An `attention.notification` goes through
-    /// `apply_notification` instead.
+    /// `apply_notification` instead. A `turn.completed` moves nothing in a launch whose own output
+    /// reports its turns: it can come before that output shows the turn over, or once the next
+    /// message is being typed in.
     pub fn apply_plugin_event(
         &self,
         terminal_id: &str,
         event_type: &str,
     ) -> Option<TerminalStatusPayload> {
-        self.apply_plugin_status(terminal_id, |heard| match event_type {
+        self.apply_plugin_status(terminal_id, |heard, own_turns| match event_type {
+            "turn.completed" if own_turns => heard,
             "turn.started" | "tool.started" => ClaudeStatus::Working,
             "turn.completed" | "session.started" => ClaudeStatus::Idle,
             "session.ended" => ClaudeStatus::Exited,
@@ -905,18 +1194,19 @@ impl PtyManager {
         terminal_id: &str,
         notification_type: Option<&str>,
     ) -> Option<TerminalStatusPayload> {
-        self.apply_plugin_status(terminal_id, |heard| match notification_type {
+        self.apply_plugin_status(terminal_id, |heard, _| match notification_type {
             Some("idle_prompt") | Some("auth_success") => heard,
             _ => ClaudeStatus::Waiting,
         })
     }
 
     /// Marks the plugin heard for the terminal's launch, clears the plugin hint, and sets
-    /// the status `status_for` gives from the heard status, unless the process has exited.
+    /// the status `status_for` gives from the heard status and whether the launch's own output
+    /// reports its turns, unless the process has exited.
     fn apply_plugin_status(
         &self,
         terminal_id: &str,
-        status_for: impl FnOnce(ClaudeStatus) -> ClaudeStatus,
+        status_for: impl FnOnce(ClaudeStatus, bool) -> ClaudeStatus,
     ) -> Option<TerminalStatusPayload> {
         let mut watches = self.plugin_watches.lock();
         let mut info_map = self.terminals_info.lock();
@@ -929,70 +1219,135 @@ impl PtyManager {
             return Some(status_payload(info));
         }
         let heard = watch.hear(&info.claude_status);
-        info.claude_status = status_for(heard);
+        info.claude_status = status_for(heard, watch.reports_own_turns());
         Some(status_payload(info))
     }
 
-    /// What a launch's PTY reader runs with each OSC 7501 sequence, for a CLI that prints
-    /// them (`RunKind::prints_osc7501`): it follows the launch's turns and applies each
-    /// report, sending `terminal-status` when the status moved. `None` for any other CLI.
-    fn osc7501_hook(
+    /// What a launch's PTY reader runs with each OSC 7501 sequence, for a CLI whose sequences Quay
+    /// reads (`TurnReader::for_launch`): it follows the launch's turns and applies each report,
+    /// sending `terminal-status` when `apply_turn_report` has one to send. `None` for any other CLI.
+    pub fn osc7501_hook(
         &self,
         run_kind: RunKind,
         launch: &LaunchRef,
-        app_handle: &AppHandle,
+        webview: WebviewEvents,
     ) -> Option<Osc7501Hook> {
-        if !run_kind.prints_osc7501() {
-            return None;
-        }
+        let mut turn = TurnReader::for_launch(run_kind)?;
         let manager = self.clone();
         let launch = launch.clone();
-        let app_handle = app_handle.clone();
-        let mut turn = AntigravityTurn::default();
         Some(Box::new(move |seq| {
             let report = turn.read(&seq);
-            if let Some(status) = manager.apply_turn_report(&launch, &report) {
-                let _ = app_handle.emit("terminal-status", status);
+            if manager.apply_turn_report(&launch, &report).is_some() {
+                manager.send_status(&launch.terminal_id, |status| webview.emit("terminal-status", status));
             }
         }))
     }
 
-    /// Applies what one of `launch`'s OSC 7501 sequences said (see `AntigravityTurn::read`),
-    /// while `launch` is still current. It sets the terminal's status, unless its process has
-    /// exited, then tells the turn watcher of a turn start and of an answer, and last the
-    /// status watcher, when the status moved: a terminal that went Idle lets its next held
-    /// message in. Returns the new status when it moved.
+    /// Sends the status `terminal_id` has now, with `send`. Codex's output and its turn-end helper
+    /// report a turn's end at nearly the same time, on two threads. Each reads and sends the status
+    /// here, one at a time, so neither sends one that the other has overtaken.
+    pub fn send_status(&self, terminal_id: &str, send: impl FnOnce(TerminalStatusPayload)) {
+        let _one_at_a_time = self.status_sending.lock();
+        let status = self.terminals_info.lock().get(terminal_id).map(status_payload);
+        if let Some(status) = status {
+            send(status);
+        }
+    }
+
+    /// Applies what one of `launch`'s OSC 7501 sequences said (see `TurnReader::read`), while
+    /// `launch` is still current. It sets the terminal's status, unless its process has exited or
+    /// the report leaves a Working terminal as it is, then tells the turn watchers of a turn start,
+    /// an answer, a turn end and a stopped turn, and last the status watcher, when the status
+    /// moved: a terminal that went Idle lets its next held message in. Returns the terminal's
+    /// status when it moved, or when a turn now runs in a terminal that was Working already.
     pub fn apply_turn_report(
         &self,
         launch: &LaunchRef,
         report: &TurnReport,
     ) -> Option<TerminalStatusPayload> {
-        let moved = {
+        let mut prompted = false;
+        let mut moved = false;
+        let changed = {
             let mut watches = self.plugin_watches.lock();
-            launch.current_in(&mut watches)?;
+            let watch = launch.current_in(&mut watches)?;
+            let exited = watch.exited();
+            let turn_runs = !exited && watch.report_turn(report, now_ms());
+            // A sign-in or a folder's trust question, which it asks as it starts, is no prompt of the operator's
+            if report.status == Some(ClaudeStatus::Working) {
+                prompted = watch.works();
+            }
             let mut info_map = self.terminals_info.lock();
             let info = info_map.get_mut(&launch.terminal_id)?;
-            match &report.status {
-                Some(status) if *status != info.claude_status && info.exit_code.is_none() => {
-                    info.claude_status = status.clone();
-                    Some(status_payload(info))
-                }
-                _ => None,
+            let keeps = exited || (report.leaves_working && info.claude_status == ClaudeStatus::Working);
+            if let Some(status) = report.status.clone().filter(|_| !keeps) {
+                moved = info.claude_status != status;
+                info.claude_status = status;
             }
+            (moved || turn_runs).then(|| status_payload(info))
         };
-        let watcher = self.turn_watcher.lock().clone();
-        if let Some(watcher) = watcher {
+        if prompted {
+            self.notify_launch_watchers(LaunchEvent::Prompted(launch.clone()));
+        }
+        let watchers = self.turn_watchers.lock().clone();
+        for watcher in watchers {
             if report.starts_turn {
                 watcher(&launch.terminal_id, TurnEvent::Started);
             }
             if let Some(answer) = &report.answer {
                 watcher(&launch.terminal_id, TurnEvent::Answered(answer.clone()));
             }
+            if report.ends_turn {
+                watcher(&launch.terminal_id, TurnEvent::Ended);
+            }
+            if report.stops_turn {
+                watcher(&launch.terminal_id, TurnEvent::Stopped);
+            }
         }
-        if moved.is_some() {
+        if moved {
             self.notify_status_watcher(&launch.terminal_id);
         }
-        moved
+        changed
+    }
+
+    /// Whether the own output of `terminal_id`'s current launch reports its turns, so that its
+    /// status is theirs alone.
+    pub fn reports_own_turns(&self, terminal_id: &str) -> bool {
+        self.plugin_watches.lock().get(terminal_id).is_some_and(PluginWatch::reports_own_turns)
+    }
+
+    /// Whether the turn of `terminal_id` that began at `began` (Unix milliseconds) still runs, by
+    /// its own output (see `PluginWatch::turn_running`).
+    pub fn turn_running(&self, terminal_id: &str, began: Option<i64>) -> bool {
+        self.plugin_watches.lock().get(terminal_id).is_some_and(|watch| watch.turn_running(began))
+    }
+
+    /// Whether `terminal_id`'s current launch began after `at` (Unix milliseconds).
+    pub fn launch_began_after(&self, terminal_id: &str, at: i64) -> bool {
+        self.plugin_watches.lock().get(terminal_id).is_some_and(|watch| watch.began_after(at))
+    }
+
+    /// Whether `terminal_id`'s CLI has shaken hands with Quay's MCP server since its current
+    /// launch, whose process has not exited.
+    pub fn handshake_seen(&self, terminal_id: &str) -> bool {
+        self.plugin_watches.lock().get(terminal_id).is_some_and(PluginWatch::handshake_seen)
+    }
+
+    /// How `terminal_id`'s current launch stands with Quay's MCP server at `now`, or `None` when it
+    /// has no launch or its process has exited.
+    pub fn handshake(&self, terminal_id: &str, now: Instant) -> Option<Handshake> {
+        self.plugin_watches.lock().get(terminal_id).and_then(|watch| watch.handshake(now))
+    }
+
+    /// Records that `launch`'s CLI has shaken hands with Quay's MCP server, while `launch` is still
+    /// current and its process has not exited. The first time, it tells the launch watchers.
+    pub fn record_handshake(&self, launch: &LaunchRef) {
+        let first = {
+            let mut watches = self.plugin_watches.lock();
+            launch.current_in(&mut watches).is_some_and(PluginWatch::shake_hands)
+        };
+        if first {
+            self.notify_launch_watchers(LaunchEvent::ShookHands(launch.clone()));
+        }
     }
 
     /// Hides the plugin hint for the rest of the terminal's current launch, and returns
@@ -1012,13 +1367,19 @@ impl PtyManager {
     /// that turn end (see `TerminalInfo::shows_working_on_delivery`). Any other terminal
     /// keeps its status, so it is never left Working with nothing to show it Idle again.
     pub fn mark_a2a_delivered(&self, terminal_id: &str) {
-        let mut info_map = self.terminals_info.lock();
-        if let Some(info) = info_map
-            .get_mut(terminal_id)
-            .filter(|info| info.shows_working_on_delivery())
-        {
-            info.claude_status = ClaudeStatus::Working;
+        if let Some(info) = self.terminals_info.lock().get_mut(terminal_id) {
+            show_delivered(info);
         }
+    }
+
+    /// `mark_a2a_delivered`, if `launch` is running. Returns the status before it, or `None` when
+    /// `launch` isn't running.
+    pub fn mark_a2a_delivered_to(&self, launch: &LaunchRef) -> Option<ClaudeStatus> {
+        self.with_running(launch, |info| {
+            let before = info.claude_status.clone();
+            show_delivered(info);
+            before
+        })
     }
 
     pub fn increment_auto_approved(&self, terminal_id: &str) {
@@ -1029,15 +1390,18 @@ impl PtyManager {
     }
 
     /// Shows the terminal Exited with `exit_code` once `launch`'s process has ended, while
-    /// `launch` is still current, and tells the status watcher, so held messages fail rather
-    /// than wait. An earlier launch that a relaunch ended, or a closed terminal, changes
-    /// nothing. Returns whether the terminal moved.
+    /// `launch` is still current, clears its handshake with Quay's MCP server, and tells the launch
+    /// watchers, and the status watcher, so held messages fail rather than wait. An earlier launch that
+    /// a relaunch ended, or a closed terminal, changes nothing. A launch whose terminal isn't listed
+    /// yet keeps its exit, and its terminal is listed Exited (see `insert_launched` and
+    /// `relist_launched`). Returns whether a listed terminal moved.
     pub fn exit_launch(&self, launch: &LaunchRef, exit_code: Option<i32>) -> bool {
         {
             let mut watches = self.plugin_watches.lock();
-            if launch.current_in(&mut watches).is_none() {
+            let Some(watch) = launch.current_in(&mut watches) else {
                 return false;
-            }
+            };
+            watch.exit(exit_code);
             let mut info_map = self.terminals_info.lock();
             let Some(info) = info_map.get_mut(&launch.terminal_id) else {
                 return false;
@@ -1045,6 +1409,7 @@ impl PtyManager {
             info.claude_status = ClaudeStatus::Exited;
             info.exit_code = exit_code;
         }
+        self.notify_launch_watchers(LaunchEvent::Over(launch.clone()));
         self.save_sessions_to_disk();
         self.notify_status_watcher(&launch.terminal_id);
         true
@@ -1148,6 +1513,8 @@ mod tests {
         ALL_RUN_KINDS,
     };
     use crate::test_support::TempDir;
+    #[cfg(windows)]
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     fn temp_sessions_file() -> (TempDir, PathBuf) {
         let dir = TempDir::new("sessions");
@@ -1176,6 +1543,7 @@ mod tests {
             auto_approved_count: 0,
             command_text: None,
             custom_flags: None,
+            env_vars: None,
             claude_session_id: None,
             last_updated: 1,
             created_at: 1,
@@ -1276,6 +1644,7 @@ mod tests {
             current_tool: None,
             custom_name: false,
             custom_flags: None,
+            env_vars: None,
             command_text: None,
             claude_session_id: None,
             created_at: 1000,
@@ -1329,6 +1698,7 @@ mod tests {
             current_tool: None,
             custom_name: true,
             custom_flags: Some("--model gpt-5".to_string()),
+            env_vars: None,
             command_text: None,
             claude_session_id: None,
             created_at: 1000,
@@ -1340,7 +1710,8 @@ mod tests {
 
         assert_eq!(request.initial_prompt, None);
         assert_eq!(request.custom_flags.as_deref(), Some("--model gpt-5"));
-        let cmd = crate::slices::pty::session::build_command(&request, &info.id, 1234, "tok", None);
+        let launch = LaunchRef { terminal_id: info.id.clone(), launch: 7 };
+        let cmd = crate::slices::pty::session::build_command(&request, &launch, 1234, "tok", None);
         let args: Vec<String> = cmd.get_argv().iter().map(|a| a.to_string_lossy().to_string()).collect();
         assert_eq!(
             args[..4],
@@ -1408,9 +1779,54 @@ mod tests {
             request.custom_flags.as_deref(),
             Some(format!("--model opus --resume {}", SESSION_A).as_str())
         );
-        let cmd = crate::slices::pty::session::build_command(&request, &restored.id, 1234, "tok", None);
+        let launch = LaunchRef { terminal_id: restored.id.clone(), launch: 7 };
+        let cmd = crate::slices::pty::session::build_command(&request, &launch, 1234, "tok", None);
         let args: Vec<String> = cmd.get_argv().iter().map(|a| a.to_string_lossy().to_string()).collect();
         assert_eq!(args[2..6], ["--model", "opus", "--resume", SESSION_A], "{:?}", args);
+    }
+
+    #[test]
+    fn a_terminals_own_env_vars_survive_the_session_list_and_reach_its_relaunch() {
+        let (_dir, path) = temp_sessions_file();
+        let mut info = test_terminal("term-env-saved", RunKind::Claude, ClaudeStatus::Idle);
+        info.env_vars = env(&[("API_KEY", "own"), ("REGION", "own")]);
+
+        write_session_list(&path, &[persisted_session(&info, 1)]).unwrap();
+        let mut list = read_session_list(&path);
+        let restored = restored_terminal(list.remove(0), 1);
+
+        let request = relaunch_request(&restored, None, None, env(&[("API_KEY", "workspace")]));
+        assert_eq!(request.env_vars, env(&[("API_KEY", "own"), ("REGION", "own")]));
+    }
+
+    #[test]
+    fn a_session_list_saved_before_env_vars_loads_and_relaunches_with_the_workspaces() {
+        let (_dir, path) = temp_sessions_file();
+        std::fs::write(
+            &path,
+            r#"[{"id":"term-old","name":"old","project_path":"E:\\Projects\\Test",
+                "run_kind":"claude","permission_mode":"normal"}]"#,
+        )
+        .unwrap();
+        let mut list = read_session_list(&path);
+        let restored = restored_terminal(list.remove(0), 1);
+
+        assert_eq!(restored.env_vars, None);
+        let request = relaunch_request(&restored, None, None, env(&[("NODE_ENV", "dev")]));
+        assert_eq!(request.env_vars, env(&[("NODE_ENV", "dev")]));
+    }
+
+    #[test]
+    fn what_is_logged_of_an_unparseable_session_list_holds_nothing_from_it() {
+        // The variables aren't a map, and serde_json's own message quotes what they are
+        let content = br#"[{"id":"term-a","name":"a","project_path":"E:\\Projects\\Test",
+            "run_kind":"claude","permission_mode":"normal",
+            "env_vars":"sk-secret"}]"#;
+
+        let why = parse_session_list(content).unwrap_err();
+
+        assert!(!why.contains("sk-secret"), "{why}");
+        assert!(why.contains("line 3"), "{why}");
     }
 
     fn pinned_pull_request_link() -> TerminalLink {
@@ -1545,6 +1961,102 @@ mod tests {
         );
     }
 
+    /// Environment variables as a request or a workspace holds them.
+    fn env(vars: &[(&str, &str)]) -> Option<HashMap<String, String>> {
+        Some(vars.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect())
+    }
+
+    #[test]
+    fn a_relaunch_keeps_the_terminals_own_env_vars() {
+        let mut info = test_terminal("term-own-env", RunKind::Codex, ClaudeStatus::Exited);
+        info.env_vars = env(&[("API_KEY", "own")]);
+
+        let request = relaunch_request(&info, None, None, None);
+
+        assert_eq!(request.env_vars, env(&[("API_KEY", "own")]));
+    }
+
+    #[test]
+    fn a_relaunch_merges_the_workspaces_env_vars_as_they_are_now_under_the_terminals_own() {
+        let mut info = test_terminal("term-merged-env", RunKind::Codex, ClaudeStatus::Exited);
+        info.env_vars = env(&[("API_KEY", "own"), ("REGION", "own")]);
+
+        let first = relaunch_request(&info, None, None, env(&[("API_KEY", "workspace"), ("NODE_ENV", "old")]));
+        assert_eq!(first.env_vars, env(&[("API_KEY", "own"), ("REGION", "own"), ("NODE_ENV", "old")]));
+
+        // The workspace's settings were edited in between
+        let second = relaunch_request(&info, None, None, env(&[("NODE_ENV", "new"), ("DEBUG", "1")]));
+        assert_eq!(
+            second.env_vars,
+            env(&[("API_KEY", "own"), ("REGION", "own"), ("NODE_ENV", "new"), ("DEBUG", "1")])
+        );
+    }
+
+    #[test]
+    fn a_relaunch_without_env_vars_of_its_own_takes_the_workspaces() {
+        let info = test_terminal("term-workspace-env", RunKind::Codex, ClaudeStatus::Exited);
+
+        assert_eq!(relaunch_request(&info, None, None, env(&[("NODE_ENV", "dev")])).env_vars, env(&[("NODE_ENV", "dev")]));
+        assert_eq!(relaunch_request(&info, None, None, None).env_vars, None);
+        assert_eq!(relaunch_request(&info, None, None, env(&[])).env_vars, None);
+    }
+
+    #[test]
+    fn a_spawn_launches_with_the_terminals_own_env_vars_over_the_workspaces() {
+        let own = non_empty(env(&[("API_KEY", "own")]));
+        assert_eq!(
+            launch_env(own.as_ref(), env(&[("API_KEY", "workspace"), ("NODE_ENV", "dev")])),
+            env(&[("API_KEY", "own"), ("NODE_ENV", "dev")])
+        );
+
+        let none = non_empty(env(&[]));
+        assert_eq!(none, None, "a request with no variable in it has none of its own");
+        assert_eq!(launch_env(none.as_ref(), env(&[("NODE_ENV", "dev")])), env(&[("NODE_ENV", "dev")]));
+        assert_eq!(launch_env(None, env(&[])), None);
+    }
+
+    #[test]
+    fn quays_variables_win_over_the_terminals_own_and_the_workspaces_on_relaunch() {
+        let quays = ["QUAY_TERMINAL_ID", "QUAY_A2A_TOKEN", "CLAUDE_EVENTS_TOKEN", "CLAUDE_EVENTS_TAG"];
+        let mut info = test_terminal("term-quay-env", RunKind::Claude, ClaudeStatus::Exited);
+        info.env_vars = env(&[("QUAY_TERMINAL_ID", "own"), ("CLAUDE_EVENTS_TOKEN", "own"), ("API_KEY", "own")]);
+        let workspace = env(&quays.map(|name| (name, "workspace")));
+
+        let request = relaunch_request(&info, None, None, workspace);
+        let launch = LaunchRef { terminal_id: info.id.clone(), launch: 7 };
+        let cmd = crate::slices::pty::session::build_command(&request, &launch, 1234, "tok", None);
+
+        let var = |name: &str| cmd.get_env(name).map(|value| value.to_string_lossy().to_string());
+        assert_eq!(
+            quays.map(|name| var(name).unwrap()),
+            ["term-quay-env", "tok", "tok", "term-quay-env"]
+        );
+        assert_eq!(var("API_KEY").as_deref(), Some("own"));
+    }
+
+    #[test]
+    fn a_terminals_env_vars_are_not_in_what_the_frontend_is_sent() {
+        let mut info = test_terminal("term-env-sent", RunKind::Codex, ClaudeStatus::Idle);
+        info.env_vars = env(&[("API_KEY", "sk-secret")]);
+
+        let sent = serde_json::to_string(&info).unwrap();
+
+        assert!(!sent.contains("env_vars"), "{sent}");
+        assert!(!sent.contains("sk-secret"), "{sent}");
+    }
+
+    /// Windows reads a variable's name in any case, so only one of two spellings can reach the process.
+    #[cfg(windows)]
+    #[test]
+    fn a_terminals_own_env_var_wins_over_the_workspaces_spelled_in_another_case() {
+        let mut info = test_terminal("term-env-case", RunKind::Codex, ClaudeStatus::Exited);
+        info.env_vars = env(&[("Path", "own")]);
+
+        let request = relaunch_request(&info, None, None, env(&[("PATH", "workspace")]));
+
+        assert_eq!(request.env_vars, env(&[("Path", "own")]));
+    }
+
     /// Puts a running terminal of `run_kind` under `id` and starts its first launch,
     /// as `spawn` does, without opening a PTY.
     fn launched(manager: &PtyManager, id: &str, run_kind: RunKind) -> LaunchRef {
@@ -1562,6 +2074,7 @@ mod tests {
             current_tool: None,
             custom_name: false,
             custom_flags: None,
+            env_vars: None,
             command_text: None,
             claude_session_id: None,
             created_at: 1000,
@@ -1574,6 +2087,36 @@ mod tests {
 
     fn status_of(manager: &PtyManager, id: &str) -> ClaudeStatus {
         manager.get_info(id).unwrap().claude_status
+    }
+
+    #[test]
+    fn a_terminal_whose_launch_has_begun_may_call_quay_before_it_is_listed_and_not_once_closed() {
+        // The manager also loads what other tests saved, so only these terminals are asked about
+        let manager = PtyManager::new();
+        let callers = |manager: &PtyManager| {
+            let ids = manager.mcp_caller_ids();
+            ["term-oc-early", "term-listed"].map(|id| ids.iter().any(|caller| caller == id))
+        };
+        manager.begin_launch("term-oc-early", RunKind::OpenCode);
+        assert!(manager.get_info("term-oc-early").is_none());
+        assert_eq!(callers(&manager), [true, false]);
+
+        launched(&manager, "term-listed", RunKind::Claude);
+        assert_eq!(callers(&manager), [true, true]);
+        assert_eq!(manager.mcp_caller_ids().iter().filter(|id| *id == "term-listed").count(), 1, "listed once");
+
+        let _ = manager.kill("term-oc-early");
+        assert_eq!(callers(&manager), [false, true]);
+    }
+
+    #[test]
+    fn a_terminal_still_starting_has_the_run_kind_of_its_launch() {
+        let manager = PtyManager::new();
+        manager.begin_launch("term-oc-starting", RunKind::OpenCode);
+        assert_eq!(manager.run_kind_of("term-oc-starting"), Some(RunKind::OpenCode));
+        launched(&manager, "term-listed-claude", RunKind::Claude);
+        assert_eq!(manager.run_kind_of("term-listed-claude"), Some(RunKind::Claude));
+        assert_eq!(manager.run_kind_of("term-none"), None);
     }
 
     #[test]
@@ -2101,6 +2644,100 @@ mod tests {
     }
 
     #[test]
+    fn a_process_that_exits_before_its_terminal_is_listed_is_listed_exited() {
+        let manager = PtyManager::new();
+        let launch = manager.begin_launch("term-exit-early", RunKind::Codex);
+        // The exit watcher can see the process end before spawn has listed the terminal
+        assert!(!manager.exit_launch(&launch, Some(3)), "nothing listed moved yet");
+
+        let listed = manager.insert_launched(&launch, test_terminal("term-exit-early", RunKind::Codex, ClaudeStatus::Starting));
+
+        assert_eq!((listed.claude_status, listed.exit_code), (ClaudeStatus::Exited, Some(3)));
+        let info = manager.get_info("term-exit-early").unwrap();
+        assert_eq!((info.claude_status, info.exit_code), (ClaudeStatus::Exited, Some(3)));
+    }
+
+    #[test]
+    fn the_status_watcher_hears_a_terminal_listed_exited_and_not_one_listed_starting() {
+        let manager = PtyManager::new();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        manager.set_status_watcher(move |id| log.lock().push(id.to_string()));
+        let exited = manager.begin_launch("term-watch-exit-early", RunKind::Codex);
+        manager.exit_launch(&exited, Some(1));
+        let starting = manager.begin_launch("term-watch-starting", RunKind::Codex);
+        launched(&manager, "term-watch-relaunch", RunKind::Codex);
+        let info = manager.get_info("term-watch-relaunch").unwrap();
+        let relaunch = manager.begin_launch("term-watch-relaunch", RunKind::Codex);
+        manager.exit_launch(&relaunch, Some(1));
+        seen.lock().clear();
+
+        manager.insert_launched(&exited, test_terminal("term-watch-exit-early", RunKind::Codex, ClaudeStatus::Starting));
+        manager.insert_launched(&starting, test_terminal("term-watch-starting", RunKind::Codex, ClaudeStatus::Starting));
+        assert!(manager.relist_launched(&relaunch, info, || ()).is_ok());
+
+        assert_eq!(*seen.lock(), ["term-watch-exit-early", "term-watch-relaunch"]);
+    }
+
+    #[test]
+    fn a_process_that_prints_then_exits_before_its_terminal_is_listed_is_listed_exited() {
+        let manager = PtyManager::new();
+        let launch = manager.begin_launch("term-print-exit-early", RunKind::Codex);
+        assert!(first_output(&manager, &launch).is_none());
+        manager.exit_launch(&launch, Some(0));
+
+        let listed = manager.insert_launched(&launch, test_terminal("term-print-exit-early", RunKind::Codex, ClaudeStatus::Starting));
+
+        assert_eq!((listed.claude_status, listed.exit_code), (ClaudeStatus::Exited, Some(0)));
+    }
+
+    #[test]
+    fn a_command_that_exits_before_its_terminal_is_listed_is_listed_exited() {
+        let manager = PtyManager::new();
+        for (id, printed) in [("term-command-quiet", false), ("term-command-printed", true)] {
+            let launch = manager.begin_launch(id, RunKind::Command);
+            if printed {
+                first_output(&manager, &launch);
+            }
+            manager.exit_launch(&launch, Some(1));
+
+            let listed = manager.insert_launched(&launch, test_terminal(id, RunKind::Command, ClaudeStatus::Unknown));
+
+            assert_eq!((listed.claude_status, listed.exit_code), (ClaudeStatus::Exited, Some(1)), "{id}");
+        }
+    }
+
+    #[test]
+    fn an_exit_of_a_launch_a_later_one_replaced_before_listing_is_not_listed() {
+        let manager = PtyManager::new();
+        let earlier = manager.begin_launch("term-exit-replaced", RunKind::Codex);
+        let later = manager.begin_launch("term-exit-replaced", RunKind::Codex);
+        manager.exit_launch(&earlier, Some(1));
+
+        let listed = manager.insert_launched(&later, test_terminal("term-exit-replaced", RunKind::Codex, ClaudeStatus::Starting));
+
+        assert_eq!((listed.claude_status, listed.exit_code), (ClaudeStatus::Starting, None));
+    }
+
+    #[test]
+    fn a_process_that_exits_before_its_relaunched_terminal_is_listed_again_is_listed_exited() {
+        let manager = PtyManager::new();
+        launched(&manager, "term-relist-exit", RunKind::Codex);
+        let mut info = manager.get_info("term-relist-exit").unwrap();
+        let relaunch = manager.begin_launch("term-relist-exit", RunKind::Codex);
+        manager.exit_launch(&relaunch, Some(2));
+        // What relaunch lists: the terminal starting again
+        info.claude_status = ClaudeStatus::Starting;
+        info.exit_code = None;
+
+        let listed = manager.relist_launched(&relaunch, info, || ()).ok().expect("relisted");
+
+        assert_eq!((listed.claude_status, listed.exit_code), (ClaudeStatus::Exited, Some(2)));
+        let info = manager.get_info("term-relist-exit").unwrap();
+        assert_eq!((info.claude_status, info.exit_code), (ClaudeStatus::Exited, Some(2)));
+    }
+
+    #[test]
     fn dismissing_the_hint_hides_it_for_the_launch_and_leaves_the_terminal_unknown() {
         let manager = PtyManager::new();
         let launch = launched(&manager, "term-plugin-dismissed", RunKind::Claude);
@@ -2201,7 +2838,7 @@ mod tests {
     fn agy_says(
         manager: &PtyManager,
         launch: &LaunchRef,
-        turn: &mut AntigravityTurn,
+        turn: &mut crate::slices::pty::osc7501::AntigravityTurn,
         body: &str,
     ) -> Option<TerminalStatusPayload> {
         let seq = crate::slices::pty::osc7501::Osc7501::parse(body).unwrap();
@@ -2212,7 +2849,7 @@ mod tests {
     fn turn_log(manager: &PtyManager) -> Arc<Mutex<Vec<TurnEvent>>> {
         let heard = Arc::new(Mutex::new(Vec::new()));
         let log = heard.clone();
-        manager.set_turn_watcher(move |_, event| log.lock().push(event));
+        manager.add_turn_watcher(move |_, event| log.lock().push(event));
         heard
     }
 
@@ -2225,7 +2862,7 @@ mod tests {
         let moved = Arc::new(Mutex::new(Vec::new()));
         let log = moved.clone();
         manager.set_status_watcher(move |id| log.lock().push(id.to_string()));
-        let mut turn = AntigravityTurn::default();
+        let mut turn = Default::default();
 
         agy_says(&manager, &launch, &mut turn, "state=working:app=antigravity");
         assert_eq!(status_of(&manager, "term-agy-turn"), ClaudeStatus::Working);
@@ -2246,6 +2883,7 @@ mod tests {
                 TurnEvent::Started,
                 TurnEvent::Answered("blocked (permission): Trust this folder?".to_string()),
                 TurnEvent::Answered("pong".to_string()),
+                TurnEvent::Ended,
             ]
         );
         // Each move is reported, so the Idle at the end lets a held message in
@@ -2260,7 +2898,7 @@ mod tests {
         manager.begin_launch("term-agy-old", RunKind::Antigravity);
         let heard = turn_log(&manager);
 
-        let mut turn = AntigravityTurn::default();
+        let mut turn = Default::default();
         assert!(agy_says(&manager, &old, &mut turn, "state=working").is_none());
         assert!(agy_says(&manager, &old, &mut turn, "state=done:msg=cG9uZw==").is_none());
 
@@ -2276,11 +2914,14 @@ mod tests {
         manager.exit_launch(&launch, Some(0));
         let heard = turn_log(&manager);
 
-        let mut turn = AntigravityTurn::default();
+        let mut turn = Default::default();
         assert!(agy_says(&manager, &launch, &mut turn, "state=done:msg=cG9uZw==").is_none());
 
         assert_eq!(status_of(&manager, "term-agy-exit"), ClaudeStatus::Exited);
-        assert_eq!(*heard.lock(), [TurnEvent::Started, TurnEvent::Answered("pong".to_string())]);
+        assert_eq!(
+            *heard.lock(),
+            [TurnEvent::Started, TurnEvent::Answered("pong".to_string()), TurnEvent::Ended]
+        );
     }
 
     #[test]
@@ -2294,6 +2935,34 @@ mod tests {
         manager.kill("term-watched-close").unwrap();
 
         assert_eq!(*seen.lock(), ["term-watched-close"]);
+    }
+
+    #[test]
+    fn a_launch_watcher_hears_each_launch_listed_and_over_and_the_close() {
+        let manager = PtyManager::new();
+        let first = launched(&manager, "term-launches", RunKind::Codex);
+        let info = manager.get_info("term-launches").unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        manager.add_launch_watcher(move |event| log.lock().push(event));
+
+        assert!(!manager.exit_launch(&LaunchRef { launch: 0, ..first.clone() }, None));
+        let second = manager.begin_launch("term-launches", RunKind::Codex);
+        assert!(manager.relist_launched(&second, info.clone(), || ()).is_ok());
+        assert!(!manager.exit_launch(&first, Some(0)), "an old launch's exit is no news");
+        assert!(manager.exit_launch(&second, Some(0)));
+        assert_eq!(manager.insert_launched(&second, info).id, "term-launches");
+        manager.kill("term-launches").unwrap();
+
+        let closed = LaunchEvent::Closed("term-launches".to_string());
+        let heard = [
+            LaunchEvent::Over(first),
+            LaunchEvent::Listed(second.clone()),
+            LaunchEvent::Over(second.clone()),
+            LaunchEvent::Listed(second),
+            closed,
+        ];
+        assert_eq!(*seen.lock(), heard);
     }
 
     #[test]
@@ -2389,6 +3058,7 @@ mod tests {
                 current_tool: None,
                 custom_name: false,
                 custom_flags: None,
+                env_vars: None,
                 command_text: None,
                 claude_session_id: None,
                 created_at,
@@ -2447,5 +3117,296 @@ mod tests {
         manager.kill(&id).unwrap();
         assert!(!super::super::screen::screen_path(&dir, &id).exists());
         assert!(!dir.join(format!("{}.log", id)).exists());
+    }
+
+    /// A request to open a Command terminal under `id` that runs `command`.
+    fn command_request(id: &str, command: &str) -> SpawnTerminalRequest {
+        SpawnTerminalRequest {
+            id: Some(id.to_string()),
+            name: None,
+            project_path: ".".to_string(),
+            run_kind: RunKind::Command,
+            permission_mode: None,
+            command_text: Some(command.to_string()),
+            rows: None,
+            cols: None,
+            env_vars: None,
+            custom_flags: None,
+            initial_prompt: None,
+        }
+    }
+
+    #[test]
+    fn a_spawn_under_a_listed_terminals_id_is_refused_and_leaves_it_as_it_was() {
+        let id = unique_id("spawn-taken");
+        let manager = PtyManager::new();
+        let listed = test_terminal(&id, RunKind::Codex, ClaudeStatus::Idle);
+        manager.insert_test_terminal(listed.clone());
+        let launch = manager.begin_launch(&id, RunKind::Codex);
+
+        let spawned = manager.spawn_to(command_request(&id, "exit"), None, 4321, "tok-1".to_string(), WebviewEvents::to(|_, _| ()));
+
+        assert!(spawned.is_err(), "a terminal already listed under the id is restarted with relaunch");
+        assert_eq!(format!("{:?}", manager.get_info(&id)), format!("{:?}", Some(listed)));
+        assert!(manager.launch_current(&launch), "the listed terminal keeps its launch");
+        assert!(!manager.sessions.lock().contains_key(&id));
+        manager.kill(&id).unwrap();
+    }
+
+    #[cfg(windows)]
+    /// The `pty-output` chunks among `sent`, in the order they were sent, as their seq and text.
+    fn output_chunks(sent: &[(String, serde_json::Value)]) -> Vec<(u64, String)> {
+        sent.iter()
+            .filter(|(event, _)| event == "pty-output")
+            .map(|(_, payload)| (payload["seq"].as_u64().unwrap(), payload["data"].as_str().unwrap().to_string()))
+            .collect()
+    }
+
+    #[cfg(windows)]
+    /// Waits up to 30 seconds for `done` to hold.
+    fn wait_until(what: &str, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !done() {
+            assert!(Instant::now() < deadline, "timed out waiting until {}", what);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[cfg(windows)]
+    /// Starts `id`, a Command terminal that runs `exit`, with its events recorded, answers the
+    /// cursor query ConPTY opens it with, and waits for its process to exit, which leaves its PTY
+    /// open, so closing the PTY sends a chunk of its own. Returns the manager, the recorder and
+    /// what was sent. The recorder runs `delivering` with each event's name before it records it.
+    fn exited_command_terminal(
+        id: &str,
+        delivering: impl Fn(&str) + Send + Sync + 'static,
+    ) -> (PtyManager, WebviewEvents, Arc<Mutex<Vec<(String, serde_json::Value)>>>) {
+        let mut info = test_terminal(id, RunKind::Command, ClaudeStatus::Exited);
+        info.project_path = ".".to_string();
+        info.command_text = Some("exit".to_string());
+        let manager = PtyManager::new();
+        manager.terminals_info.lock().insert(id.to_string(), info);
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let log = sent.clone();
+        let webview = WebviewEvents::to(move |event, payload| {
+            delivering(event);
+            log.lock().push((event.to_string(), payload))
+        });
+        manager.relaunch_to(id, None, None, 4321, "tok-1".to_string(), None, webview.clone()).unwrap();
+        wait_until("the session asks for the cursor", || {
+            output_chunks(&sent.lock()).iter().any(|(_, text)| text.contains("\x1b[6n"))
+        });
+        manager.write(id, "\x1b[1;1R").unwrap();
+        wait_until("the session exits", || {
+            manager.get_info(id).is_some_and(|info| info.claude_status == ClaudeStatus::Exited)
+        });
+        (manager, webview, sent)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_closed_terminal_leaves_no_saved_output_and_sends_nothing_after_its_close() {
+        let id = unique_id("kill-teardown");
+        // Once set, each event takes a while to be recorded, as though the reader were still
+        // busy with it as the close runs
+        let slow = Arc::new(AtomicBool::new(false));
+        let slowed = slow.clone();
+        let (manager, _webview, sent) = exited_command_terminal(&id, move |_| {
+            if slowed.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        });
+        let dir = get_sessions_dir();
+        assert!(dir.join(format!("{}.log", id)).exists(), "the session logs its output");
+
+        slow.store(true, Ordering::SeqCst);
+        let closing = Instant::now();
+        manager.kill(&id).unwrap();
+        // The 2 s a relaunch waits for the old PTY's last chunk
+        assert!(closing.elapsed() < Duration::from_secs(2), "the close waits for no teardown output");
+        let sent_by_close = output_chunks(&sent.lock()).len();
+
+        // Long enough for the closed PTY's reader to take and drop its last chunk
+        std::thread::sleep(Duration::from_secs(3));
+        assert_eq!(output_chunks(&sent.lock()).len(), sent_by_close, "no output after the close");
+        assert!(!dir.join(format!("{}.log", id)).exists(), "no log after the close");
+        assert!(!super::super::screen::screen_path(&dir, &id).exists(), "no saved screen after the close");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn two_relaunches_of_one_terminal_at_once_number_the_surviving_sessions_output_above_all_before_it() {
+        let id = unique_id("relaunch-twice");
+        // Once `hold` is set, the next chunk sent waits to be delivered until `release` is: the
+        // first relaunch is then still ending the old session when the second one begins
+        let hold = Arc::new(AtomicBool::new(false));
+        let held = Arc::new(AtomicBool::new(false));
+        let release = Arc::new(AtomicBool::new(false));
+        let (holding, holder, released) = (hold.clone(), held.clone(), release.clone());
+        let (manager, webview, sent) = exited_command_terminal(&id, move |event| {
+            if event == "pty-output" && holding.swap(false, Ordering::SeqCst) {
+                holder.store(true, Ordering::SeqCst);
+                let deadline = Instant::now() + Duration::from_secs(30);
+                while !released.load(Ordering::SeqCst) && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        });
+        let relaunching = |manager: &PtyManager, webview: &WebviewEvents| {
+            let (manager, webview, id) = (manager.clone(), webview.clone(), id.clone());
+            std::thread::spawn(move || manager.relaunch_to(&id, None, None, 4321, "tok-1".to_string(), None, webview))
+        };
+
+        hold.store(true, Ordering::SeqCst);
+        let first = relaunching(&manager, &webview);
+        wait_until("the old PTY's closing chunk is on its way", || held.load(Ordering::SeqCst));
+        let second = relaunching(&manager, &webview);
+        // As long as the second relaunch could take to start a session, were it not to wait
+        std::thread::sleep(Duration::from_millis(500));
+        release.store(true, Ordering::SeqCst);
+        let relaunched = [first.join().unwrap(), second.join().unwrap()];
+        assert!(relaunched.iter().any(Result::is_ok), "a relaunch finishes: {:?}", relaunched.map(|r| r.err()));
+        // Long enough for every ended session's reader to send its last chunk
+        std::thread::sleep(Duration::from_secs(3));
+
+        let chunks = output_chunks(&sent.lock());
+        // The pane keeps only a chunk numbered above every one it has seen
+        assert!(
+            chunks.windows(2).all(|pair| pair[1].0 > pair[0].0),
+            "every chunk is numbered above every chunk sent before it: {:?}",
+            chunks
+        );
+        manager.kill(&id).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_process_that_exits_before_its_terminal_is_listed_ends_exited_with_its_exit_code() {
+        const CURSOR_QUERY: &str = "\x1b[6n";
+        let id = unique_id("exit-before-listed");
+        let mut info = test_terminal(&id, RunKind::Command, ClaudeStatus::Unknown);
+        info.project_path = ".".to_string();
+        info.command_text = Some("exit 5".to_string());
+        let request = relaunch_request(&info, None, None, None);
+        let manager = PtyManager::new();
+        let launch = manager.begin_launch(&id, RunKind::Command);
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let log = sent.clone();
+        let webview = WebviewEvents::to(move |event, payload| log.lock().push((event.to_string(), payload)));
+        let on_exit = manager.exit_hook(launch.clone());
+        let (exited, exit_seen) = std::sync::mpsc::channel();
+        let session = PtySession::spawn(
+            request,
+            launch.clone(),
+            0,
+            4321,
+            "tok-1".to_string(),
+            None,
+            webview,
+            Box::new(|| ()),
+            None,
+            Box::new(move |code| {
+                on_exit(code);
+                let _ = exited.send(());
+            }),
+        )
+        .unwrap();
+        wait_until("the session asks for the cursor", || {
+            output_chunks(&sent.lock()).iter().any(|(_, text)| text.contains(CURSOR_QUERY))
+        });
+        session.write("\x1b[1;1R").unwrap();
+        // The process ends before the terminal is listed, as a fast exit does in `spawn`
+        exit_seen.recv_timeout(Duration::from_secs(30)).expect("the process exits");
+
+        let listed = manager.insert_launched(&launch, info);
+        manager.sessions.lock().insert(id.clone(), session);
+
+        // Quay maps every failing exit to 1
+        assert_eq!((listed.claude_status, listed.exit_code), (ClaudeStatus::Exited, Some(1)));
+        let shown = manager.get_info(&id).unwrap();
+        assert_eq!((shown.claude_status, shown.exit_code), (ClaudeStatus::Exited, Some(1)));
+        manager.kill(&id).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_relaunched_terminal_numbers_its_output_above_everything_its_old_session_sent_as_it_closed() {
+        // The `\e[6n` cursor query ConPTY opens every session with, which the pane must answer
+        // before the process can start
+        const CURSOR_QUERY: &str = "\x1b[6n";
+        let id = unique_id("relaunch-seq");
+        let mut info = test_terminal(&id, RunKind::Command, ClaudeStatus::Exited);
+        info.project_path = ".".to_string();
+        info.command_text = Some("exit".to_string());
+        let manager = PtyManager::new();
+        manager.terminals_info.lock().insert(id.clone(), info);
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let log = sent.clone();
+        let webview = WebviewEvents::to(move |event, payload| log.lock().push((event.to_string(), payload)));
+        let queries = |sent: &Mutex<Vec<(String, serde_json::Value)>>| {
+            output_chunks(&sent.lock()).iter().filter(|(_, text)| text.contains(CURSOR_QUERY)).count()
+        };
+
+        manager.relaunch_to(&id, None, None, 4321, "tok-1".to_string(), None, webview.clone()).unwrap();
+        wait_until("the first session asks for the cursor", || queries(&sent) == 1);
+        manager.write(&id, "\x1b[1;1R").unwrap();
+        // The operator typed `exit`: the process is over, and its PTY still open
+        wait_until("the first session exits", || {
+            manager.get_info(&id).is_some_and(|info| info.claude_status == ClaudeStatus::Exited)
+        });
+        let before_relaunch = output_chunks(&sent.lock()).len();
+
+        manager.relaunch_to(&id, None, None, 4321, "tok-1".to_string(), None, webview).unwrap();
+        wait_until("the relaunched session asks for the cursor", || queries(&sent) == 2);
+
+        let chunks = output_chunks(&sent.lock());
+        let new_query = chunks.iter().rposition(|(_, text)| text.contains(CURSOR_QUERY)).unwrap();
+        assert!(
+            new_query > before_relaunch,
+            "ConPTY sends a chunk as the old PTY closes, before the new session's first: {:?}",
+            chunks
+        );
+        // The pane keeps only a chunk numbered above every one it has seen, so it keeps them all,
+        // the new session's cursor query included
+        assert!(
+            chunks.windows(2).all(|pair| pair[1].0 > pair[0].0),
+            "every chunk is numbered above every chunk sent before it: {:?}",
+            chunks
+        );
+        manager.kill(&id).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_relaunched_terminal_that_showed_output_starts_its_console_on_a_clean_viewport() {
+        let id = unique_id("relaunch-clean");
+        let earlier = "\x1b[0mold line 1\r\nold line 2\x1b[0m";
+        let snapshot = super::super::screen::ScreenSnapshot { rows: 24, cols: 80, data: earlier.to_string() };
+        super::super::screen::save_screen(&get_sessions_dir(), &id, &snapshot).unwrap();
+        let mut info = test_terminal(&id, RunKind::Command, ClaudeStatus::Exited);
+        info.project_path = ".".to_string();
+        info.command_text = Some("exit".to_string());
+        let manager = PtyManager::new();
+        manager.terminals_info.lock().insert(id.clone(), info);
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let log = sent.clone();
+        let webview = WebviewEvents::to(move |event, payload| log.lock().push((event.to_string(), payload)));
+
+        manager.relaunch_to(&id, Some(24), Some(80), 4321, "tok-1".to_string(), None, webview).unwrap();
+        wait_until("the console asks for the cursor", || {
+            output_chunks(&sent.lock()).iter().any(|(_, text)| text.contains("\x1b[6n"))
+        });
+        let replay = manager.get_output(&id).unwrap();
+        let chunks = output_chunks(&sent.lock());
+
+        // One line end per row scrolls what the pane shows into its scrollback, and the cursor
+        // goes home, so the console's first row is the pane's first row. Spelled out rather than
+        // taken from `screen::clean_viewport`, so this pins the bytes the pane receives
+        let clean = format!("{}\x1b[H", "\r\n".repeat(24));
+        assert_eq!(chunks[0], (1, clean), "the first chunk, before anything the console sends");
+        let replayed: String =
+            chunks.iter().filter(|(seq, _)| *seq <= replay.last_seq).map(|(_, text)| text.as_str()).collect();
+        assert_eq!(replay.data, format!("{earlier}{replayed}"), "a pane that mounts sees the same");
+        manager.kill(&id).unwrap();
     }
 }

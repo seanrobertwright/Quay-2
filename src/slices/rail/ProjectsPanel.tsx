@@ -2,6 +2,7 @@ import { Fragment, useState, useId, type MouseEvent, type KeyboardEvent } from "
 import type { PermissionMode, TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { GitWorktree } from "../git/types.ts";
+import type { SurfaceKey } from "../surface/surfaceTypes.ts";
 import { TerminalRow } from "./TerminalRow.tsx";
 import { LaneView, PipelineSection, type ProjectsPipeline } from "./TicketPipeline.tsx";
 
@@ -20,6 +21,7 @@ import {
   Zap,
   GitBranch,
   Coins,
+  X,
 } from "lucide-react";
 import { VsCodeIcon } from "../workspace/VsCodeIcon.tsx";
 import type { ClaudeTokenStats } from "../sessions/types.ts";
@@ -28,6 +30,7 @@ import { secondaryWorktrees } from "../shell/terminalStatus.ts";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";
 import { worktreeRowName } from "./worktreeMenu.ts";
+import { useProjectReorder } from "./useProjectReorder.ts";
 
 interface ProjectsPanelProps {
   projects: Project[];
@@ -44,7 +47,10 @@ interface ProjectsPanelProps {
   onNewTerminal: (projectPath?: string) => void;
   onSelectProject: (path: string) => void;
   onAddProject: () => void;
-  onRemoveProject: (path: string) => void;
+  /** Removes a project. Resolving to `false` says it could not be removed, and the panel says so. */
+  onRemoveProject: (path: string) => void | Promise<boolean | void>;
+  /** Saves a new project order: every project's path, once. Without it, projects cannot be reordered. */
+  onReorderProjects?: (order: string[]) => Promise<void>;
   onRenameTerminal?: (id: string, name: string) => void;
   onOpenSettings?: (project: Project) => void;
   onOpenSwarm?: () => void;
@@ -57,6 +63,8 @@ interface ProjectsPanelProps {
   onRelaunchTerminal?: (id: string) => void;
   /** Switches a terminal between Skip and Ask, from the mode it is in now. */
   onToggleTerminalAsk?: (id: string, currentMode: PermissionMode) => void;
+  /** Opens a terminal's agent surface, from its chip on the terminal's row. */
+  onOpenSurface?: (key: SurfaceKey) => void;
   /** The ticket pipeline: a lane on each terminal row that holds a ticket, and the lists under the terminals. */
   pipeline?: ProjectsPipeline | null;
 }
@@ -86,9 +94,11 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   onSelectProject,
   onAddProject,
   onRemoveProject,
+  onReorderProjects,
   onRenameTerminal,
   onRelaunchTerminal,
   onToggleTerminalAsk,
+  onOpenSurface,
   onOpenSettings,
   onOpenSwarm,
   onOpenNewWorktree,
@@ -102,6 +112,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   // Worktree lists start collapsed; an entry of `false` means the user expanded it
   const [collapsedWorktrees, setCollapsedWorktrees] = useState<Record<string, boolean>>({});
   const railId = useId();
+  const reorder = useProjectReorder({ projects, onReorder: onReorderProjects });
   const toggleCollapse = (path: string, e?: MouseEvent) => {
     e?.stopPropagation();
     setCollapsedProjects((prev) => ({
@@ -123,12 +134,16 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     }));
   };
 
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  /** What the panel could not do, shown at the top of the list until dismissed. */
+  const panelError = removeError ?? reorder.error;
+
   // Removing a workspace or a worktree asks first. The trash buttons and the row menus both
   // remove through these, so the question is asked in one place.
-  const removeProject = (proj: Project) => {
-    if (window.confirm(`Remove workspace "${proj.name}"? Any active terminals in this workspace will be closed.`)) {
-      onRemoveProject(proj.path);
-    }
+  const removeProject = async (proj: Project) => {
+    if (!window.confirm(`Remove workspace "${proj.name}"? Any active terminals in this workspace will be closed.`)) return;
+    setRemoveError(null);
+    if ((await onRemoveProject(proj.path)) === false) setRemoveError(`Couldn't remove ${proj.name}. Nothing was changed.`);
   };
 
   const removeWorktree = async (repoPath: string, wt: GitWorktree) => {
@@ -151,12 +166,19 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
       run();
     });
 
-  /** A project or worktree row's `onKeyDown`: Enter and Space activate the row, Shift+F10 and the Menu key open its menu. */
+  /**
+   * A project or worktree row's `onKeyDown`: Enter and Space activate the row, Shift+F10 and the
+   * Menu key open its menu, and Alt+Up and Alt+Down move a project one place.
+   */
   const onRowKeyDown = (e: KeyboardEvent<HTMLElement>, target: RowMenuTarget, activate: () => void) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       activate();
+    } else if (e.altKey && target.kind === "project" && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault();
+      const proj = projects.find((p) => p.path === target.path);
+      if (proj) reorder.moveBy(proj, e.key === "ArrowUp" ? -1 : 1, true);
     } else {
       rowMenu.onKeyDown(e, target);
     }
@@ -174,6 +196,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
         onRename={onRenameTerminal}
         onToggleAsk={onToggleTerminalAsk}
         onRelaunch={onRelaunchTerminal}
+        onOpenSurface={onOpenSurface}
       />
       {pipeline && <LaneFor terminal={term} isActive={term.id === activeTerminalId} onSelect={() => onSelectTerminal(term.id)} pipeline={pipeline} />}
     </Fragment>
@@ -184,12 +207,15 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     if (!open) return null;
     if (open.target.kind === "project") {
       const path = open.target.path;
-      const proj = projects.find((p) => p.path === path);
+      const index = projects.findIndex((p) => p.path === path);
+      const proj = projects[index];
       if (!proj) return null;
       return (
         <ProjectMenu
           project={proj}
           collapsed={!!collapsedProjects[proj.path]}
+          first={index === 0}
+          last={index === projects.length - 1}
           at={open.at}
           onClose={rowMenu.close}
           handlers={{
@@ -198,8 +224,10 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             swarm: selectThen(proj.path, onOpenSwarm),
             topos: selectThen(proj.path, onOpenTopos),
             settings: onOpenSettings && (() => onOpenSettings(proj)),
+            moveUp: reorder.canReorder ? () => reorder.moveBy(proj, -1) : undefined,
+            moveDown: reorder.canReorder ? () => reorder.moveBy(proj, 1) : undefined,
             toggleCollapse: () => toggleCollapse(proj.path),
-            remove: () => removeProject(proj),
+            remove: () => void removeProject(proj),
           }}
         />
       );
@@ -291,7 +319,38 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
         </div>
 
         {/* Tree Container */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-2">
+        <div ref={reorder.listRef} data-project-list className="relative flex-1 overflow-y-auto p-2 space-y-2">
+          {/*
+            Where a dragged project would land. It comes first so that the last card stays the
+            list's last child: `space-y-2` gives every child but the last a bottom margin.
+          */}
+          {reorder.drag && reorder.drag.lineTop !== null && (
+            <div
+              aria-hidden="true"
+              data-project-drop-line
+              className="absolute left-2 right-2 h-0.5 rounded bg-[#58a6ff] pointer-events-none"
+              style={{ top: reorder.drag.lineTop }}
+            />
+          )}
+          {panelError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-[#f85149]/40 bg-[#f85149]/10 text-xs text-[#ffa198]"
+            >
+              <span>{panelError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setRemoveError(null);
+                  reorder.dismissError();
+                }}
+                aria-label="Dismiss"
+                className="p-0.5 rounded text-[#ffa198] hover:text-white hover:bg-[#30363d] transition-colors"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
           {projects.map((proj, projIdx) => {
             const isCollapsed = !!collapsedProjects[proj.path];
             const isProjectActive = isSamePath(proj.path, activeProject);
@@ -310,7 +369,10 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             return (
               <div
                 key={proj.path}
-                className="rounded-md overflow-hidden bg-[#161b22]/30 border border-[#30363d]/40 transition-colors"
+                data-project-card
+                className={`rounded-md overflow-hidden bg-[#161b22]/30 border border-[#30363d]/40 transition-colors ${
+                  reorder.drag?.path === proj.path ? "opacity-50" : ""
+                }`}
               >
                 {/* Project Header Row */}
                 <div
@@ -321,8 +383,12 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                   data-pie-surface="list"
                   data-pie-row
                   data-pie-folder={proj.path}
+                  data-project-header={proj.path}
+                  {...reorder.headerProps(proj)}
                   onKeyDown={(e) => onRowKeyDown(e, { kind: "project", path: proj.path }, () => onSelectProject(proj.path))}
-                  className={`group flex items-center justify-between px-2.5 py-1.5 text-xs rounded-t cursor-pointer transition-colors ${
+                  className={`group flex items-center justify-between px-2.5 py-1.5 text-xs rounded-t transition-colors ${
+                    reorder.drag ? "cursor-grabbing" : "cursor-pointer"
+                  } ${
                     isProjectActive
                       ? "bg-[#21262d] text-white font-medium"
                       : "text-[#c9d1d9] hover:bg-[#161b22]"
@@ -412,7 +478,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        removeProject(proj);
+                        void removeProject(proj);
                       }}
                       className="opacity-0 group-hover:opacity-100 p-0.5 hover:bg-[#30363d] text-[#8b949e] hover:text-[#f85149] rounded transition-all"
                       title={`Remove workspace ${proj.name}`}
@@ -590,7 +656,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       )}
                       </div>
                     )}
-                    {pipeline && <PipelineSection projectPath={proj.path} pipeline={pipeline} />}
+                    {pipeline && <PipelineSection projectPath={proj.path} projectName={proj.name} pipeline={pipeline} />}
                   </div>
                 )}
               </div>
@@ -638,6 +704,20 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             <span>ConPTY</span>
           </span>
         </div>
+      </div>
+      {reorder.drag && (
+        <div
+          aria-hidden="true"
+          data-project-drag-chip
+          className="fixed z-50 flex items-center gap-1.5 max-w-[240px] px-2 py-1 rounded-md border border-[#58a6ff]/50 bg-[#161b22] text-xs text-white shadow-lg pointer-events-none"
+          style={{ left: reorder.drag.x + 12, top: reorder.drag.y + 12 }}
+        >
+          <FolderGit2 className="w-3.5 h-3.5 text-[#58a6ff] shrink-0" />
+          <span className="truncate">{reorder.drag.name}</span>
+        </div>
+      )}
+      <div role="status" className="sr-only">
+        {reorder.announcement}
       </div>
       {renderRowMenu()}
     </div>

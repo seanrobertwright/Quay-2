@@ -4,12 +4,14 @@ pub mod slices;
 pub mod spawn;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub mod webview;
+pub mod webview_recovery;
 
 use tauri::{Emitter, Manager};
 
 use slices::archon::{
-    archon_check_service, archon_get_run_detail, archon_get_runs, archon_get_workflows,
-    archon_parse_repo_specs, archon_run_action,
+    archon_check_health, archon_check_service, archon_get_run_detail, archon_get_runs,
+    archon_get_workflows, archon_parse_repo_specs, archon_run_action,
 };
 use slices::audit::run_pre_pr_audit;
 use slices::bridge::port::{parse_bridge_port, BRIDGE_PORT_VAR};
@@ -17,6 +19,8 @@ use slices::bridge::{
     get_bridge_port, get_pending_permissions, resolve_permission, set_terminal_live_mode,
     BridgeServer, BridgeState,
 };
+use slices::connect::handshake::{report_handshakes, terminal_handshake};
+use slices::connect::{antigravity_connect, antigravity_connection, antigravity_remove, Connect};
 use slices::git::{
     check_git_worktree_clean, create_git_worktree, git_graph_close, git_graph_more, git_graph_open, git_graph_refresh, git_graph_watch, git_refs, git_repo_fingerprint,
     git_commit, git_commit_context, git_commit_details, git_commit_files, git_compare_files, git_compare_order, git_log_search, git_search_cancel, git_search_more, git_verify_commit, git_conflict_hand_off, git_conflict_hand_offs, git_conflict_mark_resolved, git_conflict_open, git_conflict_remove, git_conflict_reset, git_conflict_save, git_conflict_take_back, git_conflict_take_side, git_copy_discarded, git_discard_paths, git_discard_selection, git_file_bytes, git_file_diff, git_restore_discarded, git_speedup_apply, git_speedup_check, git_ignore_folder, git_branch_create, git_branch_delete, git_branch_rename, git_branch_set_upstream, git_checkout, git_tag_create, git_tag_delete, git_fetch, git_pull, git_push, git_push_delete, git_push_lease_plan, git_push_tag, git_tag_remotes, git_sync_status, git_op_abort, git_op_cancel, git_op_continue, git_op_skip, git_operation_state, git_stage_paths, git_stage_selection, git_status, git_unstage_paths, git_version_check, is_git_repo, list_git_worktrees,
@@ -58,12 +62,21 @@ use slices::praxis::host::{
 };
 use slices::pty::{
     dismiss_plugin_hint, get_pig_tested_version, get_terminal_output, kill_terminal, list_terminals, relaunch_terminal,
-    rename_terminal, resize_pty, save_terminal_screens, set_terminal_link, spawn_terminal, write_pty, PtyManager,
+    rename_terminal, resize_pty, save_terminal_screens, set_terminal_link, spawn_terminal, windows_build_number, write_pty,
+    PtyManager,
+};
+use slices::redirection_guard::{
+    dismiss_redirection_guard_warning, get_redirection_guard_warning, RedirectionGuardState,
 };
 use slices::sessions::{get_claude_stats, list_claude_sessions};
+use slices::surface::{
+    surface_answer, surface_checks, surface_dismiss, surface_dismiss_locked, surface_function_fired, surface_image,
+    surface_list, surface_move, surface_open_page, surface_save_unsent, surface_show_file, surface_verdict, AppWebview, SurfaceTools,
+};
 use slices::workspace::{
     add_project, get_active_project, get_project_views, inspect_folder, list_folder, list_projects,
-    list_recent_projects, open_in_vscode, open_project_places, remove_project, save_project_view, set_active_project,
+    list_recent_projects, open_in_vscode, open_project_places, remove_project, reorder_projects, save_project_view,
+    set_active_project,
     update_project_settings, validate_path, WorkspaceManager,
 };
 
@@ -71,12 +84,19 @@ use slices::workspace::{
 pub fn run() {
     // Held until the app exits so the background log writer keeps draining.
     let _log_guard = slices::logging::init(&slices::logging::logs_dir());
+    // After logging starts, so its one line reaches the daily log (#629)
+    let redirection_guard = RedirectionGuardState::check_at_startup();
+    #[cfg(windows)]
+    slices::connect::relay_leftovers::sweep_at_startup();
 
     let pty_manager = PtyManager::new();
     let bridge_state = BridgeState::new();
     let workspace_manager = WorkspaceManager::new();
     let a2a_router = A2ARouter::new();
     let machina_manager = MachinaManager::new();
+    let surfaces = SurfaceTools::new();
+    slices::orchestrator::connect_surfaces(&surfaces, &pty_manager, &a2a_router);
+    surfaces.keep_record(slices::surface::record_folder(), std::sync::Arc::new(dates::now_ms));
 
     let pty_manager_clone = pty_manager.clone();
     let exiting_terminals = pty_manager.clone();
@@ -85,6 +105,8 @@ pub fn run() {
     let a2a_router_clone = a2a_router.clone();
     let a2a_router_updates = a2a_router.clone();
     let machina_manager_clone = machina_manager.clone();
+    let surfaces_clone = surfaces.clone();
+    let exiting_surfaces = surfaces.clone();
 
     // A terminal whose status moved off the bridge's event route (it left Starting, went
     // Unknown, its OSC 7501 output moved it, or it closed) may stop holding its messages: type
@@ -111,24 +133,35 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(pty_manager)
         .manage(bridge_state)
+        .manage(redirection_guard)
         .manage(workspace_manager)
         .manage(a2a_router)
         .manage(SwarmStore::new())
         .manage(machina_manager)
+        .manage(surfaces)
         .manage(GraphSessions::default())
         .manage(GitOps::default())
         .manage(GitSearches::default())
         .manage(StagingLocks::default())
         .manage(topos_settings.clone())
         .manage(PraxisCli::new())
+        .manage(Connect::for_operator())
+        .manage(webview_recovery::WebviewRecovery::default())
         .setup(move |app| {
             let app_handle = app.handle().clone();
+            surfaces_clone.set_webview(AppWebview(app_handle.clone()));
+            if let Some(window) = app.get_webview_window(webview_recovery::MAIN_WINDOW) {
+                webview_recovery::watch(&window);
+            }
 
             // Every trail entry the router adds or changes updates Mission Control's trail,
             // and a message raises its toast when it is typed in, waited on or not.
-            let a2a_events = app_handle.clone();
+            let a2a_events = webview::WebviewEvents::to_app(app_handle.clone());
             a2a_router_updates
                 .set_trail_listener(move |msg| slices::orchestrator::emit_message(&a2a_events, msg));
+
+            // Tell the window of each terminal's handshake with the MCP server (#733)
+            report_handshakes(&pty_manager_clone, webview::WebviewEvents::to_app(app_handle.clone()));
 
             // Forward Machina changes as events and connect it to the terminals; this
             // also starts queued work orders that are ready.
@@ -162,6 +195,7 @@ pub fn run() {
                             pty_manager_clone,
                             a2a_router_clone,
                             machina_manager_clone,
+                            surfaces_clone,
                             app_handle,
                             pinned_port,
                         )
@@ -178,6 +212,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             open_logs_folder,
+            get_redirection_guard_warning,
+            dismiss_redirection_guard_warning,
             get_bridge_port,
             spawn_terminal,
             get_terminal_output,
@@ -191,9 +227,12 @@ pub fn run() {
             save_terminal_screens,
             dismiss_plugin_hint,
             get_pig_tested_version,
+            windows_build_number,
+            terminal_handshake,
             list_projects,
             add_project,
             remove_project,
+            reorder_projects,
             set_active_project,
             get_active_project,
             update_project_settings,
@@ -311,9 +350,25 @@ pub fn run() {
             set_github_issue_type,
             get_github_pr_files,
             get_github_pr_commits,
+            surface_answer,
+            surface_checks,
+            surface_dismiss,
+            surface_dismiss_locked,
+            surface_function_fired,
+            surface_image,
+            surface_list,
+            surface_move,
+            surface_open_page,
+            surface_save_unsent,
+            surface_show_file,
+            surface_verdict,
+            antigravity_connect,
+            antigravity_connection,
+            antigravity_remove,
             run_pre_pr_audit,
             list_claude_sessions,
             get_claude_stats,
+            archon_check_health,
             archon_check_service,
             archon_get_workflows,
             archon_get_runs,
@@ -395,10 +450,29 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(move |_app, event| {
+        .run(move |app, event| {
+            let recovery = app.state::<webview_recovery::WebviewRecovery>();
+            match &event {
+                // The main window closing for a new one to take its place is no reason to exit
+                tauri::RunEvent::ExitRequested { code: None, api, .. } if recovery.rebuilding() => {
+                    api.prevent_exit();
+                }
+                // No page is there to allow the close, so it would wait for ever
+                tauri::RunEvent::WindowEvent {
+                    label,
+                    event: tauri::WindowEvent::CloseRequested { .. },
+                    ..
+                } if label == webview_recovery::MAIN_WINDOW && recovery.page_lost() => {
+                    tracing::info!("Quay exits as its window closes, with no page to ask first");
+                    app.exit(0);
+                }
+                _ => {}
+            }
             // Terminals still running when Quay closes come back showing their last screen
             if let tauri::RunEvent::Exit = event {
                 exiting_terminals.save_all_screens();
+                exiting_terminals.end_sidecars();
+                exiting_surfaces.finish_record();
                 // A pref changed in the last 500 ms is written now rather than lost.
                 if let Err(e) = topos_settings.flush() {
                     tracing::warn!("{}", e);

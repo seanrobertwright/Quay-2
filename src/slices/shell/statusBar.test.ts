@@ -1,0 +1,331 @@
+/// <reference types="node" />
+// Unit and component tests for the status bar (P12): pure branch, Archon health, waiting, and
+// spend helpers, plus rendered controls, neon glow on live dots, right-click Hide status bar menu,
+// and background Archon health polling.
+import { fakeInvoke } from "../../test-support/dom.ts";
+import { afterEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import type { GitWorktree } from "../git/types.ts";
+import type { Project } from "../workspace/types.ts";
+import {
+  STATUS_BAR_HEIGHT,
+  activeProjectBranch,
+  archonHealthFrom,
+  mergeArchonHealth,
+  spendDisplay,
+  waitingSummary,
+} from "./statusBarState.ts";
+
+const { StatusBar } = await import("./StatusBar.tsx");
+const { useArchonHealth } = await import("./useArchonHealth.ts");
+
+const QUAY_PROJECT: Project = {
+  path: "D:/repos/Quay-2",
+  name: "Quay-2",
+  terminal_ids: [],
+};
+
+const WORKTREES: Record<string, GitWorktree[]> = {
+  "D:/repos/Quay-2": [
+    {
+      path: "D:/repos/Quay-2",
+      head: "abcdef1234567890",
+      branch: "main",
+      is_main: true,
+      is_bare: false,
+      is_locked: false,
+    },
+    {
+      path: "D:/repos/Quay-2/.worktrees/status-bar",
+      head: "1234567890abcdef",
+      branch: "feat/status-bar",
+      is_main: false,
+      is_bare: false,
+      is_locked: false,
+    },
+    {
+      path: "D:/repos/Quay-2/.worktrees/detached",
+      head: "9876543210fedcba",
+      branch: "detached",
+      is_main: false,
+      is_bare: false,
+      is_locked: false,
+    },
+  ],
+};
+
+// --- Pure helper tests ---
+
+test("activeProjectBranch returns null when no project is selected", () => {
+  assert.equal(activeProjectBranch("", [QUAY_PROJECT], WORKTREES), null);
+});
+
+test("activeProjectBranch resolves root project and main branch", () => {
+  assert.deepEqual(activeProjectBranch("D:\\repos\\Quay-2", [QUAY_PROJECT], WORKTREES), {
+    projectName: "Quay-2",
+    projectPath: "D:\\repos\\Quay-2",
+    branchLabel: "main",
+    isWorktree: false,
+  });
+});
+
+test("activeProjectBranch keeps root project name and shows worktree branch for a linked worktree", () => {
+  assert.deepEqual(
+    activeProjectBranch("D:/repos/Quay-2/.worktrees/status-bar", [QUAY_PROJECT], WORKTREES),
+    {
+      projectName: "Quay-2",
+      projectPath: "D:/repos/Quay-2/.worktrees/status-bar",
+      branchLabel: "feat/status-bar",
+      isWorktree: true,
+    },
+  );
+});
+
+test("activeProjectBranch formats detached HEAD with short SHA and handles non-git folders", () => {
+  assert.deepEqual(
+    activeProjectBranch("D:/repos/Quay-2/.worktrees/detached", [QUAY_PROJECT], WORKTREES),
+    {
+      projectName: "Quay-2",
+      projectPath: "D:/repos/Quay-2/.worktrees/detached",
+      branchLabel: "detached @ 9876543",
+      isWorktree: true,
+    },
+  );
+
+  const plain: Project = { path: "D:/notes", name: "Notes", terminal_ids: [] };
+  assert.deepEqual(activeProjectBranch("D:/notes", [plain], {}), {
+    projectName: "Notes",
+    projectPath: "D:/notes",
+    branchLabel: null,
+    isWorktree: false,
+  });
+});
+
+test("archonHealthFrom maps backend probes to unknown, online, offline, and not-installed", () => {
+  assert.deepEqual(archonHealthFrom(null), { kind: "unknown" });
+  assert.deepEqual(archonHealthFrom({ running: true, installed: true, port: 3090 }), {
+    kind: "online",
+    port: 3090,
+  });
+  assert.deepEqual(archonHealthFrom({ running: false, installed: true, port: 3090 }), {
+    kind: "offline",
+    port: 3090,
+  });
+  assert.deepEqual(archonHealthFrom({ running: false, installed: false, port: 3090 }), {
+    kind: "not-installed",
+  });
+});
+
+test("mergeArchonHealth reflects immediate online/offline transitions from the Workflows panel", () => {
+  assert.deepEqual(mergeArchonHealth({ kind: "offline", port: 3737 }, true), {
+    kind: "online",
+    port: 3737,
+  });
+  assert.deepEqual(mergeArchonHealth({ kind: "online", port: 3090 }, false), {
+    kind: "offline",
+    port: 3090,
+  });
+  assert.deepEqual(mergeArchonHealth({ kind: "not-installed" }, false), {
+    kind: "not-installed",
+  });
+  assert.deepEqual(mergeArchonHealth({ kind: "online", port: 3090 }, null), {
+    kind: "online",
+    port: 3090,
+  });
+});
+
+test("spendDisplay formats unknown, normal, warning (80%+), and over-limit (100%+) spend", () => {
+  assert.deepEqual(spendDisplay(null), {
+    text: "$–",
+    tone: "normal",
+    ratio: null,
+    accessibleName: "Today's spend: unknown",
+  });
+  assert.deepEqual(spendDisplay(4.25), {
+    text: "$4.25",
+    tone: "normal",
+    ratio: null,
+    accessibleName: "Today's spend: $4.25",
+  });
+  assert.deepEqual(spendDisplay(8, 10), {
+    text: "$8.00",
+    tone: "warning",
+    ratio: 0.8,
+    accessibleName: "Today's spend: $8.00 of $10.00 daily limit",
+  });
+  assert.deepEqual(spendDisplay(10.5, 10), {
+    text: "$10.50",
+    tone: "over",
+    ratio: 1.05,
+    accessibleName: "Today's spend: $10.50 of $10.00 daily limit",
+  });
+});
+
+test("waitingSummary clamps invalid counts and formats singular/plural tooltips", () => {
+  assert.deepEqual(waitingSummary(0), {
+    count: 0,
+    active: false,
+    accessibleName: "Waiting on you: 0",
+    tooltip: "Nothing waiting on you — open Agents panel",
+  });
+  assert.deepEqual(waitingSummary(-3).count, 0);
+  assert.deepEqual(waitingSummary(1), {
+    count: 1,
+    active: true,
+    accessibleName: "Waiting on you: 1",
+    tooltip: "1 item waiting on you — open Agents panel",
+  });
+  assert.match(waitingSummary(3).tooltip, /^3 items waiting on you/);
+});
+
+// --- Component & hook tests ---
+
+let mounted: { root: Root; container: HTMLElement } | null = null;
+afterEach(() => {
+  if (mounted) {
+    const { root, container } = mounted;
+    act(() => root.unmount());
+    container.remove();
+    mounted = null;
+  }
+});
+
+type Props = Parameters<typeof StatusBar>[0];
+
+function renderBar(over: Partial<Props> = {}) {
+  const calls: string[] = [];
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted = { root, container };
+  const props: Props = {
+    projectBranch: {
+      projectName: "Quay-2",
+      projectPath: "D:/repos/Quay-2",
+      branchLabel: "main",
+      isWorktree: false,
+    },
+    waitingCount: 0,
+    spendTodayUsd: 4.12,
+    spendAllTimeUsd: 42.5,
+    archon: { kind: "online", port: 3090 },
+    onOpenProjects: () => calls.push("projects"),
+    onOpenBranch: () => calls.push("branch"),
+    onOpenAgents: () => calls.push("agents"),
+    onOpenWorkflows: () => calls.push("workflows"),
+    onOpenSpend: () => calls.push("spend"),
+    onHide: () => calls.push("hide"),
+    ...over,
+  };
+  act(() => root.render(createElement(StatusBar, props)));
+  const footer = container.querySelector('footer[aria-label="Status bar"]') as HTMLElement;
+  assert.ok(footer, "status bar footer landmark");
+  const buttonNamed = (name: string) => {
+    const found = [...footer.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.getAttribute("aria-label") === name,
+    );
+    assert.ok(found, `button ${name}`);
+    return found;
+  };
+  return { footer, buttonNamed, calls };
+}
+
+test("StatusBar renders at 26 px and each item opens its panel or modal", () => {
+  const { footer, buttonNamed, calls } = renderBar();
+  assert.equal(getComputedStyle(footer).height, `${STATUS_BAR_HEIGHT}px`);
+
+  act(() => buttonNamed("Project: Quay-2").click());
+  act(() => buttonNamed("Branch: main").click());
+  act(() => buttonNamed("Archon: online").click());
+  act(() => buttonNamed("Waiting on you: 0").click());
+  act(() => buttonNamed("Today's spend: $4.12").click());
+
+  assert.deepEqual(calls, ["projects", "branch", "workflows", "agents", "spend"]);
+});
+
+test("StatusBar hides Archon when unknown or not-installed and glows only live dots", () => {
+  const notInstalled = renderBar({ archon: { kind: "not-installed" }, waitingCount: 0 });
+  assert.equal(
+    notInstalled.footer.querySelector('button[aria-label^="Archon"]'),
+    null,
+    "not-installed hides Archon",
+  );
+  assert.equal(notInstalled.footer.querySelector('[data-neon="dot"]'), null, "no live dots when idle");
+
+  act(() => mounted!.root.unmount());
+  mounted!.container.remove();
+  mounted = null;
+
+  const live = renderBar({ archon: { kind: "online", port: 3090 }, waitingCount: 2 });
+  assert.equal(live.footer.querySelectorAll('[data-neon="dot"]').length, 2, "Archon online + waiting active glow");
+  assert.equal(live.buttonNamed("Waiting on you: 2").textContent, "2waiting");
+});
+
+test("StatusBar shows Archon offline without a glowing dot and omits missing project/branch", () => {
+  const { footer, buttonNamed } = renderBar({
+    projectBranch: null,
+    archon: { kind: "offline", port: 3090 },
+  });
+  assert.equal(footer.querySelector('button[aria-label^="Project:"]'), null);
+  assert.equal(footer.querySelector('button[aria-label^="Branch:"]'), null);
+  const archonBtn = buttonNamed("Archon: offline");
+  assert.match(archonBtn.textContent ?? "", /Archon.*offline/);
+  assert.equal(archonBtn.querySelector('[data-neon="dot"]'), null);
+});
+
+test("right-clicking the status bar opens Hide status bar and invokes onHide", () => {
+  const { footer, calls } = renderBar();
+  act(() => {
+    footer.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 200, clientY: 500 }),
+    );
+  });
+  const menu = document.body.querySelector<HTMLElement>('[role="menu"][aria-label="Status bar menu"]');
+  assert.ok(menu, "status bar context menu");
+  const hideItem = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+    (item) => item.textContent?.trim() === "Hide status bar",
+  );
+  assert.ok(hideItem, "Hide status bar menuitem");
+  act(() => hideItem.click());
+  assert.deepEqual(calls, ["hide"]);
+});
+
+test("useArchonHealth probes archon_check_health only while enabled", async () => {
+  const calls: string[] = [];
+  fakeInvoke(async (cmd) => {
+    calls.push(cmd);
+    if (cmd === "archon_check_health") {
+      return { running: true, installed: true, port: 3090 };
+    }
+    return null;
+  });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted = { root, container };
+
+  const Probe = ({ enabled, workflowsOnline }: { enabled: boolean; workflowsOnline: boolean | null }) => {
+    const state = useArchonHealth({ enabled, workflowsOnline });
+    return createElement("span", { "data-state": JSON.stringify(state) });
+  };
+
+  await act(async () => root.render(createElement(Probe, { enabled: false, workflowsOnline: null })));
+  assert.deepEqual(calls, []);
+  assert.equal(container.querySelector("span")?.getAttribute("data-state"), '{"kind":"unknown"}');
+
+  await act(async () => root.render(createElement(Probe, { enabled: true, workflowsOnline: null })));
+  assert.deepEqual(calls, ["archon_check_health"]);
+  assert.equal(
+    container.querySelector("span")?.getAttribute("data-state"),
+    '{"kind":"online","port":3090}',
+  );
+
+  await act(async () => root.render(createElement(Probe, { enabled: true, workflowsOnline: false })));
+  assert.equal(
+    container.querySelector("span")?.getAttribute("data-state"),
+    '{"kind":"offline","port":3090}',
+  );
+});

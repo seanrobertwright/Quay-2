@@ -44,6 +44,8 @@ import {
   Workflow,
   FolderOpen,
   X,
+  PanelRightClose,
+  PanelRightOpen,
 } from "lucide-react";
 import { useOverlay } from "../overlay/useOverlay.ts";
 import { GithubIcon } from "../github/GithubIcon.tsx";
@@ -79,6 +81,8 @@ interface CommandPaletteProps {
   onFocusNextPane: () => void;
   onNewTerminal: (runKind?: RunKind) => void;
   onOpenWorkspaceSettings: () => void;
+  /** Opens Quay's app-wide Settings dialog. */
+  onOpenSettings?: () => void;
   /** Opens the swarm builder stage tab. */
   onOpenSwarmBuilder: () => void;
   onLaunchSwarmPreset: (preset: SwarmPreset) => void;
@@ -88,6 +92,8 @@ interface CommandPaletteProps {
   onBroadcast: () => void;
   /** Opens the companion's Activity view for the selected terminal. */
   onOpenActivity?: () => void;
+  /** The companion's fold and its toggle; without it the palette has no command for it. */
+  companion?: { folded: boolean; onToggle: () => void };
   onOpenDiffInspector: () => void;
   onToggleLiveMode?: () => void;
   onAddProject: () => void;
@@ -142,12 +148,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onFocusNextPane,
   onNewTerminal,
   onOpenWorkspaceSettings,
+  onOpenSettings,
   onOpenSwarmBuilder,
   onLaunchSwarmPreset,
   savedSwarms,
   onOpenActionLog,
   onBroadcast,
   onOpenActivity,
+  companion,
   onOpenDiffInspector,
   onOpenNewWorktree,
   onOpenSourceControl,
@@ -498,6 +506,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       });
     }
 
+    if (companion) {
+      items.push({
+        id: "companion-fold",
+        category: "Layouts",
+        title: companion.folded ? "Unfold companion" : "Fold companion",
+        subtitle: companion.folded ? "Bring the companion back beside the stage" : "Give the stage the companion's width",
+        icon: companion.folded ? <PanelRightOpen className="w-4 h-4 text-[#58a6ff]" /> : <PanelRightClose className="w-4 h-4 text-[#58a6ff]" />,
+        shortcut: "Ctrl+Shift+B b",
+        action: () => companion.onToggle(),
+      });
+    }
+
     if (onOpenTokenSpend) {
       items.push({
         id: "action-token-spend",
@@ -583,7 +603,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: "action-open-logs-folder",
         category: "Tools & Actions",
         title: "Open logs folder",
-        subtitle: "Show Quay's log files and crash.log in the file manager",
+        subtitle: "Show Quay's logs folder in the file manager, beside the surface record",
         icon: <FolderOpen className="w-4 h-4 text-[#8b949e]" />,
         action: () => onOpenLogsFolder(),
       });
@@ -613,14 +633,26 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       });
     }
 
-    // The Project panel's Quay · every project settings: one command per value, each one pick.
+    if (onOpenSettings) {
+      items.push({
+        id: "action-open-settings",
+        category: "Preferences",
+        title: "Open Settings",
+        subtitle: "Configure Quay's app-wide preferences, connections, logs and updates",
+        shortcut: "Ctrl+,",
+        icon: <Settings className="w-4 h-4 text-[#58a6ff]" />,
+        action: () => onOpenSettings(),
+      });
+    }
+
+    // The Settings dialog's app-wide preferences: one command per value, each one pick.
     if (shellPrefs && onSetShellPref) {
       for (const command of preferenceCommands(shellPrefs)) {
         items.push({
           id: command.id,
           category: "Preferences",
           title: command.title,
-          subtitle: "Quay · every project, in the Project panel",
+          subtitle: "Quay settings",
           icon: <Settings className="w-4 h-4 text-[#8b949e]" />,
           badge: command.current ? "Current" : undefined,
           action: () => onSetShellPref(command.key, command.value),
@@ -728,12 +760,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onFocusNextPane,
     onNewTerminal,
     onOpenWorkspaceSettings,
+    onOpenSettings,
     onOpenSwarmBuilder,
     onLaunchSwarmPreset,
     savedSwarms,
     onOpenActionLog,
     onBroadcast,
     onOpenActivity,
+    companion,
     onOpenDiffInspector,
     onOpenPrePrAudit,
     onOpenSessionHistory,

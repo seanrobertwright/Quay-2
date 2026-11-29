@@ -1,7 +1,9 @@
 import { neonPart } from "../../lib/neon.ts";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { MergeMethod, PullRequestReadiness, PullRequestState } from "../github/types.ts";
+import { RefreshButton } from "../github/RefreshButton.tsx";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import {
   arrivalCell,
   commitMessageDefaults,
@@ -86,14 +88,45 @@ interface PullRequestViewProps extends PullRequestLocation {
  */
 export const PullRequestView = ({ lens = null, ask = null, onAskTaken, ...location }: PullRequestViewProps) => {
   const { pr, loading, error, reload } = usePullRequestReadiness(location);
+  const [refreshSeq, setRefreshSeq] = useState(0);
+  const refresh = useCallback(() => {
+    reload();
+    setRefreshSeq((n) => n + 1);
+  }, [reload]);
   if (!pr) {
-    return (
-      <p role={error ? "alert" : undefined} className="p-4 text-xs text-[#8b949e]">
-        {error ? `Could not read pull request #${location.number}: ${error}` : loading ? `Reading pull request #${location.number}…` : null}
-      </p>
+    if (error) {
+      return (
+        <div role="alert" className="p-4 space-y-2 text-xs text-[#8b949e]">
+          <p>Could not read pull request #{location.number}: {error}</p>
+          <button type="button" onClick={reload} className={SECONDARY}>
+            Retry
+          </button>
+        </div>
+      );
+    }
+    return loading ? (
+      <div role="status" className="p-4 flex items-center gap-2 text-xs text-[#8b949e]">
+        <ThinkingOrb design="connecting" size="small" />
+        <span>Reading pull request #{location.number}…</span>
+      </div>
+    ) : (
+      <p className="p-4 text-xs text-[#8b949e]" />
     );
   }
-  return <PullRequestBody pr={pr} error={error} location={location} lens={lens} ask={ask} onAskTaken={onAskTaken} onChanged={reload} />;
+  return (
+    <PullRequestBody
+      pr={pr}
+      loading={loading}
+      error={error}
+      location={location}
+      lens={lens}
+      ask={ask}
+      onAskTaken={onAskTaken}
+      onChanged={reload}
+      onRefresh={refresh}
+      refreshSeq={refreshSeq}
+    />
+  );
 };
 
 /**
@@ -102,20 +135,26 @@ export const PullRequestView = ({ lens = null, ask = null, onAskTaken, ...locati
  */
 const PullRequestBody = ({
   pr,
+  loading,
   error,
   location,
   lens,
   ask,
   onAskTaken,
   onChanged,
+  onRefresh,
+  refreshSeq,
 }: {
   pr: PullRequestReadiness;
+  loading: boolean;
   error: string | null;
   location: PullRequestLocation;
   lens: PullRequestLens | null;
   ask: NumberedPullRequestAsk | null;
   onAskTaken?: (seq: number) => void;
   onChanged: () => void;
+  onRefresh: () => void;
+  refreshSeq: number;
 }) => {
   const [arrival] = useState(() => arrivalCell(pr));
   const [open, setOpen] = useState<ReadinessCellId | null>(arrival);
@@ -136,7 +175,7 @@ const PullRequestBody = ({
   }, [ask, onAskTaken, onChanged]);
   return (
     <div className="p-3 space-y-3 text-xs">
-      <PullRequestHeader pr={pr} />
+      <PullRequestHeader pr={pr} loading={loading} onRefresh={onRefresh} />
       {error && (
         <p role="alert" className="text-[#f85149]">
           Could not refresh: {error}
@@ -161,6 +200,7 @@ const PullRequestBody = ({
           id={detailId}
           arrived={open === arrival}
           focusComment={commentFocus}
+          refreshSeq={refreshSeq}
           pr={pr}
           location={location}
           onChanged={onChanged}
@@ -178,14 +218,17 @@ const PullRequestBody = ({
 };
 
 /** GitHub's pull request header: title and number, state pill, base and head branch chips, diffstat. */
-const PullRequestHeader = ({ pr }: { pr: PullRequestReadiness }) => {
+const PullRequestHeader = ({ pr, loading, onRefresh }: { pr: PullRequestReadiness; loading: boolean; onRefresh: () => void }) => {
   // A response missing its state still renders, under a grey pill.
   const pill = PILL[pr.state === "OPEN" && pr.isDraft ? "DRAFT" : pr.state] ?? { label: pr.state, className: "bg-[#6e7681]" };
   return (
     <header data-pr-header className="space-y-2">
-      <h2 className="text-sm font-semibold text-white break-words">
-        {pr.title} <span className="font-normal text-[#8b949e]">#{pr.number}</span>
-      </h2>
+      <div className="flex items-start justify-between gap-2">
+        <h2 className="min-w-0 text-sm font-semibold text-white break-words">
+          {pr.title} <span className="font-normal text-[#8b949e]">#{pr.number}</span>
+        </h2>
+        <RefreshButton label="Refresh pull request" refreshing={loading} onClick={onRefresh} />
+      </div>
       <div className="flex flex-wrap items-center gap-1.5 text-[#8b949e]">
         <span data-state-pill className={`rounded-full px-2 py-0.5 font-medium text-white ${pill.className}`}>
           {pill.label}

@@ -1,6 +1,6 @@
 [package]
 name = "tauri-app"
-version = "0.7.0"
+version = "0.9.0"
 description = "Quay 2: Native Windows Autonomous Multi-Agent Workspace & Orchestrator"
 authors = ["Sean Robert Wright"]
 edition = "2024"
@@ -53,11 +53,18 @@ notify = "8"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.52", features = [
     "Win32_Foundation",
+    "Win32_Security",
     "Win32_UI_WindowsAndMessaging",
     "Win32_System_Threading",
     "Win32_System_ProcessStatus",
     "Win32_System_LibraryLoader",
+    # RtlGetVersion and OSVERSIONINFOW: the Windows build xterm's windowsPty option names (#813).
+    "Win32_System_SystemInformation",
+    "Wdk_System_SystemServices",
 ] }
+# The WebView2 bindings Tauri's own webview is built on, at its versions, for its ProcessFailed event (#799)
+webview2-com = "0.39.1"
+windows-core = "0.62.2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

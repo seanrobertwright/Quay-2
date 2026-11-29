@@ -9,11 +9,29 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::commands::emit_broadcast;
+use super::instructions;
 use super::models::{A2ADispatchRequest, A2AMessageStatus, Broadcast, BroadcastSender};
 use super::router::{A2ARouter, WaitOutcome};
 use super::target::resolve_target;
-use crate::slices::bridge::routes::{AppContext, AuthenticatedTerminal};
+use crate::slices::bridge::routes::AuthenticatedTerminal;
+use crate::slices::bridge::BridgeState;
+use crate::slices::machina::MachinaManager;
+use crate::slices::pty::manager::PtyManager;
 use crate::slices::pty::models::TerminalInfo;
+use crate::slices::pty::plugin_watch::LaunchRef;
+use crate::slices::surface::SurfaceTools;
+use crate::webview::WebviewEvents;
+
+/// What Quay's MCP server answers from.
+#[derive(Clone)]
+pub struct McpContext {
+    pub bridge_state: BridgeState,
+    pub pty_manager: PtyManager,
+    pub a2a_router: A2ARouter,
+    pub machina_manager: MachinaManager,
+    pub surfaces: SurfaceTools,
+    pub webview: WebviewEvents,
+}
 
 #[derive(Debug, Deserialize)]
 pub struct JsonRpcRequest {
@@ -31,6 +49,23 @@ fn reply_to_notification(req: &JsonRpcRequest) -> Option<Response> {
     req.id
         .is_none()
         .then(|| StatusCode::ACCEPTED.into_response())
+}
+
+/// The id of the request a notification says its client has given up, when it says so.
+fn cancelled_request(notification: &JsonRpcRequest) -> Option<&Value> {
+    match notification.method.as_str() {
+        "notifications/cancelled" => notification.params.as_ref()?.get("requestId"),
+        _ => None,
+    }
+}
+
+/// Tells a client that probes with MCP 2026-07-28's `server/discover` that Quay speaks the earlier
+/// versions, which start with `initialize`. That revision's Streamable HTTP page, section "Backward
+/// Compatibility", has the client fall back on `400 Bad Request` when "the body is empty or is not a
+/// recognized modern JSON-RPC error". The body is left empty because the same page lists unknown
+/// method among the errors a modern server returns, so a client could take `-32601` as that sign.
+fn fall_back_to_the_handshake() -> Response {
+    StatusCode::BAD_REQUEST.into_response()
 }
 
 #[derive(Debug, Serialize)]
@@ -52,12 +87,16 @@ pub struct JsonRpcError {
 }
 
 pub async fn handle_mcp_request(
-    State(ctx): State<Arc<AppContext>>,
+    State(ctx): State<Arc<McpContext>>,
     State(a2a_router): State<Arc<A2ARouter>>,
     caller: AuthenticatedTerminal,
+    launch: Option<u64>,
     Json(req): Json<JsonRpcRequest>,
 ) -> Response {
     if let Some(accepted) = reply_to_notification(&req) {
+        if let Some(request) = cancelled_request(&req) {
+            ctx.surfaces.call_cancelled(caller.id(), request);
+        }
         return accepted;
     }
     let caller_id = caller.id();
@@ -71,20 +110,30 @@ pub async fn handle_mcp_request(
                 .and_then(|p| p.get("protocolVersion"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("2024-11-05");
+            if let Some(launch) = launch {
+                let launch = LaunchRef { terminal_id: caller_id.to_string(), launch };
+                ctx.pty_manager.record_handshake(&launch);
+            }
+
+            let mut result = json!({
+                "protocolVersion": requested_version,
+                "capabilities": {
+                    "tools": {}
+                },
+                "serverInfo": {
+                    "name": "quay-a2a",
+                    "version": "1.0.0"
+                }
+            });
+            let names = tools(&ctx, caller_id).into_iter().filter_map(|tool| tool["name"].as_str());
+            if let Some(instructions) = instructions::for_tools(names) {
+                result["instructions"] = instructions.into();
+            }
 
             let res = JsonRpcResponse {
                 jsonrpc: "2.0".to_string(),
                 id,
-                result: Some(json!({
-                    "protocolVersion": requested_version,
-                    "capabilities": {
-                        "tools": {}
-                    },
-                    "serverInfo": {
-                        "name": "quay-a2a",
-                        "version": "1.0.0"
-                    }
-                })),
+                result: Some(result),
                 error: None,
             };
             Json(res).into_response()
@@ -123,7 +172,7 @@ pub async fn handle_mcp_request(
         "tools/list" => Json(JsonRpcResponse {
             jsonrpc: "2.0".to_string(),
             id,
-            result: Some(json!({ "tools": tool_list() })),
+            result: Some(json!({ "tools": tools(&ctx, caller_id) })),
             error: None,
         })
         .into_response(),
@@ -136,7 +185,11 @@ pub async fn handle_mcp_request(
                 .unwrap_or("");
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
 
+            let listed = tools(&ctx, caller_id).iter().any(|tool| tool["name"] == tool_name);
+            let unknown = || format!("Unknown tool: {}", tool_name);
             let result = match tool_name {
+                _ if !listed => Err(unknown()),
+
                 "quay_list_agents" => {
                     let terminals = ctx.pty_manager.list();
                     let agents_list: Vec<Value> = terminals
@@ -248,7 +301,7 @@ pub async fn handle_mcp_request(
                             .broadcast_toast_async(text, &sender, &ctx.pty_manager)
                             .await
                             .map(|sent| {
-                                emit_broadcast(&ctx.app_handle, text, &sent);
+                                emit_broadcast(&ctx.webview, text, &sent);
                                 json!({
                                     "content": [
                                         {
@@ -345,7 +398,11 @@ pub async fn handle_mcp_request(
                     }
                 }
 
-                _ => Err(format!("Unknown tool: {}", tool_name)),
+                _ => ctx
+                    .surfaces
+                    .call(caller_id, &id, tool_name, &arguments)
+                    .await
+                    .ok_or_else(unknown),
             };
 
             match result {
@@ -370,6 +427,8 @@ pub async fn handle_mcp_request(
             }
         }
 
+        "server/discover" => fall_back_to_the_handshake(),
+
         _ => Json(JsonRpcResponse {
             jsonrpc: "2.0".to_string(),
             id,
@@ -384,14 +443,25 @@ pub async fn handle_mcp_request(
     }
 }
 
-/// The tools `tools/list` answers with. `pnpm docs:build` checks the A2A page's tool
-/// reference against this file (see `scripts/mcp-tools`), so the two can't drift apart.
+/// The bus tools, which `tools/list` answers a full peer with before the surface tools.
+/// `pnpm docs:build` checks the A2A page's tool reference against this file (see
+/// `scripts/mcp-tools`), so the two can't drift apart.
 const TOOL_LIST: &str = include_str!("mcp_tools.json");
 
 /// `TOOL_LIST`, parsed once.
-fn tool_list() -> &'static Value {
+pub(super) fn tool_list() -> &'static Value {
     static TOOLS: OnceLock<Value> = OnceLock::new();
     TOOLS.get_or_init(|| serde_json::from_str(TOOL_LIST).expect("mcp_tools.json is valid JSON"))
+}
+
+/// Every tool `terminal_id` has, and so those it is listed and may call: the bus tools when its CLI
+/// gets them, then the surface tools.
+fn tools(ctx: &McpContext, terminal_id: &str) -> Vec<&'static Value> {
+    // A terminal still starting is not listed yet, and an OpenCode 2.x server asks for the tools
+    // then and keeps what it got.
+    let gets_bus_tools = ctx.pty_manager.run_kind_of(terminal_id).is_some_and(|kind| kind.gets_bus_tools());
+    let bus_tools = tool_list().as_array().filter(|_| gets_bus_tools);
+    bus_tools.into_iter().flatten().chain(SurfaceTools::list()).collect()
 }
 
 /// What `quay_broadcast` answers with: the peers its notice reached, those holding it until
@@ -591,6 +661,7 @@ mod tests {
             content: "FREEZE".to_string(),
             as_user: false,
             broadcast: true,
+            surface_answer: false,
             waited: false,
             timestamp: 0,
             delivered_at: None,

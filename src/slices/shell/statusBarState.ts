@@ -1,0 +1,176 @@
+// Pure domain and display helpers for the full-width status bar along the bottom edge of Quay's
+// window: active project and branch resolution, Archon server health state, waiting count wording,
+// and today's spend formatting (including a hook for P5's daily spend limit thresholds).
+import { isSamePath } from "../../utils/paths.ts";
+import type { ArchonHealth } from "../archon/types.ts";
+import type { GitWorktree } from "../git/types.ts";
+import type { Project } from "../workspace/types.ts";
+import { spendText } from "./barBadges.ts";
+
+/** The status bar's height, in CSS px. */
+export const STATUS_BAR_HEIGHT = 26;
+
+/** How the status bar represents Archon server health. */
+export type ArchonHealthState =
+  | { kind: "unknown" }
+  | { kind: "not-installed" }
+  | { kind: "offline"; port: number }
+  | { kind: "online"; port: number };
+
+/** Converts a backend `archon_check_health` reply into the status bar's health union. */
+export function archonHealthFrom(raw: ArchonHealth | null): ArchonHealthState {
+  if (!raw) return { kind: "unknown" };
+  if (raw.running) return { kind: "online", port: raw.port };
+  if (raw.installed) return { kind: "offline", port: raw.port };
+  return { kind: "not-installed" };
+}
+
+/**
+ * Reconciles the status bar's own health poll with a newer online/offline reading from the
+ * Workflows panel (`workflows.data.archon.online`), so toggling Archon while the panel is open
+ * updates the status bar immediately without waiting for the next background tick.
+ */
+export function mergeArchonHealth(
+  polled: ArchonHealthState,
+  workflowsOnline: boolean | null,
+): ArchonHealthState {
+  if (workflowsOnline === null) return polled;
+  if (workflowsOnline) {
+    if (polled.kind === "online") return polled;
+    return { kind: "online", port: polled.kind === "offline" ? polled.port : 3090 };
+  }
+  if (polled.kind === "online") {
+    return { kind: "offline", port: polled.port };
+  }
+  return polled;
+}
+
+/** The active project and its checked-out git branch, for the left side of the status bar. */
+export interface ActiveBranchInfo {
+  /** Root project name as shown in the Projects panel, even when a linked worktree is selected. */
+  projectName: string;
+  /** The selected folder path (root project or linked worktree), for tooltips. */
+  projectPath: string;
+  /** Checked-out branch name, `detached @ <short-sha>`, or null when not a git repository. */
+  branchLabel: string | null;
+  /** True when `activeProject` is a linked worktree of the root project. */
+  isWorktree: boolean;
+}
+
+function formatWorktreeBranch(worktree: GitWorktree | undefined): string | null {
+  if (!worktree || !worktree.branch) return null;
+  if (worktree.branch === "detached") {
+    const shortSha = worktree.head.trim().slice(0, 7);
+    return shortSha ? `detached @ ${shortSha}` : "detached";
+  }
+  return worktree.branch;
+}
+
+/**
+ * Resolves the active project name and checked-out branch from the selected folder path, registered
+ * projects, and known git worktrees. Returns null when no project is selected.
+ */
+export function activeProjectBranch(
+  activeProject: string,
+  projects: readonly Project[],
+  projectWorktrees: Readonly<Record<string, readonly GitWorktree[]>>,
+): ActiveBranchInfo | null {
+  if (!activeProject) return null;
+
+  for (const project of projects) {
+    const worktrees = projectWorktrees[project.path] ?? [];
+    if (isSamePath(project.path, activeProject)) {
+      const wt =
+        worktrees.find((w) => isSamePath(w.path, project.path)) ??
+        worktrees.find((w) => w.is_main);
+      return {
+        projectName: project.name,
+        projectPath: activeProject,
+        branchLabel: formatWorktreeBranch(wt),
+        isWorktree: false,
+      };
+    }
+    const matchingWorktree = worktrees.find((w) => isSamePath(w.path, activeProject));
+    if (matchingWorktree) {
+      return {
+        projectName: project.name,
+        projectPath: activeProject,
+        branchLabel: formatWorktreeBranch(matchingWorktree),
+        isWorktree: !matchingWorktree.is_main,
+      };
+    }
+  }
+
+  const fallbackName = activeProject.split(/[\\/]/).filter(Boolean).pop() ?? activeProject;
+  return {
+    projectName: fallbackName,
+    projectPath: activeProject,
+    branchLabel: null,
+    isWorktree: false,
+  };
+}
+
+/** Visual tone for today's spend against an optional daily spend limit (P5). */
+export type SpendTone = "normal" | "warning" | "over";
+
+export interface SpendDisplay {
+  text: string;
+  tone: SpendTone;
+  /** Today's spend divided by `dailyLimitUsd`, or null when no limit or spend is known. */
+  ratio: number | null;
+  accessibleName: string;
+}
+
+const SPEND_WARNING_RATIO = 0.8;
+
+/**
+ * Formats today's spend for the status bar and classifies it against an optional daily limit
+ * (amber from 80%, red at or above 100%).
+ */
+export function spendDisplay(
+  spendTodayUsd: number | null,
+  dailyLimitUsd: number | null = null,
+): SpendDisplay {
+  const hasSpend =
+    spendTodayUsd !== null && Number.isFinite(spendTodayUsd) && spendTodayUsd >= 0;
+  const text = hasSpend ? spendText(spendTodayUsd) : "$–";
+  const hasLimit =
+    hasSpend &&
+    dailyLimitUsd !== null &&
+    Number.isFinite(dailyLimitUsd) &&
+    dailyLimitUsd > 0;
+
+  let tone: SpendTone = "normal";
+  let ratio: number | null = null;
+  if (hasLimit) {
+    ratio = spendTodayUsd / dailyLimitUsd;
+    if (ratio >= 1) tone = "over";
+    else if (ratio >= SPEND_WARNING_RATIO) tone = "warning";
+  }
+
+  const accessibleName = !hasSpend
+    ? "Today's spend: unknown"
+    : hasLimit
+      ? `Today's spend: ${text} of ${spendText(dailyLimitUsd)} daily limit`
+      : `Today's spend: ${text}`;
+
+  return { text, tone, ratio, accessibleName };
+}
+
+export interface WaitingSummary {
+  count: number;
+  active: boolean;
+  accessibleName: string;
+  tooltip: string;
+}
+
+/** Normalizes the Waiting on you count and builds its labels for the status bar. */
+export function waitingSummary(rawCount: number): WaitingSummary {
+  const count = Number.isFinite(rawCount) && rawCount > 0 ? Math.floor(rawCount) : 0;
+  const active = count > 0;
+  const accessibleName = `Waiting on you: ${count}`;
+  const tooltip = active
+    ? `${count} ${count === 1 ? "item" : "items"} waiting on you — open Agents panel`
+    : "Nothing waiting on you — open Agents panel";
+  return { count, active, accessibleName, tooltip };
+}

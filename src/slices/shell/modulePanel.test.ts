@@ -56,11 +56,11 @@ function renderPanel(initial: ModuleId | null) {
   return { aside, shown, open: (m: ModuleId | null) => act(() => setOpen(m)) };
 }
 
-test("the panel is a 280 px landmark named for the open module, showing only that module", () => {
+test("the panel is a 340 px landmark named for the open module, showing only that module", () => {
   const { aside, shown } = renderPanel("agents");
   assert.equal(aside.getAttribute("aria-label"), "Agents panel");
   assert.equal(aside.id, "panel");
-  assert.equal(getComputedStyle(aside).width, "280px");
+  assert.equal(getComputedStyle(aside).width, "340px");
   assert.deepEqual(shown(), ["Agents content"]);
 });
 

@@ -11,9 +11,9 @@ import {
   ChevronDown,
   ChevronRight,
   Filter,
-  Loader2,
   Clock,
 } from "lucide-react";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { Envelope } from "./useBridgeEvents";
 
 interface ActionLogDrawerProps {
@@ -464,7 +464,7 @@ export const ActionLogDrawer: FC<ActionLogDrawerProps> = ({
                     ) : rec.status === "success" ? (
                       <CheckCircle2 className="w-4 h-4 text-[#3fb950] shrink-0" />
                     ) : (
-                      <Loader2 className="w-4 h-4 text-[#58a6ff] animate-spin shrink-0" />
+                      <ThinkingOrb design="working" size="small" />
                     )}
 
                     <span className="font-semibold text-white truncate">{rec.tool}</span>

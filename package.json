@@ -1,12 +1,12 @@
 {
   "name": "quay2",
-  "version": "0.7.0",
+  "version": "0.9.0",
   "license": "AGPL-3.0-only",
   "author": "Sean Robert Wright",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "pnpm run surface:guide && tsc && vite build",
     "lint": "eslint \"src/**/*.{ts,tsx}\"",
     "test": "node --test \"src/**/*.test.ts\" && pnpm run test:budget",
     "test:budget": "node --test --test-concurrency=1 \"src/**/*.budget.ts\"",
@@ -29,11 +29,14 @@
     "starters:test": "node --test \"scripts/starters-ci/*.test.ts\"",
     "starters:typecheck": "tsc -p scripts/starters-ci",
     "aiws:sync": "node scripts/aiws-sdk/sync.ts",
+    "surface:guide": "node scripts/surface-guide.mjs",
     "topos:bench": "node scripts/topos-bench/drive.ts",
     "topos:bench:typecheck": "tsc -p scripts/topos-bench && tsc -p scripts/topos-bench/page",
     "aiws:check": "node scripts/aiws-sdk/sync.ts --check && node --test \"scripts/aiws-sdk/*.test.ts\" && tsc -p scripts/aiws-sdk"
   },
   "dependencies": {
+    "@a2ui/react": "0.16.1",
+    "@a2ui/web_core": "0.16.1",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.15",
     "@dagrejs/dagre": "^3.1.3",
@@ -47,9 +50,11 @@
     "@xyflow/react": "^12.12.0",
     "clsx": "^2.1.1",
     "lucide-react": "^1.55.0",
+    "markdown-it": "15.0.3",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "tailwind-merge": "^3.7.0"
+    "tailwind-merge": "^3.7.0",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

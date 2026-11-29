@@ -57,7 +57,7 @@ afterEach(() => {
  * Renders the open dialog over the fake disk. Recent holds one project in another folder only
  * when `withRecent` is set, since the browser starts beside the first recent project.
  */
-async function renderDialog({ withRecent = false } = {}) {
+async function renderDialog({ withRecent = false, addFails = "" } = {}) {
   const added: string[] = [];
   const selected: string[] = [];
   let closed = 0;
@@ -89,6 +89,7 @@ async function renderDialog({ withRecent = false } = {}) {
       },
       projects: [],
       onAddProject: async (path: string) => {
+        if (addFails) throw addFails;
         added.push(path);
       },
       onSelectProject: (path: string) => {
@@ -175,6 +176,15 @@ test("a single click selects a git folder and fills the path bar, and Open then 
   await act(async () => open.click());
   assert.deepEqual(dialog.added, [REPO]);
   assert.equal(dialog.closed(), 1);
+});
+
+test("a project that cannot be saved is not opened: the dialog stays and says why", async () => {
+  const dialog = await renderDialog({ addFails: "Couldn't save your projects to workspaces.json: disk full" });
+  await act(async () => folder(dialog.container, "repo").click());
+  await settle();
+  await act(async () => button(dialog.container, /^Open$/)!.click());
+  assert.match(text(dialog.container), /Couldn't save your projects to workspaces\.json: disk full/);
+  assert.equal(dialog.closed(), 0, "the dialog stays open");
 });
 
 test("Enter in the path bar opens the folder it names", async () => {

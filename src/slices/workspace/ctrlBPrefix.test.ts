@@ -55,6 +55,7 @@ function recordingActions(calls: string[]): CtrlBActions {
     openCheckForUpdates: record("openCheckForUpdates"),
     selectNextWaiting: record("selectNextWaiting"),
     openActivity: record("openActivity"),
+    toggleCompanion: record("toggleCompanion"),
     focusNextPane: record("focusNextPane"),
     toggleZoom: record("toggleZoom"),
     unsplit: record("unsplit"),
@@ -196,6 +197,8 @@ test("every Ctrl+Shift+B chord keeps its key and is swallowed", () => {
     ["o", "focusNextPane"],
     ["Z", "toggleZoom"],
     ["x", "unsplit"],
+    ["b", "toggleCompanion"],
+    ["B", "toggleCompanion"],
     ["1", "selectTerminalAt(0)"],
     ["9", "selectTerminalAt(8)"],
   ];

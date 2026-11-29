@@ -1,5 +1,6 @@
 import { neonPart } from "../../lib/neon.ts";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { WAITING_ON_YOU } from "../../lib/waiting.ts";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LinkRef, LinkSlotName, TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { GitWorktree } from "../git/types.ts";
@@ -21,6 +22,13 @@ import type { LinkChoice } from "./linkChoices.ts";
 import { diffLensFor, type DiffLensTarget } from "./diffLensTarget.ts";
 import { ToposViewSlot, type CompanionTopos } from "./ToposDock.tsx";
 import { ActivityView, type ActivityFocus, type CompanionActivity } from "./ActivityView.tsx";
+import { SurfaceView, type SurfaceFocus } from "../surface/SurfaceView.tsx";
+import { useSurfacesRead } from "../surface/surfaceHost.ts";
+import { useSurfacesIn } from "../surface/surfacePlaces.ts";
+import { askingOf } from "../surface/surfaceAttention.ts";
+import type { SurfaceRecord } from "../surface/surfaceTypes.ts";
+import { useKeptFocus } from "../surface/useKeptFocus.ts";
+import { useAskingOver, useAskingState, type AskedOfRender } from "./useAskingOver.ts";
 
 /** What the companion reads and changes about terminal links. */
 export interface CompanionLinking {
@@ -48,6 +56,8 @@ export interface CompanionRun {
   key: string;
   /** The Run view's content: the run and its decision. */
   content: ReactNode;
+  /** Whether the content is a decision that waits on the operator; absent means it is not. */
+  undecided?: boolean;
 }
 
 /**
@@ -77,6 +87,10 @@ export interface CompanionContext {
   activity: CompanionActivity | null;
   /** The Activity entry the latest show request asked for, or null. */
   focus: ActivityFocus | null;
+  /** The terminal's companion surfaces, oldest first. */
+  surfaces: readonly SurfaceRecord[];
+  /** The surface the latest show request asked for, or null. */
+  surfaceFocus: SurfaceFocus | null;
   /** The run picked in the Workflows panel, or null while none is. */
   run: CompanionRun | null;
   /** The Praxis Builder's inspector while its stage tab is in front, or null. */
@@ -211,6 +225,14 @@ export const ACTIVITY_VIEW: CompanionView<CompanionContext> = {
     activity && <ActivityView key={terminal.id} terminal={terminal} activity={activity} focus={focus} />,
 };
 
+/** The Surface view: the selected terminal's companion surfaces, while it has any. */
+export const SURFACE_VIEW: CompanionView<CompanionContext> = {
+  id: "surface",
+  label: "Surface",
+  available: ({ surfaces }) => surfaces.length > 0,
+  render: ({ terminal, surfaces, surfaceFocus }) => <SurfaceView terminal={terminal} surfaces={surfaces} focus={surfaceFocus} />,
+};
+
 /**
  * The Run view: the run or work order picked in the Workflows panel and its decision. It is not
  * the selected terminal's own, so it shows while a run is picked whatever terminal is selected,
@@ -246,6 +268,7 @@ export const COMPANION_VIEWS: readonly CompanionView<CompanionContext>[] = [
   TICKET_VIEW,
   REPOSITORY_VIEW,
   ACTIVITY_VIEW,
+  SURFACE_VIEW,
   RUN_VIEW,
   TOPOS_VIEW,
   INSPECTOR_VIEW,
@@ -261,6 +284,10 @@ export interface CompanionShowRequest {
   view: CompanionViewId;
   /** The Activity entry to show, such as the message an Agents panel reply preview names. */
   entryId?: string;
+  /** The surface to show, such as the one a terminal row's chip names. */
+  surfaceId?: string;
+  /** Whether that surface is asked for as the operator has moved it to the companion. */
+  moved?: boolean;
   /** What to ask of the pull request view, such as a pie stroke's Checks, Comment or confirm step. */
   pullRequest?: PullRequestAsk;
   seq: number;
@@ -308,13 +335,19 @@ interface CompanionProps {
   /** A toast at the foot of the companion, such as the Merge undo window's; none when null. */
   toast?: ReactNode;
   /**
-   * A ticket that is not the selected terminal's. Until it is closed it shows in the Ticket view
-   * over the terminal's views, with no terminal selected too.
+   * A ticket that is not the selected terminal's. Until it is closed, a view is asked for over it
+   * or another terminal is selected, it shows in the Ticket view over the terminal's views, with
+   * no terminal selected too.
    */
   ticket?: CompanionTicket | null;
   /** Shows another ticket the handed-in one names, such as its blocker; without it none is offered. */
   onShowTicket?: ((ref: LinkRef) => void) | null;
+  /** Whether the operator folded the companion. It is then out of sight, and keeps what it holds. */
+  folded?: boolean;
 }
+
+/** Whether `element` is in the companion. */
+export const inCompanion = (element: Element | null): boolean => !!element?.closest('aside[aria-label="Companion"]');
 
 /** The right-hand column that shows what the selected terminal is working on. */
 export const Companion = ({
@@ -334,10 +367,13 @@ export const Companion = ({
   toast = null,
   ticket = null,
   onShowTicket = null,
+  folded = false,
 }: CompanionProps) => {
   const [width, setWidth] = useState(() => prefs.readWidth());
   // The view picked on the switch holds while its terminal stays selected and still has it.
-  // Selecting another terminal forgets it, so every selection starts from the first view.
+  // Selecting another terminal forgets it, so every selection starts from the first view, unless a
+  // surface of the terminal asks: then the Surface view shows over it, or Activity when a
+  // permission request waits too.
   const [picked, setPicked] = useState<{ terminalId: string; view: CompanionViewId } | null>(null);
   // While the builder's inspector is given, the Inspector view shows, unless a view is picked over
   // it; `picked` keeps the view from before, which comes back once the inspector goes.
@@ -345,9 +381,37 @@ export const Companion = ({
   if (!inspector && overInspector !== null) setOverInspector(null);
   // The Activity entry the latest request asked for, while its terminal stays selected.
   const [focus, setFocus] = useState<(ActivityFocus & { terminalId: string }) | null>(null);
+  // The surface the latest request asked for, while its terminal stays selected.
+  const [surfaceFocus, setSurfaceFocus] = useState<(SurfaceFocus & { terminalId: string }) | null>(null);
   // What the latest request asked of the pull request view, while its terminal stays selected and
   // until the view takes it, so a view that comes back later does not act on it again.
   const [prAsk, setPrAsk] = useState<(NumberedPullRequestAsk & { terminalId: string }) | null>(null);
+  const surfaces = useSurfacesIn(selectedTerminal?.id ?? null, "companion");
+  const asking = askingOf(surfaces);
+  const ready = useSurfacesRead() && activity?.permissionsRead !== false;
+  // While an asking surface of the terminal shows, the Surface view is over the view the state below gives.
+  const askingState = useAskingState(selectedTerminal?.id ?? null, asking);
+  const { open: openAsking, leave: leaveAsking } = askingState;
+  const asks = asking.length > 0;
+  const selectedId = selectedTerminal?.id ?? null;
+  const hasInspector = inspector !== null;
+  const asideRef = useRef<HTMLElement | null>(null);
+  // The Surface view keeps the focus while it is on screen. When the view leaves with the focus in it,
+  // as it does with the last question, the focus goes to the switch, on the view that shows instead.
+  const keptFocus = useKeptFocus(selectedId ?? "", (left) => {
+    if (left.closest("[data-surface-view]") === null) return;
+    asideRef.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+  });
+  /** Makes `view` the one underneath. */
+  const showUnderneath = useCallback(
+    (view: CompanionViewId) => {
+      if (selectedId === null) return;
+      setSurfaceFocus(null);
+      if (hasInspector) setOverInspector(view);
+      else setPicked({ terminalId: selectedId, view });
+    },
+    [selectedId, hasInspector],
+  );
   const context = useMemo<CompanionContext | null>(
     () =>
       selectedTerminal
@@ -361,29 +425,68 @@ export const Companion = ({
             topos,
             activity,
             focus: focus?.terminalId === selectedTerminal.id ? focus : null,
+            surfaces,
+            surfaceFocus: surfaceFocus?.terminalId === selectedTerminal.id ? surfaceFocus : null,
             run,
             inspector,
             pullRequestAsk: prAsk?.terminalId === selectedTerminal.id ? prAsk : null,
             takePullRequestAsk: (seq: number) => setPrAsk((current) => (current?.seq === seq ? null : current)),
-            show: (view: CompanionViewId) =>
-              inspector ? setOverInspector(view) : setPicked({ terminalId: selectedTerminal.id, view }),
+            show: (view: CompanionViewId) => {
+              if (view === SURFACE_VIEW.id && asks) {
+                openAsking();
+                return;
+              }
+              leaveAsking();
+              showUnderneath(view);
+            },
           }
         : null,
-    [selectedTerminal, projects, projectWorktrees, linking, lens, ticketActions, topos, activity, focus, run, inspector, prAsk],
+    [selectedTerminal, projects, projectWorktrees, linking, lens, ticketActions, topos, activity, focus, surfaces, surfaceFocus, run, inspector, prAsk, asks, openAsking, leaveAsking, showUnderneath],
   );
-  const selectedId = context?.terminal.id ?? null;
+  // A handed-in ticket shows until its Close, until a view is asked for over it, or until another
+  // terminal is selected; a new seq shows it again.
+  const [closedTicketSeq, setClosedTicketSeq] = useState<number | null>(null);
+  const [ticketOver, setTicketOver] = useState<{ seq: number; terminalId: string | null } | null>(null);
+  // What this render is asked for, which comes before the asking surfaces' own rule.
+  let asked: AskedOfRender | null = null;
+  if (ticket && ticket.seq !== ticketOver?.seq) {
+    setTicketOver({ seq: ticket.seq, terminalId: selectedId });
+    asked = "leave";
+  }
+  const [hadInspector, setHadInspector] = useState(hasInspector);
+  if (hadInspector !== hasInspector) {
+    setHadInspector(hasInspector);
+    if (hasInspector) asked = "leave";
+  }
+  // Once a ticket is withdrawn the next one may carry its seq again, so nothing is kept of it.
+  if (!ticket && ticketOver) {
+    setTicketOver(null);
+    setClosedTicketSeq(null);
+  }
   // Each request is taken once, when it arrives, as if its view were picked on the switch.
   const [takenSeq, setTakenSeq] = useState<number | null>(null);
   if (showRequest && showRequest.seq !== takenSeq) {
     setTakenSeq(showRequest.seq);
     if (showRequest.terminalId === selectedId) {
-      setPicked({ terminalId: showRequest.terminalId, view: showRequest.view });
-      if (inspector) setOverInspector(showRequest.view);
+      // A reload follows a merge and is not an ask to see the view, so an asking surface or a ticket stays over it.
+      const isAsk = showRequest.pullRequest?.kind !== "reload";
+      // An asking surface that is asked for shows over the view before it, as one that arrives does.
+      if (showRequest.view === SURFACE_VIEW.id && asks) {
+        asked = "open";
+      } else {
+        asked = isAsk ? "leave" : (asked ?? "wait");
+        setPicked({ terminalId: showRequest.terminalId, view: showRequest.view });
+        if (inspector) setOverInspector(showRequest.view);
+      }
       if (showRequest.entryId) setFocus({ terminalId: showRequest.terminalId, entryId: showRequest.entryId, seq: showRequest.seq });
+      const { terminalId, surfaceId, moved, seq } = showRequest;
+      setSurfaceFocus(surfaceId ? { terminalId, surfaceId, moved, seq } : null);
+      if (ticket && isAsk) setClosedTicketSeq(ticket.seq);
       if (showRequest.pullRequest) setPrAsk({ ...showRequest.pullRequest, terminalId: showRequest.terminalId, seq: showRequest.seq });
     }
   }
   if (picked && picked.terminalId !== selectedId) setPicked(null);
+  if (surfaceFocus && surfaceFocus.terminalId !== selectedId) setSurfaceFocus(null);
   const choices = context ? switchableViews(views, context) : [];
   // While both slots are filled, the slot switch in the terminal link reaches the ticket, and the
   // view switch lists the pull request alone for the pair.
@@ -396,9 +499,27 @@ export const Companion = ({
       : picked?.terminalId === context.terminal.id
         ? choices.find((view) => view.id === picked.view)
         : undefined;
-  const pick = (view: CompanionViewId) => context?.show(view);
-  const shownId = pickedView?.id ?? (context ? firstView(views, context, prefs.readOpensOn()) : null);
+  const pick = (view: CompanionViewId) => {
+    // The view switch is on screen over a handed-in ticket only while an asking surface is over the ticket too.
+    if (ticket) setClosedTicketSeq(ticket.seq);
+    context?.show(view);
+  };
+  const underneathId = pickedView?.id ?? (context ? firstView(views, context, prefs.readOpensOn()) : null);
+  const handedIn =
+    ticket && ticket.seq !== closedTicketSeq && (ticket.seq !== ticketOver?.seq || ticketOver.terminalId === selectedId) ? ticket : null;
+  const permissionPending = activity?.waiting.some((item) => item.kind === "permission" && item.terminalId === selectedId) ?? false;
+  const askingOver = useAskingOver(askingState, {
+    asked,
+    ready,
+    cardShown:
+      !handedIn &&
+      ((underneathId === ACTIVITY_VIEW.id && permissionPending) || (underneathId === RUN_VIEW.id && run?.undecided === true)),
+    permissionPending,
+    showActivity: () => showUnderneath(ACTIVITY_VIEW.id),
+  });
+  const shownId = askingOver ? SURFACE_VIEW.id : underneathId;
   const shown = views.find((view) => view.id === shownId) ?? null;
+  const looseTicket = askingOver ? null : handedIn;
   // With no terminal selected, the Inspector and Run views still show while they are given.
   const body: { view: CompanionView<CompanionContext>; content: ReactNode } | null =
     context && shown
@@ -408,20 +529,16 @@ export const Companion = ({
         : run
           ? { view: RUN_VIEW, content: run.content }
           : null;
-  // A handed-in ticket shows until its Close or until another terminal is selected; a new seq
-  // shows it again.
-  const [closedTicketSeq, setClosedTicketSeq] = useState<number | null>(null);
-  const [ticketOver, setTicketOver] = useState<{ seq: number; terminalId: string | null } | null>(null);
-  if (ticket && ticket.seq !== ticketOver?.seq) setTicketOver({ seq: ticket.seq, terminalId: selectedId });
-  const looseTicket =
-    ticket && ticket.seq !== closedTicketSeq && (ticket.seq !== ticketOver?.seq || ticketOver.terminalId === selectedId) ? ticket : null;
   const resize = (next: number) => {
     setWidth(next);
     prefs.writeWidth(next);
   };
   return (
     <aside
+      ref={asideRef}
+      {...keptFocus}
       aria-label="Companion"
+      hidden={folded}
       // The companion is a pie surface: plain right-click opens the pie (#648).
       data-pie-surface="pie"
       data-pie-target="companion"
@@ -464,6 +581,7 @@ export const Companion = ({
             <ViewSwitch
               views={viewChoices}
               shown={shown.id}
+              waiting={asks && shown.id !== SURFACE_VIEW.id ? SURFACE_VIEW.id : null}
               onPick={pick}
             />
             <div className="ml-auto shrink-0 flex items-center gap-2 pl-2">
@@ -551,15 +669,19 @@ const WideToggle = ({ topos }: { topos: CompanionTopos }) => (
 
 /**
  * The companion header's view switch: one radio per view the selected terminal has, the shown one
- * checked. Arrow keys move the choice and focus together, as in a radio group.
+ * checked. Arrow keys move the choice and focus together, as in a radio group. The view with
+ * something waiting on the operator has the amber waiting dot.
  */
 const ViewSwitch = ({
   views,
   shown,
+  waiting,
   onPick,
 }: {
   views: readonly CompanionView<CompanionContext>[];
   shown: CompanionViewId;
+  /** The view with something waiting on the operator that is not on screen, or null. */
+  waiting: CompanionViewId | null;
   onPick: (view: CompanionViewId) => void;
 }) => {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -581,6 +703,7 @@ const ViewSwitch = ({
             type="button"
             role="radio"
             aria-checked={checked}
+            aria-label={view.id === waiting ? `${view.label}, ${WAITING_ON_YOU}` : undefined}
             tabIndex={checked ? 0 : -1}
             onClick={() => onPick(view.id)}
             onKeyDown={(e) => {
@@ -598,6 +721,13 @@ const ViewSwitch = ({
             }`}
           >
             {view.label}
+            {view.id === waiting && (
+              <span
+                aria-hidden="true"
+                data-waiting-dot
+                className="ml-1.5 inline-block h-2 w-2 rounded-full bg-[#d29922] shadow-[0_0_0_3px_rgba(210,153,34,0.35)]"
+              />
+            )}
           </button>
         );
       })}

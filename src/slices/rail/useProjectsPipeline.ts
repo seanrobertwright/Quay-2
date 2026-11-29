@@ -14,7 +14,7 @@ import { pullRequestKey, usePipelineReads, type RepoTickets } from "./pipelineRe
 import type { ProjectsPipeline } from "./TicketPipeline.tsx";
 
 /** The moves the app makes for the pipeline, beyond what it reads. */
-export type PipelineMoves = Omit<ProjectsPipeline, "laneOf" | "listsOf" | "onClose" | "onMerge"> & {
+export type PipelineMoves = Omit<ProjectsPipeline, "laneOf" | "listsOf" | "onClose" | "onMerge" | "onRefresh" | "isRefreshing"> & {
   /** Merges the lane terminal's pull request, as read for its lane. */
   onMerge: (terminal: TerminalInfo, at: PullRequestLocation, pr: PullRequestReadiness) => void;
 };
@@ -69,7 +69,7 @@ export function useProjectsPipeline(
     [terminals, linking, rootOf],
   );
   const repoPaths = useMemo(() => projects.map((p) => p.path), [projects]);
-  const { tickets, readiness, reload } = usePipelineReads(repoPaths, laneLocations);
+  const { tickets, readiness, reload, reloadRepo, isRefreshing } = usePipelineReads(repoPaths, laneLocations);
 
   const pipeline = useMemo<ProjectsPipeline>(() => {
     const locationOf = (terminal: TerminalInfo) => laneLocations.find((l) => l.terminalId === terminal.id) ?? null;
@@ -116,8 +116,10 @@ export function useProjectsPipeline(
       },
       start: moves.start,
       onMore: moves.onMore,
+      onRefresh: reloadRepo,
+      isRefreshing,
     };
-  }, [laneLocations, readiness, tickets, terminals, linking, rootOf, waiting, moves, reload]);
+  }, [laneLocations, readiness, tickets, terminals, linking, rootOf, waiting, moves, reload, reloadRepo, isRefreshing]);
 
   return { pipeline, reload };
 }

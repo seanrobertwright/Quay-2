@@ -8,18 +8,29 @@ This document captures the strategic features, architectural proposals, and futu
 
 ### ✅ Implemented Capabilities
 * **Expanded Multi-Agent Engine**: Unified terminal support for **10 first-class AI coding agents**: **Claude Code**, **Antigravity CLI**, **Codex CLI**, **Pi Coding Agent**, **Google Gemini CLI**, **xAI Grok CLI**, **Aider Pair Programmer**, **Kiro CLI**, **GitHub Copilot CLI**, and **OpenCode CLI** with authentic brand iconography, model presets, thinking level selectors, and auto-approval modes.
-* **Archon & Spec-Driven Development (SDD) Graph Inspector (`Ctrl+B R`)**: Interactive task dependency DAG viewer connecting to local Archon service (`http://127.0.0.1:3090` / `3737`), parsing project specification files (`SPEC.md`, `CONTEXT.md`, `IDEAS.md`), visualizing Architecture Decision Records (`docs/adr/`), and providing 1-click **"Assign to Agent"** and **"Run Workflow"** execution.
+* **Archon & Spec-Driven Development (SDD) Graph Inspector**: Interactive task dependency DAG viewer connecting to local Archon service (`http://127.0.0.1:3090` / `3737`), parsing project specification files (`SPEC.md`, `CONTEXT.md`, `IDEAS.md`), visualizing Architecture Decision Records (`docs/adr/`), and providing 1-click **"Assign to Agent"** and **"Run Workflow"** execution.
 * **Autonomous Agent-to-Agent (A2A) Bus**: Built-in loopback MCP server (`http://127.0.0.1:<port>/mcp`) exposing `quay_list_agents`, `quay_send_message`, `quay_broadcast`, and `quay_get_agent_status` for autonomous peer collaboration without human relays.
 * **1-Click Multi-Agent Swarm Presets**: Dev & Watcher, TDD Swarm, Full-Stack Pair, Bug Hunter, Red/Blue Team, Tri-Agent Council, and Polyglot Agent Trio layouts.
 * **Git Worktrees**: 1-click isolated worktree provisioning and Claude Code auto-launch.
-* **Pre-PR Audit Gate**: Secret and API key leak detection before opening PRs (`Ctrl+B A`).
-* **Session History & Auto-Resume**: Direct session inspection with `--resume <id>` relaunching (`Ctrl+B H`).
-* **Live Spend Meter & Audio Chimes**: Token cost tracking and audible turn completion notifications (`Ctrl+B T`).
-* **GitHub Companion**: Drawer for triage of open issues and PRs (`Ctrl+B I`).
+* **Pre-PR Audit Gate**: Secret and API key leak detection before opening PRs (`Ctrl+Shift+B a`).
+* **Session History & Auto-Resume**: Direct session inspection with `--resume <id>` relaunching (`Ctrl+Shift+B h`).
+* **Live Spend Meter & Audio Chimes**: Token cost tracking, a daily spend chart for the last 30 days, and audible turn completion notifications.
+* **GitHub Companion**: Source control panel for triage of open issues and PRs (`Ctrl+Shift+B i`).
 * **Terminal Session State & Scrollback Persistence Across Restarts**: Persistent storage of session metadata in `%LOCALAPPDATA%\Quay2\sessions\sessions.json` and real-time streaming of ANSI/color scrollback logs to `<session_id>.log`. Reopening Quay 2 automatically restores dormant sessions with their complete historical scrollback, and features a 1-click **"Relaunch Agent"** button in both `TerminalView` and `Rail` to instantly resume work in the same project directory.
 * **Terminal Engine Stabilization**: Fixed ConPTY UTF-8 character boundary panics, single-layout pane switching, duplicate CPR `CC` input injection, and automatic `Starting... -> Ready` status transitions.
 * **Topos Git Graph**: GitKraken-style commit graph, staging inspector, and git operations inside Quay (v1 finished 2026-11-01). This covers notebook idea 4 below, and the dual-pane diff and conflict resolver: a Split diff view with hunk and line staging (#416, #419) and a three-pane conflict resolver (#424).
 * **Error Logs & Panic Capture**: Quay writes daily `quay.*.log` files to the `logs` folder in its data folder, keeping the newest seven, and a panic hook records the panic to `crash.log` before the release build aborts. **Open logs folder** in the command palette opens them (#498). This covers notebook idea 6 below.
+* **Attention Queue**: One list of every session waiting on the user, with a badge, a drawer, answer-in-place permission prompts, and **Next Waiting Terminal** (`Ctrl+Shift+B q`). Spec #527, tickets #529 to #533. This covers notebook idea 11 below.
+* **Context Menus & Open-Project Double-Click**: One shared context menu for Rail project, worktree and terminal rows, pane headers and the terminal body, with no browser menu elsewhere (spec #506, tickets #507 to #511). In the Open Project dialog, double-clicking goes into a folder and only **Open** opens the project (#512). This covers notebook ideas 7 and 8 below.
+* **Source Control Follows the Selected Repository**: Switching to a project in another repository clears the previous repository's lists, name and errors at once, shows "Loading ... for <project>" with a spinner until each list answers, and starts loading even while the module is closed. Every `gh` read behind the module runs under a time limit (#845). A loaded list with no rows says so, for example "No open pull requests in <project>" (#851). This covers enhancement 10 and priority P1 below.
+* **Opens Maximized**: Quay's main window opens maximized on every launch and restores down to 1280 × 800 (#848). This covers enhancement 5 and priority P2 below.
+* **Project Order**: Dragging a project's header row in the Projects panel moves its whole card, with a line marking where it lands; **Move up** and **Move down** in the project menu, and `Alt+Up` and `Alt+Down` on a focused row, do the same one place at a time. The order is saved through `reorder_projects` and kept between launches (#853). This covers the first step of notebook idea 10 and priority P6 below.
+* **Wider Panel**: The panel beside the module bar is now 340 px wide (`PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx`), matching the companion's minimum so the Projects panel header fits its **Swarm**, **Term**, and **Add** buttons. This covers the first step of enhancement 8 and priority P3 below.
+* **Refresh Button on Every GitHub View**: One shared `RefreshButton` (`src/slices/github/RefreshButton.tsx`) sits on the Source control panel (also refreshing the module bar's open pull request count), the companion's **Pull request** and **Ticket** views (reloading open cell details without losing typed drafts, plus **Retry** on initial load failure), the **Diff lens**, and each project's ticket pipeline in the **Projects** panel. This covers the refresh backup of enhancement 11 and priority P4 below.
+* **Thinking Orbs**: All nine dotted 3D ThinkingOrbs designs (`working`, `searching`, `solving`, `listening`, `connecting`, `weaving`, `composing`, `breathing`, `shaping`) in `regular` (64 px) and `small` (20 px) presets ported to a shared-clock DPR-scaled canvas React component (`src/slices/thinking-orbs/`), keeping the MIT copyright notice, monochrome dark/light grayscale ink, offscreen and hidden-window pausing, and a static frame under reduced motion. Wired across Quay's loading and agent-working indicators (Source control, Companion views and Diff lens, pane headers, Projects panel, Action Log, Archon run monitor, Pre-PR Audit, Update modal, Open Project, Topos, and Praxis Builder), leaving refresh buttons and inside-button busy icons as Lucide icons. This covers enhancement 12 and priority P9 below.
+* **The Companion Folds**: `Ctrl+Shift+B b`, the **Fold companion** command and a toggle at the right end of the stage tab bar fold the companion, so the stage and any lens run to the window's edge. It unfolds when you ask for something in it, not when an agent does; the toggle shows the amber waiting dot instead. The fold is kept between launches (#861). This covers enhancement 13 below.
+* **Settings Dialog**: A dedicated two-column, instant-apply **Settings dialog** (`src/slices/shell/SettingsDialog.tsx`) opened from its own gear button on the module bar, `Ctrl+,`, or **Open Settings** in the command palette. Groups Quay's app-wide settings into **General** (companion default view, merge undo window, status bar toggle, sound chime toggle, chime volume and test chimes moved out of `TokenSpendModal`), **Pie menu** (live preview, palette, label outline, display delay), **Connections** (Antigravity `Connect` row), and **Quay** (Token spend, Logs folder, Check for updates), leaving the **Project** panel (`FolderCog` icon) scoped strictly to the selected project. This covers enhancement 7 and priority P10 below.
+* **Status Bar**: A 26 px full-width bar along the bottom edge of Quay's window (`src/slices/shell/StatusBar.tsx`) showing the selected project and checked-out git branch on the left, and Archon server health (via a lightweight `archon_check_health` probe that hides itself when Archon is not installed), the Waiting on you count, and today's spend on the right. Each item opens its panel or modal when pressed, right-clicking offers **Hide status bar**, and the **Status bar** toggle lives in Settings → General and the Command Palette (on by default; while visible, the module bar hides its duplicate spend ticker). This covers enhancement 6 and priority P12 below (agent usage & rate-limit meters and plugin items remain follow-ups).
 
 ---
 
@@ -58,7 +69,7 @@ Quay inspects the active project's git branches, open PRs, and test suites to co
 ### Feature 2: Archon & Spec-Driven Development (SDD) Graph Inspector [COMPLETED ✅]
 
 #### Overview
-An interactive task dependency graph (DAG) viewer embedded inside Quay 2 (`Ctrl+B R`). It connects to your local Archon service (`http://127.0.0.1:3090` or `3737`) and parses repo specification files (`SPEC.md`, `CONTEXT.md`, and `docs/adr/`). 
+An interactive task dependency graph (DAG) viewer embedded inside Quay 2. It connects to your local Archon service (`http://127.0.0.1:3090` or `3737`) and parses repo specification files (`SPEC.md`, `CONTEXT.md`, and `docs/adr/`). 
 
 Selecting any node on the graph displays the spec requirements, dependency status (blocked vs. ready to start), and provides a 1-click **"Assign to Agent"** button that launches or routes the task to a specific Claude Code, Antigravity, or Codex terminal pane.
 
@@ -114,12 +125,61 @@ Beyond the three strategic features above, several tactical enhancements have em
 * **Implementation**: Built in Topos (`Ctrl+Shift+B C`). The staging inspector opens a diff with a Split toggle, Stage hunk and Unstage hunk, and line staging (#416, #419). Conflicted files open in a three-pane resolver from the inspector's Conflicts list, non-text conflicts get side-picker cards, and a conflicted file can be handed to an agent (#424, #425, #427).
 
 ### 3. Customizable Shortcut Manager & Keybinding Re-mapper
-* **Current Behavior**: Shortcuts are hardcoded to tmux-style conventions (`Ctrl+B <key>`).
-* **Proposed Enhancement**: An interactive Settings tab to customize chord prefixes (e.g., `Ctrl+A`, `Alt+Q`, or `Cmd+B` on macOS) and customize keybindings.
+* **Current Behavior**: Shortcuts are hardcoded to a tmux-style chord prefix, `Ctrl+Shift+B <key>` (`src/slices/workspace/ctrlBPrefix.ts`).
+* **Proposed Enhancement**: First, a setting that picks the chord prefix (e.g., `Ctrl+A` or `Alt+Q`). Later, an interactive Settings tab that re-maps individual keybindings.
 
 ### 4. Token Spend Budget Guardrails & Hard Caps
 * **Current Behavior**: Live token spend meter tracks cumulative cost and displays it in the Rail.
-* **Proposed Enhancement**: Allow setting a per-session or per-day spending limit (e.g., $10.00/day). If an agent loop approaches the cap, Quay pauses the session and triggers an alert.
+* **Proposed Enhancement**: Allow setting a per-day spending limit (e.g., $10.00/day). First step: when the day's spend crosses the limit, Quay raises an alert, for example an attention queue item and a chime. Later: per-session limits, and pausing a session that nears its cap.
+
+### 5. Start the app maximized [COMPLETED ✅]
+* **Implementation**: Done in #848. The main window opens maximized on every launch, in every build, and restores down to 1280 × 800 (`src-tauri/tauri.conf.json`). A window rebuilt after its WebView2 browser process died comes back with the old one's position, size and state. The tutorial capture restores the window down itself, so its stills keep their size.
+* **Still open**: Quay does not remember the window's size, position or maximized state between launches.
+
+### 6. Status bar at the bottom of the window (like Orca's) [COMPLETED ✅]
+* **Implementation**: Built as a 26 px full-width bar along the bottom edge of Quay's window (`src/slices/shell/StatusBar.tsx`, `src/slices/shell/statusBarState.ts`, `src/slices/shell/useArchonHealth.ts`). Shows the selected **Project** (opens Projects panel) and checked-out **Branch** (opens Topos, or Source control when no terminal is selected) on the left, and **Archon** server health (lightweight `archon_check_health` TCP/binary probe without spawning `archon --version`, hidden when not installed, opens Workflows engine strip), **Waiting on you** count (muted at 0, amber glowing dot when `> 0`, opens Agents panel), and **Today's spend** (opens Token Spend, with daily-limit warning/over tones ready for P5) on the right. On by default, toggled from **Settings → General**, the Command Palette (`Preferences: Status bar`), or right-clicking the bar (**Hide status bar**). While shown, the module bar hides its duplicate spend ticker; hiding the status bar brings the module bar's ticker back.
+* **Still open**: Agent usage and rate-limit meters (per-provider quota integration for Claude, Codex, Antigravity, etc.), wiring P5's daily spend limit into the spend item's color thresholds, and plugin-contributed status bar items.
+
+### 7. A dedicated Settings dialog, opened from the module bar [COMPLETED ✅]
+* **Implementation**: Built as a two-column instant-apply modal (`src/slices/shell/SettingsDialog.tsx`) using Quay's overlay stack (`useOverlay` + `useDialogFocus`), opened from a **Settings** gear button in the module bar's bottom cluster, `Ctrl+,`, or **Open Settings** in the command palette. Moves all app-wide preferences (including chime volume and test chimes from `TokenSpendModal`), the live pie preview, the Antigravity Connect row, Token spend, Logs folder, and Check for updates into four sections (**General**, **Pie menu**, **Connections**, **Quay**), leaving the **Project** panel (`FolderCog` icon) with only the selected project's **Workspace settings** and **Open in VS Code**. Ready for the app-wide settings P5, P8, P11 and P12 will add.
+
+### 8. A resizable, collapsible panel with a wider minimum [CLOSED ✅]
+* **Current Behavior**: The panel beside the module bar, which shows the open module such as the Projects panel, is fixed at 340 px (`PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx`), raised from 280 px so the Projects panel's header fits **Workspaces** alongside **Swarm**, **Term** and **Add**. The panel can already be folded, but only by clicking the open module's icon again, which is easy to miss. The companion on the other side already resizes with a draggable divider, between 340 and 560 px (`src/slices/companion/companionPrefs.ts`).
+* **Outcome**: Closed 2026-11-28. The wider minimum is done; the divider, the 480 px cap and the collapse button and shortcut were judged not needed and are not built. The panel stays fixed at 340 px and folds by clicking the open module's icon. The need for more stage width was met on the other side, by the companion's fold (enhancement 13).
+* **Proposed Enhancement** (as first written):
+  * **Minimum width**: **Done.** Raised to **340 px**, the same minimum as the companion (`MIN_COMPANION_WIDTH`).
+  * **Resizable**: **Not built.** A draggable divider on the panel's edge, built the same way as the companion's (drag, or arrow keys when focused), with the width saved between launches.
+  * **Maximum width**: **Not built.** Recommended **480 px**. On a 1280 px window that still leaves the stage about 410 px beside a companion at its 340 px minimum, which is about the narrowest a terminal stays usable. On a maximized 1920 px window it leaves over 1,000 px. A fixed cap is simpler than a share of the window and behaves the same on every screen.
+  * **Collapsible**: **Not built.** A visible collapse button in the panel's header and a keyboard shortcut, alongside the existing click on the open module's icon. A collapsed panel leaves only the module bar.
+
+### 9. A file explorer in the panel
+* **Current Behavior**: Quay shows no files. Seeing a project's folders means opening VS Code or Explorer.
+* **Proposed Enhancement**: A file icon at the top of the panel, in the Projects panel header, that opens the selected project's folder as a folder and file tree. Folders load their contents only when expanded, so a large repository stays fast, and long folders are capped or paged. Files that git ignores, such as `node_modules`, are hidden or dimmed. Picking a file could open it in VS Code or in the companion; the tree could later show each file's git status.
+
+### 10. Source control follows the selected project at once [COMPLETED ✅]
+* **Implementation**: Done in #845. A change of the selected repository clears the previous repository's lists, header name, errors, search text and label filter at once; moving between worktrees of one repository changes nothing. Each list shows a spinner and "Loading pull requests for <project>" (or issues) until its own first page answers, and a failure reads "Couldn't read GitHub for <project>" with **Retry**. Late answers for the earlier repository never show under the new one. Loading starts once the repository has stayed selected for 300 ms, even while the module is closed, and at once if the module is open. Every `gh` read behind the module runs under a time limit, so a hung call ends in an error. Follow-up #851: a loaded list with no rows says "No open pull requests in <project>" or "No issues in <project>", following the list and the Open / All filter, where it used to be blank; after a change of filter an empty list shows the loading status until the new answer arrives.
+* **Still open**: There is no list cache, so each switch still reads GitHub afresh; that belongs to enhancement 11.
+
+### 11. GitHub views update themselves, with a refresh button as backup
+* **Goal**: Every part of Quay that shows GitHub data (the Source control lists, the open pull request count, the companion's **Ticket** and **Pull request** views, the diff lens, and the Projects panel's ticket pipeline lanes) updates by itself when an issue closes, a pull request merges, or commits are pushed to GitHub. Only the selected project stays live; other projects refresh when you switch to them.
+* **Webhooks first**: GitHub can only push events to a public address, so Quay uses the official `gh webhook forward` extension (`cli/gh-webhook`). While it runs, it creates a temporary webhook on the repository and relays `issues`, `pull_request` and `push` events to Quay over a connection it holds open; the webhook goes away when it stops. Requirements: admin or owner rights on the repository (automatic on your own repositories), a `gh` login allowed to manage webhooks (the `repo` scope you already have should cover repository webhooks; confirm on the first run), and the extension installed once. An organization owner can forward one org-wide webhook for every repository in the org with the `admin:org_hook` scope. Limits: GitHub calls it a testing tool, and only one forwarder may run per repository at a time, so a second Quay, or anyone else, gets "Hook already exists". Quay supervises the forwarder for the selected project and moves it on each switch.
+* **Polling as backup**: Whenever webhooks are unavailable (not an admin, another forwarder holds the repository, the forwarder stopped, or during a project switch), Quay polls instead. Defaults: every **15 s** while Quay is in front and **60 s** in the background, paused while minimized, with both intervals in the Settings dialog (enhancement 7). Quay also refreshes at once on a project switch, when the window regains focus, and after its own actions such as a merge. Polling uses a direct HTTP client with conditional requests (`If-None-Match` with the last ETag), not a new `gh` process each time; a `304 Not Modified` answer made with an authorized token does not count against the rate limit. Two small requests per tick cover it: the issues list sorted by last update (it includes pull requests, so a close or a merge shows up there) and the default branch's latest commit.
+* **Mode marker**: A quiet **Live** or **Polling 15 s** marker in the Source control header shows which mode the selected repository is in; falling back to polling never interrupts you.
+* **Fetch on push**: When a push to the selected repository is detected, Quay runs a background `git fetch` for that repository so Topos and the branch graph show the new commits. It never pulls, and never changes working files or local branches.
+* **Refresh button**: **Done.** Every GitHub view (Source control + open PR count badge, companion **Pull request** and **Ticket** views, **Diff lens**, and each project's ticket pipeline in the **Projects** panel) has a shared `RefreshButton` (`src/slices/github/RefreshButton.tsx`) with an accessible label and loading indicator.
+
+### 12. ThinkingOrbs loading indicators [COMPLETED ✅]
+* **Source**: [ThinkingOrbs](https://github.com/haplollc/ThinkingOrbs), nine dotted loading indicators (Working, Searching, Solving, Listening, Connecting, Weaving, Composing, Breathing and Shaping), each in a regular (64 px) and a small (20 px) size. It is a SwiftUI library for Apple platforms under the MIT license, so Quay ported the geometry engine and presets directly.
+* **Implementation**: Ported all nine designs and both presets to `src/slices/thinking-orbs/` (`orbEngine.ts`, `orbPaint.ts`, `orbClock.ts`, `ThinkingOrb.tsx`, `LICENSE.MIT`) with a single shared `requestAnimationFrame` clock, grayscale dark/light ink, offscreen and hidden-window pausing, and a static frame (`t = 0.6`) under `prefers-reduced-motion`. Replaced Quay's non-button loading indicators across Source control, Companion views and Diff lens, agent working states (`PaneStatus`, `TerminalRow`), Action Log, Archon run monitor, Pre-PR Audit, Update modal, Open Project, Topos, and Praxis Builder.
+
+### 13. The companion folds [COMPLETED ✅]
+* **Implementation**: Done in #861. The companion already resized; now it also folds out of sight. This is not enhancement 8, which is about the panel on the other side; the rest of that one was closed as not needed.
+  * **Toggle**: `Ctrl+Shift+B b`, **Fold companion** or **Unfold companion** in the command palette, and one button at the right end of the stage tab bar, after **Zoom pane**. A folded companion leaves no strip; it keeps its view, drafts and width.
+  * **What unfolds it**: asking for something in it, such as the Activity, Topos or Run view, a ticket from the pipeline, or a lane's **Merge** confirm step. An agent's question, selecting another terminal, opening a lens and starting a merge with the undo window on leave it folded.
+  * **While folded**: the toggle shows the amber waiting dot while the selected terminal has a question or a permission request waiting, the Merge undo toast shows at the window's bottom right corner, and a lens runs to the window's edge.
+  * **Praxis Builder**: its stage tab unfolds the companion for the Inspector view and folds it back on leaving, unless you changed it meanwhile.
+  * **Saved**: your own choice is kept in `localStorage` beside the width (`src/slices/companion/companionPrefs.ts`); the builder's unfold is not.
+* **Still open**: dragging the divider past its minimum to fold, and a floor for the stage's width when the window is narrow.
 
 ---
 
@@ -156,47 +216,58 @@ Two notebook pages, kept in `.ideas/`. The numbers are the notebook's own.
 ### Features
 
 * **7.** **Open-project dialog: double-click opens a folder, not the project.**
-  Double-clicking a folder in `OpenProjectDialog` should show its
-  sub-directories. Only the "Open" button opens the project. (The top of the
-  page is cut off; this is the legible part.) Ticket #512.
-* **8.** **A context menu for each area.** Only the Topos graph and the Praxis
-  builder have context menus today. Planned in spec #506: menus for project,
-  worktree, and terminal rows in the Rail, for pane headers, and for the
-  terminal body, on one shared menu, and no browser menu on right-click
-  anywhere else. Tickets #507 to #511.
+  Done in #512; see the status overview.
+* **8.** **A context menu for each area.** Done in spec #506 (tickets #507 to
+  #511); see the status overview.
 * **9.** **Run PowerShell with administrator privileges.** An elevated process
   cannot run inside a terminal owned by a non-elevated Quay, so this needs
   an elevated helper and a clear marker on elevated panes. Treat it as a
   security feature and design it before building.
 * **10.** **Drag and drop.** Projects should be draggable, and so should terminals.
-   Nothing in Quay is draggable today.
-* **11.** **An attention queue.** One list of every session waiting for the user
-   (permission prompts, questions, finished turns, Archon approvals), oldest
-   first. Today the only signal is a chime. Specified in #527: v1 covers
-   permission requests and finished turns, shown as a status strip badge and a
-   drawer. Questions and Archon approvals come later.
+   Reordering projects by drag is done (#853); see the status overview. Still
+   open: dragging terminals between panes or worktrees, which needs a decision
+   on what a drop changes.
+* **11.** **An attention queue.** Done in spec #527 (tickets #529 to #533); see
+   the status overview.
 
 ---
 
 ## 5. Priority Recommendation
 
-Re-prioritized 2026-11-07 across the whole backlog, and updated the same day
-when error logs and the diff and conflict resolver were done. Effort is S, M
+Re-prioritized 2026-11-28, after the attention queue, context menus and
+open-project double-click were done. P1 came first because it was critical
+and small; it was done the same day in #845, P2 after it in #848, P3 in #852, and P4 next. P6
+was done out of turn in #853. All five keep their rows so the other numbers stay
+the same. P7 was closed without being built: the panel's divider and fold button
+were judged not needed once the companion could fold (#861). P5 is next. The next
+items are the quickest to build: each is a small first step on code that
+already exists. The rest are ranked by value against effort. Effort is S, M
 or L.
 
 | Priority | Feature | Effort | Why this rank |
 | :--- | :--- | :--- | :--- |
-| **P1** | **Attention queue** (idea 11) | M | With several agents and Archon runs at once, a missed prompt stalls work. The bridge already raises an event, with a chime, when a session asks for permission. Specified in #527; start with its queue module. |
-| **P2** | **Context menus** (idea 8) and **open-project double-click** (idea 7) | S–M | Daily friction in the core UI; small, independent changes. Specified in #506 (tickets #507 to #511) and #512; start with #507. |
-| **P3** | **Visual "What's Next?" Pipeline Runner** | M | Removes prompt copy-pasting from the `/ask-sean` workflow. Its cards can feed the attention queue. |
-| **P4** | **Drag and drop** for projects and terminals (idea 10) | M | Layout comfort; needs a decision on what a drop changes (order, pane, worktree). |
-| **P5** | **Agentic group chat** (idea 2) | L | High value, and builds on the A2A bus and council preset, but needs a design for turns, consensus, and cost limits. |
-| **P6** | **Administrator PowerShell** (idea 9) | M–L | Needed for admin tasks such as the kill audit, but a security boundary; design first. |
-| **P7** | **Observability** (idea 5) | L | Cross-repo with AI-WS-SDK; the error logs it builds on are done. |
-| **P8** | **"System One" Laya Process Supervisor** | M | Still useful, but no current work depends on it. |
-| **P9** | **Shortcut manager** and **spend budget caps** | S–M each | Nice to have. |
-| **P10** | **Praxis server** (idea 1) and **Android app** (idea 3) | L | Largest scope; the server comes first. |
+| **P1** ✅ | **Source control follows the selected project** (enhancement 10) | S | **Done in #845.** The module clears the old lists at once, shows a loading message with the new repository's name, and starts loading on the switch even while the module is closed. Now shows P9's `connecting` thinking orb while loading. |
+| **P2** ✅ | **Start the app maximized** (enhancement 5) | S | **Done in #848.** A one-line window setting in `src-tauri/tauri.conf.json`. Remembering the last size and position comes later. |
+| **P3** ✅ | **Wider panel minimum** (first step of enhancement 8) | S | **Done.** Raised `PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx` from 280 px to 340 px, matching `MIN_COMPANION_WIDTH`, so the Projects panel header fits **Add**. |
+| **P4** ✅ | **Refresh button on every GitHub view** (part of enhancement 11) | S | **Done.** Shared `RefreshButton` on Source control (and the open PR count badge), companion **Pull request** and **Ticket** views (with **Retry** on initial load failure), **Diff lens**, and each project's **Projects** panel ticket pipeline. |
+| **P5** | **Daily spend alert** (first step of spend budget caps, enhancement 4) | S | The spend meter already totals cost per day. Add one limit setting and raise an attention queue item and a chime when the day's total crosses it. Per-session caps and pausing come later. |
+| **P6** ✅ | **Reorder projects by drag** (first step of drag and drop, idea 10) | S | **Done in #853.** Drag a project's header row, or use **Move up**, **Move down**, `Alt+Up` and `Alt+Down`; the backend's project list is the saved order. Dragging terminals comes later. |
+| **P7** ✅ | **Resizable, collapsible panel** (rest of enhancement 8) | S–M | **Closed, not built.** Judged not needed: the companion folds instead (#861, enhancement 13), which gives the stage its width. The panel stays fixed at 340 px. |
+| **P8** | **Configurable chord prefix** (first step of the shortcut manager, enhancement 3) | S–M | The prefix lives in one module, `src/slices/workspace/ctrlBPrefix.ts`. Make the key a setting with a small picker; per-key re-mapping comes later. |
+| **P9** ✅ | **ThinkingOrbs loading indicators** (enhancement 12) | M | **Done.** Faithful TypeScript/canvas port of all nine designs in `regular` (64 px) and `small` (20 px) sizes (`src/slices/thinking-orbs/`) with a shared rAF clock, MIT attribution, grayscale dark/light ink, offscreen/hidden pausing, and reduced-motion still frame. Wired across Source control, Companion, agent working states, modals, Topos, and Praxis Builder. |
+| **P10** ✅ | **Settings dialog** (enhancement 7) | M | **Done.** Dedicated two-column instant-apply Settings dialog (`src/slices/shell/SettingsDialog.tsx`) opened from the module bar, `Ctrl+,`, or Command palette; moves all app-wide preferences, chime volume & tests, live pie preview, Antigravity Connect, Token spend, Logs folder, and Check for updates out of the Project panel and `TokenSpendModal`, leaving the Project panel to the selected project. |
+| **P11** | **GitHub views update themselves** (rest of enhancement 11) | M–L | Polling first: a direct HTTP client with conditional requests, 15 s in front and 60 s in the background, fetch on push, and the **Live** or **Polling** marker. Then the `gh webhook forward` supervisor for repositories you administer. Builds on P1 and P4. |
+| **P12** ✅ | **Status bar** (enhancement 6) | M | **Done.** Full-width 26 px status bar along the bottom edge of the window (`src/slices/shell/StatusBar.tsx`) with selected project & branch, Archon health (`archon_check_health`), Waiting on you count, and today's spend; toggled in Settings → General, Command Palette, or right-click **Hide status bar**, hiding the module bar's duplicate spend ticker while shown. Agent usage/rate-limit meters, P5 daily limit wiring, and plugin items remain follow-ups. |
+| **P13** | **File explorer** (enhancement 9) | M | A backend command that lists one folder at a time, honoring `.gitignore`, and a tree in the panel. Benefits from the wider panel (P3); the panel does not resize, since P7 was closed. |
+| **P14** | **Visual "What's Next?" Pipeline Runner** | M | Removes prompt copy-pasting from the `/ask-sean` workflow. The Projects panel's ticket pipeline lanes (#651) and the attention queue already cover part of it; what is left is the action cards that send a prompt to a terminal. |
+| **P15** | **"System One" Laya Process Supervisor** | M | Self-contained in the backend, but no current work depends on it. |
+| **P16** | **Administrator PowerShell** (idea 9) | M–L | Needed for admin tasks such as the kill audit, but a security boundary; design first. |
+| **P17** | **Agentic group chat** (idea 2) | L | High value, and builds on the A2A bus and council preset, but needs a design for turns, consensus, and cost limits. |
+| **P18** | **Observability** (idea 5) | L | Cross-repo with AI-WS-SDK; the error logs it builds on are done. |
+| **P19** | **Praxis server** (idea 1) and **Android app** (idea 3) | L | Largest scope; the server comes first. |
 
 Done and removed from the ranking: the Archon & SDD Graph Inspector, session
 scrollback persistence, GitKraken-like functionality and the dual-pane diff
-and conflict resolver (both Topos), and error logs with panic capture (#498).
+and conflict resolver (both Topos), error logs with panic capture (#498), the
+attention queue (#527), and context menus with the open-project double-click
+(#506, #512).

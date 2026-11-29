@@ -1,12 +1,18 @@
 //! What Quay knows, in one launch of a terminal, about whether the plugin or extension
 //! that reports its turns is loaded (Claude Code's event-bridge plugin, or Quay's PiG
-//! extension; see `RunKind::reports_through_plugin`), and the status rules that follow.
+//! extension; see `RunKind::reports_through_plugin`), and the status rules that follow. The
+//! time a launch began, its first output, the turns its own output reports, its process's exit and its
+//! CLI's handshake with Quay's MCP server are kept here too, since all of them begin anew with each
+//! launch.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use super::handshake::Handshake;
 use super::models::{ClaudeStatus, RunKind};
+use super::osc7501::TurnReport;
+use crate::dates::now_ms;
 
 /// How long a Claude or PiG terminal may stay silent after its first output before Quay
 /// shows it as Unknown (a Claude terminal with the plugin hint).
@@ -43,6 +49,15 @@ impl LaunchRef {
     }
 }
 
+/// The turns a launch's own output has reported so far (see `osc7501`).
+#[derive(Debug, Clone, Copy)]
+struct ReportedTurns {
+    /// Whether the last report showed a turn running.
+    running: bool,
+    /// When a turn was last shown over, in Unix milliseconds.
+    last_stop: Option<i64>,
+}
+
 /// One launch of a terminal. Relaunch keeps the terminal id and starts a new watch,
 /// so the "heard from the plugin" mark and the clock never carry over.
 #[derive(Debug, Clone)]
@@ -52,9 +67,28 @@ pub struct PluginWatch {
     heard: bool,
     hint_dismissed: bool,
     first_output_at: Option<Instant>,
+    /// When the launch began.
+    began: Instant,
+    /// `began`, in Unix milliseconds.
+    began_ms: i64,
+    /// The turns its output has reported, or `None` while it has reported none.
+    reported: Option<ReportedTurns>,
+    /// When it first worked, for a CLI that connects then (`RunKind::connects_at_first_prompt`).
+    prompted_at: Option<Instant>,
+    /// Whether the launch's CLI has shaken hands with Quay's MCP server.
+    handshake: bool,
+    /// Whether the launch's process has exited.
+    exited: bool,
+    /// The exit code its process ended with, once it has exited.
+    exit_code: Option<i32>,
 }
 
 impl PluginWatch {
+    /// The CLI of the launch.
+    pub fn run_kind(&self) -> RunKind {
+        self.run_kind
+    }
+
     pub fn new(run_kind: RunKind) -> Self {
         Self {
             launch: NEXT_LAUNCH.fetch_add(1, Ordering::SeqCst),
@@ -62,6 +96,13 @@ impl PluginWatch {
             heard: false,
             hint_dismissed: false,
             first_output_at: None,
+            began: Instant::now(),
+            began_ms: now_ms(),
+            reported: None,
+            prompted_at: None,
+            handshake: false,
+            exited: false,
+            exit_code: None,
         }
     }
 
@@ -93,6 +134,85 @@ impl PluginWatch {
             && self
                 .first_output_at
                 .is_some_and(|at| now.saturating_duration_since(at) >= PLUGIN_SILENCE)
+    }
+
+    /// Records that the CLI works, so that it has been prompted. Whether that is the launch's first time, of
+    /// a CLI that connects then.
+    pub fn works(&mut self) -> bool {
+        let first = self.run_kind.connects_at_first_prompt() && self.prompted_at.is_none();
+        if first {
+            self.prompted_at = Some(Instant::now());
+        }
+        first
+    }
+
+    /// Records what the launch's output reports of its turn, at `at` (Unix milliseconds). A report
+    /// with no status is none. Returns whether a turn runs now that didn't before.
+    pub fn report_turn(&mut self, report: &TurnReport, at: i64) -> bool {
+        let Some(status) = &report.status else {
+            return false;
+        };
+        let running = *status != ClaudeStatus::Idle;
+        let before = self.reported;
+        let last_stop = before.and_then(|turns| turns.last_stop);
+        self.reported = Some(ReportedTurns { running, last_stop: if report.stops_turn { Some(at) } else { last_stop } });
+        running && !before.is_some_and(|turns| turns.running)
+    }
+
+    /// Whether the launch's own output reports its turns, so that its status is theirs alone.
+    pub fn reports_own_turns(&self) -> bool {
+        self.reported.is_some()
+    }
+
+    /// Whether the turn that began at `began` (Unix milliseconds) still runs, by the launch's own
+    /// output. A turn of an unknown time is taken for the last one.
+    pub fn turn_running(&self, began: Option<i64>) -> bool {
+        self.reported.is_some_and(|turns| {
+            turns.running && !began.zip(turns.last_stop).is_some_and(|(began, stop)| began <= stop)
+        })
+    }
+
+    /// Whether the launch began after `at` (Unix milliseconds).
+    pub fn began_after(&self, at: i64) -> bool {
+        self.began_ms > at
+    }
+
+    /// Records the CLI's handshake with Quay's MCP server, unless the launch's process has exited.
+    /// Returns whether it is the launch's first.
+    pub fn shake_hands(&mut self) -> bool {
+        let first = !self.exited && !self.handshake;
+        self.handshake = !self.exited;
+        first
+    }
+
+    /// Whether the CLI has shaken hands with Quay's MCP server and the launch's process has not
+    /// exited.
+    pub fn handshake_seen(&self) -> bool {
+        self.handshake
+    }
+
+    /// How the launch stands with Quay's MCP server at `now`, or `None` when its process has exited.
+    pub fn handshake(&self, now: Instant) -> Option<Handshake> {
+        let connects_from =
+            if self.run_kind.connects_at_first_prompt() { self.prompted_at } else { Some(self.began) };
+        (!self.exited).then(|| Handshake::at(now, self.began, connects_from, self.handshake))
+    }
+
+    /// Whether the launch's process has exited.
+    pub fn exited(&self) -> bool {
+        self.exited
+    }
+
+    /// Marks the launch's process exited with `exit_code` and clears its CLI's handshake.
+    pub fn exit(&mut self, exit_code: Option<i32>) {
+        self.exited = true;
+        self.exit_code = exit_code;
+        self.handshake = false;
+    }
+
+    /// The exit code the launch's process exited with, `None` while it runs or when it gave none.
+    pub fn exit_code(&self) -> Option<i32> {
+        self.exit_code
     }
 
     /// Keeps the plugin hint away for the rest of this launch.

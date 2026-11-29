@@ -7,9 +7,10 @@ use uuid::Uuid;
 
 use super::models::{trail_now, A2ADispatchRequest, A2AMessage, A2AMessageStatus, Broadcast, BroadcastSender};
 use super::target::{resolve_target, same_project};
+use crate::dates::now_ms;
 use crate::slices::pty::manager::{PtyManager, TurnEvent};
 use crate::slices::pty::models::{BusLevel, ClaudeStatus, RunKind, TerminalInfo};
-use crate::slices::pty::plugin_watch::{EVENT_BRIDGE_INSTALL_LINE, PIG_TESTED_VERSION};
+use crate::slices::pty::plugin_watch::{LaunchRef, EVENT_BRIDGE_INSTALL_LINE, PIG_TESTED_VERSION};
 
 /// The sender recorded for a message dispatched as the user, whatever From Agent held.
 const USER_SENDER: &str = "user";
@@ -157,10 +158,26 @@ fn no_reply_answer(target: &TerminalInfo) -> Option<String> {
     None
 }
 
-/// Types `text` into `terminal_id` with its Enter. The terminal shows Working from before
+/// Types `text` into `terminal_id` with its Enter, and returns a time just before that Enter (see
+/// `PtyManager::submit_prompt`). The terminal shows Working from before
 /// the Enter goes in, so the turn the Enter starts can't end before Working is set and be
-/// overwritten by it. A failed write puts the status back.
-fn type_in(pty_manager: &PtyManager, terminal_id: &str, text: &str) -> Result<(), String> {
+/// overwritten by it. A failed write puts the status back. With a `launch`, text and status changes
+/// are that launch's only: no later one gets any of the text, and once it is over the status is left
+/// alone. When it is over before the typing starts, nothing is typed.
+fn type_in(
+    pty_manager: &PtyManager,
+    terminal_id: &str,
+    text: &str,
+    launch: Option<&LaunchRef>,
+) -> Result<i64, String> {
+    if let Some(launch) = launch {
+        let before = pty_manager.mark_a2a_delivered_to(launch).ok_or("the terminal exited")?;
+        let typed = pty_manager.submit_prompt_to(launch, text);
+        if typed.is_err() {
+            pty_manager.update_status_of(launch, before);
+        }
+        return typed;
+    }
     let before = pty_manager.get_info(terminal_id).map(|t| t.claude_status);
     pty_manager.mark_a2a_delivered(terminal_id);
     let typed = pty_manager.submit_prompt(terminal_id, text);
@@ -174,12 +191,38 @@ fn type_in(pty_manager: &PtyManager, terminal_id: &str, text: &str) -> Result<()
 struct HeldDelivery {
     message_id: String,
     text: String,
+    /// The one launch of its target it is for, or `None` when any takes it.
+    launch: Option<LaunchRef>,
 }
 
-/// A message typed in whose turn hasn't started yet, and the text Quay typed for it.
+/// A message typed in that no turn has been paired with yet, and the text Quay typed for it.
 struct AwaitingTurn {
     message_id: String,
     text: String,
+    /// When its Enter went in, in Unix milliseconds, or `None` while it is being typed.
+    entered: Option<i64>,
+    /// When its terminal's output first showed a turn over after that, in Unix milliseconds: its
+    /// own turn, or one it reached while it ran. A later turn isn't its own.
+    stopped: Option<i64>,
+}
+
+impl AwaitingTurn {
+    /// Whether the turn that began at `began` (Unix milliseconds) can be the message's own: it
+    /// began once the message was entered, and not after the message's turn was over.
+    fn can_own(&self, began: i64) -> bool {
+        self.entered.is_some_and(|entered| entered <= began) && self.stopped.is_none_or(|stopped| began <= stopped)
+    }
+}
+
+/// A turn that ended, as the bridge hears of it.
+#[derive(Debug, Clone, Default)]
+pub struct CompletedTurn {
+    pub answer: String,
+    /// The prompts it reports, as Codex's turn-end helper does: every one of the thread so far,
+    /// those of earlier turns and of interrupted ones too.
+    pub inputs: Option<Vec<String>>,
+    /// When it began, in Unix milliseconds, when its id says so.
+    pub began: Option<i64>,
 }
 
 /// Whether `input`, a prompt a CLI reports its turn started with, is `typed` as Quay typed
@@ -195,6 +238,8 @@ struct TurnPairing {
     awaiting_turn: VecDeque<AwaitingTurn>,
     /// The message the running turn answers, when a delivered message started it.
     answering: Option<String>,
+    /// When the terminal's output last showed a turn over, in Unix milliseconds.
+    last_stop: Option<i64>,
 }
 
 /// Each terminal's delivery queue, the terminals Quay is typing a message into now, and
@@ -216,15 +261,40 @@ impl DeliveryQueues {
             .entry(terminal_id.to_string())
             .or_default()
             .awaiting_turn
-            .push_back(AwaitingTurn { message_id: message_id.to_string(), text: text.to_string() });
+            .push_back(AwaitingTurn {
+                message_id: message_id.to_string(),
+                text: text.to_string(),
+                entered: None,
+                stopped: None,
+            });
     }
 
-    /// Ends the typing `start_typing` began. A message that couldn't be typed awaits no turn.
-    fn finish_typing(&mut self, terminal_id: &str, message_id: &str, typed: bool) {
+    /// Ends the typing `start_typing` began, with when the message's Enter went in. A message that
+    /// couldn't be typed awaits no turn.
+    fn finish_typing(&mut self, terminal_id: &str, message_id: &str, entered: Option<i64>) {
         self.typing.remove(terminal_id);
-        if !typed {
-            if let Some(pairing) = self.turns.get_mut(terminal_id) {
-                pairing.awaiting_turn.retain(|awaiting| awaiting.message_id != message_id);
+        let Some(pairing) = self.turns.get_mut(terminal_id) else {
+            return;
+        };
+        let Some(entered) = entered else {
+            pairing.awaiting_turn.retain(|awaiting| awaiting.message_id != message_id);
+            return;
+        };
+        if let Some(awaiting) = pairing.awaiting_turn.iter_mut().find(|a| a.message_id == message_id) {
+            awaiting.entered = Some(entered);
+            // Its own turn can be over before its typing ends
+            awaiting.stopped = pairing.last_stop.filter(|&stop| entered <= stop);
+        }
+    }
+
+    /// Records that `terminal_id`'s output showed its turn over at `at` (Unix milliseconds): no
+    /// turn that begins later is that of a message entered before.
+    fn stop_turn(&mut self, terminal_id: &str, at: i64) {
+        let pairing = self.turns.entry(terminal_id.to_string()).or_default();
+        pairing.last_stop = Some(at);
+        for awaiting in &mut pairing.awaiting_turn {
+            if awaiting.entered.is_some() && awaiting.stopped.is_none() {
+                awaiting.stopped = Some(at);
             }
         }
     }
@@ -235,18 +305,19 @@ impl DeliveryQueues {
         pairing.answering = pairing.awaiting_turn.pop_front().map(|awaiting| awaiting.message_id);
     }
 
-    /// Pairs the turn on `terminal_id` that started with the prompts `inputs` with the oldest
-    /// message awaiting a turn whose typed text is one of them, or with none. Messages typed
-    /// before that one stop awaiting: the CLI reads its input in order, so no later turn
-    /// answers them.
-    fn start_turn_from_inputs(&mut self, terminal_id: &str, inputs: &[String]) {
+    /// Pairs the turn that ended on `terminal_id` with the oldest message awaiting one that it can
+    /// be the turn of, or with none. With `inputs`, the prompts the turn reports, the message's
+    /// typed text is one of them. With `began`, when the turn began, that is a time the message's
+    /// own turn can have begun (`AwaitingTurn::can_own`). Messages typed before it stop awaiting:
+    /// the CLI reads its input in order, so no later turn answers them.
+    fn pair_ended_turn(&mut self, terminal_id: &str, inputs: Option<&[String]>, began: Option<i64>) {
         let pairing = self.turns.entry(terminal_id.to_string()).or_default();
-        let matched = pairing
-            .awaiting_turn
-            .iter()
-            .position(|awaiting| inputs.iter().any(|input| same_prompt(input, &awaiting.text)));
+        let matched = pairing.awaiting_turn.iter().position(|awaiting| {
+            inputs.is_none_or(|inputs| inputs.iter().any(|input| same_prompt(input, &awaiting.text)))
+                && began.is_none_or(|began| awaiting.can_own(began))
+        });
         pairing.answering = matched
-            .and_then(|at| pairing.awaiting_turn.drain(..=at).last())
+            .and_then(|at| pairing.awaiting_turn.drain(..=at).next_back())
             .map(|awaiting| awaiting.message_id);
     }
 
@@ -259,6 +330,20 @@ impl DeliveryQueues {
     fn occupied(&self, terminal_id: &str) -> bool {
         self.typing.contains(terminal_id)
             || self.waiting.get(terminal_id).is_some_and(|queue| !queue.is_empty())
+    }
+
+    /// Takes the messages held for `launch` out of its terminal's queue.
+    fn take_held_for(&mut self, launch: &LaunchRef) -> VecDeque<HeldDelivery> {
+        let Some(queue) = self.waiting.get_mut(&launch.terminal_id) else {
+            return VecDeque::new();
+        };
+        let (taken, kept): (VecDeque<_>, VecDeque<_>) =
+            queue.drain(..).partition(|held| held.launch.as_ref() == Some(launch));
+        *queue = kept;
+        if queue.is_empty() {
+            self.waiting.remove(&launch.terminal_id);
+        }
+        taken
     }
 
     fn pop_next(&mut self, terminal_id: &str) -> Option<HeldDelivery> {
@@ -345,15 +430,26 @@ impl A2ARouter {
     /// as soon as it is queued or typed in, before the call returns. Blocks while it types.
     fn deliver(
         &self,
+        message: A2AMessage,
+        text: String,
+        pty_manager: Option<&PtyManager>,
+    ) -> Result<A2AMessage, String> {
+        self.deliver_to(message, text, None, pty_manager)
+    }
+
+    /// `deliver`, to the one launch of its target that `launch` names, if it names one.
+    fn deliver_to(
+        &self,
         mut message: A2AMessage,
         text: String,
+        launch: Option<LaunchRef>,
         pty_manager: Option<&PtyManager>,
     ) -> Result<A2AMessage, String> {
         let Some(pty) = pty_manager else {
             message.mark_dispatched();
             let mut queues = self.deliveries.lock();
             queues.start_typing(&message.to_terminal, &message.id, &text);
-            queues.finish_typing(&message.to_terminal, &message.id, true);
+            queues.finish_typing(&message.to_terminal, &message.id, Some(now_ms()));
             drop(queues);
             self.record(&message);
             return Ok(message);
@@ -372,7 +468,7 @@ impl A2ARouter {
                     .waiting
                     .entry(target.clone())
                     .or_default()
-                    .push_back(HeldDelivery { message_id: message.id.clone(), text });
+                    .push_back(HeldDelivery { message_id: message.id.clone(), text, launch });
                 drop(queues);
                 // A terminal that doesn't hold deliveries takes its queue now, in order.
                 if !held {
@@ -383,15 +479,15 @@ impl A2ARouter {
             queues.start_typing(&target, &message.id, &text);
         }
 
-        let typed = type_in(pty, &target, &text);
+        let typed = type_in(pty, &target, &text, launch.as_ref());
         if typed.is_ok() {
             message.mark_dispatched();
             self.record(&message);
         }
-        self.deliveries.lock().finish_typing(&target, &message.id, typed.is_ok());
+        self.deliveries.lock().finish_typing(&target, &message.id, typed.as_ref().ok().copied());
         // Messages that queued behind this one go now, or at the turn end it starts.
         self.deliver_held(&target, pty);
-        typed.map(|()| message)
+        typed.map(|_| message)
     }
 
     /// Types the messages held for `terminal_id` while it doesn't hold deliveries: the next
@@ -420,7 +516,7 @@ impl A2ARouter {
             let typed = if exited {
                 Err("the terminal exited".to_string())
             } else {
-                type_in(pty_manager, terminal_id, &next.text)
+                type_in(pty_manager, terminal_id, &next.text, next.launch.as_ref())
             };
             let typed_at = trail_now();
             // Only a Queued entry moves. A waiter whose reply came first may have completed
@@ -436,7 +532,7 @@ impl A2ARouter {
                     return completed_untimed;
                 }
                 match &typed {
-                    Ok(()) => {
+                    Ok(_) => {
                         msg.status = A2AMessageStatus::Dispatched;
                         msg.delivered_at = Some(typed_at);
                     }
@@ -447,7 +543,7 @@ impl A2ARouter {
                 }
                 true
             });
-            self.deliveries.lock().finish_typing(terminal_id, &next.message_id, typed.is_ok());
+            self.deliveries.lock().finish_typing(terminal_id, &next.message_id, typed.as_ref().ok().copied());
             if let Err(e) = &typed {
                 tracing::warn!("Failed typing a held A2A message into PTY {}: {}", terminal_id, e);
             }
@@ -464,6 +560,40 @@ impl A2ARouter {
         let (target_id, target) = checked_target(&request, pty_manager)?;
         let (message, text) = self.prepare(request, target_id, target, pty_manager);
         self.deliver(message, text, pty_manager)
+    }
+
+    /// `dispatch` of the operator's answer to a surface of `launch`'s terminal, for that launch alone: no
+    /// later one gets it, held or not. `launch_over` is to be told when it is over.
+    pub fn dispatch_to_launch(
+        &self,
+        request: A2ADispatchRequest,
+        launch: LaunchRef,
+        pty_manager: &PtyManager,
+    ) -> Result<A2AMessage, String> {
+        let (target_id, target) = checked_target(&request, Some(pty_manager))?;
+        let (mut message, text) = self.prepare(request, target_id, target, Some(pty_manager));
+        message.surface_answer = true;
+        let sent = self.deliver_to(message, text, Some(launch.clone()), Some(pty_manager))?;
+        // One that was over before the message was held was told of too early to fail it
+        if !pty_manager.launch_running(&launch) {
+            self.launch_over(&launch);
+        }
+        Ok(sent)
+    }
+
+    /// Fails the messages held for `launch` alone, which is over.
+    pub fn launch_over(&self, launch: &LaunchRef) {
+        let held = self.deliveries.lock().take_held_for(launch);
+        for delivery in held {
+            self.update(&delivery.message_id, |msg| {
+                if msg.status != A2AMessageStatus::Queued {
+                    return false;
+                }
+                msg.status = A2AMessageStatus::Failed;
+                msg.response = Some("Not delivered: the terminal exited".to_string());
+                true
+            });
+        }
     }
 
     /// `dispatch`, with the typing on a blocking thread so the caller's async worker stays free.
@@ -567,6 +697,7 @@ impl A2ARouter {
             content: request.prompt,
             as_user,
             broadcast: false,
+            surface_answer: false,
             waited: false,
             timestamp: now,
             delivered_at: None,
@@ -712,17 +843,20 @@ impl A2ARouter {
         self.deliveries.lock().start_turn(terminal_id);
     }
 
-    /// Takes the turns a terminal's own output reports, Antigravity's OSC 7501 sequences
-    /// (see `PtyManager::apply_turn_report`), as the bridge takes a plugin's turn events:
-    /// a turn start pairs the turn with its message, and an answer ends it for the senders
-    /// waiting on it.
+    /// Takes the turns a terminal's own output reports, its OSC 7501 sequences (see
+    /// `PtyManager::apply_turn_report`), as the bridge takes a plugin's turn events: a turn start
+    /// pairs the turn with its message, and an answer ends it for the senders waiting on it. A turn
+    /// that stopped, whose answer comes another way, completes nothing, and no later turn answers
+    /// the messages entered before it stopped.
     pub fn follow_turns(&self, pty_manager: &PtyManager) {
         let router = self.clone();
-        pty_manager.set_turn_watcher(move |terminal_id, event| match event {
+        pty_manager.add_turn_watcher(move |terminal_id, event| match event {
             TurnEvent::Started => router.turn_started(terminal_id),
             TurnEvent::Answered(answer) => {
                 router.resolve_pending_reply(terminal_id, answer);
             }
+            TurnEvent::Ended => {}
+            TurnEvent::Stopped => router.deliveries.lock().stop_turn(terminal_id, now_ms()),
         });
     }
 
@@ -732,30 +866,31 @@ impl A2ARouter {
         self.deliveries.lock().turns.remove(terminal_id);
     }
 
-    /// Ends the turn running on `terminal_id` with `answer`, as the bridge does on its
-    /// `turn.completed` (see `resolve_pending_reply`). Quay never hears a Codex turn start
-    /// (`RunKind::reports_turn_start`), so a Codex turn is paired with its message here, at
-    /// its end, by `inputs`, the prompts the turn reports it started with: it answers the
-    /// message whose typed text is one of them. A turn the user or the launch prompt started
-    /// answers none, even when a message was typed in while it ran. Without `inputs` it
-    /// answers the oldest message typed in that no turn has taken yet.
+    /// Ends a turn of `terminal_id` with its answer, as the bridge does on its `turn.completed`
+    /// (see `resolve_pending_reply`). A Codex turn is paired with its message here, at its end
+    /// (`RunKind::pairs_at_turn_start`), since its turn-end helper alone says which prompts a turn
+    /// had. It answers a message whose typed text is one of them. Those are every prompt of the
+    /// thread so far, so in a launch whose output reports its turns, which shows when a turn is
+    /// over, the message's own turn must also be able to be this one, by when this one began: a
+    /// turn that the operator or the launch prompt started answers none, nor does a turn that runs
+    /// when a message reaches it, or one after a message's own turn. The report may come before or
+    /// after the output shows the turn over. Without those reports, or when the turn's id doesn't
+    /// say when it began, it answers the oldest message by the prompts alone; and without prompts,
+    /// the oldest typed in that no turn has taken yet.
     pub fn turn_completed(
         &self,
         terminal_id: &str,
-        answer: String,
-        inputs: Option<&[String]>,
+        turn: CompletedTurn,
         pty_manager: &PtyManager,
     ) -> Option<A2AMessage> {
         if pty_manager
             .get_info(terminal_id)
-            .is_some_and(|t| !t.run_kind.reports_turn_start())
+            .is_some_and(|t| !t.run_kind.pairs_at_turn_start())
         {
-            match inputs {
-                Some(inputs) => self.deliveries.lock().start_turn_from_inputs(terminal_id, inputs),
-                None => self.turn_started(terminal_id),
-            }
+            let began = turn.began.filter(|_| pty_manager.reports_own_turns(terminal_id));
+            self.deliveries.lock().pair_ended_turn(terminal_id, turn.inputs.as_deref(), began);
         }
-        self.resolve_pending_reply(terminal_id, answer)
+        self.resolve_pending_reply(terminal_id, turn.answer)
     }
 
     /// Ends the turn running on `terminal_id` with `answer`: completes the message that
@@ -842,6 +977,7 @@ impl A2ARouter {
                 content: text.to_string(),
                 as_user: false,
                 broadcast: true,
+                surface_answer: false,
                 waited: false,
                 timestamp: now,
                 delivered_at: None,
@@ -1285,11 +1421,12 @@ mod tests {
         }
     }
 
-    /// Runs `wait`, failing the test if it takes more than a second.
-    async fn at_once<F: std::future::Future>(wait: F) -> F::Output {
-        tokio::time::timeout(Duration::from_secs(1), wait)
+    /// Runs `wait`, failing the test if it takes more than 30 s: long enough for a loaded machine,
+    /// and half the 60 s each of these waits would otherwise spend.
+    async fn before_the_wait_ends<F: std::future::Future>(wait: F) -> F::Output {
+        tokio::time::timeout(Duration::from_secs(30), wait)
             .await
-            .expect("the wait answered at once")
+            .expect("the wait answered before its own 60 s wait would have ended")
     }
 
     #[tokio::test]
@@ -1300,7 +1437,7 @@ mod tests {
             ("term-lvl-gemini", RunKind::Gemini, ClaudeStatus::Starting),
         ]);
 
-        let outcome = at_once(router.dispatch_and_wait(
+        let outcome = before_the_wait_ends(router.dispatch_and_wait(
             peer_message("term-lvl-asker", "term-lvl-gemini"),
             Some(&pty),
             60,
@@ -1331,7 +1468,7 @@ mod tests {
             ("term-lvl-silent", RunKind::Claude, ClaudeStatus::Unknown),
         ]);
 
-        let outcome = at_once(router.dispatch_and_wait(
+        let outcome = before_the_wait_ends(router.dispatch_and_wait(
             peer_message("term-lvl-asker2", "term-lvl-silent"),
             Some(&pty),
             60,
@@ -1355,7 +1492,7 @@ mod tests {
             ("term-lvl-pig", RunKind::Pig, ClaudeStatus::Unknown),
         ]);
 
-        let outcome = at_once(router.dispatch_and_wait(
+        let outcome = before_the_wait_ends(router.dispatch_and_wait(
             peer_message("term-lvl-asker4", "term-lvl-pig"),
             Some(&pty),
             60,
@@ -1398,7 +1535,7 @@ mod tests {
         assert!(!waiting.is_finished(), "a Starting Claude terminal is still a full peer");
         pty.update_status("term-lvl-goes-silent", ClaudeStatus::Unknown);
 
-        let outcome = at_once(waiting).await.unwrap().unwrap();
+        let outcome = before_the_wait_ends(waiting).await.unwrap().unwrap();
         let WaitOutcome::NoReply(answer) = outcome else {
             panic!("the wait ends once the terminal is Unknown: {outcome:?}");
         };
@@ -1431,7 +1568,7 @@ mod tests {
         end_turn(&router, &pty, "term-lvl-starting");
         answer_turn(&router, "term-lvl-starting", "4");
 
-        let outcome = at_once(waiting).await.unwrap().unwrap();
+        let outcome = before_the_wait_ends(waiting).await.unwrap().unwrap();
         assert_eq!(outcome, WaitOutcome::Reply("4".to_string()));
     }
 
@@ -1460,7 +1597,7 @@ mod tests {
         assert_eq!(pty.get_info("term-oc-busy").unwrap().claude_status, ClaudeStatus::Working);
         answer_turn(&router, "term-oc-busy", "4");
 
-        let outcome = at_once(waiting).await.unwrap().unwrap();
+        let outcome = before_the_wait_ends(waiting).await.unwrap().unwrap();
         assert_eq!(outcome, WaitOutcome::Reply("4".to_string()));
     }
 
@@ -1491,7 +1628,7 @@ mod tests {
 
         answer_turn(&router, "term-q-midturn", "4");
 
-        let outcome = at_once(waiting).await.unwrap().unwrap();
+        let outcome = before_the_wait_ends(waiting).await.unwrap().unwrap();
         assert_eq!(outcome, WaitOutcome::Reply("4".to_string()));
     }
 
@@ -1575,7 +1712,7 @@ mod tests {
             ("term-tm-answerer", RunKind::Claude, ClaudeStatus::Idle),
         ]);
 
-        let err = at_once(router.dispatch_and_wait(
+        let err = before_the_wait_ends(router.dispatch_and_wait(
             peer_message("term-tm-asker", "claude"),
             Some(&pty),
             60,
@@ -1639,7 +1776,7 @@ mod tests {
             ("term-ex-gone", RunKind::Claude, ClaudeStatus::Exited),
         ]);
 
-        let err = at_once(router.dispatch_and_wait(
+        let err = before_the_wait_ends(router.dispatch_and_wait(
             peer_message("term-ex-asker", "term-ex-gone"),
             Some(&pty),
             60,
@@ -1686,7 +1823,7 @@ mod tests {
         assert!(!waiting.is_finished(), "a live Claude terminal is waited on");
         pty.update_status("term-ex-exits", ClaudeStatus::Exited);
 
-        let outcome = at_once(waiting).await.unwrap().unwrap();
+        let outcome = before_the_wait_ends(waiting).await.unwrap().unwrap();
         let WaitOutcome::NoReply(answer) = outcome else {
             panic!("the wait ends once the terminal exits: {outcome:?}");
         };
@@ -1713,8 +1850,8 @@ mod tests {
         inputs: &[&str],
         answer: &str,
     ) -> Option<A2AMessage> {
-        let inputs: Vec<String> = inputs.iter().map(|i| i.to_string()).collect();
-        router.turn_completed(id, answer.to_string(), Some(&inputs), pty)
+        let inputs = Some(inputs.iter().map(|i| i.to_string()).collect());
+        router.turn_completed(id, CompletedTurn { answer: answer.to_string(), inputs, began: None }, pty)
     }
 
     /// Ends the terminal's turn as the bridge does on `turn.completed`.
@@ -2040,7 +2177,7 @@ mod tests {
 
         answer_turn(&router, "term-tp-running", "4");
 
-        let outcome = at_once(waiting).await.unwrap().unwrap();
+        let outcome = before_the_wait_ends(waiting).await.unwrap().unwrap();
         assert_eq!(outcome, WaitOutcome::Reply("4".to_string()));
     }
 
@@ -2134,7 +2271,7 @@ mod tests {
         let completed = codex_turn(&router, &pty, "term-cx-codex", &[&typed], "4").unwrap();
 
         assert_eq!(completed.status, A2AMessageStatus::Completed);
-        let outcome = at_once(waiting).await.unwrap().unwrap();
+        let outcome = before_the_wait_ends(waiting).await.unwrap().unwrap();
         assert_eq!(outcome, WaitOutcome::Reply("4".to_string()));
     }
 
@@ -2172,7 +2309,8 @@ mod tests {
     #[test]
     fn a_codex_turn_started_before_a_message_was_typed_in_doesnt_answer_it() {
         let router = A2ARouter::new();
-        // Idle, as a Codex terminal shows while a turn the user typed or its launch prompt runs
+        // Idle, as a Codex that prints no OSC 7501 shows while a turn the user typed or its launch
+        // prompt runs
         let pty = manager_with(&[
             ("term-cx-sender4", RunKind::Claude, ClaudeStatus::Idle),
             ("term-cx-user", RunKind::Codex, ClaudeStatus::Idle),
@@ -2202,7 +2340,8 @@ Confirm your role in one line, then wait.";
         ]);
         let msg = router.dispatch(peer_message("term-cx-sender5", "term-cx-noinputs"), Some(&pty)).unwrap();
 
-        let completed = router.turn_completed("term-cx-noinputs", "4".to_string(), None, &pty).unwrap();
+        let turn = CompletedTurn { answer: "4".to_string(), ..CompletedTurn::default() };
+        let completed = router.turn_completed("term-cx-noinputs", turn, &pty).unwrap();
         assert_eq!(completed.id, msg.id);
     }
 
@@ -2233,7 +2372,8 @@ Confirm your role in one line, then wait.";
         let msg = router.dispatch(peer_message("term-cx-sender2", "term-cx-claude"), Some(&pty)).unwrap();
 
         // A Claude turn that ends with no turn start after the message started before it
-        assert!(router.turn_completed("term-cx-claude", "older".to_string(), None, &pty).is_none());
+        let turn = CompletedTurn { answer: "older".to_string(), ..CompletedTurn::default() };
+        assert!(router.turn_completed("term-cx-claude", turn, &pty).is_none());
         assert_eq!(status_of(&router, &msg.id), A2AMessageStatus::Dispatched);
     }
 
@@ -2296,7 +2436,7 @@ Confirm your role in one line, then wait.";
         agy.says(&pty, "state=working:app=antigravity");
         agy.says(&pty, &format!("state=done:app=antigravity:msg={}", base64("4")));
 
-        let outcome = at_once(waiting).await.unwrap().unwrap();
+        let outcome = before_the_wait_ends(waiting).await.unwrap().unwrap();
         assert_eq!(outcome, WaitOutcome::Reply("4".to_string()));
         assert_eq!(pty.get_info("term-agy").unwrap().claude_status, ClaudeStatus::Idle);
     }
@@ -2316,7 +2456,7 @@ Confirm your role in one line, then wait.";
         let approve = base64("Approve RunCommand: python -c \"print(2+2)\"");
         agy.says(&pty, &format!("state=blocked:kind=permission:app=antigravity:msg={}", approve));
 
-        let outcome = at_once(waiting).await.unwrap().unwrap();
+        let outcome = before_the_wait_ends(waiting).await.unwrap().unwrap();
         assert_eq!(
             outcome,
             WaitOutcome::Reply("blocked (permission): Approve RunCommand: python -c \"print(2+2)\"".to_string())
@@ -2339,7 +2479,7 @@ Confirm your role in one line, then wait.";
         agy.says(&pty, "state=working");
         agy.says(&pty, &format!("state=done:msg={}", base64(&cut)));
 
-        let WaitOutcome::Reply(reply) = at_once(waiting).await.unwrap().unwrap() else {
+        let WaitOutcome::Reply(reply) = before_the_wait_ends(waiting).await.unwrap().unwrap() else {
             panic!("no reply");
         };
         assert!(reply.starts_with(&cut), "{}", reply);
@@ -2400,9 +2540,10 @@ Confirm your role in one line, then wait.";
         events
     }
 
-    /// Waits up to a second for the trail listener to have heard `count` changes.
+    /// Waits for the trail listener to have heard `count` changes, as long as
+    /// [`before_the_wait_ends`] allows.
     async fn heard(events: &Mutex<Vec<(String, A2AMessageStatus)>>, count: usize) -> Vec<(String, A2AMessageStatus)> {
-        at_once(async {
+        before_the_wait_ends(async {
             loop {
                 if events.lock().len() >= count {
                     return events.lock().clone();
@@ -2451,7 +2592,7 @@ Confirm your role in one line, then wait.";
         assert!(!waiting.is_finished(), "the entry shows before the reply lands");
 
         answer_turn(&router, "term-ev-answerer", "4");
-        assert_eq!(at_once(waiting).await.unwrap().unwrap(), WaitOutcome::Reply("4".to_string()));
+        assert_eq!(before_the_wait_ends(waiting).await.unwrap().unwrap(), WaitOutcome::Reply("4".to_string()));
         assert_eq!(
             *events.lock(),
             [
@@ -2499,7 +2640,7 @@ Confirm your role in one line, then wait.";
         ]);
         let events = trail_events(&router);
 
-        at_once(router.dispatch_and_wait(peer_message("term-ev-asker3", "term-ev-gemini"), Some(&pty), 60))
+        before_the_wait_ends(router.dispatch_and_wait(peer_message("term-ev-asker3", "term-ev-gemini"), Some(&pty), 60))
             .await
             .unwrap();
 
@@ -2594,7 +2735,7 @@ Confirm your role in one line, then wait.";
         };
         tokio::time::sleep(Duration::from_millis(100)).await;
         answer_turn(&router, "term-wt-c", "4");
-        at_once(waiting).await.unwrap().unwrap();
+        before_the_wait_ends(waiting).await.unwrap().unwrap();
 
         assert!(!sent.waited, "a no-wait send");
         let waited = router.get_messages().into_iter().find(|m| m.to_terminal == "term-wt-c").unwrap();
@@ -2629,7 +2770,7 @@ Confirm your role in one line, then wait.";
         };
         tokio::time::sleep(Duration::from_millis(100)).await;
         pty.update_status("term-wt-ex-exits", ClaudeStatus::Exited);
-        at_once(waiting).await.unwrap().unwrap();
+        before_the_wait_ends(waiting).await.unwrap().unwrap();
 
         assert!(!router.get_messages()[0].waited);
     }
@@ -2651,7 +2792,7 @@ Confirm your role in one line, then wait.";
             ("term-wt-gemini", RunKind::Gemini, ClaudeStatus::Idle),
         ]);
 
-        let outcome = at_once(router.dispatch_and_wait(
+        let outcome = before_the_wait_ends(router.dispatch_and_wait(
             peer_message("term-wt-asker", "term-wt-gemini"),
             Some(&pty),
             60,
@@ -2672,5 +2813,19 @@ Confirm your role in one line, then wait.";
 
         assert!(!sent.notices.is_empty());
         assert!(sent.notices.iter().all(|n| !n.waited && n.delivered_at.is_some()));
+    }
+
+    #[test]
+    fn a_turn_shown_over_while_its_message_is_typed_is_its_last_one_to_begin() {
+        let mut queues = DeliveryQueues::default();
+        let owner = |queues: &mut DeliveryQueues, began: i64| {
+            queues.start_typing("t1", "m1", "go");
+            queues.stop_turn("t1", 200);
+            queues.finish_typing("t1", "m1", Some(100));
+            queues.pair_ended_turn("t1", None, Some(began));
+            queues.end_turn("t1")
+        };
+        assert_eq!(owner(&mut queues, 150).as_deref(), Some("m1"), "its own turn, over before its typing ended");
+        assert_eq!(owner(&mut queues, 300), None, "a turn that began after that one was over");
     }
 }

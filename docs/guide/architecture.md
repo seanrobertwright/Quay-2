@@ -51,6 +51,18 @@ graph TB
     MachinaB <--> FS
 ```
 
+### When the window's WebView2 processes fail
+
+On Windows, Quay's window shows its page through WebView2, which runs the page in processes of its own. Your terminals live in Quay's own process, so they keep running whatever happens to those. Quay watches the main window's WebView2 processes:
+
+- **The browser process exits**, as it does when the machine runs short of memory: Quay closes the window and builds a new one in the same place. The page shows the terminals again with their recent output, as it does after a reload, and their CLIs carry on. If WebView2 won't start, Quay tries again for ten minutes, waiting longer each time, and exits only if it still has no window, so that you can start it again.
+- **The page's renderer exits:** Quay reloads the page.
+- **The GPU process exits:** WebView2 starts another by itself.
+
+Quay builds at most three new windows, and reloads the page at most three times, in ten minutes. A fourth waits until ten minutes have passed since the first. While the window has no page, closing it exits Quay at once. Otherwise closing it would wait for the page to check for unsaved Praxis drafts.
+
+Quay logs each failure in one line in `%LOCALAPPDATA%\Quay2\logs`, then what came of its recovery. The failure's line gives the process, the reason and exit code WebView2 reports, and the machine's commit at that moment. A commit near its limit means the machine was short of memory.
+
 ---
 
 ## Backend Feature Slices (`src-tauri/src/slices/`)
@@ -66,11 +78,13 @@ graph TB
 - Runs a lightweight, non-blocking `axum` HTTP listener bound strictly to `127.0.0.1:<bridge_port>`.
 - Ingests structured telemetry events from agent mod hooks via `POST /v1/events` (`turn.started`, `turn.completed`, `tool.started`, `tool.finished`). Each `tool.finished` is given the `input` its `tool.started` carried, matched by `toolUseId`, so a finished tool call holds both its command and its result.
 - Provides long-poll command retrieval via `GET /v1/commands` for human-in-the-loop overrides.
-- Verifies Bearer authentication tokens with a constant-time byte comparison to prevent side-channel timing attacks.
+- Answers Claude Code permission requests via `POST /v1/permission`: at once for a Skip terminal or a tool allowed for session, otherwise when the operator decides, and with a denial after ten minutes without an answer.
+- Requires a terminal's Bearer token on these three routes and on MCP calls, verified with a constant-time byte comparison to prevent side-channel timing attacks.
 
 ### 3. `orchestrator` — Agent-to-Agent (A2A) MCP Bus
 - Implements an embedded Model Context Protocol (MCP) server over HTTP and SSE.
 - Exposes tools to full peers (Claude Code, Codex, OpenCode and PiG): `quay_list_agents`, `quay_send_message`, `quay_broadcast`, `quay_get_agent_status`, and the three `machina_*` work-order tools. See [The MCP tools](../features/a2a-orchestration.md#the-mcp-tools).
+- Exposes the [surface tools](../features/a2a-orchestration.md#the-surface-tools), which the `surface` slice runs, to every terminal whose CLI reaches the server.
 - Manages routing tables, message queues, and synchronous reply wait-loops (with 60-second timeouts).
 
 ### 4. `archon` — SDD Workflow Bridge
@@ -114,7 +128,7 @@ The frontend is constructed using **React 19**, **Tailwind CSS**, and `@xterm/xt
 - **`archon/`**: SVG-powered DAG visualization canvas, live log viewer, and spec checklist.
 - **`machina/`**: Machina, Quay's local factory: the work order detail, the composer and the project gate config.
 - **`workflows/`**: The Workflows panel over Archon, the Machina Factory and Praxis. `workflowRuns.ts` turns each run or work order into a row: its section (Needs you, Running, Recent for 24 hours), action chip, decision and segment bar. `useWorkflowsData.ts` reads the engines while the panel or the Run view shows. `RunView.tsx` is the companion's Run view and `RunLens.tsx` the run lens.
-- **`lens/`**: The frame every lens shares (`Lens.tsx`), which covers the stage beside the companion, closes from its button or Escape and hands focus back to the selected terminal, and the reply strip at its foot (`ReplyStrip.tsx`).
+- **`lens/`**: The frame every lens shares (`Lens.tsx`), which covers the stage beside the companion, closes from its button or Escape and hands focus back to the selected terminal, or, when a stage tab covers that terminal, to what opened the lens, and the reply strip at its foot (`ReplyStrip.tsx`).
 - **`github/`**: Slide-over companion drawer with filter chips, red `BLOCKED` dependency badges, and 1-click prompt submission.
 
 ---

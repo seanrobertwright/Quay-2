@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PullRequestFile, PullRequestTimeline } from "../github/types.ts";
+import { RefreshButton } from "../github/RefreshButton.tsx";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { Lens } from "../lens/Lens.tsx";
 import { commentsByPath } from "./cellDetails.ts";
 import { FileDiff } from "./FileDiff.tsx";
@@ -140,13 +142,27 @@ export const DiffLens = ({ target, onClose, replyStrip = null }: DiffLensProps) 
         <span data-viewed-count className={MUTED}>
           {viewed.size} of {list.length} viewed
         </span>
+        <RefreshButton
+          label="Refresh changed files"
+          refreshing={files.loading || timeline.loading}
+          onClick={() => {
+            files.reload();
+            timeline.reload();
+          }}
+          className="ml-auto"
+        />
       </div>
       {files.error && (
         <p role="alert" className="px-3 py-2 text-xs text-[#f85149] break-words">
           Could not read the files: {files.error}
         </p>
       )}
-      {files.data === null && files.loading && <p className={`px-3 py-2 text-xs ${MUTED}`}>Reading the files…</p>}
+      {files.data === null && files.loading && (
+        <div role="status" className={`px-3 py-2 flex items-center gap-2 text-xs ${MUTED}`}>
+          <ThinkingOrb design="connecting" size="small" />
+          <span>Reading the files…</span>
+        </div>
+      )}
       <div className="flex-1 min-h-0 flex text-xs">
         <nav aria-label="Changed files" className="w-60 shrink-0 overflow-y-auto border-r border-[#30363d] py-1">
           <ul>{tree}</ul>

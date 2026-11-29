@@ -6,11 +6,12 @@ const REFRESH_MS = 5 * 60_000;
 
 /**
  * How many pull requests are open on the repository at `repoPath`, refreshed every five
- * minutes and whenever the path changes. Null while unknown: before the first answer, with no
- * repository, or while `gh` has never answered for this path (no GitHub remote, not signed
- * in). A later failure keeps the last count. A late answer for an earlier path is dropped.
+ * minutes, whenever the path changes, and each time `refreshSeq` increments. Null while unknown:
+ * before the first answer, with no repository, or while `gh` has never answered for this path (no
+ * GitHub remote, not signed in). A later failure keeps the last count. A late answer for an
+ * earlier path is dropped.
  */
-export function useOpenPrCount(repoPath: string): number | null {
+export function useOpenPrCount(repoPath: string, refreshSeq = 0): number | null {
   const [count, setCount] = useState<{ repoPath: string; count: number | null }>({ repoPath, count: null });
 
   useEffect(() => {
@@ -28,7 +29,7 @@ export function useOpenPrCount(repoPath: string): number | null {
       live = false;
       clearInterval(timer);
     };
-  }, [repoPath]);
+  }, [repoPath, refreshSeq]);
 
   return repoPath && count.repoPath === repoPath ? count.count : null;
 }

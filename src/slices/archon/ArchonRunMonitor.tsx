@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useId, type FC } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import {
   Activity,
   AlertTriangle,
@@ -34,6 +35,7 @@ import type {
   ArchonRunDetail,
   ArchonWorkflow,
 } from "./types.ts";
+import { QuayBadge } from "../cards/QuayBadge.tsx";
 import { computeDagLayout, COMPACT_DAG_SIZING } from "./dagLayout.ts";
 import { shortWorkflowName } from "./workflowName.ts";
 import { formatClock, formatDateTime, formatDuration, formatRelative } from "../../lib/dates.ts";
@@ -382,7 +384,7 @@ export const ArchonRunMonitor: FC<ArchonRunMonitorProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5">
               {isActive && (
                 <button
                   type="button"
@@ -396,6 +398,7 @@ export const ArchonRunMonitor: FC<ArchonRunMonitorProps> = ({
               )}
               {run.status === "failed" && (
                 <>
+                  <QuayBadge />
                   <button
                     type="button"
                     onClick={() => runAction("resume")}
@@ -434,10 +437,13 @@ export const ArchonRunMonitor: FC<ArchonRunMonitorProps> = ({
               <div className="flex items-start gap-2 text-xs text-[#e3b341]">
                 <ShieldQuestion className="w-4 h-4 shrink-0 mt-0.5" />
                 <div className="min-w-0">
-                  <p className="font-semibold">
-                    Waiting for approval{detail.pending_approval.node_id ? ` at ${detail.pending_approval.node_id}` : ""}
-                  </p>
-                  <p className="text-[#c9d1d9] whitespace-pre-wrap">{detail.pending_approval.prompt}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="min-w-0 font-semibold">
+                      Waiting for approval{detail.pending_approval.node_id ? ` at ${detail.pending_approval.node_id}` : ""}
+                    </p>
+                    <QuayBadge />
+                  </div>
+                  <p className="text-[#c9d1d9] whitespace-pre-wrap">{detail.pending_approval.prompt || "Approval requested"}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -497,9 +503,9 @@ export const ArchonRunMonitor: FC<ArchonRunMonitorProps> = ({
             style={{ height: detail ? Math.min(layout.height + 20, 300) : 140 }}
           >
             {!detail ? (
-              <div className="h-full flex items-center justify-center text-xs text-[#8b949e]">
-                <RotateCw className="w-4 h-4 animate-spin text-[#58a6ff] mr-2" />
-                Loading run…
+              <div role="status" className="h-full flex flex-col items-center justify-center gap-2 text-xs text-[#8b949e]">
+                <ThinkingOrb design="weaving" size="regular" />
+                <span>Loading run…</span>
               </div>
             ) : (
               <div className="relative m-2" style={{ width: layout.width, height: layout.height }}>

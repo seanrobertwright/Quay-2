@@ -1,14 +1,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 use axum::{
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
 use serde::Deserialize;
-use tauri::{AppHandle, Emitter};
 
 use super::models::{
     CommandsResponse, Envelope, EventsBatchRequest, PermissionRequestPayload,
@@ -17,10 +16,13 @@ use super::models::{
 use super::pending::{PendingAnswer, PermissionResolved, ResolvedSink, PERMISSION_TIMEOUT};
 use super::state::BridgeState;
 use crate::slices::machina::MachinaManager;
-use crate::slices::orchestrator::router::strip_peer_prefix;
+use crate::slices::orchestrator::mcp::McpContext;
+use crate::slices::orchestrator::router::{strip_peer_prefix, CompletedTurn};
 use crate::slices::orchestrator::A2ARouter;
 use crate::slices::pty::manager::PtyManager;
 use crate::slices::pty::models::ClaudeStatus;
+use crate::slices::surface::{is_typed_line, SurfaceTools};
+use crate::webview::WebviewEvents;
 
 #[derive(Clone)]
 pub struct AppContext {
@@ -28,7 +30,8 @@ pub struct AppContext {
     pub pty_manager: PtyManager,
     pub a2a_router: A2ARouter,
     pub machina_manager: MachinaManager,
-    pub app_handle: AppHandle,
+    pub surfaces: SurfaceTools,
+    pub webview: WebviewEvents,
 }
 
 #[derive(Debug, Deserialize)]
@@ -83,8 +86,8 @@ pub fn authorize_events(
     Ok(())
 }
 
-/// The id of a terminal whose bearer token an `/mcp` call carried. Only
-/// `authenticate_mcp_caller` can build one, so code that takes it cannot skip that check.
+/// The id of a terminal whose bearer token a request carried. Only `authenticate_mcp_caller`
+/// and `authenticate_permission` build one, so code that takes it cannot skip their checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthenticatedTerminal(String);
 
@@ -110,13 +113,33 @@ pub fn authenticate_mcp_caller(
         .ok_or((StatusCode::UNAUTHORIZED, "Invalid Bearer token"))
 }
 
+/// Identifies the terminal that asks for a permission: the request must be loopback, and carry
+/// the bearer token of the one of `terminal_ids` that its `tag` names. Returns that terminal.
+fn authenticate_permission(
+    bridge_state: &BridgeState,
+    headers: &HeaderMap,
+    tag: Option<&str>,
+    terminal_ids: impl IntoIterator<Item = String>,
+) -> Result<AuthenticatedTerminal, (StatusCode, &'static str)> {
+    let token = loopback_bearer(headers)?;
+
+    terminal_ids
+        .into_iter()
+        .find(|id| tag == Some(id.as_str()) && bridge_state.verify_token(id, token))
+        .map(AuthenticatedTerminal)
+        .ok_or((StatusCode::UNAUTHORIZED, "Invalid Bearer token"))
+}
+
 /// The task title a turn's prompt gives its terminal: the first line, without the
 /// `[Peer agent (<name>)]: ` prefix a peer's message arrives with or the
 /// `<pasted_content id="…">` tag Claude Code wraps a pasted prompt in, cut to 32
-/// characters. `None` when that leaves nothing.
+/// characters. `None` when that leaves nothing, and for a surface's answer, which Quay typed in.
 fn task_title(prompt: &str) -> Option<String> {
     let body = strip_peer_prefix(prompt.trim_start());
     let body = strip_pasted_content_tag(body).trim_start();
+    if is_typed_line(body) {
+        return None;
+    }
     let first_line = body.lines().next().unwrap_or("");
     let clean = first_line
         .strip_suffix("</pasted_content>")
@@ -141,8 +164,8 @@ fn is_subagent_turn(envelope: &Envelope) -> bool {
     envelope.event_type.starts_with("turn.") && envelope.data.get("agentId").is_some()
 }
 
-/// The prompts a turn reports it started with, in its `inputMessages`, as Codex's turn-end
-/// helper sends them. `None` when the event carries no such list.
+/// The prompts a turn reports, in its `inputMessages`, as Codex's turn-end helper sends them.
+/// `None` when the event carries no such list.
 fn turn_inputs(envelope: &Envelope) -> Option<Vec<String>> {
     envelope.data.get("inputMessages")?.as_array().map(|inputs| {
         inputs
@@ -150,6 +173,14 @@ fn turn_inputs(envelope: &Envelope) -> Option<Vec<String>> {
             .filter_map(|input| input.as_str().map(str::to_string))
             .collect()
     })
+}
+
+/// When the turn an event is of began, in Unix milliseconds, by its `turnId`, as Codex's turn-end
+/// helper sends it: a version 7 UUID, whose first 48 bits are that time. `None` when the event
+/// carries no such id.
+fn turn_began(envelope: &Envelope) -> Option<i64> {
+    let id = uuid::Uuid::parse_str(envelope.data.get("turnId")?.as_str()?).ok()?;
+    crate::dates::uuid_v7_ms(&id)
 }
 
 /// The kind of notification an `attention.notification` reports, in its `notificationType`,
@@ -176,12 +207,17 @@ pub async fn handle_events(
 /// A2A state, and sends it and the status to the frontend. The event-bridge plugin's
 /// events come through `handle_events`; Quay makes the ones for an OpenCode terminal
 /// itself (see `opencode`). Typing a held message runs on a blocking thread, so this
-/// never blocks.
+/// never blocks. A turn that began before its terminal's current launch did changes nothing.
 pub fn apply_event(ctx: &AppContext, mut envelope: Envelope) {
     ctx.bridge_state.pair_tool_call(&mut envelope);
     let tag = envelope.tag.clone();
     ctx.bridge_state.record_envelope(envelope.clone());
 
+    let began = turn_began(&envelope);
+    if let Some((id, began)) = tag.as_ref().zip(began).filter(|(id, began)| ctx.pty_manager.launch_began_after(id, *began)) {
+        tracing::info!("dropped {} for {}: its turn began at {} ms, before the terminal's launch", envelope.event_type, id, began);
+        return;
+    }
     let mut status = None;
     let own_terminal = if is_subagent_turn(&envelope) { None } else { tag.as_ref() };
     if let Some(terminal_id) = own_terminal {
@@ -207,6 +243,7 @@ pub fn apply_event(ctx: &AppContext, mut envelope: Envelope) {
                 }
             }
             "turn.completed" => {
+                ctx.surfaces.turn_ended(terminal_id);
                 ctx.pty_manager.update_current_tool(terminal_id, None);
                 let answer = envelope
                     .data
@@ -215,13 +252,8 @@ pub fn apply_event(ctx: &AppContext, mut envelope: Envelope) {
                     .unwrap_or("Turn completed")
                     .to_string();
                 // The router tells the trail listener about the entry it completes
-                let inputs = turn_inputs(&envelope);
-                ctx.a2a_router.turn_completed(
-                    terminal_id,
-                    answer,
-                    inputs.as_deref(),
-                    &ctx.pty_manager,
-                );
+                let turn = CompletedTurn { answer, inputs: turn_inputs(&envelope), began };
+                ctx.a2a_router.turn_completed(terminal_id, turn, &ctx.pty_manager);
             }
             "tool.started" => {
                 let tool = envelope
@@ -243,9 +275,13 @@ pub fn apply_event(ctx: &AppContext, mut envelope: Envelope) {
         }
     }
 
-    // Broadcast to Tauri frontend. The status follows the event, so it is what the pane ends on.
-    let _ = ctx.app_handle.emit("bridge-event", envelope);
-    if let Some(status) = status {
+    // Broadcast to Tauri frontend. The status follows the event, so it is what the pane ends on. A
+    // turn that its terminal's own output still shows running has no status of its own to send: that
+    // output will show it over, and Working sent after the turn's end would read as a turn begun.
+    let still_running = envelope.event_type == "turn.completed"
+        && own_terminal.is_some_and(|id| ctx.pty_manager.turn_running(id, began));
+    ctx.webview.emit("bridge-event", envelope);
+    if let Some(status) = status.filter(|_| !still_running) {
         // A turn that ended lets the terminal's next held message in, and a session that
         // ended fails the rest. Typing blocks for the submit delay, so it runs off the
         // event route.
@@ -255,7 +291,8 @@ pub fn apply_event(ctx: &AppContext, mut envelope: Envelope) {
             let terminal_id = status.terminal_id.clone();
             tokio::task::spawn_blocking(move || router.deliver_held(&terminal_id, &pty_manager));
         }
-        let _ = ctx.app_handle.emit("terminal-status", status);
+        ctx.pty_manager
+            .send_status(&status.terminal_id, |status| ctx.webview.emit("terminal-status", status));
     }
 }
 
@@ -307,27 +344,33 @@ pub async fn handle_permission(
     headers: HeaderMap,
     Json(payload): Json<PermissionRequestPayload>,
 ) -> Result<Response, (StatusCode, &'static str)> {
-    validate_host_and_origin(&headers)?;
+    let terminal_ids = ctx.pty_manager.list().into_iter().map(|t| t.id);
+    let caller =
+        authenticate_permission(&ctx.bridge_state, &headers, payload.tag.as_deref(), terminal_ids)?;
+    decide_permission(&ctx, &caller, payload).await
+}
 
-    let tag = payload.tag.as_deref().unwrap_or("");
-    if let Some(token) = extract_bearer_token(&headers) {
-        if !ctx.bridge_state.verify_token(tag, token) {
-            return Err((StatusCode::UNAUTHORIZED, "Invalid Bearer token"));
-        }
-    }
+/// Answers the permission request `caller` made: allowed at once, or by the operator.
+async fn decide_permission(
+    ctx: &AppContext,
+    caller: &AuthenticatedTerminal,
+    payload: PermissionRequestPayload,
+) -> Result<Response, (StatusCode, &'static str)> {
+    let tag = caller.id();
+    let payload = PermissionRequestPayload { tag: Some(tag.to_string()), ..payload };
 
-    // Check terminal permission mode
-    let term_info = ctx.pty_manager.get_info(tag);
-    let is_normal = term_info
-        .as_ref()
-        .map(|t| t.live_mode == crate::slices::pty::models::PermissionMode::Normal)
-        .unwrap_or(false);
+    // Check terminal permission mode. A terminal closed since the request was checked is refused.
+    let term_info = ctx
+        .pty_manager
+        .get_info(tag)
+        .ok_or((StatusCode::UNAUTHORIZED, "Invalid Bearer token"))?;
+    let is_normal = term_info.live_mode == crate::slices::pty::models::PermissionMode::Normal;
 
     // If Normal mode and not already allowed for session, wait for human approval
     if is_normal && !ctx.bridge_state.is_tool_allowed_for_session(tag, &payload.tool) {
-        let app_handle = ctx.app_handle.clone();
+        let webview = ctx.webview.clone();
         let on_resolved: ResolvedSink = Arc::new(move |resolved| {
-            let _ = app_handle.emit("permission-resolved", resolved);
+            webview.emit("permission-resolved", resolved);
         });
         let pending = PendingAnswer::register(&ctx.bridge_state, payload.clone(), on_resolved)
             .map_err(|_| (StatusCode::CONFLICT, "A permission request with this id is already pending"))?;
@@ -336,7 +379,7 @@ pub async fn handle_permission(
             .update_current_tool(tag, Some(payload.tool.clone()));
 
         // Broadcast to frontend modal
-        let _ = ctx.app_handle.emit("permission-requested", payload.clone());
+        ctx.webview.emit("permission-requested", payload.clone());
 
         let result = pending.wait(PERMISSION_TIMEOUT).await;
 
@@ -352,8 +395,8 @@ pub async fn handle_permission(
 
     // Auto-approve for Skip mode or if tool was previously allowed for session
     ctx.pty_manager.increment_auto_approved(tag);
-    let _ = ctx.app_handle.emit("permission-requested", payload.clone());
-    let _ = ctx.app_handle.emit(
+    ctx.webview.emit("permission-requested", payload.clone());
+    ctx.webview.emit(
         "permission-resolved",
         PermissionResolved::new(&payload, "allow"),
     );
@@ -366,18 +409,21 @@ pub async fn handle_permission(
     Ok(Json(response).into_response())
 }
 
+/// `/mcp`, and `/mcp/<launch>`, where Quay points the CLI it launches. The bearer token alone says
+/// which terminal calls; the launch is which of that terminal's launches the CLI is from.
 pub async fn handle_mcp(
-    State(ctx): State<Arc<AppContext>>,
+    State(ctx): State<Arc<McpContext>>,
+    launch: Option<Path<u64>>,
     headers: HeaderMap,
     Json(req): Json<crate::slices::orchestrator::mcp::JsonRpcRequest>,
 ) -> Response {
-    let terminal_ids = ctx.pty_manager.list().into_iter().map(|t| t.id);
-    let caller = match authenticate_mcp_caller(&ctx.bridge_state, &headers, terminal_ids) {
+    let caller = match authenticate_mcp_caller(&ctx.bridge_state, &headers, ctx.pty_manager.mcp_caller_ids()) {
         Ok(id) => id,
         Err(rejection) => return rejection.into_response(),
     };
     let a2a = Arc::new(ctx.a2a_router.clone());
-    crate::slices::orchestrator::mcp::handle_mcp_request(State(ctx), State(a2a), caller, Json(req)).await
+    let launch = launch.map(|Path(launch)| launch);
+    crate::slices::orchestrator::mcp::handle_mcp_request(State(ctx), State(a2a), caller, launch, Json(req)).await
 }
 
 /// Quay's MCP server sends nothing unprompted, so it offers no event stream to `GET`. MCP's
@@ -395,15 +441,31 @@ pub async fn handle_machina_agent_card(State(ctx): State<Arc<AppContext>>) -> Re
     Json(card).into_response()
 }
 
+/// The routes of Quay's MCP server, which needs none of the app's window.
+pub fn mcp_router(ctx: McpContext) -> Router {
+    Router::new()
+        .route("/mcp", post(handle_mcp).get(handle_mcp_get))
+        .route("/mcp/{launch}", post(handle_mcp).get(handle_mcp_get))
+        .with_state(Arc::new(ctx))
+}
+
 pub fn create_router(ctx: AppContext) -> Router {
+    let mcp = mcp_router(McpContext {
+        bridge_state: ctx.bridge_state.clone(),
+        pty_manager: ctx.pty_manager.clone(),
+        a2a_router: ctx.a2a_router.clone(),
+        machina_manager: ctx.machina_manager.clone(),
+        surfaces: ctx.surfaces.clone(),
+        webview: ctx.webview.clone(),
+    });
     Router::new()
         .route("/v1/events", post(handle_events))
         .route("/v1/commands", get(handle_commands))
         .route("/v1/permission", post(handle_permission))
-        .route("/mcp", post(handle_mcp).get(handle_mcp_get))
         .route("/.well-known/agent.json", get(handle_machina_agent_card))
         .route("/a2a/machina-praxis", get(handle_machina_agent_card))
         .with_state(Arc::new(ctx))
+        .merge(mcp)
 }
 
 #[cfg(test)]
@@ -563,6 +625,128 @@ mod tests {
         );
 
         assert!(result.is_ok());
+    }
+
+    /// The terminals open in the permission tests.
+    fn open_terminals() -> [String; 2] {
+        ["term-a".to_string(), "term-b".to_string()]
+    }
+
+    /// The status `authenticate_permission` refuses a request with, while `open_terminals` are
+    /// open. `authorization` is the whole header, given `term-a`'s token.
+    fn permission_refusal(
+        authorization: impl Fn(&str) -> Option<String>,
+        tag: Option<&str>,
+    ) -> StatusCode {
+        let state = BridgeState::new();
+        let token_a = state.token_for("term-a");
+        state.token_for("term-b");
+        let mut headers = loopback_headers(None);
+        if let Some(value) = authorization(&token_a) {
+            headers.insert("authorization", value.parse().unwrap());
+        }
+
+        authenticate_permission(&state, &headers, tag, open_terminals()).unwrap_err().0
+    }
+
+    #[test]
+    fn permission_requests_without_a_token_are_unauthorized() {
+        assert_eq!(permission_refusal(|_| None, Some("term-a")), StatusCode::UNAUTHORIZED);
+    }
+
+    #[test]
+    fn permission_requests_whose_authorization_is_not_bearer_are_unauthorized() {
+        for scheme in ["Basic ", "bearer ", "Bearer", ""] {
+            assert_eq!(
+                permission_refusal(|token| Some(format!("{scheme}{token}")), Some("term-a")),
+                StatusCode::UNAUTHORIZED,
+                "scheme {scheme:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn permission_requests_with_an_unknown_or_empty_token_are_unauthorized() {
+        for value in ["Bearer not-the-token", "Bearer "] {
+            assert_eq!(
+                permission_refusal(|_| Some(value.to_string()), Some("term-a")),
+                StatusCode::UNAUTHORIZED,
+                "{value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn permission_requests_tagged_as_another_terminal_are_unauthorized() {
+        assert_eq!(
+            permission_refusal(|token| Some(format!("Bearer {token}")), Some("term-b")),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[test]
+    fn permission_requests_that_name_no_terminal_are_unauthorized() {
+        for tag in [None, Some(""), Some("term-never-opened")] {
+            for with_token in [true, false] {
+                assert_eq!(
+                    permission_refusal(|token| with_token.then(|| format!("Bearer {token}")), tag),
+                    StatusCode::UNAUTHORIZED,
+                    "tag {tag:?}, token sent: {with_token}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn permission_requests_with_a_closed_terminals_token_are_unauthorized() {
+        let state = BridgeState::new();
+        let closed = state.token_for("term-closed");
+
+        let result = authenticate_permission(
+            &state,
+            &loopback_headers(Some(&closed)),
+            Some("term-closed"),
+            open_terminals(),
+        );
+
+        assert_eq!(result.unwrap_err().0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[test]
+    fn permission_requests_from_a_browser_origin_or_another_host_are_forbidden() {
+        for (name, value) in [("origin", "http://evil.example"), ("host", "evil.example:4000")] {
+            for with_token in [true, false] {
+                let state = BridgeState::new();
+                let token_a = state.token_for("term-a");
+                let mut headers = loopback_headers(with_token.then_some(token_a.as_str()));
+                headers.insert(name, value.parse().unwrap());
+
+                let result =
+                    authenticate_permission(&state, &headers, Some("term-a"), open_terminals());
+
+                assert_eq!(
+                    result.unwrap_err().0,
+                    StatusCode::FORBIDDEN,
+                    "{name}, token sent: {with_token}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn permission_requests_with_their_terminals_token_are_attributed_to_it() {
+        let state = BridgeState::new();
+        state.token_for("term-a");
+        let token_b = state.token_for("term-b");
+
+        let result = authenticate_permission(
+            &state,
+            &loopback_headers(Some(&token_b)),
+            Some("term-b"),
+            open_terminals(),
+        );
+
+        assert_eq!(result.unwrap().id(), "term-b");
     }
 
     #[test]

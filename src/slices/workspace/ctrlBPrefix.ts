@@ -88,12 +88,14 @@ export interface CtrlBActions {
   openPraxisBuilder(): void;
   /** The Topos view in the companion, for the selected terminal's repository. */
   openTopos(): void;
-  /** The Project panel, with its Check for updates button focused. */
+  /** The Settings dialog, on the Quay section with Check for updates focused. */
   openCheckForUpdates(): void;
   /** Selects the next terminal waiting on the operator. */
   selectNextWaiting(): void;
   /** The Activity view in the companion, for the selected terminal. */
   openActivity(): void;
+  /** Folds the companion, or unfolds it when it is folded. */
+  toggleCompanion(): void;
   focusNextPane(): void;
   toggleZoom(): void;
   unsplit(): void;
@@ -137,6 +139,7 @@ const CHORD_ACTIONS = new Map<string, Exclude<keyof CtrlBActions, "selectTermina
   ["u", "openCheckForUpdates"],
   ["q", "selectNextWaiting"],
   ["m", "openActivity"],
+  ["b", "toggleCompanion"],
   ["o", "focusNextPane"],
   ["z", "toggleZoom"],
   ["x", "unsplit"],

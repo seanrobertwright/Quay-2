@@ -5,14 +5,20 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use crate::webview::WebviewEvents;
 
 use super::models::{
     LaunchPromptForm, PermissionMode, RunKind, SpawnTerminalRequest, TerminalOutputPayload,
 };
-use super::commit_stamp;
+use super::{commit_stamp, jsonc, opencode_permission};
+use super::opencode_serve::{self, OpenCodeLaunch, OpenCodeServer, Sidecar, SidecarEnder};
 use super::osc7501::{self, Osc7501, Osc7501Scanner};
+use super::plugin_watch::LaunchRef;
 use super::screen::{self, ScreenKeeper};
+use crate::slices::surface::{names::SURFACE_TOOLS, timing::CLI_LIMIT};
+
+/// `CLI_LIMIT` in the unit Claude Code and OpenCode take it in.
+const CLI_LIMIT_MS: u64 = CLI_LIMIT.as_millis() as u64;
 
 /// How often a running terminal checks whether its output has paused long enough to save
 /// its screen (see `screen::SAVE_AFTER_IDLE`).
@@ -21,6 +27,19 @@ const SCREEN_SAVE_POLL: std::time::Duration = std::time::Duration::from_millis(5
 /// How long after a process ends its screen is saved, so the reader can take the output
 /// still in flight.
 const EXIT_DRAIN: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// How long `PtySession::end` waits for the reader to send what the PTY writes as it closes.
+const TEARDOWN_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How big a log may grow before its process's exit cuts it to its tail, in bytes.
+const LOG_COMPACT_BYTES: u64 = 2 * 1024 * 1024;
+
+/// How much recent output a session keeps for a pane that mounts, in bytes.
+const OUTPUT_BUFFER_LIMIT: usize = 256 * 1024;
+
+/// The exit code of a terminal that shows why its CLI couldn't start, the one the exit watcher
+/// gives any process that failed.
+const MESSAGE_EXIT_CODE: i32 = 1;
 
 /// What a PTY reader runs with each OSC 7501 sequence the process prints, in order.
 pub type Osc7501Hook = Box<dyn FnMut(Osc7501) + Send>;
@@ -44,27 +63,195 @@ pub struct PtySession {
     pub project_path: String,
     pub run_kind: RunKind,
     pub permission_mode: PermissionMode,
-    master: Box<dyn MasterPty + Send>,
-    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    /// The launch that started it (see `LaunchRef`), once `of_launch` has named it.
+    launch: Option<u64>,
+    /// The PTY its process runs in, or `None` for a terminal whose CLI couldn't start, which
+    /// runs no process and shows why.
+    pty: Option<PtyEnds>,
     output_buffer: Arc<Mutex<(String, u64)>>,
     current_size: Arc<Mutex<(u16, u16)>>,
     is_alive: Arc<AtomicBool>,
     screen: Arc<ScreenKeeper>,
+    /// An OpenCode 2.x terminal's `opencode serve`, which ends when the session drops, its
+    /// process exits, or Quay exits (`PtyManager::end_sidecars`).
+    sidecar: Option<Sidecar>,
+    /// The end of a session that runs no process, until `take_exit_report` takes it.
+    exit_report: Option<ExitReport>,
+    /// Where its output goes. Closed once `end` has read the last seq, or `close_output` has
+    /// run: the session logs and sends no output after that.
+    sink: OutputSink,
+    /// Hangs up when the PTY reader is done, for a session with a process.
+    reader_done: Option<std::sync::mpsc::Receiver<()>>,
+}
+
+/// The two ends of a PTY Quay holds: the master, which takes its size, and the writer into it.
+struct PtyEnds {
+    master: Box<dyn MasterPty + Send>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+}
+
+/// How a terminal's launch goes: a process in a PTY, or, for a CLI that can't start, no
+/// process and the message that says why.
+enum Launch {
+    /// The command its PTY runs, and the OpenCode 2.x server that command connects to, if any.
+    Process(CommandBuilder, Option<Sidecar>),
+    /// What its pane shows in place of its CLI.
+    Message(String),
+}
+
+/// Where each chunk of a session's output goes: its log, its saved screen, its buffer for a
+/// pane that mounts, and the pane itself as `pty-output`.
+#[derive(Clone)]
+struct OutputSink {
+    terminal_id: String,
+    events: WebviewEvents,
+    log_path: PathBuf,
+    /// The terminal's log. Opened, written and shut only under `output_buffer`'s lock.
+    log: Arc<Mutex<LogFile>>,
+    output_buffer: Arc<Mutex<(String, u64)>>,
+    screen: Arc<ScreenKeeper>,
+    output_closed: Arc<AtomicBool>,
+}
+
+/// A session's log, which its first chunk opens.
+enum LogFile {
+    /// No chunk has been logged yet.
+    Unopened,
+    /// Open to append.
+    Open(std::fs::File),
+    /// Shut, or never opened because it couldn't be.
+    Shut,
+}
+
+impl OutputSink {
+    /// The sink for `terminal_id`'s output, open, with its log at `log_path`.
+    fn new(
+        terminal_id: String,
+        events: WebviewEvents,
+        log_path: PathBuf,
+        output_buffer: Arc<Mutex<(String, u64)>>,
+        screen: Arc<ScreenKeeper>,
+    ) -> Self {
+        Self {
+            terminal_id,
+            events,
+            log_path,
+            log: Arc::new(Mutex::new(LogFile::Unopened)),
+            output_buffer,
+            screen,
+            output_closed: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Appends `text` to the log, opening it first if no chunk has yet. Call it holding
+    /// `output_buffer`'s lock with the output open.
+    fn log(&self, text: &str) {
+        let mut log = self.log.lock();
+        if let LogFile::Unopened = *log {
+            *log = match std::fs::OpenOptions::new().create(true).append(true).open(&self.log_path) {
+                Ok(file) => LogFile::Open(file),
+                Err(_) => LogFile::Shut,
+            };
+        }
+        if let LogFile::Open(file) = &mut *log {
+            let _ = file.write_all(text.as_bytes());
+        }
+    }
+
+    /// Writes `text`, one chunk, to the screen, runs `before_send` with it, then logs it,
+    /// buffers it under the next seq and sends it as `pty-output`. Once the output is closed
+    /// (see `close`), it drops the chunk.
+    fn write(&self, text: String, before_send: impl FnOnce(&str)) {
+        if self.output_closed.load(Ordering::SeqCst) {
+            return;
+        }
+        self.screen.feed(&text, std::time::Instant::now());
+        before_send(&text);
+        self.send(text);
+    }
+
+    /// Buffers `text`, one chunk, under the next seq and sends it as `pty-output`, leaving out
+    /// the log and the screen. Once the session's output is closed, it drops the chunk.
+    fn send(&self, text: String) {
+        // Buffer recent output for newly-mounting xterm instances, capped to avoid unbounded
+        // memory usage. The chunk is logged and sent under the buffer's lock, so a replay and the
+        // sent chunks agree, and `close` returns only after the last one is logged and sent.
+        let mut buffer = self.output_buffer.lock();
+        if self.output_closed.load(Ordering::SeqCst) {
+            return;
+        }
+        self.log(&text);
+        let seq = append_output(&mut buffer, &text, OUTPUT_BUFFER_LIMIT);
+        self.events.emit(
+            "pty-output",
+            PtyOutputPayload {
+                terminal_id: self.terminal_id.clone(),
+                data: text,
+                seq,
+            },
+        );
+    }
+
+    /// Closes the output: no chunk is logged or sent after this returns, and the log is shut.
+    /// It waits only for a chunk being logged and sent right then, never for the reader. Returns
+    /// the seq of the last chunk sent.
+    fn close(&self) -> u64 {
+        let buffer = self.output_buffer.lock();
+        self.output_closed.store(true, Ordering::SeqCst);
+        *self.log.lock() = LogFile::Shut;
+        buffer.1
+    }
+
+    /// Cuts the log to its tail once it has grown past `LOG_COMPACT_BYTES`, unless the output is
+    /// closed, when the log may be gone and must not come back.
+    fn compact_log(&self) {
+        let _buffer = self.output_buffer.lock();
+        if self.output_closed.load(Ordering::SeqCst) {
+            return;
+        }
+        if std::fs::metadata(&self.log_path).is_ok_and(|metadata| metadata.len() > LOG_COMPACT_BYTES) {
+            if let Ok(bytes) = std::fs::read(&self.log_path) {
+                let _ = std::fs::write(&self.log_path, super::manager::log_tail(&bytes));
+            }
+        }
+    }
+}
+
+/// What reports the end of a session: its `on_exit`, then `terminal-exited`.
+pub type ExitReport = Box<dyn FnOnce() + Send>;
+
+/// Reports a session's end with `exit_code`: `on_exit` runs, then `terminal-exited` is sent.
+fn report_exit(
+    on_exit: Box<dyn FnOnce(Option<i32>) + Send>,
+    events: &WebviewEvents,
+    terminal_id: String,
+    exit_code: Option<i32>,
+) {
+    on_exit(exit_code);
+    events.emit("terminal-exited", PtyExitPayload { terminal_id, exit_code });
+}
+
+/// Quay's MCP server as `launch`'s CLI is pointed at it. The launch in it is how a handshake is
+/// known to be from this launch's CLI and not from an earlier one's; the token is the terminal's.
+fn mcp_url(bridge_port: u16, launch: &LaunchRef) -> String {
+    format!("http://127.0.0.1:{}/mcp/{}", bridge_port, launch.launch)
 }
 
 /// The value Claude Code's `--mcp-config` receives: the Quay MCP server as one line
 /// of JSON. It is passed inline rather than as a file path so the terminal's bearer
 /// token never touches disk, and the header names `${CLAUDE_EVENTS_TOKEN}`, which
 /// Claude Code expands from its environment, so the token stays out of the command line.
-pub fn mcp_config_arg(bridge_port: u16) -> String {
+/// `timeout` is how long Claude Code waits on a call to this server, in milliseconds.
+pub fn mcp_config_arg(mcp_url: &str) -> String {
     serde_json::json!({
         "mcpServers": {
             "quay": {
                 "type": "http",
-                "url": format!("http://127.0.0.1:{}/mcp", bridge_port),
+                "url": mcp_url,
                 "headers": {
                     "Authorization": "Bearer ${CLAUDE_EVENTS_TOKEN}"
-                }
+                },
+                "timeout": CLI_LIMIT_MS
             }
         }
     })
@@ -81,7 +268,7 @@ const PIG_BRIDGE_NAME: &str = "quay-pig-bridge";
 
 /// The sidecar `name`. Tauri puts a sidecar beside the app's own executable, in the build
 /// folder and in an install alike.
-fn sidecar_program(name: &str) -> PathBuf {
+pub(crate) fn sidecar_program(name: &str) -> PathBuf {
     let file = format!("{}{}", name, std::env::consts::EXE_SUFFIX);
     std::env::current_exe()
         .ok()
@@ -108,15 +295,15 @@ fn toml_string(text: &str) -> String {
 /// The `-c` overrides that put a Codex terminal on the bus for this run only: Quay's MCP
 /// server, whose `Authorization` header Codex fills from `QUAY_A2A_TOKEN` so the token stays
 /// off disk and off the command line; approval for every tool on that server, without which
-/// Codex refuses the call when its approval policy is `never`; and `notify`, which runs
-/// `notify_program` at each turn end.
-fn codex_bus_args(bridge_port: u16, notify_program: &Path) -> Vec<String> {
-    let url = format!("http://127.0.0.1:{}/mcp", bridge_port);
+/// Codex refuses the call when its approval policy is `never`; how long Codex waits on a call to
+/// it, in seconds; and `notify`, which runs `notify_program` at each turn end.
+fn codex_bus_args(mcp_url: &str, notify_program: &Path) -> Vec<String> {
     let notify = toml_string(&notify_program.to_string_lossy());
     [
-        format!("mcp_servers.quay.url={}", toml_string(&url)),
+        format!("mcp_servers.quay.url={}", toml_string(mcp_url)),
         format!("mcp_servers.quay.bearer_token_env_var={}", toml_string("QUAY_A2A_TOKEN")),
         format!("mcp_servers.quay.default_tools_approval_mode={}", toml_string("approve")),
+        format!("mcp_servers.quay.tool_timeout_sec={}", CLI_LIMIT.as_secs()),
         format!("notify=[{}]", notify),
     ]
     .into_iter()
@@ -129,26 +316,47 @@ const OPENCODE_CONFIG_VAR: &str = "OPENCODE_CONFIG_CONTENT";
 
 /// The value an OpenCode terminal's `OPENCODE_CONFIG_CONTENT` receives: the Quay MCP server
 /// as `mcp.quay`, added to `workspace`, the value the terminal would otherwise get, when that
-/// is a JSON object. The server is `remote`, and its header names `{env:QUAY_A2A_TOKEN}`,
+/// is a JSON object (comments and trailing commas aside). The server is `remote`, and its header names `{env:QUAY_A2A_TOKEN}`,
 /// which OpenCode expands from its environment, so the token stays out of the config.
-/// `oauth: false` keeps OpenCode from trying to sign in to it.
-pub fn opencode_config_content(bridge_port: u16, workspace: Option<&str>) -> String {
-    let mut config = workspace
-        .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok())
-        .filter(serde_json::Value::is_object)
-        .unwrap_or_else(|| serde_json::json!({}));
+/// `oauth: false` keeps OpenCode from trying to sign in to it, and `timeout` is how long OpenCode
+/// waits on a call to it, in milliseconds. Of that server's tools, `allowed` run without a prompt.
+pub fn opencode_config_content(mcp_url: &str, workspace: Option<&str>, allowed: &[&str]) -> String {
+    opencode_config(mcp_url, workspace, allowed).to_string()
+}
+
+/// `opencode_config_content` for OpenCode 2.x, whose Quay server has `"codemode": false`:
+/// without it OpenCode 2.4.1 offers the model none of Quay's tools, only Code Mode's `execute`.
+pub fn opencode_2_config_content(mcp_url: &str, workspace: Option<&str>, allowed: &[&str]) -> String {
+    let mut config = opencode_config(mcp_url, workspace, allowed);
+    config["mcp"]["quay"]["codemode"] = serde_json::Value::Bool(false);
+    config.to_string()
+}
+
+/// The config `opencode_config_content` gives as text, and that `opencode_2_config_content`
+/// adds `"codemode": false` to.
+fn opencode_config(mcp_url: &str, workspace: Option<&str>, allowed: &[&str]) -> serde_json::Value {
+    let mut config = match workspace.filter(|content| !content.is_empty()).map(jsonc::object) {
+        Some(Ok(object)) => serde_json::Value::Object(object),
+        Some(Err(e)) => {
+            tracing::warn!("The workspace's {} is left out: {}", OPENCODE_CONFIG_VAR, e);
+            serde_json::json!({})
+        }
+        None => serde_json::json!({}),
+    };
     if !config["mcp"].is_object() {
         config["mcp"] = serde_json::json!({});
     }
     config["mcp"]["quay"] = serde_json::json!({
         "type": "remote",
-        "url": format!("http://127.0.0.1:{}/mcp", bridge_port),
+        "url": mcp_url,
         "headers": {
             "Authorization": "Bearer {env:QUAY_A2A_TOKEN}"
         },
-        "oauth": false
+        "oauth": false,
+        "timeout": CLI_LIMIT_MS
     });
-    config.to_string()
+    opencode_permission::add_allow_rules(&mut config, allowed);
+    config
 }
 
 /// Sets the `CLAUDE_EVENTS_*` variables Claude Code's event-bridge plugin reads.
@@ -181,10 +389,10 @@ pub(crate) const QUAY_ENV_KEYS: [&str; 4] =
 
 /// Sets the variables every peer terminal gets, whatever its level, so a CLI's own wiring
 /// onto the bus can read the terminal's id, token and bridge URLs from its environment.
-fn set_quay_env(cmd: &mut CommandBuilder, terminal_id: &str, bridge_port: u16, bridge_token: &str) {
-    cmd.env("QUAY_TERMINAL_ID", terminal_id);
+fn set_quay_env(cmd: &mut CommandBuilder, launch: &LaunchRef, bridge_port: u16, bridge_token: &str) {
+    cmd.env("QUAY_TERMINAL_ID", &launch.terminal_id);
     cmd.env("QUAY_A2A_TOKEN", bridge_token);
-    cmd.env("QUAY_MCP_URL", format!("http://127.0.0.1:{}/mcp", bridge_port));
+    cmd.env("QUAY_MCP_URL", mcp_url(bridge_port, launch));
     cmd.env("QUAY_EVENTS_URL", format!("http://127.0.0.1:{}/v1/events", bridge_port));
 }
 
@@ -276,27 +484,73 @@ fn claude_program() -> &'static str {
     program
 }
 
-/// The OpenCode executable's file name for this platform.
-fn opencode_file_name() -> &'static str {
+/// The file names OpenCode is looked for under in one folder, in the order a lookup tries
+/// them. On Windows that is `PATHEXT`'s order: the executable, then the `.cmd` shim npm installs.
+fn opencode_file_names() -> &'static [&'static str] {
     #[cfg(windows)]
-    let name = "opencode.exe";
+    let names: &[&str] = &["opencode.exe", "opencode.cmd"];
     #[cfg(not(windows))]
-    let name = "opencode";
-    name
+    let names: &[&str] = &["opencode"];
+    names
 }
 
-/// The program an OpenCode terminal starts. When a folder on `path`, the terminal's `PATH`,
-/// holds OpenCode, that is the bare name, which the spawn looks up on the same `PATH`.
-/// Otherwise it is bun's install, `.bun/bin` under `home`, when that exists, and failing
-/// that the bare name again, so the spawn error names it.
-fn opencode_program(path: Option<&std::ffi::OsStr>, home: Option<&std::path::Path>) -> String {
-    let name = opencode_file_name();
-    if path.is_some_and(|path| std::env::split_paths(path).any(|dir| dir.join(name).is_file())) {
-        return name.to_string();
-    }
-    home.map(|home| home.join(".bun").join("bin").join(name))
-        .filter(|bun| bun.is_file())
-        .map_or_else(|| name.to_string(), |bun| bun.to_string_lossy().to_string())
+/// The OpenCode executable's file name for this platform: the first name a lookup tries.
+fn opencode_file_name() -> &'static str {
+    opencode_file_names()[0]
+}
+
+/// The program an OpenCode terminal starts, by its full path: the first OpenCode in the
+/// absolute folders of `path`, the terminal's `PATH`, in order, and failing that bun's install,
+/// `.bun/bin` under `home` when `home` is absolute. A spawn given a bare name would look it up
+/// on Quay's own `PATH`, not the terminal's. When there is none it is the bare name, so the
+/// spawn error names it.
+fn opencode_program(path: Option<&std::ffi::OsStr>, home: Option<&Path>) -> PathBuf {
+    let on_path = path
+        .into_iter()
+        .flat_map(std::env::split_paths)
+        .filter(|dir| dir.is_absolute());
+    let bun = home
+        .filter(|home| home.is_absolute())
+        .map(|home| home.join(".bun").join("bin"));
+    on_path
+        .chain(bun)
+        .flat_map(|dir| opencode_file_names().iter().map(move |name| dir.join(name)))
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| PathBuf::from(opencode_file_name()))
+}
+
+/// Whether `program` is a Windows batch file, such as npm's `opencode.cmd` shim, which a PTY
+/// can only start through `cmd.exe /c` (see `through_cmd`).
+fn is_cmd_shim(program: &Path) -> bool {
+    program
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd"))
+}
+
+/// How long each run of `opencode --version` may take. One that doesn't finish is run once
+/// more, and an OpenCode terminal whose second run doesn't finish either is launched as 2.x. A
+/// cold start of OpenCode can take some seconds on a busy machine, as a sidecar's can.
+const VERSION_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long an OpenCode 2.x terminal's server may take to be ready. A cold start of OpenCode
+/// can take some seconds on a busy machine.
+const SIDECAR_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How the OpenCode terminal of `request` is launched on loopback `port`, by what its CLI's
+/// `--version` prints (see `opencode_serve::launch_of` and `opencode_serve::read_version`). The
+/// probe runs the program the terminal would, with the request's variables, and blocks for at
+/// most twice `VERSION_PATIENCE`, so call it on a thread that may block, holding no lock.
+pub(crate) fn opencode_launch(request: &SpawnTerminalRequest, port: u16) -> OpenCodeLaunch {
+    let program = opencode_program(terminal_path(request).as_deref(), terminal_home(request).as_deref());
+    let version = || {
+        let mut cmd = crate::spawn::hidden_command(&program);
+        cmd.arg("--version");
+        if let Some(envs) = &request.env_vars {
+            cmd.envs(envs);
+        }
+        cmd
+    };
+    opencode_serve::launch_of(opencode_serve::read_version(version, VERSION_PATIENCE).as_deref(), port)
 }
 
 /// The PiG executable's file name for this platform.
@@ -350,22 +604,21 @@ fn pig_program(path: Option<&std::ffi::OsStr>, home: Option<&Path>) -> Option<Pa
     on_path.chain(behind_npm_shim).chain(from_go).find(|program| program.is_file())
 }
 
-/// A command that prints `message` and exits as a failure, for a terminal whose CLI isn't
-/// installed.
-fn message_command(message: &str) -> CommandBuilder {
-    #[cfg(windows)]
-    {
-        let mut c = CommandBuilder::new("pwsh.exe");
-        c.args(["-NoProfile", "-NoLogo", "-Command"]);
-        c.arg(format!("Write-Output {}; exit 1", pwsh_literal(message)));
-        c
-    }
-    #[cfg(not(windows))]
-    {
-        let mut c = CommandBuilder::new("sh");
-        c.args(["-c", "printf '%s\\n' \"$1\"; exit 1", "sh", message]);
-        c
-    }
+/// `message` as a terminal shows it, each line ended with `\r\n`.
+fn message_output(message: &str) -> String {
+    message.lines().map(|line| format!("{}\r\n", line)).collect()
+}
+
+/// The PiG executable `request`'s terminal starts, looked for on its own `PATH` and home (see
+/// `pig_program`), or `None` when PiG isn't installed there.
+fn pig_launch(request: &SpawnTerminalRequest) -> Option<PathBuf> {
+    pig_program(terminal_path(request).as_deref(), terminal_home(request).as_deref())
+}
+
+/// What a terminal's pane shows in place of its CLI when the CLI isn't installed, or `None`
+/// when it can start. Only PiG is looked for before its launch.
+fn missing_cli_message(request: &SpawnTerminalRequest) -> Option<&'static str> {
+    (request.run_kind == RunKind::Pig && pig_launch(request).is_none()).then_some(PIG_NOT_INSTALLED)
 }
 
 /// The home folder a terminal's process gets: its `USERPROFILE`, or failing that its `HOME`.
@@ -375,20 +628,29 @@ fn terminal_home(request: &SpawnTerminalRequest) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// The value of the environment variable `name` a terminal's process gets: the workspace's
-/// own when it sets one (Windows spells `PATH` as `Path`, so the name is matched in any
-/// case), otherwise Quay's.
+/// Whether `a` and `b` name one environment variable. Windows reads a name in any case (it spells
+/// `PATH` as `Path`); elsewhere two spellings are two variables.
+pub(super) fn same_variable(a: &str, b: &str) -> bool {
+    if cfg!(windows) {
+        a.to_lowercase() == b.to_lowercase()
+    } else {
+        a == b
+    }
+}
+
+/// The value the environment variable `name` has for a terminal's process before Quay sets its
+/// own: the request's when it holds one, whether the terminal's own or the workspace's, otherwise
+/// the one in Quay's environment.
 fn terminal_var(request: &SpawnTerminalRequest, name: &str) -> Option<std::ffi::OsString> {
     request
         .env_vars
         .as_ref()
-        .and_then(|envs| envs.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)))
+        .and_then(|envs| envs.iter().find(|(key, _)| same_variable(key, name)))
         .map(|(_, value)| value.into())
         .or_else(|| std::env::var_os(name))
 }
 
-/// The `PATH` a terminal's process gets: the workspace's own when it sets one, otherwise
-/// Quay's.
+/// The `PATH` a terminal's process gets (see `terminal_var`).
 fn terminal_path(request: &SpawnTerminalRequest) -> Option<std::ffi::OsString> {
     terminal_var(request, "PATH")
 }
@@ -430,6 +692,15 @@ fn pwsh_literal(text: &str) -> String {
     quoted
 }
 
+/// A command that starts `cli` through `cmd.exe /c`, the route npm's Windows `.cmd` shims need,
+/// since a PTY can't start a batch file itself. `starts_through_cmd` recognises it.
+fn through_cmd(cli: impl AsRef<std::ffi::OsStr>) -> CommandBuilder {
+    let mut c = CommandBuilder::new("cmd.exe");
+    c.arg("/c");
+    c.arg(cli);
+    c
+}
+
 /// Whether `cmd` starts its CLI as `cmd.exe /c <cli>`, as the npm-shim CLIs do.
 fn starts_through_cmd(cmd: &CommandBuilder) -> bool {
     let argv = cmd.get_argv();
@@ -439,12 +710,20 @@ fn starts_through_cmd(cmd: &CommandBuilder) -> bool {
 /// Turns a `cmd.exe /c <cli> <args>` command into a pwsh one that reads the launch prompt
 /// from an env var. cmd.exe ends a command line at its first newline and an npm `.cmd`
 /// shim re-parses its arguments, so a multi-line prompt can't survive that route; pwsh
-/// runs the CLI's `.ps1` shim, which hands each argument on intact.
+/// runs the CLI's `.ps1` shim, which hands each argument on intact. pwsh finds that shim for
+/// a bare name; for a `.cmd` shim named by its path it is the `.ps1` beside it, when there is one.
 fn start_through_pwsh(cmd: &mut CommandBuilder, form: Option<LaunchPromptForm>, prompt: &str) {
     let mut script = String::from("&");
-    for arg in cmd.get_argv().iter().skip(2) {
+    for (i, arg) in cmd.get_argv().iter().skip(2).enumerate() {
+        let mut arg = arg.to_string_lossy().to_string();
+        if i == 0 && is_cmd_shim(Path::new(&arg)) {
+            let ps1 = Path::new(&arg).with_extension("ps1");
+            if ps1.is_file() {
+                arg = ps1.to_string_lossy().to_string();
+            }
+        }
         script.push(' ');
-        script.push_str(&pwsh_literal(&arg.to_string_lossy()));
+        script.push_str(&pwsh_literal(&arg));
     }
     if let Some(LaunchPromptForm::Flag(flag)) = form {
         script.push(' ');
@@ -490,16 +769,45 @@ fn shell_command(command_text: Option<&str>) -> CommandBuilder {
     }
 }
 
-/// Builds the command line for a terminal: the CLI, its permission flags, custom flags,
-/// the launch prompt and, last, Quay's MCP config. `server_port` is the loopback port an
-/// OpenCode terminal serves its events on; other CLIs ignore it.
-pub(crate) fn build_command(
+/// The variable OpenCode 2.x's server takes its password from, and its TUI the password it sends
+/// to a `--server`. OpenCode keeps it out of the environment of the shells its tools run.
+const OPENCODE_PASSWORD_VAR: &str = "OPENCODE_PASSWORD";
+
+/// The two commands of an OpenCode 2.x terminal, which share one environment, the server's
+/// password in it, and one folder: `opencode serve`, listening on `server`'s loopback port only,
+/// for the terminal's sidecar (see `opencode_serve::Sidecar`), and the TUI connected to it, for
+/// the PTY (see `build_command`).
+pub(crate) fn build_serve(
     request: &SpawnTerminalRequest,
-    terminal_id: &str,
+    launch: &LaunchRef,
     bridge_port: u16,
     bridge_token: &str,
-    server_port: Option<u16>,
+    server: &OpenCodeServer,
+) -> (std::process::Command, CommandBuilder) {
+    let tui = build_command(request, launch, bridge_port, bridge_token, Some(OpenCodeLaunch::Server(server.clone())));
+    let mut serve = crate::spawn::hidden_command(opencode_program(
+        terminal_path(request).as_deref(),
+        terminal_home(request).as_deref(),
+    ));
+    serve.args(["serve", "--port", &server.port().to_string(), "--hostname", "127.0.0.1"]);
+    serve.env_clear();
+    serve.envs(tui.iter_full_env_as_str());
+    serve.current_dir(&request.project_path);
+    (serve, tui)
+}
+
+/// Builds the command line for a terminal: the CLI, its permission flags, custom flags,
+/// the launch prompt and, last, Quay's MCP config. `opencode` is how an OpenCode terminal is
+/// launched; other CLIs ignore it, and an OpenCode terminal without one runs its TUI with no
+/// `--port`. The sidecar of an OpenCode 2.x terminal is `build_serve`'s.
+pub(crate) fn build_command(
+    request: &SpawnTerminalRequest,
+    launch: &LaunchRef,
+    bridge_port: u16,
+    bridge_token: &str,
+    opencode: Option<OpenCodeLaunch>,
 ) -> CommandBuilder {
+    let mcp_url = mcp_url(bridge_port, launch);
     let perm = request.run_kind.permission_mode(request.permission_mode);
 
     let mut cmd = match request.run_kind {
@@ -529,18 +837,8 @@ pub(crate) fn build_command(
             }
             c
         }
-        RunKind::Pi => {
-            let mut c = CommandBuilder::new("cmd.exe");
-            c.arg("/c");
-            c.arg("pi");
-            c
-        }
-        RunKind::Gemini => {
-            let mut c = CommandBuilder::new("cmd.exe");
-            c.arg("/c");
-            c.arg("gemini");
-            c
-        }
+        RunKind::Pi => through_cmd("pi"),
+        RunKind::Gemini => through_cmd("gemini"),
         RunKind::Grok => {
             // Check if user has ~/.grok/bin/agent.exe installed
             let grok_path = std::env::var("USERPROFILE")
@@ -599,11 +897,25 @@ pub(crate) fn build_command(
         RunKind::OpenCode => {
             let program =
                 opencode_program(terminal_path(request).as_deref(), terminal_home(request).as_deref());
-            let mut c = CommandBuilder::new(program);
-            // Its TUI serves its events there, which Quay reads (see `opencode_watch`)
-            if let Some(port) = server_port {
-                c.arg("--port");
-                c.arg(port.to_string());
+            // Unlike PiG (see `pig_program`), OpenCode's npm shim is started as it is, through
+            // `cmd.exe` like Pi's and Gemini's, rather than by the binary behind it. That route
+            // re-parses arguments, so a launch prompt goes through pwsh and the shim's `.ps1`
+            // instead (see `start_through_pwsh`).
+            let mut c = if is_cmd_shim(&program) { through_cmd(program) } else { CommandBuilder::new(program) };
+            match &opencode {
+                // Its TUI serves its events there, which Quay reads (see `opencode_watch`)
+                None | Some(OpenCodeLaunch::Tui(_)) => {
+                    if let Some(port) = opencode.as_ref().map(OpenCodeLaunch::port) {
+                        c.arg("--port");
+                        c.arg(port.to_string());
+                    }
+                }
+                // The TUI of 2.x, connected to the terminal's own server, in the project
+                Some(OpenCodeLaunch::Server(server)) => {
+                    c.arg("--server");
+                    c.arg(server.url());
+                    c.arg(&request.project_path);
+                }
             }
             if perm == PermissionMode::Skip {
                 c.arg("--auto");
@@ -613,52 +925,61 @@ pub(crate) fn build_command(
         // PiG never asks before a tool call, and its `--approve` only trusts project-local
         // files, so Quay passes no permission flag
         RunKind::Pig => {
-            match pig_program(terminal_path(request).as_deref(), terminal_home(request).as_deref()) {
-                // Quay's extension registers Quay's MCP server and reports PiG's turns, from
-                // the terminal's `QUAY_*` variables. Explicit `-e` paths load even with
-                // `--no-extensions` in the custom flags.
-                Some(program) => {
-                    let mut c = CommandBuilder::new(program);
-                    c.arg("-e");
-                    c.arg(pig_bridge_program());
-                    c
-                }
-                // Nothing else joins the line: the custom flags and the launch prompt would
-                // reach the shell that prints the message
-                None => {
-                    let mut c = message_command(PIG_NOT_INSTALLED);
-                    c.cwd(&request.project_path);
-                    return c;
-                }
-            }
+            // Without PiG this is its bare name, so a spawn error names it; `PtySession::spawn`
+            // shows `PIG_NOT_INSTALLED` instead and starts nothing (see `missing_cli_message`)
+            let program = pig_launch(request).unwrap_or_else(|| PathBuf::from(pig_file_name()));
+            // Quay's extension registers Quay's MCP server and reports PiG's turns, from the
+            // terminal's `QUAY_*` variables. Explicit `-e` paths load even with
+            // `--no-extensions` in the custom flags.
+            let mut c = CommandBuilder::new(program);
+            c.arg("-e");
+            c.arg(pig_bridge_program());
+            c
         }
     };
 
-    // Inject workspace / custom environment variables
+    // Inject the terminal's own and the workspace's environment variables
     if let Some(ref envs) = request.env_vars {
         for (k, v) in envs {
             cmd.env(k, v);
         }
     }
 
-    // After the workspace's variables, so none of them can stand in for the terminal's own
+    // After the request's variables, so none of them can stand in for Quay's
     if request.run_kind == RunKind::Claude {
-        set_event_bridge_env(&mut cmd, terminal_id, bridge_port, bridge_token, perm);
+        set_event_bridge_env(&mut cmd, &launch.terminal_id, bridge_port, bridge_token, perm);
     } else {
         clear_event_bridge_env(&mut cmd);
     }
     if request.run_kind.is_peer() {
-        set_quay_env(&mut cmd, terminal_id, bridge_port, bridge_token);
+        set_quay_env(&mut cmd, launch, bridge_port, bridge_token);
     } else {
         clear_quay_env(&mut cmd);
     }
     if request.run_kind == RunKind::OpenCode {
         let workspace = cmd.get_env(OPENCODE_CONFIG_VAR).map(|v| v.to_string_lossy().to_string());
-        cmd.env(OPENCODE_CONFIG_VAR, opencode_config_content(bridge_port, workspace.as_deref()));
+        let allowed = opencode_permission::not_denied(
+            &SURFACE_TOOLS,
+            &opencode_permission::Surroundings {
+                project: Path::new(&request.project_path),
+                home: terminal_home(request).as_deref(),
+                var: &|name| terminal_var(request, name),
+                content: workspace.as_deref(),
+            },
+        );
+        let content = match &opencode {
+            None | Some(OpenCodeLaunch::Tui(_)) => opencode_config_content(&mcp_url, workspace.as_deref(), &allowed),
+            Some(OpenCodeLaunch::Server(_)) => opencode_2_config_content(&mcp_url, workspace.as_deref(), &allowed),
+        };
+        cmd.env(OPENCODE_CONFIG_VAR, content);
+        // After the request's variables, so none of them can stand in for the launch's password
+        if let Some(OpenCodeLaunch::Server(server)) = &opencode {
+            cmd.env(OPENCODE_PASSWORD_VAR, server.password());
+        }
     }
     // Quay reads Antigravity's status and answers from these, so `brief`, which drops each
-    // answer, is unset whether the workspace or Quay's own environment set it
-    if request.run_kind.prints_osc7501() {
+    // answer, is unset whether the request or Quay's own environment set it
+    if request.run_kind.takes_osc7501_vars() {
         cmd.env(osc7501::ENABLE_VAR, "on");
         cmd.env_remove(osc7501::MESSAGES_VAR);
     }
@@ -677,7 +998,7 @@ pub(crate) fn build_command(
     // After the custom flags, so a custom `-c` can't replace them, and before the launch
     // prompt, Codex's positional argument
     if request.run_kind == RunKind::Codex {
-        for arg in codex_bus_args(bridge_port, &codex_notify_program()) {
+        for arg in codex_bus_args(&mcp_url, &codex_notify_program()) {
             cmd.arg(arg);
         }
     }
@@ -701,11 +1022,13 @@ pub(crate) fn build_command(
 
     // Inject Quay MCP server for autonomous Agent-to-Agent (A2A) collaboration. OpenCode
     // gets it through `OPENCODE_CONFIG_CONTENT` and Codex through its `-c` overrides, above.
-    // Claude's `--mcp-config` takes several values and would read a bare argument after it as
-    // another config file, so it goes after the custom flags and the launch prompt.
+    // Claude's `--allowedTools` and `--mcp-config` take several values and would read a bare
+    // argument after them as one more, so they go after the custom flags and the launch prompt.
     if request.run_kind == RunKind::Claude {
+        cmd.arg("--allowedTools");
+        cmd.arg(SURFACE_TOOLS.map(|tool| format!("mcp__quay__{tool}")).join(","));
         cmd.arg("--mcp-config");
-        cmd.arg(mcp_config_arg(bridge_port));
+        cmd.arg(mcp_config_arg(&mcp_url));
     }
 
     cmd.cwd(&request.project_path);
@@ -713,33 +1036,145 @@ pub(crate) fn build_command(
     cmd
 }
 
+/// The name a terminal gets when its request gives none: its CLI's, or a command terminal's
+/// command.
+fn terminal_name(request: &SpawnTerminalRequest) -> String {
+    request.name.clone().unwrap_or_else(|| match request.run_kind {
+        RunKind::Claude => "claude".to_string(),
+        RunKind::Antigravity => "agy".to_string(),
+        RunKind::Codex => "codex".to_string(),
+        RunKind::Pi => "pi".to_string(),
+        RunKind::Gemini => "gemini".to_string(),
+        RunKind::Grok => "grok".to_string(),
+        RunKind::Aider => "aider".to_string(),
+        RunKind::Kiro => "kiro".to_string(),
+        RunKind::Copilot => "copilot".to_string(),
+        RunKind::OpenCode => "opencode".to_string(),
+        RunKind::Pig => "pig".to_string(),
+        RunKind::PowerShell => "pwsh".to_string(),
+        RunKind::Command => request
+            .command_text
+            .as_deref()
+            .unwrap_or("cmd")
+            .to_string(),
+        RunKind::Archon => "archon".to_string(),
+    })
+}
+
 impl PtySession {
     /// Starts the process for `terminal_id`. `start_seq` is the last output seq already sent
     /// under this id (0 for a new terminal); output from this session is numbered above it,
     /// because a mounted pane drops any chunk whose seq is not above the highest it has seen.
-    /// `server_port` is the port an OpenCode terminal serves its events on (see
-    /// `build_command`). `on_first_output` runs once, on the reader thread, when the process
-    /// first writes output. `on_osc7501`, when given, runs there with each OSC 7501 sequence
-    /// the output carries, after `on_first_output`. `on_exit` runs once, on the exit watcher
-    /// thread, with the exit code when the process ends, before `terminal-exited` is sent.
+    /// `opencode` is how an OpenCode terminal is launched (see `opencode_launch`), and `None`
+    /// for other CLIs. For 2.x the session starts the terminal's server as its sidecar,
+    /// blocking until it is ready (see `opencode_serve::Sidecar::start`), and runs the TUI
+    /// connected to it in the PTY.
+    /// `on_first_output` runs once, on the reader thread, when the process first writes output.
+    /// `on_osc7501`, when given, runs there with each OSC 7501 sequence the output carries,
+    /// after `on_first_output`. `on_exit` runs once, on the exit watcher thread, with the exit
+    /// code when the process ends, before `terminal-exited` is sent.
+    ///
+    /// When the CLI can't start, because an OpenCode 2.x server can't be had or PiG isn't
+    /// installed, the session runs no process and opens no PTY. Its output is one chunk, the
+    /// message that says why, numbered and sent as the reader would, with `on_first_output` run
+    /// here before it is sent. Its end, with `MESSAGE_EXIT_CODE`, is reported only when the
+    /// starter runs `take_exit_report`'s report.
     #[allow(clippy::too_many_arguments)]
     pub fn spawn(
         request: SpawnTerminalRequest,
-        terminal_id: String,
+        launch: LaunchRef,
         start_seq: u64,
         bridge_port: u16,
         bridge_token: String,
-        server_port: Option<u16>,
-        app_handle: AppHandle,
+        opencode: Option<OpenCodeLaunch>,
+        events: WebviewEvents,
         on_first_output: Box<dyn FnOnce() + Send>,
         on_osc7501: Option<Osc7501Hook>,
         on_exit: Box<dyn FnOnce(Option<i32>) + Send>,
     ) -> Result<Self, String> {
-        let pty_system = native_pty_system();
         let rows = request.rows.unwrap_or(45);
         let cols = request.cols.unwrap_or(160);
+        let perm = request.run_kind.permission_mode(request.permission_mode);
 
-        let pair = pty_system
+        // An OpenCode 2.x terminal's server is its sidecar. When the server can't be had, or the
+        // CLI isn't installed, the pane says why. Should the PTY not start, the sidecar ends as
+        // `sidecar` drops.
+        let launched = match opencode {
+            Some(OpenCodeLaunch::Server(server)) => {
+                let (serve, tui) = build_serve(&request, &launch, bridge_port, &bridge_token, &server);
+                match Sidecar::start(serve, &server, &mcp_url(bridge_port, &launch), SIDECAR_PATIENCE) {
+                    Ok(sidecar) => Launch::Process(tui, Some(sidecar)),
+                    Err(why) => Launch::Message(why),
+                }
+            }
+            opencode => match missing_cli_message(&request) {
+                Some(message) => Launch::Message(message.to_string()),
+                None => Launch::Process(build_command(&request, &launch, bridge_port, &bridge_token, opencode), None),
+            },
+        };
+        let terminal_id = launch.terminal_id;
+        let name = terminal_name(&request);
+
+        let log_dir = super::manager::get_sessions_dir();
+        let log_path = log_dir.join(format!("{}.log", terminal_id));
+
+        // A relaunched terminal starts from what it showed before: its saved screen, or the
+        // raw log when an older Quay saved none
+        let earlier = match screen::load_screen(&log_dir, &terminal_id) {
+            Some(saved) => saved.data,
+            None => super::manager::read_log_tail(&log_path),
+        };
+        let output_buffer = Arc::new(Mutex::new((earlier.clone(), start_seq)));
+        let current_size = Arc::new(Mutex::new((rows, cols)));
+        let screen = Arc::new(ScreenKeeper::new(
+            &log_dir,
+            &terminal_id,
+            rows,
+            cols,
+            (!earlier.is_empty()).then_some(earlier.as_str()),
+        ));
+
+        let sink = OutputSink::new(terminal_id.clone(), events.clone(), log_path, output_buffer.clone(), screen.clone());
+        // A pane that holds earlier output starts the new console on a clean viewport, as the
+        // first chunk, before the console can ask where the cursor is. The screen keeper took it
+        // as it was made, so it goes only to the buffer and the pane.
+        if !earlier.is_empty() {
+            sink.send(screen::clean_viewport(rows));
+        }
+        // The session as it is with no process; a launch that runs one adds its PTY
+        let without_process = Self {
+            id: terminal_id.clone(),
+            name,
+            project_path: request.project_path,
+            run_kind: request.run_kind,
+            permission_mode: perm,
+            launch: None,
+            pty: None,
+            output_buffer,
+            current_size,
+            is_alive: Arc::new(AtomicBool::new(false)),
+            screen: screen.clone(),
+            sidecar: None,
+            exit_report: None,
+            sink: sink.clone(),
+            reader_done: None,
+        };
+
+        let (cmd, sidecar) = match launched {
+            Launch::Process(cmd, sidecar) => (cmd, sidecar),
+            // No process and no PTY: Quay writes the message into the terminal's output itself,
+            // as the reader writes a chunk, so nothing is left to repaint it on a resize
+            Launch::Message(message) => {
+                sink.write(message_output(&message), |_| on_first_output());
+                screen.save_now();
+                let exit_report: ExitReport =
+                    Box::new(move || report_exit(on_exit, &events, terminal_id, Some(MESSAGE_EXIT_CODE)));
+                return Ok(Self { exit_report: Some(exit_report), ..without_process });
+            }
+        };
+        let sidecar_ender = sidecar.as_ref().map(Sidecar::ender);
+
+        let pair = native_pty_system()
             .openpty(PtySize {
                 rows,
                 cols,
@@ -747,10 +1182,6 @@ impl PtySession {
                 pixel_height: 0,
             })
             .map_err(|e| format!("Failed to open PTY: {}", e))?;
-
-        let perm = request.run_kind.permission_mode(request.permission_mode);
-
-        let cmd = build_command(&request, &terminal_id, bridge_port, &bridge_token, server_port);
 
         let mut child = pair
             .slave
@@ -769,47 +1200,21 @@ impl PtySession {
             format!("Failed to take master writer: {}", e)
         })?));
 
-        let log_dir = super::manager::get_sessions_dir();
-        let log_path = log_dir.join(format!("{}.log", terminal_id));
-
-        // A relaunched terminal starts from what it showed before: its saved screen, or the
-        // raw log when an older Quay saved none
-        let earlier = match screen::load_screen(&log_dir, &terminal_id) {
-            Some(saved) => saved.data,
-            None => super::manager::read_log_tail(&log_path),
-        };
-        let initial_data = if earlier.is_empty() { String::new() } else { format!("{}\r\n", earlier) };
-
-        let output_buffer = Arc::new(Mutex::new((initial_data, start_seq)));
-        let current_size = Arc::new(Mutex::new((rows, cols)));
         let is_alive = Arc::new(AtomicBool::new(true));
-        let screen = Arc::new(ScreenKeeper::new(
-            &log_dir,
-            &terminal_id,
-            rows,
-            cols,
-            (!earlier.is_empty()).then_some(earlier.as_str()),
-        ));
-
+        let (reader_running, reader_done) = std::sync::mpsc::channel::<()>();
         // Background thread for reading PTY output
         {
-            let app_handle = app_handle.clone();
-            let terminal_id = terminal_id.clone();
             let is_alive = is_alive.clone();
-            let output_buffer = output_buffer.clone();
-            let log_path_clone = log_path.clone();
             let screen = screen.clone();
+            let sink = sink.clone();
 
             std::thread::spawn(move || {
+                // Dropped as the thread ends, which tells `end` the reader is done
+                let _reader_running = reader_running;
                 let mut buf = [0u8; 8192];
                 let mut pending_utf8 = Vec::with_capacity(8);
                 let mut on_first_output = Some(on_first_output);
                 let mut osc7501 = on_osc7501.map(|hook| (Osc7501Scanner::default(), hook));
-                let mut log_file = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&log_path_clone)
-                    .ok();
 
                 while is_alive.load(Ordering::SeqCst) {
                     match reader.read(&mut buf) {
@@ -820,37 +1225,19 @@ impl PtySession {
                                 continue;
                             }
 
-                            if let Some(ref mut file) = log_file {
-                                use std::io::Write;
-                                let _ = file.write_all(text.as_bytes());
-                            }
-                            screen.feed(&text, std::time::Instant::now());
-
-                            if let Some(hook) = on_first_output.take() {
-                                hook();
-                            }
-
-                            if let Some((scanner, hook)) = osc7501.as_mut() {
-                                for seq in scanner.feed(&text) {
-                                    hook(seq);
+                            sink.write(text, |text| {
+                                if let Some(hook) = on_first_output.take() {
+                                    hook();
                                 }
-                            }
-
-                            // Buffer recent output for newly-mounting xterm instances,
-                            // capped at 256KB to avoid unbounded memory usage
-                            let seq = append_output(&mut output_buffer.lock(), &text, 256 * 1024);
-
-                            let _ = app_handle.emit(
-                                "pty-output",
-                                PtyOutputPayload {
-                                    terminal_id: terminal_id.clone(),
-                                    data: text,
-                                    seq,
-                                },
-                            );
+                                if let Some((scanner, hook)) = osc7501.as_mut() {
+                                    for seq in scanner.feed(text) {
+                                        hook(seq);
+                                    }
+                                }
+                            });
                         }
                         Err(e) => {
-                            tracing::debug!("PTY reader ended for {}: {}", terminal_id, e);
+                            tracing::debug!("PTY reader ended for {}: {}", sink.terminal_id, e);
                             break;
                         }
                     }
@@ -875,24 +1262,22 @@ impl PtySession {
 
         // Background thread for watching process exit
         {
-            let app_handle = app_handle.clone();
+            let events = events.clone();
             let terminal_id = terminal_id.clone();
             let is_alive = is_alive.clone();
-            let log_path_exit = log_path.clone();
+            let sink = sink.clone();
             let screen = screen.clone();
 
             std::thread::spawn(move || {
                 let exit_status = child.wait();
                 is_alive.store(false, Ordering::SeqCst);
-
-                // Compact log file if it exceeds 2MB to keep disk space bounded
-                if let Ok(metadata) = std::fs::metadata(&log_path_exit) {
-                    if metadata.len() > 2 * 1024 * 1024 {
-                        if let Ok(bytes) = std::fs::read(&log_path_exit) {
-                            let _ = std::fs::write(&log_path_exit, super::manager::log_tail(&bytes));
-                        }
-                    }
+                // The terminal's process is over, so its server is too
+                if let Some(ender) = sidecar_ender {
+                    ender.end();
                 }
+
+                // Keeps disk space bounded
+                sink.compact_log();
 
                 let exit_code = match exit_status {
                     Ok(status) => {
@@ -906,14 +1291,7 @@ impl PtySession {
                     Err(_) => None,
                 };
 
-                on_exit(exit_code);
-                let _ = app_handle.emit(
-                    "terminal-exited",
-                    PtyExitPayload {
-                        terminal_id,
-                        exit_code,
-                    },
-                );
+                report_exit(on_exit, &events, terminal_id, exit_code);
 
                 // ConPTY can keep the reader blocked after the process ends, until the
                 // session is dropped, so the reader's own save may be a long way off. Give
@@ -923,39 +1301,12 @@ impl PtySession {
             });
         }
 
-        let name = request.name.unwrap_or_else(|| match request.run_kind {
-            RunKind::Claude => "claude".to_string(),
-            RunKind::Antigravity => "agy".to_string(),
-            RunKind::Codex => "codex".to_string(),
-            RunKind::Pi => "pi".to_string(),
-            RunKind::Gemini => "gemini".to_string(),
-            RunKind::Grok => "grok".to_string(),
-            RunKind::Aider => "aider".to_string(),
-            RunKind::Kiro => "kiro".to_string(),
-            RunKind::Copilot => "copilot".to_string(),
-            RunKind::OpenCode => "opencode".to_string(),
-            RunKind::Pig => "pig".to_string(),
-            RunKind::PowerShell => "pwsh".to_string(),
-            RunKind::Command => request
-                .command_text
-                .as_deref()
-                .unwrap_or("cmd")
-                .to_string(),
-            RunKind::Archon => "archon".to_string(),
-        });
-
         Ok(Self {
-            id: terminal_id,
-            name,
-            project_path: request.project_path,
-            run_kind: request.run_kind,
-            permission_mode: perm,
-            master: pair.master,
-            writer,
-            output_buffer,
-            current_size,
+            pty: Some(PtyEnds { master: pair.master, writer }),
             is_alive,
-            screen,
+            sidecar,
+            reader_done: Some(reader_done),
+            ..without_process
         })
     }
 
@@ -969,14 +1320,58 @@ impl PtySession {
         self.screen.discard();
     }
 
+    /// Closes this session's output, for a terminal being closed: it logs and sends nothing from
+    /// here on, so its reader finishing can't bring back a log the close deletes. Unlike `end`,
+    /// it never waits for the reader.
+    pub fn close_output(&self) {
+        self.sink.close();
+    }
+
+    /// What runs `close_output`, for closing this session's output once the session itself has
+    /// moved somewhere it can't be reached.
+    pub fn output_closer(&self) -> impl Fn() + Send + 'static {
+        let sink = self.sink.clone();
+        move || {
+            sink.close();
+        }
+    }
+
+    /// What ends this session's OpenCode server, if it has one.
+    pub fn sidecar_ender(&self) -> Option<SidecarEnder> {
+        self.sidecar.as_ref().map(Sidecar::ender)
+    }
+
     /// The keeper of this session's screen, for discarding it once the session itself has
     /// moved somewhere it can't be reached.
     pub fn screen_keeper(&self) -> Arc<ScreenKeeper> {
         self.screen.clone()
     }
 
+    /// This session, as the one the launch numbered `launch` started.
+    pub fn of_launch(self, launch: u64) -> Self {
+        Self { launch: Some(launch), ..self }
+    }
+
+    /// Whether the launch numbered `launch` started it.
+    pub fn is_of_launch(&self, launch: u64) -> bool {
+        self.launch == Some(launch)
+    }
+
+    /// What reports the end of a session that runs no process (see `spawn`), for its starter to
+    /// run once the terminal is listed: an exit reported before then moves no status (see
+    /// `PtyManager::exit_launch`). `None` for a session with a process, whose exit watcher
+    /// reports its end, and on every call after the first.
+    pub fn take_exit_report(&mut self) -> Option<ExitReport> {
+        self.exit_report.take()
+    }
+
     pub fn write(&self, data: &str) -> Result<(), String> {
-        let mut writer = self.writer.lock();
+        // A session without a process drops what is typed into it, as an exited process's PTY
+        // does
+        let Some(pty) = &self.pty else {
+            return Ok(());
+        };
+        let mut writer = pty.writer.lock();
         writer
             .write_all(data.as_bytes())
             .map_err(|e| format!("Failed to write to PTY: {}", e))?;
@@ -997,7 +1392,11 @@ impl PtySession {
             *size = (rows, cols);
         }
         self.screen.resize(rows, cols);
-        self.master
+        // A session without a process has no PTY to resize, and nothing that would repaint
+        let Some(pty) = &self.pty else {
+            return Ok(());
+        };
+        pty.master
             .resize(PtySize {
                 rows,
                 cols,
@@ -1027,6 +1426,26 @@ impl PtySession {
     pub fn last_seq(&self) -> u64 {
         self.output_buffer.lock().1
     }
+
+    /// Ends this session, and its process with it, and returns the seq of its last output chunk,
+    /// for the session that takes its place to number on from. Closing a PTY can write output
+    /// of its own, as ConPTY writes a mode reset: the reader has up to `TEARDOWN_DRAIN` to send
+    /// it, and the session sends nothing after that. So every chunk it sent is numbered at or
+    /// below the seq returned, and was sent before `end` returns. It blocks while it waits, so
+    /// call it holding no lock.
+    pub fn end(mut self) -> u64 {
+        let reader_done = self.reader_done.take();
+        let sink = self.sink.clone();
+        let terminal_id = self.id.clone();
+        // Closes the PTY, which ends the process and, once the PTY's last output is read, the reader
+        drop(self);
+        if let Some(done) = reader_done {
+            if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = done.recv_timeout(TEARDOWN_DRAIN) {
+                tracing::debug!("PTY reader for {} still running after its session ended", terminal_id);
+            }
+        }
+        sink.close()
+    }
 }
 
 #[cfg(test)]
@@ -1034,6 +1453,19 @@ mod tests {
     use super::*;
     use crate::test_support::TempDir;
     use std::io::Read;
+
+    /// `super::build_command` for launch 7 of terminal `terminal_id`, as OpenCode 1.x on
+    /// `server_port` when there is one.
+    fn build_command(
+        request: &SpawnTerminalRequest,
+        terminal_id: &str,
+        bridge_port: u16,
+        bridge_token: &str,
+        server_port: Option<u16>,
+    ) -> CommandBuilder {
+        let launch = LaunchRef { terminal_id: terminal_id.to_string(), launch: 7 };
+        super::build_command(request, &launch, bridge_port, bridge_token, server_port.map(OpenCodeLaunch::Tui))
+    }
 
     #[test]
     fn claude_program_matches_the_platform_binary_name() {
@@ -1128,19 +1560,19 @@ mod tests {
 
         let args = argv(&build_command(&request, "term-claude-prompt", 1234, "tok", Some(4567)));
 
-        assert_eq!(args.len(), 7, "{:?}", args);
+        // `surface_launch_tests` covers the surface tools' approval, between these two
+        assert_eq!(args.len(), 9, "{:?}", args);
         assert_eq!(
-            args[..6],
+            args[..5],
             [
                 claude_program(),
                 "--dangerously-skip-permissions",
                 "--model",
                 "claude-sonnet-5-5",
                 MULTI_LINE_PROMPT,
-                "--mcp-config",
             ]
         );
-        assert_eq!(args[6], mcp_config_arg(1234));
+        assert_eq!(args[7..], ["--mcp-config".to_string(), mcp_config_arg("http://127.0.0.1:1234/mcp/7")]);
     }
 
     fn args_with_prompt(run_kind: RunKind, prompt: Option<&str>) -> Vec<String> {
@@ -1158,7 +1590,7 @@ mod tests {
     }
 
     fn bus_args() -> Vec<String> {
-        codex_bus_args(1234, &codex_notify_program())
+        codex_bus_args("http://127.0.0.1:1234/mcp/7", &codex_notify_program())
     }
 
     #[test]
@@ -1201,7 +1633,7 @@ mod tests {
     #[test]
     fn a_spawn_without_a_launch_prompt_gets_todays_arguments() {
         // Expected values are the arguments each CLI was started with before launch prompts,
-        // with Codex's bus overrides after its permission flag
+        // with Codex's bus overrides after its permission flag and Claude's surface tools allowed
         assert_eq!(args_with_prompt(RunKind::Codex, None), codex_args(&bus_args()));
         assert_eq!(args_with_prompt(RunKind::Pi, None), ["/c", "pi"]);
         assert_eq!(args_with_prompt(RunKind::Gemini, None), ["/c", "gemini"]);
@@ -1213,30 +1645,33 @@ mod tests {
         );
         assert_eq!(args_with_prompt(RunKind::Aider, None), ["--yes-always"]);
         let claude = args_with_prompt(RunKind::Claude, None);
-        assert_eq!(claude[..2], ["--dangerously-skip-permissions", "--mcp-config"]);
-        assert_eq!(claude.len(), 3);
+        assert_eq!(claude[..2], ["--dangerously-skip-permissions", "--allowedTools"]);
+        assert_eq!(claude[3], "--mcp-config");
+        assert_eq!(claude.len(), 5);
         // A blank prompt counts as none
         assert_eq!(args_with_prompt(RunKind::Codex, Some("  \n")), codex_args(&bus_args()));
     }
 
     #[test]
-    fn codex_joins_the_bus_through_four_overrides_in_both_permission_modes() {
+    fn codex_joins_the_bus_through_its_overrides_in_both_permission_modes() {
         let notify = Path::new(r"C:\Program Files\Quay\quay-codex-notify.exe");
         assert_eq!(
-            codex_bus_args(4321, notify),
+            codex_bus_args("http://127.0.0.1:4321/mcp/7", notify),
             [
                 "-c",
-                r#"mcp_servers.quay.url="http://127.0.0.1:4321/mcp""#,
+                r#"mcp_servers.quay.url="http://127.0.0.1:4321/mcp/7""#,
                 "-c",
                 r#"mcp_servers.quay.bearer_token_env_var="QUAY_A2A_TOKEN""#,
                 "-c",
                 r#"mcp_servers.quay.default_tools_approval_mode="approve""#,
                 "-c",
+                "mcp_servers.quay.tool_timeout_sec=150",
+                "-c",
                 r#"notify=["C:\\Program Files\\Quay\\quay-codex-notify.exe"]"#,
             ]
         );
 
-        let expected = codex_bus_args(4321, &codex_notify_program());
+        let expected = codex_bus_args("http://127.0.0.1:4321/mcp/7", &codex_notify_program());
         for mode in [PermissionMode::Normal, PermissionMode::Skip] {
             let mut request = spawn_request(RunKind::Codex);
             request.permission_mode = Some(mode);
@@ -1281,7 +1716,7 @@ mod tests {
     }
 
     #[test]
-    fn every_cli_that_gets_the_quay_mcp_server_is_wired_to_it_its_own_way() {
+    fn every_connected_cli_is_wired_to_the_quay_mcp_server_its_own_way() {
         // PiG's line holds its extension only when PiG is installed
         let installs = PigInstalls::new("wired");
         installs.on_path_pig();
@@ -1300,7 +1735,7 @@ mod tests {
             assert_eq!(pig_extension, run_kind == RunKind::Pig, "{:?}: {:?}", run_kind, args);
             assert_eq!(
                 mcp_config || codex_override || opencode_config || pig_extension,
-                run_kind.gets_quay_mcp(),
+                run_kind.is_connected(),
                 "{:?}: {:?}",
                 run_kind,
                 args
@@ -1451,7 +1886,7 @@ mod tests {
             assert_eq!(env_of(&cmd, "QUAY_A2A_TOKEN").as_deref(), Some("tok-1"), "{:?}", run_kind);
             assert_eq!(
                 env_of(&cmd, "QUAY_MCP_URL").as_deref(),
-                Some("http://127.0.0.1:4321/mcp"),
+                Some("http://127.0.0.1:4321/mcp/7"),
                 "{:?}",
                 run_kind
             );
@@ -1507,6 +1942,19 @@ mod tests {
     }
 
     #[test]
+    fn no_other_cli_gets_antigravitys_variables() {
+        for kind in crate::slices::pty::models::ALL_RUN_KINDS.into_iter().filter(|kind| *kind != RunKind::Antigravity) {
+            let mut request = spawn_request(kind);
+            request.env_vars = Some([("AGY_CLI_OSC7501_MESSAGES".to_string(), "brief".to_string())].into());
+
+            let cmd = build_command(&request, "term-no-agy", 4321, "tok-1", Some(4567));
+
+            assert_eq!(env_of(&cmd, "AGY_CLI_OSC7501"), None, "{kind:?}");
+            assert_eq!(env_of(&cmd, "AGY_CLI_OSC7501_MESSAGES").as_deref(), Some("brief"), "{kind:?}");
+        }
+    }
+
+    #[test]
     fn workspace_env_vars_never_replace_the_event_bridge_variables() {
         let mut request = spawn_request(RunKind::Claude);
         request.env_vars = Some(
@@ -1547,19 +1995,120 @@ mod tests {
         let config = env_of(&cmd, "OPENCODE_CONFIG_CONTENT").expect("OpenCode gets its config variable");
         assert!(!config.contains("tok-1"), "the token stays out of the config: {}", config);
         assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&config).unwrap(),
+            serde_json::from_str::<serde_json::Value>(&config).unwrap()["mcp"],
             serde_json::json!({
-                "mcp": {
-                    "quay": {
-                        "type": "remote",
-                        "url": "http://127.0.0.1:4321/mcp",
-                        "headers": { "Authorization": "Bearer {env:QUAY_A2A_TOKEN}" },
-                        "oauth": false
-                    }
+                "quay": {
+                    "type": "remote",
+                    "url": "http://127.0.0.1:4321/mcp/7",
+                    "headers": { "Authorization": "Bearer {env:QUAY_A2A_TOKEN}" },
+                    "oauth": false,
+                    "timeout": 150000
                 }
             })
         );
         assert_eq!(env_of(&cmd, "QUAY_A2A_TOKEN").as_deref(), Some("tok-1"));
+    }
+
+    /// `super::build_serve` for launch 7 of `term-oc2`, with Quay's bridge on 4321.
+    fn serve_and_tui(request: &SpawnTerminalRequest, server: &OpenCodeServer) -> (std::process::Command, CommandBuilder) {
+        let launch = LaunchRef { terminal_id: "term-oc2".to_string(), launch: 7 };
+        super::build_serve(request, &launch, 4321, "tok-1", server)
+    }
+
+    fn opencode_config(cmd: &CommandBuilder) -> serde_json::Value {
+        serde_json::from_str(&env_of(cmd, "OPENCODE_CONFIG_CONTENT").expect("OpenCode's config")).unwrap()
+    }
+
+    fn envs_of(serve: &std::process::Command) -> std::collections::BTreeMap<String, String> {
+        serve
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_string_lossy().to_string(), v?.to_string_lossy().to_string())))
+            .collect()
+    }
+
+    #[test]
+    fn opencode_2_runs_its_tui_on_the_terminals_server_in_the_project_with_auto_and_the_launch_prompt() {
+        let mut request = spawn_request(RunKind::OpenCode);
+        request.project_path = "E:\\Projects\\App".to_string();
+        request.custom_flags = Some("--model anthropic/x".to_string());
+        request.initial_prompt = Some(MULTI_LINE_PROMPT.to_string());
+
+        let (_, tui) = serve_and_tui(&request, &OpenCodeServer::for_tests(4567));
+
+        assert_eq!(
+            argv(&tui)[1..],
+            [
+                "--server",
+                "http://127.0.0.1:4567",
+                "E:\\Projects\\App",
+                "--auto",
+                "--model",
+                "anthropic/x",
+                "--prompt",
+                MULTI_LINE_PROMPT
+            ]
+        );
+        assert_eq!(tui.get_cwd().map(|d| d.to_string_lossy().to_string()).as_deref(), Some("E:\\Projects\\App"));
+
+        let mut normal = spawn_request(RunKind::OpenCode);
+        normal.permission_mode = Some(PermissionMode::Normal);
+        let (_, tui) = serve_and_tui(&normal, &OpenCodeServer::for_tests(4567));
+        assert!(!argv(&tui).iter().any(|arg| arg == "--auto"), "{:?}", argv(&tui));
+    }
+
+    #[test]
+    fn opencode_2s_server_serves_on_loopback_with_the_tuis_environment() {
+        let mut request = spawn_request(RunKind::OpenCode);
+        request.project_path = "E:\\Projects\\App".to_string();
+        request.env_vars = Some([("MY_KEY".to_string(), "mine".to_string())].into_iter().collect());
+
+        let (serve, tui) = serve_and_tui(&request, &OpenCodeServer::for_tests(4567));
+
+        assert_eq!(serve.get_program().to_string_lossy(), argv(&tui)[0]);
+        let args: Vec<String> = serve.get_args().map(|a| a.to_string_lossy().to_string()).collect();
+        assert_eq!(args, ["serve", "--port", "4567", "--hostname", "127.0.0.1"]);
+        assert_eq!(serve.get_current_dir().map(|d| d.to_string_lossy().to_string()).as_deref(), Some("E:\\Projects\\App"));
+        let serve_env = envs_of(&serve);
+        let tui_env: std::collections::BTreeMap<String, String> =
+            tui.iter_full_env_as_str().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        assert_eq!(serve_env, tui_env);
+        assert_eq!(serve_env.get("MY_KEY").map(String::as_str), Some("mine"));
+        assert_eq!(serve_env.get("QUAY_A2A_TOKEN").map(String::as_str), Some("tok-1"));
+        assert!(serve_env.contains_key("OPENCODE_CONFIG_CONTENT"));
+    }
+
+    #[test]
+    fn opencode_2s_password_is_the_launchs_own_in_the_environment_and_never_on_a_command_line() {
+        let mut request = spawn_request(RunKind::OpenCode);
+        request.initial_prompt = Some("Do the task".to_string());
+        // A workspace's own password never stands in for the launch's
+        request.env_vars = Some([("OPENCODE_PASSWORD".to_string(), "the-workspaces".to_string())].into_iter().collect());
+        let server = OpenCodeServer::for_tests(4567);
+
+        let (serve, tui) = serve_and_tui(&request, &server);
+
+        assert_eq!(env_of(&tui, "OPENCODE_PASSWORD").as_deref(), Some(server.password()));
+        assert_eq!(envs_of(&serve).get("OPENCODE_PASSWORD").map(String::as_str), Some(server.password()));
+        let serve_args: Vec<String> = serve.get_args().map(|a| a.to_string_lossy().to_string()).collect();
+        assert!(!argv(&tui).iter().chain(&serve_args).any(|arg| arg.contains(server.password())));
+
+        // 1.x gets none
+        let one = build_command(&spawn_request(RunKind::OpenCode), "term-oc", 4321, "tok-1", Some(4567));
+        assert_eq!(env_of(&one, "OPENCODE_PASSWORD"), None);
+    }
+
+    #[test]
+    fn only_opencode_2_shows_quays_tools_outside_code_mode() {
+        let two = opencode_config(&serve_and_tui(&spawn_request(RunKind::OpenCode), &OpenCodeServer::for_tests(4567)).1);
+        assert_eq!(two["mcp"]["quay"]["codemode"], false);
+        assert_eq!(two["mcp"]["quay"]["url"], "http://127.0.0.1:4321/mcp/7");
+        // Skip is `--auto` on the command line, as for 1.x, not a rule in the config allowing all
+        assert_ne!(two["permission"], "allow");
+        assert_ne!(two["permission"]["*"], "allow");
+        assert_eq!(two["permission"]["quay_quay_ask"], "allow");
+
+        let one = build_command(&spawn_request(RunKind::OpenCode), "term-oc", 4321, "tok-1", Some(4567));
+        assert_eq!(opencode_config(&one)["mcp"]["quay"].get("codemode"), None);
     }
 
     #[test]
@@ -1572,12 +2121,13 @@ mod tests {
     fn a_workspace_opencode_config_keeps_its_settings_and_gains_the_quay_server() {
         let quay = serde_json::json!({
             "type": "remote",
-            "url": "http://127.0.0.1:4321/mcp",
+            "url": "http://127.0.0.1:4321/mcp/7",
             "headers": { "Authorization": "Bearer {env:QUAY_A2A_TOKEN}" },
-            "oauth": false
+            "oauth": false,
+            "timeout": 150000
         });
         let merged = |workspace: &str| -> serde_json::Value {
-            serde_json::from_str(&opencode_config_content(4321, Some(workspace))).unwrap()
+            serde_json::from_str(&opencode_config_content("http://127.0.0.1:4321/mcp/7", Some(workspace), &[])).unwrap()
         };
 
         assert_eq!(
@@ -1587,6 +2137,11 @@ mod tests {
                 "mcp": { "docs": { "type": "local" }, "quay": quay }
             })
         );
+        assert_eq!(
+            merged("{\n  // mine\n  \"model\": \"x\",\n}"),
+            serde_json::json!({ "model": "x", "mcp": { "quay": quay } })
+        );
+        assert_eq!(merged(""), serde_json::json!({ "mcp": { "quay": quay } }));
         assert_eq!(merged(r#"{"mcp":"nonsense"}"#), serde_json::json!({ "mcp": { "quay": quay } }));
         assert_eq!(merged("not json"), serde_json::json!({ "mcp": { "quay": quay } }));
         assert_eq!(merged("[1, 2]"), serde_json::json!({ "mcp": { "quay": quay } }));
@@ -1618,24 +2173,150 @@ mod tests {
         let path = std::env::join_paths([root.join("empty"), on_path.clone()]).unwrap();
 
         // Not on the PATH: bun's install
-        assert_eq!(opencode_program(Some(&path), Some(&home)), bun.to_string_lossy());
-        // On the PATH: the bare name, which the spawn finds there
+        assert_eq!(opencode_program(Some(&path), Some(&home)).to_string_lossy(), bun.to_string_lossy());
+        // On the PATH: its full path there, since a spawn looks a bare name up on Quay's own PATH
         std::fs::write(on_path.join(name), b"").unwrap();
-        assert_eq!(opencode_program(Some(&path), Some(&home)), name);
+        assert_eq!(opencode_program(Some(&path), Some(&home)).to_string_lossy(), on_path.join(name).to_string_lossy());
+        // A relative folder on the PATH is never looked in
+        let relative = std::env::join_paths([std::path::PathBuf::from("bin")]).unwrap();
+        assert_eq!(opencode_program(Some(&relative), Some(&root.join("nobody"))).to_string_lossy(), name);
         // Neither: the bare name, so the spawn error names it
-        assert_eq!(opencode_program(None, Some(&root.join("nobody"))), name);
-        assert_eq!(opencode_program(None, None), name);
+        assert_eq!(opencode_program(None, Some(&root.join("nobody"))).to_string_lossy(), name);
+        assert_eq!(opencode_program(None, None).to_string_lossy(), name);
+        // A relative home is never looked in, even when bun's folder under it exists
+        let relative_home = std::path::PathBuf::from(format!("opencode-relative-home-{}", std::process::id()));
+        std::fs::create_dir_all(relative_home.join(".bun").join("bin")).unwrap();
+        std::fs::write(relative_home.join(".bun").join("bin").join(name), b"").unwrap();
+        let found = opencode_program(None, Some(&relative_home));
+        std::fs::remove_dir_all(&relative_home).unwrap();
+        assert_eq!(found, std::path::Path::new(name));
 
     }
+
+    /// npm installs OpenCode on Windows as an `opencode.cmd` shim, with no `opencode.exe`.
+    #[cfg(windows)]
+    #[test]
+    fn opencodes_npm_shim_on_the_terminals_path_is_found_by_its_full_path() {
+        let root = TempDir::new("opencode-shim");
+        let on_path = root.join("npm");
+        let home = root.join("home");
+        let bun_bin = home.join(".bun").join("bin");
+        std::fs::create_dir_all(&on_path).unwrap();
+        std::fs::create_dir_all(&bun_bin).unwrap();
+        std::fs::write(bun_bin.join("opencode.exe"), b"").unwrap();
+        let shim = on_path.join("opencode.cmd");
+        std::fs::write(&shim, b"").unwrap();
+        let path = std::env::join_paths([root.join("empty"), on_path.clone()]).unwrap();
+
+        // The terminal's PATH wins over bun's install
+        assert_eq!(opencode_program(Some(&path), Some(&home)).to_string_lossy(), shim.to_string_lossy());
+        // In one folder the executable wins over the shim, as `PATHEXT` orders them
+        let exe = on_path.join("opencode.exe");
+        std::fs::write(&exe, b"").unwrap();
+        assert_eq!(opencode_program(Some(&path), Some(&home)).to_string_lossy(), exe.to_string_lossy());
+        // A shim in bun's folder is found when nothing on the PATH is
+        std::fs::remove_file(bun_bin.join("opencode.exe")).unwrap();
+        std::fs::write(bun_bin.join("opencode.cmd"), b"").unwrap();
+        assert_eq!(
+            opencode_program(None, Some(&home)).to_string_lossy(),
+            bun_bin.join("opencode.cmd").to_string_lossy()
+        );
+    }
+
+    /// A PTY starts npm's shim through `cmd.exe /c`; `opencode serve` runs the shim itself.
+    #[cfg(windows)]
+    #[test]
+    fn an_opencode_shim_on_the_terminals_path_starts_its_tui_through_cmd_and_its_server_directly() {
+        let root = TempDir::new("opencode-shim-launch");
+        let shim = root.join("opencode.cmd");
+        std::fs::write(&shim, b"").unwrap();
+        let shim = shim.to_string_lossy().to_string();
+        let mut request = spawn_request(RunKind::OpenCode);
+        request.env_vars =
+            Some([(PATH_NAME.to_string(), root.to_string_lossy().to_string())].into_iter().collect());
+
+        let cmd = build_command(&request, "term-oc-shim", 4321, "tok-1", Some(4567));
+        assert_eq!(argv(&cmd)[..5], ["cmd.exe", "/c", shim.as_str(), "--port", "4567"]);
+
+        let (serve, tui) = serve_and_tui(&request, &OpenCodeServer::for_tests(4567));
+        assert_eq!(serve.get_program().to_string_lossy(), shim);
+        assert_eq!(argv(&tui)[..5], ["cmd.exe", "/c", shim.as_str(), "--server", "http://127.0.0.1:4567"]);
+    }
+
+    /// cmd.exe would cut a multi-line prompt short, so pwsh runs the `.ps1` shim npm puts
+    /// beside the `.cmd` one, which hands the prompt on intact.
+    #[cfg(windows)]
+    #[test]
+    fn an_opencode_shims_launch_prompt_goes_through_pwsh_to_its_ps1_sibling() {
+        let root = TempDir::new("opencode-shim-prompt");
+        std::fs::write(root.join("opencode.cmd"), b"").unwrap();
+        let ps1 = root.join("opencode.ps1");
+        std::fs::write(&ps1, b"").unwrap();
+        let mut request = spawn_request(RunKind::OpenCode);
+        request.initial_prompt = Some(MULTI_LINE_PROMPT.to_string());
+        request.env_vars =
+            Some([(PATH_NAME.to_string(), root.to_string_lossy().to_string())].into_iter().collect());
+
+        let cmd = build_command(&request, "term-oc-shim", 4321, "tok-1", Some(4567));
+
+        assert_eq!(argv(&cmd)[..4], ["pwsh.exe", "-NoProfile", "-NoLogo", "-Command"]);
+        assert_eq!(
+            argv(&cmd)[4],
+            format!("& '{}' '--port' '4567' '--auto' '--prompt' $env:QUAY_LAUNCH_PROMPT", ps1.to_string_lossy())
+        );
+        assert_eq!(env_of(&cmd, "QUAY_LAUNCH_PROMPT").as_deref(), Some(MULTI_LINE_PROMPT));
+    }
+
+    /// The version probe runs npm's shim on the terminal's PATH, not an OpenCode on Quay's.
+    /// A probe that can't run reads as 2.x too, so the 1.x shim is what shows it ran.
+    #[cfg(windows)]
+    #[test]
+    fn the_version_probe_runs_the_opencode_shim_on_the_terminals_path() {
+        let probed = |version: &str| {
+            let root = TempDir::new("opencode-shim-probe");
+            let npm = root.join("npm");
+            let home = root.join("home");
+            std::fs::create_dir_all(&npm).unwrap();
+            std::fs::create_dir_all(&home).unwrap();
+            std::fs::write(npm.join("opencode.cmd"), format!("@echo {version}\r\n")).unwrap();
+            let mut path = vec![npm];
+            path.extend(std::env::var_os("PATH").iter().flat_map(std::env::split_paths));
+            let mut request = spawn_request(RunKind::OpenCode);
+            request.env_vars = Some(
+                [
+                    (PATH_NAME.to_string(), std::env::join_paths(path).unwrap().to_string_lossy().to_string()),
+                    ("USERPROFILE".to_string(), home.to_string_lossy().to_string()),
+                ]
+                .into_iter()
+                .collect(),
+            );
+            opencode_launch(&request, 4567)
+        };
+
+        assert!(matches!(probed("2.4.1"), OpenCodeLaunch::Server(server) if server.port() == 4567));
+        assert!(matches!(probed("1.4.0"), OpenCodeLaunch::Tui(4567)));
+    }
+
+    /// How the platform spells the variable `terminal_path` reads.
+    const PATH_NAME: &str = if cfg!(windows) { "Path" } else { "PATH" };
 
     #[test]
     fn opencode_looks_on_the_workspaces_path_when_it_sets_one() {
         let mut request = spawn_request(RunKind::OpenCode);
         request.env_vars = Some(
-            [("Path".to_string(), r"C:\stub-bin".to_string())].into_iter().collect(),
+            [(PATH_NAME.to_string(), r"C:\stub-bin".to_string())].into_iter().collect(),
         );
         assert_eq!(terminal_path(&request), Some(std::ffi::OsString::from(r"C:\stub-bin")));
         request.env_vars = None;
+        assert_eq!(terminal_path(&request), std::env::var_os("PATH"));
+    }
+
+    /// Only on Windows is `Path` the `PATH` the process reads.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_path_spelled_in_another_case_is_not_the_terminals_path() {
+        let mut request = spawn_request(RunKind::OpenCode);
+        request.env_vars = Some([("Path".to_string(), "/stub-bin".to_string())].into_iter().collect());
         assert_eq!(terminal_path(&request), std::env::var_os("PATH"));
     }
 
@@ -1701,7 +2382,7 @@ mod tests {
             let mut request = spawn_request(RunKind::Pig);
             request.env_vars = Some(
                 [
-                    ("Path".to_string(), self.path().to_string_lossy().to_string()),
+                    (PATH_NAME.to_string(), self.path().to_string_lossy().to_string()),
                     ("USERPROFILE".to_string(), self.home.to_string_lossy().to_string()),
                     ("HOME".to_string(), self.home.to_string_lossy().to_string()),
                 ]
@@ -1798,28 +2479,121 @@ mod tests {
         }
     }
 
+    /// The events a session sent, by name and payload.
+    fn recorded_events() -> (WebviewEvents, Arc<Mutex<Vec<(String, serde_json::Value)>>>) {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let log = sent.clone();
+        (WebviewEvents::to(move |event, payload| log.lock().push((event.to_string(), payload))), sent)
+    }
+
+    /// The `pty-output` chunks among `sent`, as their seq and text.
+    fn output_chunks(sent: &[(String, serde_json::Value)]) -> Vec<(u64, String)> {
+        sent.iter()
+            .filter(|(event, _)| event == "pty-output")
+            .map(|(_, payload)| (payload["seq"].as_u64().unwrap(), payload["data"].as_str().unwrap().to_string()))
+            .collect()
+    }
+
+    /// What a terminal whose CLI couldn't start showed and how it ended: started as `opencode`
+    /// at 24 x 80 after output numbered up to 5, resized three times, then ended by its report.
+    struct MessageTerminal {
+        /// The `pty-output` chunks it sent, as their seq and text.
+        chunks: Vec<(u64, String)>,
+        replay: TerminalOutputPayload,
+        ran_first_output: bool,
+        ran_a_process: bool,
+        /// What typing Enter into it answered.
+        typed: Result<(), String>,
+        /// The exit code `on_exit` had before the report ran, and after.
+        exit_before_report: Option<Option<i32>>,
+        exit_after_report: Option<Option<i32>>,
+        /// The `terminal-exited` payloads it sent.
+        ends: Vec<serde_json::Value>,
+    }
+
+    fn message_terminal(mut request: SpawnTerminalRequest, terminal_id: &str, opencode: Option<OpenCodeLaunch>) -> MessageTerminal {
+        request.rows = Some(24);
+        request.cols = Some(80);
+        let launch = LaunchRef { terminal_id: terminal_id.to_string(), launch: 7 };
+        let (events, sent) = recorded_events();
+        let first_output = Arc::new(AtomicBool::new(false));
+        let printed = first_output.clone();
+        let (exited, exit_code) = std::sync::mpsc::channel();
+        let mut session = PtySession::spawn(
+            request,
+            launch,
+            5,
+            4321,
+            "tok-1".to_string(),
+            opencode,
+            events,
+            Box::new(move || printed.store(true, Ordering::SeqCst)),
+            None,
+            Box::new(move |code| exited.send(code).unwrap()),
+        )
+        .unwrap();
+        for (rows, cols) in [(30, 100), (20, 60), (40, 160)] {
+            session.resize(rows, cols).unwrap();
+        }
+        let ran_a_process = session.is_alive();
+        let typed = session.write("\r");
+        let exit_before_report = exit_code.try_recv().ok();
+        let report = session.take_exit_report().expect("a session without a process reports its own end");
+        assert!(session.take_exit_report().is_none(), "it reports its end once");
+        report();
+        let sent = sent.lock();
+        MessageTerminal {
+            chunks: output_chunks(&sent),
+            replay: session.get_output(),
+            ran_first_output: first_output.load(Ordering::SeqCst),
+            ran_a_process,
+            typed,
+            exit_before_report,
+            exit_after_report: exit_code.try_recv().ok(),
+            ends: sent.iter().filter(|(event, _)| event == "terminal-exited").map(|(_, payload)| payload.clone()).collect(),
+        }
+    }
+
+    /// Asserts that `shown` sent one chunk, numbered on from seq 5, holding `phrase` once and
+    /// replayed as it was sent, and ended Exited with code 1 only when its report ran.
+    fn assert_shown_once_and_ended(shown: &MessageTerminal, terminal_id: &str, phrase: &str) {
+        let seqs: Vec<u64> = shown.chunks.iter().map(|(seq, _)| *seq).collect();
+        assert_eq!(seqs, [6], "one chunk, numbered on from the seq it started at");
+        let sent: String = shown.chunks.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(sent.matches(phrase).count(), 1, "{:?}", sent);
+        assert!(sent.ends_with("\r\n"), "{:?}", sent);
+        assert_eq!(shown.replay.data, sent);
+        assert_eq!((shown.replay.last_seq, shown.replay.rows, shown.replay.cols), (6, Some(40), Some(160)));
+        assert!(shown.ran_first_output, "the message is the terminal's first output");
+        assert!(!shown.ran_a_process);
+        assert_eq!(shown.typed, Ok(()), "typing into it is dropped, as an exited process's PTY drops it");
+        assert_eq!(shown.exit_before_report, None, "its end waits for the report");
+        assert_eq!(shown.exit_after_report, Some(Some(1)));
+        assert_eq!(shown.ends, [serde_json::json!({ "terminal_id": terminal_id, "exit_code": 1 })]);
+    }
+
     #[test]
-    fn a_pig_terminal_without_pig_prints_how_to_install_it_and_nothing_else() {
-        let installs = PigInstalls::new("missing");
+    fn a_pig_terminal_without_pig_shows_its_message_once_across_resizes_and_replay_and_ends_as_a_failure() {
+        let installs = PigInstalls::new("message-once");
         let mut request = installs.request();
         request.custom_flags = Some("--model opus".to_string());
         request.initial_prompt = Some("Get-ChildItem; exit".to_string());
-        let args = argv(&build_command(&request, "term-pig-missing", 4321, "tok-1", Some(4567)));
-        assert!(args.iter().all(|arg| !arg.contains("opus") && !arg.contains("Get-ChildItem")), "{:?}", args);
+        let shown = message_terminal(request, "term-pig-message-once", None);
+        assert_shown_once_and_ended(&shown, "term-pig-message-once", "PiG isn't installed.");
+        assert_eq!(shown.replay.data, format!("{}\r\n", PIG_NOT_INSTALLED), "the message and nothing else");
+    }
 
-        #[cfg(windows)]
-        {
-            assert_eq!(args[..4], ["pwsh.exe", "-NoProfile", "-NoLogo", "-Command"]);
-            let out = crate::spawn::hidden_command(&args[0]).args(&args[1..]).output().unwrap();
-            assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end(), PIG_NOT_INSTALLED);
-            assert!(!out.status.success(), "a launch that couldn't start PiG exits as a failure");
-        }
-        #[cfg(not(windows))]
-        {
-            let out = crate::spawn::hidden_command(&args[0]).args(&args[1..]).output().unwrap();
-            assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{}\n", PIG_NOT_INSTALLED));
-            assert!(!out.status.success(), "a launch that couldn't start PiG exits as a failure");
-        }
+    #[test]
+    fn an_opencode_2_terminal_whose_server_cannot_start_shows_why_once_and_ends_as_a_failure() {
+        let installs = PigInstalls::new("opencode-message-once");
+        let mut request = installs.request();
+        request.run_kind = RunKind::OpenCode;
+        // No folder to start in, so `opencode serve` fails before anything runs
+        request.project_path = installs.root.join("no-such-project").to_string_lossy().to_string();
+        let server = OpenCodeServer::for_tests(4567);
+        let shown = message_terminal(request, "term-oc2-message-once", Some(OpenCodeLaunch::Server(server)));
+        assert_shown_once_and_ended(&shown, "term-oc2-message-once", "Quay couldn't start OpenCode's server");
+        assert!(shown.replay.data.starts_with("Quay couldn't start OpenCode's server (`opencode serve`): "));
     }
 
     #[test]
@@ -1835,7 +2609,7 @@ mod tests {
     /// The text the stand-in bridge's `quay_ping` tool returns.
     const PING_REPLY: &str = "PONG-7731";
 
-    /// What the stand-in bridge answers an `/mcp` request with, as its HTTP status line and body,
+    /// What the stand-in bridge answers an `/mcp/7` request with, as its HTTP status line and body,
     /// the way Quay's MCP server does: `GET` with 405, a notification with 202 and no body, and a
     /// JSON-RPC request with one tool, `quay_ping`.
     fn stand_in_mcp(method: &str, body: &str) -> (&'static str, String) {
@@ -1865,7 +2639,7 @@ mod tests {
 
     /// A stand-in for Quay's bridge on a free loopback port. It keeps each `POST /v1/events`
     /// body and each request's method, path and `Authorization` header, in order, and
-    /// answers `/mcp` as `stand_in_mcp` does and anything else `200` with no body.
+    /// answers `/mcp/7` as `stand_in_mcp` does and anything else `200` with no body.
     #[allow(clippy::type_complexity)]
     fn recording_bridge() -> (
         u16,
@@ -1922,7 +2696,7 @@ mod tests {
                         }
                     }
                     let (status, reply) =
-                        if path == "/mcp" { stand_in_mcp(method, body) } else { ("200 OK", String::new()) };
+                        if path == "/mcp/7" { stand_in_mcp(method, body) } else { ("200 OK", String::new()) };
                     let _ = stream.write_all(
                         format!(
                             "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -1949,12 +2723,7 @@ mod tests {
     #[ignore]
     fn live_pig_reports_its_turn_to_the_bridge() {
         // Put the built extension where Quay looks for it, beside this test binary
-        let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries").join(format!(
-            "{}-{}{}",
-            PIG_BRIDGE_NAME,
-            env!("QUAY_SIDECAR_TARGET"),
-            std::env::consts::EXE_SUFFIX
-        ));
+        let built = crate::test_support::relay::built_sidecar(PIG_BRIDGE_NAME);
         std::fs::copy(&built, pig_bridge_program()).expect("the app's build builds quay-pig-bridge");
 
         let (port, posts, requests) = recording_bridge();
@@ -2027,7 +2796,7 @@ mod tests {
         }
         // The text came from the tool, so PiG reached it through Quay's MCP server
         assert!(events[2].1["data"]["answer"].as_str().unwrap().contains(PING_REPLY), "{}", events[2].1);
-        let mcp: Vec<&String> = requests.iter().filter(|r| r.contains(" /mcp ")).collect();
+        let mcp: Vec<&String> = requests.iter().filter(|r| r.contains(" /mcp/7 ")).collect();
         assert!(!mcp.is_empty());
         for request in mcp {
             assert!(request.ends_with(" Bearer tok-live"), "{}", request);
@@ -2194,7 +2963,7 @@ mod tests {
 
     #[test]
     fn mcp_config_arg_is_inline_json_that_reads_the_token_from_the_environment() {
-        let arg = mcp_config_arg(4123);
+        let arg = mcp_config_arg("http://127.0.0.1:4123/mcp/7");
 
         assert!(!arg.contains('\n'), "inline config must be one line: {:?}", arg);
         let parsed: serde_json::Value = serde_json::from_str(&arg).expect("inline config is JSON");
@@ -2204,8 +2973,9 @@ mod tests {
                 "mcpServers": {
                     "quay": {
                         "type": "http",
-                        "url": "http://127.0.0.1:4123/mcp",
-                        "headers": { "Authorization": "Bearer ${CLAUDE_EVENTS_TOKEN}" }
+                        "url": "http://127.0.0.1:4123/mcp/7",
+                        "headers": { "Authorization": "Bearer ${CLAUDE_EVENTS_TOKEN}" },
+                        "timeout": 150000
                     }
                 }
             })

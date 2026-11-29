@@ -21,6 +21,7 @@ import { StagingInspector } from "./StagingInspector";
 import { wipLabel } from "./stagingKeys";
 import { otherSide, splitStatus, type ListMode } from "./stagingLists";
 import { useFileDiff, type OpenFile } from "./useFileDiff";
+import { useFileRequest, type FileRequest } from "./useFileRequest";
 import { useCommit } from "./useCommit";
 import { useOperation } from "./useOperation";
 import { OperationBanner } from "./OperationBanner";
@@ -45,6 +46,7 @@ import { CommitInspector, CompareInspector } from "./CommitInspector";
 import { selectCommits, selectionOids, type CommitSelection } from "./commitSelection";
 import { CommitFileDiffView } from "./CommitFileDiffView";
 import type { CommitFile } from "./commitDetails";
+import { holdsFocus } from "./holdsFocus";
 import {
   filesOfPair,
   isPairFile,
@@ -59,7 +61,7 @@ import {
 const NO_SELECTION: CommitSelection = { kind: "none" };
 const NO_REF_BADGES: RefBadge[] = [];
 
-/** The repository or worktree Topos works on: the selected terminal's when Topos is shown. */
+/** The repository or worktree Topos works on: the selected terminal's, or the one of a file a link in its surface opened (#721). */
 export interface ToposTarget {
   path: string;
   /** The project's name, or `Project · branch` for a worktree. */
@@ -75,7 +77,7 @@ export interface ToposProps {
   wide: boolean;
   /** Each new value moves keyboard focus into Topos while it shows, as when a chord opens it. */
   focusKey: number;
-  /** The selected terminal's repository or worktree, or null when no terminal is selected. */
+  /** The repository or worktree to work on, or null when no terminal is selected. */
   project: ToposTarget | null;
   /** Quay's terminals, whose live agents show on their worktree's HEAD marker (#381). */
   terminals: TerminalInfo[];
@@ -95,6 +97,8 @@ export interface ToposProps {
   onRunInTerminal?: (cwd: string, argv: string[]) => Promise<boolean>;
   /** A palette entry's request (#393, #395), with a count so the same request twice runs twice. */
   request?: { kind: ToposRequestKind; seq: number } | null;
+  /** A file with uncommitted changes to open in `project` (#721). */
+  fileRequest?: FileRequest | null;
 }
 
 type VersionCheck =
@@ -120,6 +124,7 @@ export const Topos: React.FC<ToposProps> = ({
   onShowWorktree,
   onRunInTerminal,
   request = null,
+  fileRequest = null,
 }) => {
   const titleId = useId();
   // One modal layer for every confirm in Topos (#421): while one is open everything else in the panel
@@ -130,10 +135,10 @@ export const Topos: React.FC<ToposProps> = ({
   useEffect(() => {
     if (isOpen && focusKey > 0) panel.current?.focus({ preventScroll: true });
   }, [isOpen, focusKey]);
-  // An open diff's Escape takes it back to the graph only while Topos is wide or has focus, so
-  // Escape in a terminal beside the companion stays the terminal's.
+  // An open diff's Escape takes it back to the graph, and an open find's clears it, only while Topos
+  // is wide or has focus, so Escape in a terminal beside the companion stays the terminal's.
   const [focusWithin, setFocusWithin] = useState(false);
-  const diffOwnsEscape = isOpen && (wide || focusWithin);
+  const ownsEscape = isOpen && (wide || focusWithin);
 
   // Retarget each time Topos is shown; while hidden it keeps the target it last showed.
   const [target, setTarget] = useState<ToposTarget | null>(project);
@@ -256,7 +261,13 @@ export const Topos: React.FC<ToposProps> = ({
   // The conflicted file open in the three-pane resolver (#390), in place of the graph and inspector.
   const [resolving, setResolving] = useState<string | null>(null);
   useEffect(() => setResolving(null), [selectedPath]);
-  const closeResolver = useCallback(() => setResolving(null), []);
+  // The operation the open resolver shows: the newest read, or the last one that read while a read
+  // fails, so a failed read leaves the resolver and its unsaved Result where they are (#823).
+  const resolverOp = resolving === null ? null : operation.lastOp;
+  // The one condition for drawing the resolver and for turning off what it covers, so the graph and
+  // the inspector are never inert with nothing over them.
+  const resolverShown = resolving !== null && resolverOp !== null;
+  const opReadFailure = resolverShown && operation.read.state === "failed" ? operation.read.message : null;
   const continueRef = useRef<HTMLButtonElement>(null);
   const goToContinue = useCallback(() => continueRef.current?.focus(), []);
   const otherSideHasChanges = useMemo(() => {
@@ -301,6 +312,24 @@ export const Topos: React.FC<ToposProps> = ({
     setInspectRequest((n) => n + 1);
   }, []);
   const focusGraph = useCallback(() => graphFocus.current?.(), []);
+  // A diff that closes with the focus in it hands the focus to the graph once the graph shows again,
+  // so it doesn't fall to the page as the diff unmounts (#792). Focus elsewhere stays where it is.
+  const diffSlot = useRef<HTMLDivElement | null>(null);
+  // A file that waited for the resolver covers the graph as the resolver closes, so the focus goes to
+  // Topos's panel instead, where opening Topos puts it (#812).
+  const [focusRequest, setFocusRequest] = useState<{ count: number; to: "graph" | "panel" }>({ count: 0, to: "graph" });
+  useEffect(() => {
+    if (focusRequest.count === 0) return;
+    if (focusRequest.to === "graph") focusGraph();
+    else panel.current?.focus({ preventScroll: true });
+  }, [focusRequest, focusGraph]);
+  const requestFocus = useCallback((to: "graph" | "panel") => setFocusRequest(({ count }) => ({ count: count + 1, to })), []);
+  const closeDiff = useCallback(() => {
+    const heldFocus = holdsFocus(diffSlot.current);
+    setStagingFile(null);
+    setCommitFile(null);
+    if (heldFocus) requestFocus("graph");
+  }, [requestFocus]);
   const openCommitFile = useCallback(
     (file: CommitFile) => {
       const shown = details.shown;
@@ -435,12 +464,14 @@ export const Topos: React.FC<ToposProps> = ({
     },
     [pushTag, deleteRemoteBranch, deleteTag, deleteTagNow, runRefAction, filterState, setFilterState]
   );
+  // Whether `project` is shown, and no longer the target before it, so a request acts on no other worktree.
+  const showsProject = isOpen && graphRepo !== null && project !== null && selectedPath === project.path;
   // A palette request runs once Topos shows a repo whose refs are read.
   const handledRequest = useRef(0);
   const { newBranch, pickCheckout } = refActions;
   const { fetch: fetchRemote, pull: pullRemote, push: pushRemote } = remote;
   useEffect(() => {
-    if (!isOpen || request === null || request.seq === handledRequest.current || refContext === null) return;
+    if (!showsProject || request === null || request.seq === handledRequest.current || refContext === null) return;
     handledRequest.current = request.seq;
     switch (request.kind) {
       case "newBranch":
@@ -454,7 +485,28 @@ export const Topos: React.FC<ToposProps> = ({
       case "push":
         return pushRemote();
     }
-  }, [isOpen, request, refContext, newBranch, pickCheckout, fetchRemote, pullRemote, pushRemote]);
+  }, [showsProject, request, refContext, newBranch, pickCheckout, fetchRemote, pullRemote, pushRemote]);
+  const conflictPaths = useMemo(() => operation.op?.conflicts.map((conflict) => conflict.path) ?? [], [operation.op]);
+  // A file that waits for the open resolver says so in a toast, which its live region speaks too (#772).
+  const showToast = refActions.toast;
+  const toastWaiting = useCallback((text: string) => showToast({ tone: "done", text }), [showToast]);
+  const fileWaits = useFileRequest({
+    ready: showsProject,
+    request: fileRequest,
+    conflicts: conflictPaths,
+    resolving,
+    openDiff: setOpenFile,
+    openResolver: setResolving,
+    announce: toastWaiting,
+  });
+  // The resolver hands the focus on as it closes, the same way a diff does (#812).
+  const closeResolver = useCallback(
+    (heldFocus: boolean) => {
+      setResolving(null);
+      if (heldFocus) requestFocus(fileWaits() ? "panel" : "graph");
+    },
+    [fileWaits, requestFocus]
+  );
   const newBranchAtHead = useCallback(() => newBranch("HEAD"), [newBranch]);
   const watch = graph.feed?.watch ?? null;
   // The speed-up banner (#385): after slow first rows, or past 50k commits with no commit-graph.
@@ -468,7 +520,7 @@ export const Topos: React.FC<ToposProps> = ({
 
   // Find's keys work anywhere in Topos while the graph shows (#399), but not in a dialog drawn over
   // it, nor while a diff or the conflict resolver covers the graph and its find field.
-  const graphCovered = openFile !== null || commitFile !== null || resolving !== null;
+  const graphCovered = openFile !== null || commitFile !== null || resolverShown;
   useEffect(() => {
     const el = panel.current;
     if (!el || graphCovered) return;
@@ -620,11 +672,12 @@ export const Topos: React.FC<ToposProps> = ({
               </div>
             ) : graph.feed ? (
               <div className="relative flex-1 flex min-h-0">
-                {resolving !== null && operation.op !== null && (
+                {resolverShown && (
                   <ConflictResolver
                     key={target.path}
                     worktreePath={target.path}
-                    op={operation.op}
+                    op={resolverOp}
+                    opReadFailure={opReadFailure}
                     path={resolving}
                     onPath={setResolving}
                     onClose={closeResolver}
@@ -633,7 +686,7 @@ export const Topos: React.FC<ToposProps> = ({
                     handToAgent={handToAgent}
                   />
                 )}
-                <div className="relative flex-1 min-w-0 flex flex-col" inert={resolving !== null}>
+                <div className="relative flex-1 min-w-0 flex flex-col" inert={resolverShown}>
                   {/* The graph stays mounted under an open diff, keeping its scroll and selection. Its own
                       stacking context keeps its raised parts, such as the column handle, under the diff. */}
                   <div className="isolate flex-1 min-h-0 flex flex-col" inert={openFile !== null || commitFile !== null}>
@@ -658,47 +711,50 @@ export const Topos: React.FC<ToposProps> = ({
                       onInspect={inspect}
                       focusRef={graphFocus}
                       visible={isOpen}
+                      ownsEscape={ownsEscape}
                       findKeysRef={findKeys}
                       repoPath={graphRepo}
                       refSet={refSet ?? DEFAULT_REF_SET}
                       agentKinds={filterState?.agents ?? NO_AGENTS}
                     />
                   </div>
-                  {commitFile && (
-                    <CommitFileDiffView
-                      key={`${commitFile.oid}:${commitFile.against.kind}:${commitFile.against.oid ?? ""}:${commitFile.path}`}
-                      file={commitFile}
-                      reader={commitDiff}
-                      mode={prefs.diffMode}
-                      onMode={setDiffMode}
-                      onStep={commitFileIndex === -1 ? null : stepCommitFile}
-                      canStep={{
-                        previous: commitFileIndex > 0,
-                        next: stepFiles !== null && commitFileIndex !== -1 && commitFileIndex < stepFiles.length - 1,
-                      }}
-                      onBack={() => setCommitFile(null)}
-                      visible={diffOwnsEscape}
-                    />
-                  )}
-                  {openFile && (
-                    <FileDiffView
-                      key={`${openFile.side}:${openFile.path}`}
-                      worktreePath={target.path}
-                      file={openFile}
-                      reader={fileDiff}
-                      busy={staging.busy}
-                      mode={prefs.diffMode}
-                      onMode={setDiffMode}
-                      otherSideHasChanges={otherSideHasChanges}
-                      onOpenOtherSide={() => setOpenFile({ path: openFile.path, side: otherSide(openFile.side) })}
-                      onBack={() => setOpenFile(null)}
-                      visible={diffOwnsEscape}
-                      announce={staging.announce}
-                    />
-                  )}
+                  <div ref={diffSlot} className="contents">
+                    {commitFile && (
+                      <CommitFileDiffView
+                        key={`${commitFile.oid}:${commitFile.against.kind}:${commitFile.against.oid ?? ""}:${commitFile.path}`}
+                        file={commitFile}
+                        reader={commitDiff}
+                        mode={prefs.diffMode}
+                        onMode={setDiffMode}
+                        onStep={commitFileIndex === -1 ? null : stepCommitFile}
+                        canStep={{
+                          previous: commitFileIndex > 0,
+                          next: stepFiles !== null && commitFileIndex !== -1 && commitFileIndex < stepFiles.length - 1,
+                        }}
+                        onBack={closeDiff}
+                        visible={ownsEscape}
+                      />
+                    )}
+                    {openFile && (
+                      <FileDiffView
+                        key={`${openFile.side}:${openFile.path}`}
+                        worktreePath={target.path}
+                        file={openFile}
+                        reader={fileDiff}
+                        busy={staging.busy}
+                        mode={prefs.diffMode}
+                        onMode={setDiffMode}
+                        otherSideHasChanges={otherSideHasChanges}
+                        onOpenOtherSide={() => setOpenFile({ path: openFile.path, side: otherSide(openFile.side) })}
+                        onBack={closeDiff}
+                        visible={ownsEscape}
+                        announce={staging.announce}
+                      />
+                    )}
+                  </div>
                 </div>
                 {inspectorOpen && inspectorMode === "details" && graphRepo !== null && comparing && (
-                  <div className="contents" inert={resolving !== null}>
+                  <div className="contents" inert={resolverShown}>
                     <CompareInspector
                       id={inspectorId}
                       compare={compare}
@@ -714,7 +770,7 @@ export const Topos: React.FC<ToposProps> = ({
                   </div>
                 )}
                 {inspectorOpen && inspectorMode === "details" && graphRepo !== null && !comparing && (
-                  <div className="contents" inert={resolving !== null}>
+                  <div className="contents" inert={resolverShown}>
                     <CommitInspector
                       id={inspectorId}
                       repoPath={graphRepo}
@@ -737,7 +793,7 @@ export const Topos: React.FC<ToposProps> = ({
                 )}
                 {stagingShown && (
                   // Under the resolver, the inspector keeps its state but takes no focus.
-                  <div className="contents" inert={resolving !== null}>
+                  <div className="contents" inert={resolverShown}>
                   <StagingInspector
                     id={inspectorId}
                     staging={staging}

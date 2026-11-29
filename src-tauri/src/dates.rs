@@ -19,6 +19,15 @@ pub fn system_time_ms(time: SystemTime) -> i64 {
     time.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
+/// Milliseconds since the Unix epoch that a version 7 UUID was made at: its first 48 bits.
+/// `None` for a UUID of another version.
+pub fn uuid_v7_ms(id: &uuid::Uuid) -> Option<i64> {
+    if id.get_version_num() != 7 {
+        return None;
+    }
+    i64::try_from(id.as_u128() >> 80).ok()
+}
+
 /// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's algorithm).
 pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
@@ -53,6 +62,20 @@ pub fn utc_day(ms: i64) -> i64 {
 pub fn day_to_string(day: i64) -> String {
     let (y, m, d) = civil_from_days(day);
     format!("{:04}-{:02}-{:02}", y, m, d)
+}
+
+/// `YYYY-MM-DDTHH:MM:SS.mmmZ` for a Unix time in milliseconds, in UTC.
+pub fn format_timestamp(ms: i64) -> String {
+    let of_day = ms.rem_euclid(MS_PER_DAY);
+    let seconds = of_day / 1000;
+    format!(
+        "{}T{:02}:{:02}:{:02}.{:03}Z",
+        day_to_string(utc_day(ms)),
+        seconds / 3600,
+        seconds % 3600 / 60,
+        seconds % 60,
+        of_day % 1000
+    )
 }
 
 /// Parses a `YYYY-MM-DD` date into a UTC day number. Rejects out-of-range fields.
@@ -146,6 +169,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_version_7_uuid_tells_when_it_was_made_and_no_other_does() {
+        let made = uuid::Uuid::parse_str("019abc12-3456-7def-8123-456789abcdef").unwrap();
+        assert_eq!(uuid_v7_ms(&made), Some(0x019a_bc12_3456));
+        assert_eq!(uuid_v7_ms(&uuid::Uuid::new_v4()), None);
+    }
+
+    #[test]
     fn civil_round_trip() {
         for day in [-719_468_i64, -1, 0, 1, 19_000, 20_744, 2_932_896] {
             let (y, m, d) = civil_from_days(day);
@@ -167,6 +197,12 @@ mod tests {
         let edt = parse_timestamp_ms("2026-10-17T23:30:00-04:00").unwrap();
         assert_eq!(day_to_string(utc_day(edt)), "2026-10-18");
         assert_eq!(parse_timestamp_ms("2026-10-18").unwrap() % MS_PER_DAY, 0);
+    }
+
+    #[test]
+    fn a_timestamp_is_written_in_utc_to_the_millisecond() {
+        assert_eq!(format_timestamp(1_700_000_000_007), "2023-11-14T22:13:20.007Z");
+        assert_eq!(format_timestamp(-1), "1969-12-31T23:59:59.999Z");
     }
 
     #[test]

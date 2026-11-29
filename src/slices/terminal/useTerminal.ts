@@ -1,32 +1,45 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type IWindowsPty } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon, ISearchOptions } from "@xterm/addon-search";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { PtyOutputPayload, TerminalOutputPayload } from "./types";
 import { attachTerminalKeys } from "./terminalBody";
+import { focusXterm, isTypingOutside, paneOf } from "./terminalFocus";
 import { isMouseReport, isTerminalReport, splitPendingQueries } from "./terminalReports";
 import { reportUserInput } from "./userInput";
 import { registerClaudeUnicodeProvider } from "./terminalUnicode";
 import { isOverlayOpen } from "../overlay/useOverlay";
-import { repaintTerminalScreen, syncTerminalSize } from "./terminalResize";
-
-/**
- * Focuses a terminal unless an overlay is open: these focus calls run on timers and output
- * events, and would otherwise pull focus out from under an overlay opened in the meantime.
- */
-function focusXterm(term: Terminal) {
-  if (isOverlayOpen()) return;
-  try {
-    term.focus();
-    term.textarea?.focus({ preventScroll: true });
-  } catch (_) {}
-}
+import { isCoveredOnStage } from "../stage/stageElements.ts";
+import { createColumnResizeGuard, repaintTerminalScreen, syncTerminalSize, type ColumnResizeGuard } from "./terminalResize";
+import { paneTerminalOptions, parseWindowsBuildNumber, windowsPtyFor } from "./terminalOptions";
 
 let globalTerminalCols = 160;
 let globalTerminalRows = 40;
 const fittedTerminalDimensions = new Map<string, { cols: number; rows: number }>();
+
+let windowsPty: IWindowsPty | undefined;
+let windowsPtyLoad: Promise<IWindowsPty | undefined> | null = null;
+
+/** The `windowsPty` option as far as it is known: without the build number until it is read. */
+function knownWindowsPty(): IWindowsPty | undefined {
+  return windowsPty ?? windowsPtyFor(navigator.userAgent, null);
+}
+
+/**
+ * Reads the Windows build number once for every pane. A build number that can't be read leaves
+ * the option naming only the ConPTY backend (terminalOptions.ts `windowsPtyFor`).
+ */
+function loadWindowsPty(): Promise<IWindowsPty | undefined> {
+  windowsPtyLoad ??= invoke<unknown>("windows_build_number")
+    .catch((err) => {
+      console.error("Failed to read the Windows build number:", err);
+      return null;
+    })
+    .then((build) => (windowsPty = windowsPtyFor(navigator.userAgent, parseWindowsBuildNumber(build))));
+  return windowsPtyLoad;
+}
 
 /**
  * Returns the most recent fitted terminal dimensions across active panes so newly
@@ -47,7 +60,7 @@ export function getTerminalDimensions(terminalId: string): { cols: number; rows:
 
 /** What a terminal's keys ask of the pane that shows it. */
 export interface TerminalKeyCallbacks {
-  /** Opens or closes the pane's scrollback search, from Ctrl+F. */
+  /** Opens or closes the pane's scrollback search, from Ctrl+F, unless a stage tab or a lens covers the pane. */
   onToggleSearch?: () => void;
   /** Opens the terminal body menu, from Shift+F10 or the Menu key; gets the terminal body's element. */
   onOpenMenu?: (body: HTMLElement) => void;
@@ -67,6 +80,7 @@ export function useTerminal(
     rows: 0,
     cols: 0,
   });
+  const columnResizeGuardRef = useRef<ColumnResizeGuard | null>(null);
 
   // Keep latest props in refs so the main Terminal instance is never disposed on React re-renders
   const onToggleSearchRef = useRef(onToggleSearch);
@@ -100,7 +114,8 @@ export function useTerminal(
             globalTerminalRows = rows;
           },
           resizePty: (rows, cols) => invoke("resize_pty", { terminalId, rows, cols }),
-        }
+        },
+        columnResizeGuardRef.current ?? undefined
       );
     } catch (err) {
       console.error("Error syncing PTY size:", err);
@@ -111,40 +126,8 @@ export function useTerminal(
     if (!containerRef.current) return;
     lastPtySizeRef.current = { rows: 0, cols: 0 };
 
-    // Initialize xterm.js instance with Quay dark palette
-    const term = new Terminal({
-      cursorBlink: true,
-      fontFamily: "'Cascadia Code', 'JetBrains Mono', 'Fira Code', Consolas, monospace",
-      fontSize: 14,
-      lineHeight: 1.2,
-      theme: {
-        background: "#0d1117",
-        foreground: "#c9d1d9",
-        cursor: "#58a6ff",
-        cursorAccent: "#0d1117",
-        selectionBackground: "#1f6feb40",
-        black: "#484f58",
-        red: "#ff7b72",
-        green: "#3fb950",
-        yellow: "#d29922",
-        blue: "#58a6ff",
-        magenta: "#bc8cff",
-        cyan: "#39c5cf",
-        white: "#b1bac4",
-        brightBlack: "#6e7681",
-        brightRed: "#ffa198",
-        brightGreen: "#56d364",
-        brightYellow: "#e3b341",
-        brightBlue: "#79c0ff",
-        brightMagenta: "#d2a8ff",
-        brightCyan: "#56d4dd",
-        brightWhite: "#f0f6fc",
-      },
-      allowTransparency: true,
-      scrollback: 5000,
-      // `term.unicode` is a proposed API; without this the width provider below never registers
-      allowProposedApi: true,
-    });
+    // A pane that mounts before the build number is read gets it before the replay is written
+    const term = new Terminal(paneTerminalOptions(knownWindowsPty()));
 
     // Register custom Unicode width provider so "⚙️" (U+2699 U+FE0F) and emojis match ConPTY
     registerClaudeUnicodeProvider(term);
@@ -158,6 +141,8 @@ export function useTerminal(
     termRef.current = term;
     fitAddonRef.current = fitAddon;
     searchAddonRef.current = searchAddon;
+    const columnGuard = createColumnResizeGuard();
+    columnResizeGuardRef.current = columnGuard;
 
     // Fit immediately BEFORE writing initial output so buffer replay uses real dimensions
     syncPtySize();
@@ -174,7 +159,10 @@ export function useTerminal(
 
     // Copy, paste, search and menu keys (terminalBody.ts).
     attachTerminalKeys(term, {
-      search: () => onToggleSearchRef.current?.(),
+      // Not while a stage tab or a lens covers the pane, as for the pane's window Ctrl+F.
+      search: () => {
+        if (!(containerRef.current && isCoveredOnStage(containerRef.current))) onToggleSearchRef.current?.();
+      },
       menu: () => {
         if (containerRef.current) onOpenMenuRef.current?.(containerRef.current);
       },
@@ -217,16 +205,18 @@ export function useTerminal(
       } else {
         if (event.payload.seq > highestSeq) {
           highestSeq = event.payload.seq;
-          term.write(event.payload.data);
+          columnGuard.write(term, event.payload.data);
         }
       }
     });
 
-    // Fetch initial buffer once on mount
-    invoke<TerminalOutputPayload>("get_terminal_output", { terminalId })
-      .then((res) => {
+    // Fetch initial buffer once on mount. The build number is read alongside it, so the replay
+    // after a window reload is written with the same windowsPty option as live output.
+    Promise.all([invoke<TerminalOutputPayload>("get_terminal_output", { terminalId }), loadWindowsPty()])
+      .then(([res, readWindowsPty]) => {
         // The pane unmounted before the snapshot came back; the next mount fetches its own
         if (disposed) return;
+        if (readWindowsPty) term.options.windowsPty = readWindowsPty;
         syncPtySize();
         // A pane that mounts hidden can't be fitted, so xterm would stay at its default 80x24
         // and lay out the replay and every live chunk for the wrong size. Give it the PTY's
@@ -319,12 +309,13 @@ export function useTerminal(
     } catch (_) {}
   }, []);
 
-  // A timed focus leaves focus in one of the pane's own controls, such as its search box or
-  // rename box: the terminal menu's Find opens the search just as selecting the terminal
-  // schedules these focus calls.
-  const focusUnlessInPaneControl = useCallback(() => {
+  // A timed focus leaves focus in a field outside the pane, such as an agent's question, and in
+  // one of the pane's own controls, such as its search box or rename box: the terminal menu's Find
+  // opens the search just as selecting the terminal schedules these focus calls.
+  const focusUnlessInControl = useCallback(() => {
     const active = document.activeElement;
-    const pane = containerRef.current?.closest("[data-terminal-pane]");
+    const pane = paneOf(containerRef.current);
+    if (isTypingOutside(pane)) return;
     if (active && pane?.contains(active) && active.closest("[data-no-terminal-focus]")) return;
     focusTerminal();
   }, [focusTerminal]);
@@ -332,12 +323,12 @@ export function useTerminal(
   // Multi-stage staggered focus scheduler to overcome modal unmount blurs and DOM layouts
   const scheduleFocus = useCallback(() => {
     const rafId = requestAnimationFrame(() => {
-      focusUnlessInPaneControl();
+      focusUnlessInControl();
     });
-    const t1 = setTimeout(focusUnlessInPaneControl, 30);
-    const t2 = setTimeout(focusUnlessInPaneControl, 100);
-    const t3 = setTimeout(focusUnlessInPaneControl, 250);
-    const t4 = setTimeout(focusUnlessInPaneControl, 500);
+    const t1 = setTimeout(focusUnlessInControl, 30);
+    const t2 = setTimeout(focusUnlessInControl, 100);
+    const t3 = setTimeout(focusUnlessInControl, 250);
+    const t4 = setTimeout(focusUnlessInControl, 500);
 
     return () => {
       cancelAnimationFrame(rafId);
@@ -346,7 +337,7 @@ export function useTerminal(
       clearTimeout(t3);
       clearTimeout(t4);
     };
-  }, [focusUnlessInPaneControl]);
+  }, [focusUnlessInControl]);
 
   // Refit when terminal becomes visible; only resize PTY if dimensions changed
   useEffect(() => {

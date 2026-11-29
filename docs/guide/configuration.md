@@ -12,11 +12,13 @@ On Windows, Quay keeps its state under `%LOCALAPPDATA%\Quay2`. Without `LOCALAPP
 | :--- | :--- |
 | `%LOCALAPPDATA%\Quay2\workspaces.json` | Registered projects: each one's terminals, last viewed terminal, environment variables and default CLI flags |
 | `%LOCALAPPDATA%\Quay2\swarms.json` | Your saved swarms from the Swarm Launcher |
-| `%LOCALAPPDATA%\Quay2\sessions\sessions.json` | The terminals Quay restores at startup |
+| `%LOCALAPPDATA%\Quay2\sessions\sessions.json` | The terminals Quay restores at startup, with any environment variables a terminal was opened with besides the project's |
 | `%LOCALAPPDATA%\Quay2\sessions\<terminal id>.log` | Each terminal's raw output |
 | `%LOCALAPPDATA%\Quay2\sessions\<terminal id>.screen` | What each terminal last showed, its screen and up to 1,000 rows of scrollback, which a terminal shows again after Quay restarts. Saved when its output pauses for 2 seconds, at least every 30 seconds while output keeps coming, when its process ends, when Quay closes and before an update installs. While a full-screen app such as Claude Code is open, its screen is saved below the screen it covers |
+| `%LOCALAPPDATA%\Quay2\surfaces\` | The [surface record](./surfaces.md#the-surface-record), one file a day |
 | `%LOCALAPPDATA%\Quay2\token-ledger.json` | Quay's token ledger, behind the daily totals in Token Spend |
 | `%LOCALAPPDATA%\Quay2\machina\` | Machina state (`state.json`) and its holdback vault (`vault\`) |
+| `~/.gemini/config/mcp_config.json` | Antigravity's MCP servers. Quay writes its entry here only when you [connect Antigravity](./surfaces.md#connect-antigravity) |
 | `~/.claude/projects/` | Claude Code session transcripts, scanned for token spend. `CLAUDE_CONFIG_DIR` replaces `~/.claude` when set |
 
 ---
@@ -48,7 +50,7 @@ Every agent terminal on the A2A bus, whatever its CLI and its level (full peer, 
 | :--- | :--- |
 | `QUAY_TERMINAL_ID` | The terminal id |
 | `QUAY_A2A_TOKEN` | The terminal's bearer token for the bridge |
-| `QUAY_MCP_URL` | Quay's MCP server (`http://127.0.0.1:<port>/mcp`) |
+| `QUAY_MCP_URL` | Quay's MCP server (`http://127.0.0.1:<port>/mcp/<launch>`) |
 | `QUAY_EVENTS_URL` | The bridge's event endpoint (`http://127.0.0.1:<port>/v1/events`) |
 
 A workspace environment variable with one of these names doesn't replace it. The [CLI flags reference](../reference/cli-flags.md#injected-environment-variables) lists the variables each CLI gets besides these.
@@ -80,4 +82,4 @@ Quay 2 can play a chime when an agent needs you:
 1. Open the **Project** panel from the module bar, and switch **Sound chime** on or off under **Quay · every project**. The command palette's `Preferences: Sound chime` command does the same.
 2. While the chime is on, open **Token spend** from the panel's **This project** group to set the **Volume** slider and try the sounds with **Test Completion Chime** and **Test Attention Ping**.
 
-The completion chime plays when a Claude Code or Codex turn ends, as reported by Claude Code's event-bridge plugin or Codex's turn-end helper. The attention chime plays when Claude Code asks for a tool approval or raises any other notification that blocks it, such as a question in a dialog. It doesn't play for Claude Code's reminder that it has sat idle at its prompt, or for its sign-in notice.
+The completion chime plays when a Claude Code, Codex, OpenCode or PiG turn completes, as reported by Claude Code's event-bridge plugin, Codex's turn-end helper, OpenCode's server or Quay's PiG extension. A Codex turn that you interrupt plays none. The attention chime plays when Claude Code asks for a tool approval or raises any other notification that blocks it, such as a question in a dialog. It doesn't play for Claude Code's reminder that it has sat idle at its prompt, or for its sign-in notice.

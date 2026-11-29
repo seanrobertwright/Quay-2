@@ -6,6 +6,12 @@ export interface ArchonServiceStatus {
   message: string;
 }
 
+export interface ArchonHealth {
+  running: boolean;
+  installed: boolean;
+  port: number;
+}
+
 export interface ArchonPlanNode {
   id: string;
   depends_on?: string[];
@@ -105,6 +111,7 @@ export interface ArchonChatMessage {
 }
 
 export interface ArchonPendingApproval {
+  /** The gate's own words, or empty when its request carried none. */
   prompt: string;
   node_id?: string | null;
   requested_ms?: number | null;

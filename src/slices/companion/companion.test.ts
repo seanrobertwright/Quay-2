@@ -39,24 +39,32 @@ interface Props {
   selected: TerminalInfo | null;
   storage?: PrefsStorage;
   views?: CompanionView<CompanionContext>[];
+  folded?: boolean;
 }
-function render({ selected, storage = memoryStorage(), views = [REPOSITORY_VIEW] }: Props) {
+function render({ selected, storage = memoryStorage(), views = [REPOSITORY_VIEW], folded = false }: Props) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  const element = (term: TerminalInfo | null) =>
+  const element = (term: TerminalInfo | null, isFolded = folded) =>
     createElement(Companion, {
       selectedTerminal: term,
       projects,
       projectWorktrees: worktrees,
       views,
       prefs: companionPrefs(storage),
+      folded: isFolded,
     });
   act(() => root.render(element(selected)));
   mounted = { root, container };
   const aside = container.querySelector("aside") as HTMLElement;
   const divider = container.querySelector('[role="separator"]') as HTMLElement;
-  return { container, aside, divider, select: (term: TerminalInfo | null) => act(() => root.render(element(term))) };
+  return {
+    container,
+    aside,
+    divider,
+    select: (term: TerminalInfo | null) => act(() => root.render(element(term))),
+    fold: (term: TerminalInfo | null, isFolded: boolean) => act(() => root.render(element(term, isFolded))),
+  };
 }
 
 test("the companion is a landmark 340 px wide by default", () => {
@@ -250,4 +258,20 @@ test("a request from outside the companion shows its view for its terminal, and 
   assert.equal(body(container)?.dataset.companionView, "ticket");
   draw({ terminalId: "other", view: "pull-request", seq: 3 });
   assert.equal(body(container)?.dataset.companionView, "ticket", "a request for another terminal changes nothing");
+});
+
+test("a folded companion is out of sight, and unfolds at the width it had (#861)", () => {
+  const storage = memoryStorage({ "quay_companion_width": "420" });
+  const { aside, fold } = render({ selected: null, storage, folded: true });
+  assert.equal(aside.hidden, true);
+  fold(null, false);
+  assert.equal(aside.hidden, false);
+  assert.equal(getComputedStyle(aside).width, "420px");
+});
+
+test("folding keeps what the companion holds: the same element comes back, not a new one (#861)", () => {
+  const { container, aside, fold } = render({ selected: null });
+  fold(null, true);
+  fold(null, false);
+  assert.equal(container.querySelector("aside"), aside);
 });

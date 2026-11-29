@@ -1,5 +1,5 @@
 import { neonPart } from "../../lib/neon.ts";
-import { FC, CSSProperties, MouseEvent, useState, useEffect, useCallback } from "react";
+import { FC, CSSProperties, MouseEvent, ReactNode, useState, useEffect, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useTerminal } from "./useTerminal";
@@ -16,6 +16,7 @@ import { onTerminalRequest } from "./terminalRequests";
 import { useTerminalMenu } from "./useTerminalMenu";
 import { bodyRightClick, copySelection, pasteClipboard, type BodyTerminal } from "./terminalBody";
 import { useContextMenu } from "../overlay/useContextMenu";
+import { isCoveredOnStage } from "../stage/stageElements.ts";
 import {
   Maximize2,
   X,
@@ -46,6 +47,14 @@ interface TerminalViewProps {
   onToggleAsk?: () => void;
   /** Closes the terminal itself, as the Projects panel row's close button does. */
   onCloseTerminal?: () => void;
+  /** What the pane header shows after the session's state. */
+  headerExtra?: ReactNode;
+  /** What the pane header shows before its own actions, at the other end from `headerExtra`. */
+  headerMark?: ReactNode;
+  /** What is drawn over the top of the terminal, which keeps its size, as a column that lets clicks through. */
+  strip?: ReactNode;
+  /** A line the pane shows above the terminal, after the pane's own notices. */
+  note?: ReactNode;
   /** How many panes the stage shows, which decides whether Close pane can run. */
   paneCount?: number;
   className?: string;
@@ -69,6 +78,10 @@ export const TerminalView: FC<TerminalViewProps> = ({
   onRename,
   onToggleAsk,
   onCloseTerminal,
+  headerExtra,
+  headerMark,
+  strip,
+  note,
   paneCount = 1,
   className = "",
   style,
@@ -145,6 +158,19 @@ export const TerminalView: FC<TerminalViewProps> = ({
     onOpenMenu: openBodyMenuBelow,
   });
 
+  // The open search bar's element; null while it is closed.
+  const searchBar = useRef<HTMLDivElement | null>(null);
+  // The bar leaves the page when it closes, and the focus it held would fall to the page body, so that
+  // focus goes to the terminal's key field first (#810). Focus anywhere else stays where it is.
+  const closeSearch = useCallback(() => {
+    if (searchBar.current?.contains(document.activeElement)) focusTerminal();
+    setIsSearchOpen(false);
+  }, [focusTerminal]);
+  const toggleSearch = useCallback(() => {
+    if (searchBar.current) closeSearch();
+    else setIsSearchOpen(true);
+  }, [closeSearch]);
+
   // What the pane's own items do, in its header's menu and its body's menu alike.
   const paneHandlers: Partial<TerminalMenuHandlers> = {
     rename: startRename,
@@ -175,21 +201,24 @@ export const TerminalView: FC<TerminalViewProps> = ({
     [terminalId, repaintTerminal, startRename]
   );
 
-  // Hotkey listener for Ctrl+F when pane is focused
+  // Ctrl+F on the window toggles the selected pane's search, unless what has the focus, such as
+  // Topos's find, already handled the key, or a stage tab or a lens covers the pane.
   useEffect(() => {
     if (!isVisible || !isFocused) return;
 
     const handleKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.ctrlKey && e.key.toLowerCase() === "f") {
+        if (e.defaultPrevented) return;
+        if (containerRef.current && isCoveredOnStage(containerRef.current)) return;
         e.preventDefault();
         e.stopPropagation();
-        setIsSearchOpen((prev) => !prev);
+        toggleSearch();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isVisible, isFocused]);
+  }, [isVisible, isFocused, containerRef, toggleSearch]);
 
   const renderIcon = () => {
     return <AgentIcon kind={terminal?.run_kind} className="w-3.5 h-3.5 shrink-0" />;
@@ -239,7 +268,7 @@ export const TerminalView: FC<TerminalViewProps> = ({
             aria-label={`Pane ${terminal?.name ?? terminalId}`}
             onContextMenu={onContextMenu}
             onKeyDown={onKeyDown}
-            className={`h-7 px-2.5 border-b border-[#30363d]/60 flex items-center justify-between text-xs select-none shrink-0 transition-colors ${
+            className={`@container/pane h-7 px-2.5 border-b border-[#30363d]/60 flex items-center justify-between text-xs select-none shrink-0 transition-colors ${
               isFocused ? "bg-[#21262d] text-white" : "bg-[#161b22] text-[#8b949e]"
             }`}
           >
@@ -255,7 +284,7 @@ export const TerminalView: FC<TerminalViewProps> = ({
                   onChange={(e) => onSwitchTerminal(e.target.value)}
                   onClick={(e: MouseEvent<HTMLSelectElement>) => e.stopPropagation()}
                   data-neon={neonPart("title", isFocused)}
-                  className={`bg-transparent font-medium text-xs ${isFocused ? "" : "text-[#c9d1d9] hover:text-white"} border-none focus:outline-hidden cursor-pointer max-w-[140px] truncate`}
+                  className={`bg-transparent font-medium text-xs ${isFocused ? "" : "text-[#c9d1d9] hover:text-white"} border-none focus:outline-hidden cursor-pointer min-w-0 max-w-[140px] truncate`}
                 >
                   {allTerminals.map((t) => (
                     <option key={t.id} value={t.id} className="bg-[#161b22] text-white">
@@ -270,15 +299,18 @@ export const TerminalView: FC<TerminalViewProps> = ({
               )}
 
               {terminal && <PaneStatus terminal={terminal} activeTool={activeTool} onToggleAsk={onToggleAsk} />}
+              {headerExtra}
             </div>
 
-            {/* Right: Actions (Search, Focus indicator, Zoom, Close) */}
+            {/* Right: Focus indicator, mark and actions (Redraw, Search, Zoom, Close) */}
             <div className="flex items-center gap-1 shrink-0">
               {framed && isFocused && (
-                <span className="text-[10px] px-1 py-0.2 rounded bg-[#58a6ff]/20 text-[#58a6ff] font-mono font-medium">
+                <span className="hidden @sm/pane:inline text-[10px] px-1 py-0.2 rounded bg-[#58a6ff]/20 text-[#58a6ff] font-mono font-medium">
                   ACTIVE
                 </span>
               )}
+
+              {headerMark}
 
               {/* Repaint / Redraw Terminal */}
               <button
@@ -298,7 +330,7 @@ export const TerminalView: FC<TerminalViewProps> = ({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setIsSearchOpen((prev) => !prev);
+                  toggleSearch();
                 }}
                 className={`p-1 rounded transition-colors cursor-pointer ${
                   isSearchOpen
@@ -357,6 +389,31 @@ export const TerminalView: FC<TerminalViewProps> = ({
           />
         )}
 
+        {/* Restored Dormant / Exited Session Ribbon: a row of its own above the terminal, so it covers none of its rows */}
+        {terminal?.claude_status === "exited" && (
+          <div className="mx-2 mt-2 shrink-0 flex items-center justify-between px-3 py-1.5 bg-[#161b22]/95 border border-[#30363d] rounded shadow-lg backdrop-blur text-xs">
+            <div className="flex items-center gap-2 text-[#8b949e]">
+              <span className="w-2 h-2 rounded-full bg-[#ff7b72] shrink-0" />
+              <span className="font-medium text-[#c9d1d9]">Session Inactive</span>
+              <span className="text-[11px] text-[#8b949e] hidden sm:inline">Scrollback restored from disk</span>
+            </div>
+            {onRelaunch && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRelaunch();
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-[#238636] hover:bg-[#2ea043] text-white font-medium rounded text-xs transition-colors cursor-pointer shadow-xs"
+              >
+                <Play className="w-3 h-3 fill-white" />
+                <span>{relaunchLabel(terminal?.run_kind)}</span>
+              </button>
+            )}
+          </div>
+        )}
+        {note}
+
         {/* Terminal Viewport */}
         <div className="flex-1 w-full h-full min-h-0 relative overflow-hidden bg-[#0d1117] p-2">
           {/* Floating Search Bar */}
@@ -367,59 +424,42 @@ export const TerminalView: FC<TerminalViewProps> = ({
             onFindNext={findNext}
             onFindPrevious={findPrevious}
             onClear={clearSearch}
-            onClose={() => setIsSearchOpen(false)}
+            onClose={closeSearch}
+            barRef={searchBar}
             onGetScrollback={exportScrollback}
           />
 
-          {/* Incoming A2A Task Floating Banner */}
-          {a2aNotification && (
-            <div className="absolute top-2 left-2 right-2 z-20 flex items-center justify-between px-3 py-1.5 bg-[#161b22]/95 border border-[#1f6feb]/70 rounded shadow-lg backdrop-blur text-xs animate-in fade-in slide-in-from-top-2 duration-200">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="relative flex h-2 w-2 shrink-0">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#58a6ff] opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[#58a6ff]" />
-                </span>
-                <span className="font-semibold text-[#58a6ff] shrink-0">
-                  {a2aNotification.broadcast ? "Swarm Broadcast" : "Incoming A2A Task"} from {a2aNotification.fromName}:
-                </span>
-                <span className="text-[#c9d1d9] truncate font-mono text-[11px]">
-                  {a2aNotification.content}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setA2aNotification(null)}
-                className="text-[#8b949e] hover:text-white p-0.5 rounded cursor-pointer shrink-0 ml-2"
-                title="Dismiss"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
+          {/* Over the terminal and never beside it, so its rows and columns stay as they are. The notices
+              come under the strip and cover none of it. */}
+          <div data-over-terminal className="pointer-events-none absolute inset-0 z-20 flex flex-col">
+            {strip}
 
-          {/* Restored Dormant / Exited Session Ribbon */}
-          {terminal?.claude_status === "exited" && (
-            <div className="absolute top-2 left-2 right-2 z-20 flex items-center justify-between px-3 py-1.5 bg-[#161b22]/95 border border-[#30363d] rounded shadow-lg backdrop-blur text-xs">
-              <div className="flex items-center gap-2 text-[#8b949e]">
-                <span className="w-2 h-2 rounded-full bg-[#ff7b72] shrink-0" />
-                <span className="font-medium text-[#c9d1d9]">Session Inactive</span>
-                <span className="text-[11px] text-[#8b949e] hidden sm:inline">Scrollback restored from disk</span>
-              </div>
-              {onRelaunch && (
+            {/* Incoming A2A Task Floating Banner */}
+            {a2aNotification && (
+              <div className="pointer-events-auto mx-2 mt-2 shrink-0 flex items-center justify-between px-3 py-1.5 bg-[#161b22]/95 border border-[#1f6feb]/70 rounded shadow-lg backdrop-blur text-xs animate-in fade-in slide-in-from-top-2 duration-200">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="relative flex h-2 w-2 shrink-0">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#58a6ff] opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#58a6ff]" />
+                  </span>
+                  <span className="font-semibold text-[#58a6ff] shrink-0">
+                    {a2aNotification.broadcast ? "Swarm Broadcast" : "Incoming A2A Task"} from {a2aNotification.fromName}:
+                  </span>
+                  <span className="text-[#c9d1d9] truncate font-mono text-[11px]">
+                    {a2aNotification.content}
+                  </span>
+                </div>
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRelaunch();
-                  }}
-                  className="flex items-center gap-1.5 px-2.5 py-1 bg-[#238636] hover:bg-[#2ea043] text-white font-medium rounded text-xs transition-colors cursor-pointer shadow-xs"
+                  onClick={() => setA2aNotification(null)}
+                  className="text-[#8b949e] hover:text-white p-0.5 rounded cursor-pointer shrink-0 ml-2"
+                  title="Dismiss"
                 >
-                  <Play className="w-3 h-3 fill-white" />
-                  <span>{relaunchLabel(terminal?.run_kind)}</span>
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
 
           {/* A plain right-click here copies the selection, or pastes, unless the running program
               has turned on mouse reporting and has the click; Shift+right-click opens the body

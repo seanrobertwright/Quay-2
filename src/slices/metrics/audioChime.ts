@@ -16,33 +16,29 @@ function getAudioContext(): AudioContext | null {
   return audioCtx;
 }
 
-/** Whether Sound chime is on, as the Project panel stores it; an unknown stored value reads as on. */
+/** Whether Sound chime is on, as the Settings dialog stores it; an unknown stored value reads as on. */
 export function isChimeEnabled(): boolean {
   if (typeof window === "undefined") return false;
   return readShellPrefs(localStorage).soundChime;
 }
 
+/** Chime master volume, as the Settings dialog stores it; an unknown stored value reads as 0.3. */
 export function getChimeVolume(): number {
   if (typeof window === "undefined") return 0.3;
-  const val = localStorage.getItem("quay_chime_volume");
-  if (!val) return 0.3;
-  const parsed = parseFloat(val);
-  return isNaN(parsed) ? 0.3 : Math.max(0, Math.min(1, parsed));
-}
-
-export function setChimeVolume(vol: number): void {
-  localStorage.setItem("quay_chime_volume", vol.toString());
+  return readShellPrefs(localStorage).chimeVolume;
 }
 
 /**
- * Play a pleasant ascending harmonic chime when Claude finishes a turn
+ * Play a pleasant ascending harmonic chime when an agent's turn completes, as the bridge's
+ * `turn.completed` reports it
  */
 export function playTurnCompletedChime(): void {
   if (!isChimeEnabled()) return;
+  const masterVol = getChimeVolume();
+  if (masterVol <= 0) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 
-  const masterVol = getChimeVolume();
   const notes = [
     { freq: 523.25, time: 0.00 }, // C5
     { freq: 659.25, time: 0.08 }, // E5
@@ -74,10 +70,11 @@ export function playTurnCompletedChime(): void {
  */
 export function playAttentionChime(): void {
   if (!isChimeEnabled()) return;
+  const masterVol = getChimeVolume();
+  if (masterVol <= 0) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 
-  const masterVol = getChimeVolume();
   const notes = [
     { freq: 587.33, time: 0.00 }, // D5
     { freq: 880.00, time: 0.12 }, // A5

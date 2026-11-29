@@ -18,7 +18,7 @@ afterEach(() => {
   }
 });
 
-async function mount(isOpen: boolean) {
+async function mount(isOpen: boolean, companionFolded: boolean | null = null) {
   const calls: string[] = [];
   const ran: { id: string; title: string }[] = [];
   const runner: { current: ((id: string) => boolean) | null } = { current: null };
@@ -43,6 +43,7 @@ async function mount(isOpen: boolean) {
         onFocusNextPane: noop,
         onNewTerminal: noop,
         onOpenWorkspaceSettings: noop,
+        onOpenSettings: () => calls.push("settings"),
         onOpenSwarmBuilder: noop,
         onLaunchSwarmPreset: noop,
         savedSwarms: [],
@@ -52,6 +53,7 @@ async function mount(isOpen: boolean) {
         onAddProject: noop,
         onRanCommand: (command: { id: string; title: string }) => ran.push(command),
         runnerRef: runner,
+        companion: companionFolded === null ? undefined : { folded: companionFolded, onToggle: () => calls.push("companion") },
       })
     )
   );
@@ -80,4 +82,26 @@ test("the runner runs a command by id with the palette closed, and says when no 
   assert.deepEqual(calls, ["layout:split-vertical"]);
   assert.equal(runner.current?.("gone"), false);
   assert.deepEqual(ran, [], "a run from the pie is not a run from the palette");
+});
+
+test("Open Settings runs onOpenSettings and closes the palette", async () => {
+  const { calls } = await mount(true);
+  const openSettings = button("Open Settings");
+  assert.ok(openSettings, "Open Settings command");
+  await act(async () => openSettings.click());
+  assert.deepEqual(calls, ["settings", "close"]);
+});
+
+test("the palette folds the companion, under the name of what it will do (#861)", async () => {
+  const { calls, ran } = await mount(true, false);
+  await act(async () => button("Fold companion").click());
+  assert.deepEqual(calls, ["companion", "close"]);
+  assert.deepEqual(ran, [{ id: "companion-fold", title: "Fold companion" }]);
+});
+
+test("while the companion is folded the palette's command unfolds it (#861)", async () => {
+  const { calls, ran } = await mount(true, true);
+  await act(async () => button("Unfold companion").click());
+  assert.deepEqual(calls, ["companion", "close"]);
+  assert.deepEqual(ran, [{ id: "companion-fold", title: "Unfold companion" }]);
 });

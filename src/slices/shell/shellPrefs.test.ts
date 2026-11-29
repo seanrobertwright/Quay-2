@@ -1,5 +1,5 @@
-// Unit tests for the shell preferences (#647): the Quay · every project group's settings, kept per
-// machine, validated on load, and each one a `Preferences: …` palette command.
+// Unit tests for the shell preferences (#647): the Settings dialog's app-wide settings, kept per
+// machine, validated on load, and discrete settings exposed as `Preferences: …` palette commands.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readShellPrefs, writeShellPref, preferenceCommands } from "./shellPrefs.ts";
@@ -12,7 +12,9 @@ test("with nothing stored every setting reads its default", () => {
     pieDisplayDelayMs: 150,
     mergeUndoSeconds: 5,
     companionOpensOn: "pull-request",
+    statusBar: true,
     soundChime: true,
+    chimeVolume: 0.3,
   });
 });
 
@@ -23,14 +25,18 @@ test("a value set is read back by a later read of the same storage, as after a r
   writeShellPref(storage, "pieDisplayDelayMs", 0);
   writeShellPref(storage, "mergeUndoSeconds", 0);
   writeShellPref(storage, "companionOpensOn", "activity");
+  writeShellPref(storage, "statusBar", false);
   writeShellPref(storage, "soundChime", false);
+  writeShellPref(storage, "chimeVolume", 0.75);
   assert.deepEqual(readShellPrefs(storage), {
     piePalette: "sunset",
     pieLabelOutline: false,
     pieDisplayDelayMs: 0,
     mergeUndoSeconds: 0,
     companionOpensOn: "activity",
+    statusBar: false,
     soundChime: false,
+    chimeVolume: 0.75,
   });
 });
 
@@ -42,7 +48,9 @@ test("a bad stored value reads as that setting's default and leaves the others a
       quay_pie_display_delay_ms: "200",
       quay_merge_undo_seconds: "NaN",
       quay_companion_opens_on: "repository",
+      quay_status_bar: "1",
       quay_chime_enabled: "",
+      quay_chime_volume: "loud",
     })
   );
   assert.deepEqual(prefs, {
@@ -51,19 +59,38 @@ test("a bad stored value reads as that setting's default and leaves the others a
     pieDisplayDelayMs: 150,
     mergeUndoSeconds: 5,
     companionOpensOn: "pull-request",
+    statusBar: true,
     soundChime: true,
+    chimeVolume: 0.3,
   });
   assert.equal(readShellPrefs(memoryStorage({ quay_merge_undo_seconds: "10", quay_pie_display_delay_ms: " 300" })).mergeUndoSeconds, 10);
   assert.equal(readShellPrefs(memoryStorage({ quay_pie_display_delay_ms: " 300" })).pieDisplayDelayMs, 150);
+  assert.equal(readShellPrefs(memoryStorage({ quay_chime_volume: "" })).chimeVolume, 0.3);
+  assert.equal(readShellPrefs(memoryStorage({ quay_chime_volume: "Infinity" })).chimeVolume, 0.3);
+  assert.equal(readShellPrefs(memoryStorage({ quay_chime_volume: "0" })).chimeVolume, 0.05);
+  assert.equal(readShellPrefs(memoryStorage({ quay_chime_volume: "-0.2" })).chimeVolume, 0.05);
+  assert.equal(readShellPrefs(memoryStorage({ quay_chime_volume: "1.8" })).chimeVolume, 1);
 });
 
-test("the companion and the chime read the values the Project panel stores", async () => {
+test("chimeVolume rejects non-finite writes and clamps out-of-range values", () => {
+  const storage = memoryStorage();
+  writeShellPref(storage, "chimeVolume", Number.NaN);
+  assert.equal(storage.data.has("quay_chime_volume"), false);
+  writeShellPref(storage, "chimeVolume", 2);
+  assert.equal(readShellPrefs(storage).chimeVolume, 1);
+  writeShellPref(storage, "chimeVolume", -1);
+  assert.equal(readShellPrefs(storage).chimeVolume, 0.05);
+});
+
+test("the companion and the chime read the values the Settings dialog stores", async () => {
   const { companionPrefs } = await import("../companion/companionPrefs.ts");
   const storage = memoryStorage();
   writeShellPref(storage, "companionOpensOn", "ticket");
   assert.equal(companionPrefs(storage).readOpensOn(), "ticket");
   writeShellPref(storage, "soundChime", false);
   assert.equal(storage.data.get("quay_chime_enabled"), "false");
+  writeShellPref(storage, "chimeVolume", 0.6);
+  assert.equal(storage.data.get("quay_chime_volume"), "0.6");
 });
 
 test("every choice is a Preferences palette command per value, and every toggle one command that flips it", () => {
@@ -89,6 +116,7 @@ test("every choice is a Preferences palette command per value, and every toggle 
       ["Preferences: Companion opens on: Pull request", true],
       ["Preferences: Companion opens on: Ticket", false],
       ["Preferences: Companion opens on: Activity", false],
+      ["Preferences: Status bar: Turn off", false],
       ["Preferences: Sound chime: Turn on", false],
     ]
   );

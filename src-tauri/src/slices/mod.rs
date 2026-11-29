@@ -1,6 +1,7 @@
 pub mod archon;
 pub mod audit;
 pub mod bridge;
+pub mod connect;
 pub mod git;
 pub mod github;
 pub mod logging;
@@ -8,5 +9,7 @@ pub mod machina;
 pub mod orchestrator;
 pub mod praxis;
 pub mod pty;
+pub mod redirection_guard;
 pub mod sessions;
+pub mod surface;
 pub mod workspace;

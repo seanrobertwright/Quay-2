@@ -24,7 +24,8 @@ import { focusTerminal } from "../terminal/terminalRequests";
 import { removeWorktreeSafely, WorktreeRemovalResult } from "./worktreeRemoval";
 import { createCtrlBKeyHandler, type CtrlBActions } from "./ctrlBPrefix";
 import { useCtrlBPrefix } from "./useCtrlBPrefix";
-import { opensCommandPalette } from "./paletteKey";
+import { messageTitle, promptTitle } from "./taskTitle";
+import { opensCommandPalette, opensSettingsDialog } from "./paletteKey";
 import { chooseGridSlots } from "./gridSlots";
 import { areWorktreesEqual, findProjectsNeedingWorktreeRefresh } from "./worktreeSync";
 import {
@@ -47,7 +48,7 @@ const VIEW_SAVE_DEBOUNCE_MS = 500;
 export type AgentOpeners = Pick<CtrlBActions, "openSwarmBuilder" | "openSessionHistory" | "selectNextWaiting" | "openActivity">;
 /** What chords `r` and `f` open, owned by the app. */
 export type WorkflowOpeners = Pick<CtrlBActions, "openWorkflows" | "openEngineStrip">;
-/** What chords `t`, `$` and `u` open in the Project panel, owned by the app. */
+/** What chords `t`, `$` (Project panel) and `u` (Settings dialog) open, owned by the app. */
 export type ProjectOpeners = Pick<CtrlBActions, "openThisProject" | "openCheckForUpdates">;
 
 export function useWorkspace() {
@@ -269,12 +270,7 @@ export function useWorkspace() {
                 envelope.data?.query ||
                 envelope.data?.user_input;
               if (rawPrompt && typeof rawPrompt === "string") {
-                const clean = rawPrompt
-                  .trim()
-                  .replace(/^\[Message from peer agent[^\]]*\]:\s*/, "")
-                  .split("\n")[0]
-                  .trim()
-                  .slice(0, 36);
+                const clean = promptTitle(rawPrompt);
                 if (clean) {
                   updated.task_title = clean;
                   // Auto-update session display name if it hasn't been custom-named
@@ -292,8 +288,9 @@ export function useWorkspace() {
               break;
             }
             case "turn.completed": {
+              // Its status comes in the `terminal-status` that the backend sends. A Codex turn can
+              // be reported while its terminal is still Working, or is already again
               playTurnCompletedChime();
-              updated.claude_status = "idle";
               updated.current_tool = null;
               updated.tool_detail = null;
               break;
@@ -410,7 +407,7 @@ export function useWorkspace() {
       content: string;
     }>("a2a-message-dispatched", (event) => {
       const { to_terminal, content } = event.payload;
-      const cleanTitle = content.trim().replace(/^\[Peer agent[^\]]*\]:\s*/, "").slice(0, 36);
+      const cleanTitle = messageTitle(content);
 
       setTerminals((prev) =>
         prev.map((t) => {
@@ -443,34 +440,58 @@ export function useWorkspace() {
     }
   };
 
-  // Remove a project workspace
-  /** Removes a project and closes its terminals. Resolves to whether the project was removed. */
+  /**
+   * Removes a project and closes its terminals. Resolves to whether the project was removed.
+   * The terminals close only once the removal is saved, so one that fails closes nothing (#854).
+   */
   const removeProject = async (path: string): Promise<boolean> => {
+    let updated: Project[];
     try {
-      // Clean up any terminals belonging to this project
-      const projectTerms = terminals.filter((t) => isSamePath(t.project_path, path) || isSubpathOf(t.project_path, path));
-      for (const term of projectTerms) {
-        try {
-          await invoke("kill_terminal", { terminalId: term.id });
-        } catch (e) {
-          console.error("Failed to kill terminal during project removal:", e);
-        }
-      }
-      setTerminals((prev) => prev.filter((t) => !isSamePath(t.project_path, path) && !isSubpathOf(t.project_path, path)));
-
-      const updated = await invoke<Project[]>("remove_project", { path });
-      setProjects(updated);
-
-      if (isSamePath(activeProject, path)) {
-        const nextActive = updated[0]?.path || "";
-        enterProject(nextActive, terminals.filter((t) => !projectTerms.includes(t)));
-      }
-      return true;
+      updated = await invoke<Project[]>("remove_project", { path });
     } catch (err) {
       console.error("Failed to remove project:", err);
       return false;
     }
+
+    const projectTerms = terminals.filter((t) => isSamePath(t.project_path, path) || isSubpathOf(t.project_path, path));
+    for (const term of projectTerms) {
+      try {
+        await invoke("kill_terminal", { terminalId: term.id });
+      } catch (e) {
+        console.error("Failed to kill terminal during project removal:", e);
+      }
+    }
+    setTerminals((prev) => prev.filter((t) => !isSamePath(t.project_path, path) && !isSubpathOf(t.project_path, path)));
+    setProjects(updated);
+
+    if (isSamePath(activeProject, path)) {
+      const nextActive = updated[0]?.path || "";
+      enterProject(nextActive, terminals.filter((t) => !projectTerms.includes(t)));
+    }
+    return true;
   };
+
+  /**
+   * Puts the projects in `order`, every project's path once. The new project order shows at
+   * once; when it cannot be saved, the list is read again and the promise rejects.
+   */
+  const reorderProjects = useCallback(
+    async (order: string[]) => {
+      setProjects((prev) => {
+        const byPath = new Map(prev.map((p) => [p.path, p]));
+        const next = order.flatMap((path) => byPath.get(path) ?? []);
+        return next.length === prev.length ? next : prev;
+      });
+      try {
+        setProjects(await invoke<Project[]>("reorder_projects", { order }));
+      } catch (err) {
+        console.error("Failed to reorder projects:", err);
+        await refreshProjects();
+        throw err;
+      }
+    },
+    [refreshProjects]
+  );
 
   // Open workspace settings modal
   const openWorkspaceSettings = (target?: Project | string) => {
@@ -1259,6 +1280,9 @@ export function useWorkspace() {
   // Chord `c` opens the Topos view in the companion for the selected terminal, which the app owns.
   // The app sets the opener each render.
   const toposOpener = useRef<(() => void) | null>(null);
+  // Chord `b` folds and unfolds the companion, whose fold the app owns. The app sets the toggler
+  // each render.
+  const companionToggler = useRef<(() => void) | null>(null);
   // The app opens the Praxis Builder stage tab, whose tabs it owns.
   const praxisBuilderOpener = useRef<(() => void) | null>(null);
   // Chords `s`, `h`, `q` and `m` open the swarm builder stage tab, the Agents panel's Session
@@ -1268,9 +1292,10 @@ export function useWorkspace() {
   // Chords `r` and `f` open the Workflows panel, `f` with its engine strip focused. The app sets
   // the openers each render.
   const workflowOpeners = useRef<WorkflowOpeners | null>(null);
-  // Chords `t` and `$` open the Project panel's This project group, `u` its Check for updates. The
-  // app sets the openers each render.
+  // Chords `t` and `$` open the Project panel's This project group, `u` opens Settings on Check
+  // for updates. `Ctrl+,` toggles the Settings dialog. The app sets these each render.
   const projectOpeners = useRef<ProjectOpeners | null>(null);
+  const settingsToggler = useRef<(() => void) | null>(null);
   // The repo-wide Diffs and the Pre-PR Audit open with the Source control panel, their home. The
   // chords and the app's palette and panel share these.
   const openSourceControl = useCallback(() => sourceControlOpener.current?.(), []);
@@ -1306,6 +1331,7 @@ export function useWorkspace() {
       openCheckForUpdates: () => projectOpeners.current?.openCheckForUpdates(),
       selectNextWaiting: () => agentOpeners.current?.selectNextWaiting(),
       openActivity: () => agentOpeners.current?.openActivity(),
+      toggleCompanion: () => companionToggler.current?.(),
       focusNextPane,
       toggleZoom,
       unsplit,
@@ -1323,6 +1349,14 @@ export function useWorkspace() {
         e.preventDefault();
         e.stopPropagation();
         setIsCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      // Ctrl+, / Cmd+, from anywhere toggles the Settings dialog
+      if (opensSettingsDialog(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        settingsToggler.current?.();
         return;
       }
 
@@ -1451,10 +1485,12 @@ export function useWorkspace() {
     diffLensOpener,
     sourceControlOpener,
     toposOpener,
+    companionToggler,
     praxisBuilderOpener,
     agentOpeners,
     workflowOpeners,
     projectOpeners,
+    settingsToggler,
     openRepoDiffs,
     openPrePrAudit,
     projectWorktrees,
@@ -1478,6 +1514,7 @@ export function useWorkspace() {
     resumeSession,
     addProject,
     removeProject,
+    reorderProjects,
     renameTerminal,
     spawnTerminal,
     killTerminal,
