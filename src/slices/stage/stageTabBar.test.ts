@@ -39,6 +39,7 @@ function render({
   currentId = "a",
   tools = [] as { id: string; label: string }[],
   frontToolId = null as string | null,
+  companion = null as { folded: boolean; waiting: boolean } | null,
 } = {}) {
   const calls: string[] = [];
   const log = (name: string) => () => void calls.push(name);
@@ -63,6 +64,7 @@ function render({
         frontToolId,
         onSelectTool: (id: string) => void calls.push(`tool ${id}`),
         onCloseTool: (id: string) => void calls.push(`close ${id}`),
+        companion: companion ? { ...companion, onToggle: log("companion") } : undefined,
       }),
     ),
   );
@@ -190,4 +192,42 @@ test("the active stage tab's underline glows in the accent, for a terminal tab a
   const withTool = render({ tools: [{ id: "swarm", label: "Swarm builder" }], frontToolId: "swarm" });
   const tool = withTool.bar.querySelector('[data-stage-tool="swarm"]')?.parentElement ?? null;
   assert.equal(underline(tool).backgroundColor, "#18e0ff");
+});
+
+test("the companion's toggle is the last button on the bar, after Zoom", () => {
+  const { bar } = render({ companion: { folded: false, waiting: false } });
+  const names = ([...bar.querySelectorAll("button")] as HTMLButtonElement[]).map((b) => b.getAttribute("aria-label"));
+  assert.deepEqual(names.slice(-2), ["Zoom pane", "Fold companion"]);
+});
+
+test("the toggle folds the companion, and names its chord", () => {
+  const { named, calls } = render({ companion: { folded: false, waiting: false } });
+  const toggle = named("Fold companion");
+  assert.equal(toggle.title, "Fold companion (Ctrl+Shift+B b)");
+  act(() => toggle.click());
+  assert.deepEqual(calls, ["companion"]);
+});
+
+test("while the companion is folded the same button unfolds it", () => {
+  const { named, calls } = render({ companion: { folded: true, waiting: false } });
+  const toggle = named("Unfold companion");
+  assert.equal(toggle.title, "Unfold companion (Ctrl+Shift+B b)");
+  act(() => toggle.click());
+  assert.deepEqual(calls, ["companion"]);
+});
+
+test("a folded companion with a question waiting marks the toggle, in its name and with the waiting dot", () => {
+  const { named } = render({ companion: { folded: true, waiting: true } });
+  const toggle = named("Unfold companion, a question is waiting");
+  assert.ok(toggle.querySelector("[data-waiting-dot]"));
+});
+
+test("the toggle has no waiting mark while the companion shows, since its view switch has one", () => {
+  const { named } = render({ companion: { folded: false, waiting: true } });
+  assert.equal(named("Fold companion").querySelector("[data-waiting-dot]"), null);
+});
+
+test("the toggle of a folded companion has no waiting mark while nothing waits", () => {
+  const { named } = render({ companion: { folded: true, waiting: false } });
+  assert.equal(named("Unfold companion").querySelector("[data-waiting-dot]"), null);
 });

@@ -342,7 +342,12 @@ interface CompanionProps {
   ticket?: CompanionTicket | null;
   /** Shows another ticket the handed-in one names, such as its blocker; without it none is offered. */
   onShowTicket?: ((ref: LinkRef) => void) | null;
+  /** Whether the operator folded the companion. It is then out of sight, and keeps what it holds. */
+  folded?: boolean;
 }
+
+/** Whether `element` is in the companion. */
+export const inCompanion = (element: Element | null): boolean => !!element?.closest('aside[aria-label="Companion"]');
 
 /** The right-hand column that shows what the selected terminal is working on. */
 export const Companion = ({
@@ -362,6 +367,7 @@ export const Companion = ({
   toast = null,
   ticket = null,
   onShowTicket = null,
+  folded = false,
 }: CompanionProps) => {
   const [width, setWidth] = useState(() => prefs.readWidth());
   // The view picked on the switch holds while its terminal stays selected and still has it.
@@ -532,6 +538,7 @@ export const Companion = ({
       ref={asideRef}
       {...keptFocus}
       aria-label="Companion"
+      hidden={folded}
       // The companion is a pie surface: plain right-click opens the pie (#648).
       data-pie-surface="pie"
       data-pie-target="companion"
