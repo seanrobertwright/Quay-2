@@ -14,6 +14,8 @@ export interface PagedGithubList<T> {
   list: PagedList<T>;
   /** Whether a first page has arrived for the current repository. */
   loaded: boolean;
+  /** The state filter the list was loaded for, or null until a first page arrives. */
+  loadedState: string | null;
   /** Restarts from page one. Rejects when the fetch fails, so callers can show the error. */
   loadFirstPage: () => Promise<void>;
   /** Fetches the next page; does nothing while a fetch is running, when all are loaded, or at the cap. */
@@ -39,7 +41,7 @@ export function usePagedGithubList<T extends { number: number }>(
   state: string,
   cap: number = Infinity,
 ): PagedGithubList<T> {
-  const [stored, setStored] = useState<{ repoPath: string; list: PagedList<T> }>(() => ({ repoPath, list: NOTHING_LOADED }));
+  const [stored, setStored] = useState<{ repoPath: string; state: string; list: PagedList<T> }>(() => ({ repoPath, state, list: NOTHING_LOADED }));
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
 
@@ -68,14 +70,14 @@ export function usePagedGithubList<T extends { number: number }>(
       const next = appendPage(listRef.current, page, true);
       listRef.current = next;
       loadedKeyRef.current = key;
-      setStored({ repoPath, list: next });
+      setStored({ repoPath, state, list: next });
     } catch (err) {
       // A superseded load's failure is no longer the list's problem
       if (run === runRef.current) throw err;
     } finally {
       if (run === runRef.current) fetchingRef.current = false;
     }
-  }, [fetchPage, key, repoPath]);
+  }, [fetchPage, key, repoPath, state]);
 
   const loadMore = useCallback(async () => {
     const current = listRef.current;
@@ -89,7 +91,7 @@ export function usePagedGithubList<T extends { number: number }>(
       if (run !== runRef.current) return;
       const next = appendPage(listRef.current, page, false);
       listRef.current = next;
-      setStored({ repoPath, list: next });
+      setStored({ repoPath, state, list: next });
     } catch (err) {
       if (run === runRef.current) setLoadMoreError(String(err));
     } finally {
@@ -98,11 +100,11 @@ export function usePagedGithubList<T extends { number: number }>(
         setIsLoadingMore(false);
       }
     }
-  }, [fetchPage, key, cap, repoPath]);
+  }, [fetchPage, key, cap, repoPath, state]);
 
   const loaded = stored.repoPath === repoPath && stored.list !== NOTHING_LOADED;
   const list = loaded ? stored.list : NOTHING_LOADED;
-  return { list, loaded, loadFirstPage, loadMore, isLoadingMore: loaded && isLoadingMore, loadMoreError: loaded ? loadMoreError : null };
+  return { list, loaded, loadedState: loaded ? stored.state : null, loadFirstPage, loadMore, isLoadingMore: loaded && isLoadingMore, loadMoreError: loaded ? loadMoreError : null };
 }
 
 /**

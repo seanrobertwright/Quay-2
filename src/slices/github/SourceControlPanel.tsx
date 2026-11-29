@@ -82,6 +82,12 @@ function issueMatches(issue: GithubIssue, query: string): boolean {
   );
 }
 
+/** What a loaded list with no rows says: the list, its state filter and the repository's name. */
+function emptyListMessage(kind: ListKind, state: StateFilter, repoName: string): string {
+  const what = kind === "prs" ? "pull requests" : "issues";
+  return `No ${state === "open" ? "open " : ""}${what}${repoName ? ` in ${repoName}` : ""}`;
+}
+
 /**
  * The last row of a paged list, a status line. While another page may load it is the
  * infinite-scroll sentinel; a failed page offers Retry; otherwise it gives the count, which at the
@@ -191,10 +197,10 @@ const EMPTY = "py-8 text-center text-xs text-[#8b949e]";
 /**
  * The Source control module's panel: Topos, the repo-wide Diffs and the Pre-PR Audit, then the
  * repository's pull requests or issues: filtered by state, search and label, paged as the list
- * scrolls and capped at GITHUB_LIST_CAP. Picking a row pins it to the selected terminal, which opens
- * it in the companion. It shows only the selected repository's lists, name and errors: a switch
- * clears them, and the search and label, at once, and loads the new repository even while the
- * panel is closed.
+ * scrolls and capped at GITHUB_LIST_CAP. A loaded list with no rows says so. Picking a row pins it
+ * to the selected terminal, which opens it in the companion. It shows only the selected
+ * repository's lists, name and errors: a switch clears them, and the search and label, at once, and
+ * loads the new repository even while the panel is closed.
  */
 export const SourceControlPanel = ({
   isOpen,
@@ -282,6 +288,10 @@ export const SourceControlPanel = ({
   const hintId = `${id}-hint`;
   const shownError = errors[kind]?.repoPath === repoPath ? errors[kind].message : null;
   const forRepo = repoName ? ` for ${repoName}` : "";
+  // An empty list answers only for the state it was loaded for. After a change of state it says
+  // nothing about the new one, so the panel shows loading until the new state's list arrives.
+  const isEmpty = shown.pages.loaded && shown.pages.list.items.length === 0 && !shown.pages.list.hasNextPage;
+  const isLoading = !shown.pages.loaded || (isEmpty && shown.pages.loadedState !== shown.state);
   const tools: PanelLauncher[] = [
     { id: "topos", label: "Topos", shortcut: "Ctrl+Shift+B c", icon: <GitGraph className="w-4 h-4 text-[#58a6ff]" />, onClick: onOpenTopos },
     { id: "diffs", label: "Diffs", shortcut: "Ctrl+Shift+B d", icon: <FileDiff className="w-4 h-4 text-[#3fb950]" />, onClick: onOpenDiffs },
@@ -371,13 +381,17 @@ export const SourceControlPanel = ({
               Retry
             </button>
           </div>
-        ) : repoPath && !shown.pages.loaded ? (
+        ) : repoPath && isLoading ? (
           <div role="status" className="py-8 flex items-center justify-center gap-2 text-xs text-[#8b949e]">
             <LoaderCircle aria-hidden="true" className="w-4 h-4 shrink-0 motion-safe:animate-spin" />
             <span>
               Loading {kind === "prs" ? "pull requests" : "issues"}
               {forRepo}
             </span>
+          </div>
+        ) : isEmpty ? (
+          <div role="status" className={EMPTY}>
+            {emptyListMessage(kind, shown.state, repoName)}
           </div>
         ) : kind === "prs" ? (
           <ul aria-label="Pull requests" className="p-2 space-y-1">
