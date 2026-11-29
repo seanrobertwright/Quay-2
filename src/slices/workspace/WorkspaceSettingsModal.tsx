@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useId } from "react";
-import { Project } from "./types";
+import type { Project } from "./types.ts";
 import {
   X,
   Settings,

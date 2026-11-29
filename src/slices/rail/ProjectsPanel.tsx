@@ -47,7 +47,8 @@ interface ProjectsPanelProps {
   onNewTerminal: (projectPath?: string) => void;
   onSelectProject: (path: string) => void;
   onAddProject: () => void;
-  onRemoveProject: (path: string) => void;
+  /** Removes a project. Resolving to `false` says it could not be removed, and the panel says so. */
+  onRemoveProject: (path: string) => void | Promise<boolean | void>;
   /** Saves a new project order: every project's path, once. Without it, projects cannot be reordered. */
   onReorderProjects?: (order: string[]) => Promise<void>;
   onRenameTerminal?: (id: string, name: string) => void;
@@ -133,12 +134,16 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     }));
   };
 
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  /** What the panel could not do, shown at the top of the list until dismissed. */
+  const panelError = removeError ?? reorder.error;
+
   // Removing a workspace or a worktree asks first. The trash buttons and the row menus both
   // remove through these, so the question is asked in one place.
-  const removeProject = (proj: Project) => {
-    if (window.confirm(`Remove workspace "${proj.name}"? Any active terminals in this workspace will be closed.`)) {
-      onRemoveProject(proj.path);
-    }
+  const removeProject = async (proj: Project) => {
+    if (!window.confirm(`Remove workspace "${proj.name}"? Any active terminals in this workspace will be closed.`)) return;
+    setRemoveError(null);
+    if ((await onRemoveProject(proj.path)) === false) setRemoveError(`Couldn't remove ${proj.name}. Nothing was changed.`);
   };
 
   const removeWorktree = async (repoPath: string, wt: GitWorktree) => {
@@ -222,7 +227,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             moveUp: reorder.canReorder ? () => reorder.moveBy(proj, -1) : undefined,
             moveDown: reorder.canReorder ? () => reorder.moveBy(proj, 1) : undefined,
             toggleCollapse: () => toggleCollapse(proj.path),
-            remove: () => removeProject(proj),
+            remove: () => void removeProject(proj),
           }}
         />
       );
@@ -327,15 +332,18 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
               style={{ top: reorder.drag.lineTop }}
             />
           )}
-          {reorder.error && (
+          {panelError && (
             <div
               role="alert"
               className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-[#f85149]/40 bg-[#f85149]/10 text-xs text-[#ffa198]"
             >
-              <span>{reorder.error}</span>
+              <span>{panelError}</span>
               <button
                 type="button"
-                onClick={reorder.dismissError}
+                onClick={() => {
+                  setRemoveError(null);
+                  reorder.dismissError();
+                }}
                 aria-label="Dismiss"
                 className="p-0.5 rounded text-[#ffa198] hover:text-white hover:bg-[#30363d] transition-colors"
               >
@@ -470,7 +478,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        removeProject(proj);
+                        void removeProject(proj);
                       }}
                       className="opacity-0 group-hover:opacity-100 p-0.5 hover:bg-[#30363d] text-[#8b949e] hover:text-[#f85149] rounded transition-all"
                       title={`Remove workspace ${proj.name}`}

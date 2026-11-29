@@ -17,7 +17,7 @@ pub async fn add_project(
     path: String,
     manager: State<'_, WorkspaceManager>,
 ) -> Result<Project, String> {
-    Ok(manager.add_project(&path))
+    manager.add_project(&path)
 }
 
 #[tauri::command]
@@ -25,7 +25,7 @@ pub async fn remove_project(
     path: String,
     manager: State<'_, WorkspaceManager>,
 ) -> Result<Vec<Project>, String> {
-    Ok(manager.remove_project(&path))
+    manager.remove_project(&path)
 }
 
 /// Puts the projects in `order`, every project's path once, and returns them in it.

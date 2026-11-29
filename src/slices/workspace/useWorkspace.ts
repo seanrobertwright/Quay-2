@@ -440,33 +440,35 @@ export function useWorkspace() {
     }
   };
 
-  // Remove a project workspace
-  /** Removes a project and closes its terminals. Resolves to whether the project was removed. */
+  /**
+   * Removes a project and closes its terminals. Resolves to whether the project was removed.
+   * The terminals close only once the removal is saved, so one that fails closes nothing (#854).
+   */
   const removeProject = async (path: string): Promise<boolean> => {
+    let updated: Project[];
     try {
-      // Clean up any terminals belonging to this project
-      const projectTerms = terminals.filter((t) => isSamePath(t.project_path, path) || isSubpathOf(t.project_path, path));
-      for (const term of projectTerms) {
-        try {
-          await invoke("kill_terminal", { terminalId: term.id });
-        } catch (e) {
-          console.error("Failed to kill terminal during project removal:", e);
-        }
-      }
-      setTerminals((prev) => prev.filter((t) => !isSamePath(t.project_path, path) && !isSubpathOf(t.project_path, path)));
-
-      const updated = await invoke<Project[]>("remove_project", { path });
-      setProjects(updated);
-
-      if (isSamePath(activeProject, path)) {
-        const nextActive = updated[0]?.path || "";
-        enterProject(nextActive, terminals.filter((t) => !projectTerms.includes(t)));
-      }
-      return true;
+      updated = await invoke<Project[]>("remove_project", { path });
     } catch (err) {
       console.error("Failed to remove project:", err);
       return false;
     }
+
+    const projectTerms = terminals.filter((t) => isSamePath(t.project_path, path) || isSubpathOf(t.project_path, path));
+    for (const term of projectTerms) {
+      try {
+        await invoke("kill_terminal", { terminalId: term.id });
+      } catch (e) {
+        console.error("Failed to kill terminal during project removal:", e);
+      }
+    }
+    setTerminals((prev) => prev.filter((t) => !isSamePath(t.project_path, path) && !isSubpathOf(t.project_path, path)));
+    setProjects(updated);
+
+    if (isSamePath(activeProject, path)) {
+      const nextActive = updated[0]?.path || "";
+      enterProject(nextActive, terminals.filter((t) => !projectTerms.includes(t)));
+    }
+    return true;
   };
 
   /**

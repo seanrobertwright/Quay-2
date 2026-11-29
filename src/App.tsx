@@ -1227,9 +1227,10 @@ export function App() {
               onAddProject={() => setIsAddProjectOpen(true)}
               onRemoveProject={(path) => {
                 const worktrees = projectWorktrees[path]?.map((w) => w.path) ?? [];
-                void removeProject(path).then((removed) => {
+                return removeProject(path).then((removed) => {
                   // Removing a project drops the builder's undo histories for it and its worktrees (#248).
                   if (removed) praxisBuilder.current?.forgetProjects([path, ...worktrees]);
+                  return removed;
                 });
               }}
               onReorderProjects={reorderProjects}
