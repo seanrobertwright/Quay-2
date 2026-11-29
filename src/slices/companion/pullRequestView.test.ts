@@ -734,3 +734,71 @@ test("after the undo window's merge, a reload ask reads the pull request again",
   const reads = calls.filter(([cmd]) => cmd === "get_github_pr_readiness");
   assert.equal(reads.length, 2, "read on arrival, then again for the ask");
 });
+
+test("the refresh button reloads the pull request and open cell detail without losing a typed comment", async () => {
+  let title = "Initial title";
+  let commentBody = "First comment";
+  let resolveNext: ((v: unknown) => void) | null = null;
+  const { container, calls } = await render((cmd) => {
+    if (cmd === "get_github_pr_readiness") {
+      if (title === "Hold") return new Promise((r) => { resolveNext = r; });
+      return pr({ title, comments: { total: 1, unresolved: 1 } });
+    }
+    if (cmd === "get_github_pr_timeline") {
+      return {
+        viewer: "me",
+        truncated: false,
+        items: [{ kind: "comment", id: "c1", author: "rev", body: commentBody, createdAt: "2026-11-01T00:00:00Z", url: null, reviewState: null, path: null, resolved: null, replies: [] }],
+      } satisfies PullRequestTimeline;
+    }
+    throw new Error(`unexpected ${cmd}`);
+  });
+  const btn = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh pull request"]');
+  assert.ok(btn, "refresh button");
+  assert.equal(btn.disabled, false);
+  assert.equal(btn.getAttribute("aria-busy"), null);
+
+  // Switch Comments filter to All and type a draft comment before refreshing.
+  const allRadio = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((i) => i.parentElement?.textContent?.trim() === "All");
+  assert.ok(allRadio);
+  act(() => allRadio.click());
+  const box = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]');
+  assert.ok(box);
+  const setValue = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")?.set;
+  act(() => {
+    setValue?.call(box, "Draft reply");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  title = "Hold";
+  commentBody = "Updated comment";
+  act(() => btn.click());
+  assert.equal(btn.getAttribute("aria-busy"), "true");
+  assert.equal(btn.disabled, false);
+
+  act(() => resolveNext?.(pr({ title: "Updated title", comments: { total: 1, unresolved: 1 } })));
+  await settle();
+  assert.equal(btn.getAttribute("aria-busy"), null);
+  assert.match(container.querySelector("[data-pr-header] h2")?.textContent ?? "", /Updated title/);
+  assert.match(container.textContent ?? "", /Updated comment/);
+  assert.equal(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]')?.value, "Draft reply");
+  assert.equal(calls.filter(([cmd]) => cmd === "get_github_pr_readiness").length, 2);
+  assert.equal(calls.filter(([cmd]) => cmd === "get_github_pr_timeline").length, 2);
+});
+
+test("an initial pull request load error offers Retry, which reloads the view", async () => {
+  let fail = true;
+  const { container } = await render((cmd) => {
+    if (cmd === "get_github_pr_readiness") {
+      if (fail) throw new Error("network down");
+      return pr({ title: "Recovered PR", comments: { total: 0, unresolved: 0 } });
+    }
+    throw new Error(`unexpected ${cmd}`);
+  });
+  assert.match(container.textContent ?? "", /Could not read pull request #12: network down/);
+  const retry = byName(container, "button", "Retry");
+  assert.ok(retry, "Retry button");
+  fail = false;
+  await click(retry);
+  assert.match(container.querySelector("[data-pr-header] h2")?.textContent ?? "", /Recovered PR/);
+});

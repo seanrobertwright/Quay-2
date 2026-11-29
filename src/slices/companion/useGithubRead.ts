@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { errorText } from "./usePullRequestReadiness.ts";
 
@@ -44,4 +44,18 @@ export function useGithubRead<T>(command: string, args: Record<string, unknown>)
   }, [command, key, generation]);
   const reload = useCallback(() => setGeneration((g) => g + 1), []);
   return { data, loading, error, reload };
+}
+
+/**
+ * Calls `reload` whenever `seq` changes from its value at mount, so a parent view's manual
+ * refresh can reload an already-mounted child detail without remounting it or double-fetching
+ * when the child mounts later.
+ */
+export function useReloadOn(seq: number | undefined, reload: () => void): void {
+  const seen = useRef(seq);
+  useEffect(() => {
+    if (seq === undefined || seq === seen.current) return;
+    seen.current = seq;
+    reload();
+  }, [seq, reload]);
 }

@@ -17,7 +17,7 @@ import { SplitButton } from "./SplitButton.tsx";
 import { closeTicket } from "./closeTicket.ts";
 import type { Acting, TicketLocation } from "./TicketView.tsx";
 import { Failure, useAction } from "./PullRequestView.tsx";
-import { useGithubRead, type GithubRead } from "./useGithubRead.ts";
+import { useGithubRead, useReloadOn, type GithubRead } from "./useGithubRead.ts";
 import { MUTED, PRIMARY, SECONDARY } from "./buttonStyles.ts";
 
 const LABELS: Record<TicketCellId, string> = {
@@ -31,6 +31,8 @@ const LABELS: Record<TicketCellId, string> = {
 interface DetailProps {
   issue: IssueStatus;
   acting: Acting;
+  /** Incremented by the Ticket view's Refresh button to reload repository choices when Details is open. */
+  refreshSeq?: number;
 }
 
 /** The open cell's detail, under the status card. `id` is what the cell's `aria-controls` names. */
@@ -194,7 +196,7 @@ type PickerId = "assignees" | "labels" | "type";
  * while unassigned), then Milestone, Parent, Blocked by and Development, which are read-only and
  * open on GitHub.
  */
-const DetailsDetail = ({ issue, acting }: DetailProps) => {
+const DetailsDetail = ({ issue, acting, refreshSeq }: DetailProps) => {
   const [picker, setPicker] = useState<PickerId | null>(null);
   const { busy, failure, run } = useAction(acting.onChanged);
   /** Runs `command` on the ticket with `args`, named `what` should it fail. */
@@ -238,6 +240,7 @@ const DetailsDetail = ({ issue, acting }: DetailProps) => {
         {picker === "assignees" && (
           <ChoicePicker
             location={acting.location}
+            refreshSeq={refreshSeq}
             label="Assignees"
             options={(c) => union(c.assignees, issue.assignees)}
             chosen={issue.assignees}
@@ -263,6 +266,7 @@ const DetailsDetail = ({ issue, acting }: DetailProps) => {
         {picker === "labels" && (
           <ChoicePicker
             location={acting.location}
+            refreshSeq={refreshSeq}
             label="Labels"
             options={(c) =>
               union(
@@ -281,6 +285,7 @@ const DetailsDetail = ({ issue, acting }: DetailProps) => {
         {picker === "type" && (
           <TypePicker
             location={acting.location}
+            refreshSeq={refreshSeq}
             chosen={issue.issueType}
             disabled={busy}
             onPick={(issueType) => change("Set type", "set_github_issue_type", { issueType })}
@@ -348,12 +353,16 @@ const DetailRow = ({ name, edit, children }: { name: string; edit?: ReactNode; c
 );
 
 /** Reads what the Edit pickers offer in the ticket's repository. */
-const useChoices = (location: TicketLocation) =>
-  useGithubRead<IssueChoices>("get_github_issue_choices", { repoPath: location.repoPath, repo: location.repo });
+const useChoices = (location: TicketLocation, refreshSeq?: number) => {
+  const read = useGithubRead<IssueChoices>("get_github_issue_choices", { repoPath: location.repoPath, repo: location.repo });
+  useReloadOn(refreshSeq, read.reload);
+  return read;
+};
 
 /** An Edit picker of checkboxes: each toggle adds or removes one choice at once. */
 const ChoicePicker = ({
   location,
+  refreshSeq,
   label,
   options,
   chosen,
@@ -361,13 +370,14 @@ const ChoicePicker = ({
   onToggle,
 }: {
   location: TicketLocation;
+  refreshSeq?: number;
   label: string;
   options: (choices: IssueChoices) => string[];
   chosen: readonly string[];
   disabled: boolean;
   onToggle: (option: string, on: boolean) => void;
 }) => {
-  const read = useChoices(location);
+  const read = useChoices(location, refreshSeq);
   return (
     <fieldset className="max-h-48 overflow-y-auto rounded-md border border-[#30363d] bg-[#0d1117] p-2 space-y-1">
       <legend className="sr-only">{label}</legend>
@@ -391,16 +401,18 @@ const ChoicePicker = ({
 /** The Type Edit picker: No type, then one radio per issue type in the repository. */
 const TypePicker = ({
   location,
+  refreshSeq,
   chosen,
   disabled,
   onPick,
 }: {
   location: TicketLocation;
+  refreshSeq?: number;
   chosen: string | null;
   disabled: boolean;
   onPick: (type: string | null) => void;
 }) => {
-  const read = useChoices(location);
+  const read = useChoices(location, refreshSeq);
   const name = useId();
   const types: (string | null)[] = [null, ...union(read.data?.types ?? [], chosen ? [chosen] : [])];
   return (

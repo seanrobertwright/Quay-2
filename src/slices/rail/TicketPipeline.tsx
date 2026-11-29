@@ -1,5 +1,6 @@
-import type { ChangeEvent } from "react";
+import type { ChangeEvent, ReactNode } from "react";
 import type { GithubIssue } from "../github/types.ts";
+import { RefreshButton } from "../github/RefreshButton.tsx";
 import type { LinkRef, TerminalInfo } from "../terminal/types.ts";
 import { SplitButton } from "../companion/SplitButton.tsx";
 import type { TicketActions, TicketToStart } from "../companion/TicketView.tsx";
@@ -21,6 +22,10 @@ export interface ProjectsPipeline {
   start: TicketActions;
   /** The +N link: the rest of the tickets, in the Source control panel. */
   onMore: () => void;
+  /** Re-reads one project's tickets and its terminal lanes' pull request readiness. */
+  onRefresh?: (repoPath: string) => void;
+  /** Whether a refresh for `repoPath` is currently in flight. */
+  isRefreshing?: (repoPath: string) => boolean;
 }
 
 const STEP_TONE: Record<LaneStepTone, string> = {
@@ -207,6 +212,7 @@ const ListSection = ({
   repoPath,
   ready,
   pipeline,
+  headerAction,
 }: {
   name: string;
   list: PipelineList;
@@ -214,9 +220,13 @@ const ListSection = ({
   repoPath: string;
   ready: boolean;
   pipeline: ProjectsPipeline;
+  headerAction?: ReactNode;
 }) => (
   <section aria-label={name} className="mt-1">
-    <h4 className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">{name}</h4>
+    <div className="flex items-center justify-between px-1">
+      <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">{name}</h4>
+      {headerAction}
+    </div>
     {list.shown.length === 0 ? (
       <p className="px-1 text-[11px] text-[#6e7681]">None</p>
     ) : (
@@ -240,13 +250,39 @@ const ListSection = ({
 );
 
 /** Ready to start and Blocked under a project's terminals, and the Merged today count. */
-export const PipelineSection = ({ projectPath, pipeline }: { projectPath: string; pipeline: ProjectsPipeline }) => {
+export const PipelineSection = ({
+  projectPath,
+  projectName,
+  pipeline,
+}: {
+  projectPath: string;
+  projectName?: string;
+  pipeline: ProjectsPipeline;
+}) => {
   const read = pipeline.listsOf(projectPath);
   if (!read) return null;
   const { lists, complete } = read;
+  const refresh = pipeline.onRefresh;
   return (
     <div data-pipeline className="mt-2 pt-1 border-t border-[#30363d]/40">
-      <ListSection name="Ready to start" list={lists.ready} complete={complete} repoPath={projectPath} ready pipeline={pipeline} />
+      <ListSection
+        name="Ready to start"
+        list={lists.ready}
+        complete={complete}
+        repoPath={projectPath}
+        ready
+        pipeline={pipeline}
+        headerAction={
+          refresh && (
+            <RefreshButton
+              size="sm"
+              label={projectName ? `Refresh tickets for ${projectName}` : "Refresh tickets"}
+              refreshing={pipeline.isRefreshing?.(projectPath) ?? false}
+              onClick={() => refresh(projectPath)}
+            />
+          )
+        }
+      />
       <ListSection name="Blocked" list={lists.blocked} complete={complete} repoPath={projectPath} ready={false} pipeline={pipeline} />
       {lists.mergedToday > 0 && <p className="mt-1 px-1 text-[11px] text-[#a371f7]">Merged today · {lists.mergedToday}</p>}
     </div>

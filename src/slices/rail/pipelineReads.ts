@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import type { GithubPage } from "../github/paging.ts";
 import type { PullRequestLocation } from "../companion/usePullRequestReadiness.ts";
 import { formatUtcTimestamp, startOfLocalDay } from "../../lib/dates.ts";
+import { normalizePath } from "../../utils/paths.ts";
 
 /** Tickets asked for per page. */
 export const TICKETS_PAGE_SIZE = 100;
@@ -65,57 +66,114 @@ export const pullRequestKey = (location: PullRequestLocation) => `${location.rep
 /**
  * Keeps the pipeline's reads: each repository's tickets, and each lane's pull request through
  * `get_github_pr_readiness`, read when the repositories or pull requests change, every
- * `PIPELINE_REFRESH_MS`, and on `reload`. A read that a newer one replaced, or that arrives after
- * unmount, is dropped; a failed read keeps what was read before.
+ * `PIPELINE_REFRESH_MS`, on `reload` (all repositories), and on `reloadRepo` (one repository and
+ * its lanes). A read that a newer one replaced, or that arrives after unmount, is dropped; a
+ * failed read keeps what was read before.
  */
 export function usePipelineReads(
   repoPaths: readonly string[],
   pullRequests: readonly PullRequestLocation[],
-): { tickets: Readonly<Record<string, RepoTickets>>; readiness: Readonly<Record<string, PullRequestReadiness>>; reload: () => void } {
+): {
+  tickets: Readonly<Record<string, RepoTickets>>;
+  readiness: Readonly<Record<string, PullRequestReadiness>>;
+  reload: () => void;
+  reloadRepo: (repoPath: string) => void;
+  isRefreshing: (repoPath: string) => boolean;
+} {
   const [tickets, setTickets] = useState<Readonly<Record<string, RepoTickets>>>({});
   const [readiness, setReadiness] = useState<Readonly<Record<string, PullRequestReadiness>>>({});
-  const [generation, setGeneration] = useState(0);
+  const [globalGen, setGlobalGen] = useState(0);
+  const [repoGens, setRepoGens] = useState<Readonly<Record<string, number>>>({});
+  const [inFlight, setInFlight] = useState<Readonly<Record<string, number>>>({});
+  const mountedRef = useRef(true);
+  const fetchedTicketGenRef = useRef(new Map<string, number>());
+  const fetchedPrGenRef = useRef(new Map<string, number>());
+  const ticketRunRef = useRef(new Map<string, number>());
+  const prRunRef = useRef(new Map<string, number>());
   const repoKey = [...new Set(repoPaths)].sort().join("\n");
   const prKey = [...new Set(pullRequests.map(pullRequestKey))].sort().join("\n");
 
   useEffect(() => {
-    const timer = setInterval(() => setGeneration((g) => g + 1), PIPELINE_REFRESH_MS);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const bumpInFlight = useCallback((normPath: string, delta: 1 | -1) => {
+    if (!mountedRef.current) return;
+    setInFlight((prev) => {
+      const next = Math.max(0, (prev[normPath] ?? 0) + delta);
+      if (next === (prev[normPath] ?? 0)) return prev;
+      return { ...prev, [normPath]: next };
+    });
+  }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => setGlobalGen((g) => g + 1), PIPELINE_REFRESH_MS);
     return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
-    let stale = false;
-    for (const repoPath of repoKey ? repoKey.split("\n") : []) {
+    const paths = repoKey ? repoKey.split("\n") : [];
+    const active = new Set(paths.map(normalizePath));
+    for (const key of fetchedTicketGenRef.current.keys()) {
+      if (!active.has(key)) fetchedTicketGenRef.current.delete(key);
+    }
+    for (const repoPath of paths) {
+      const norm = normalizePath(repoPath);
+      const gen = globalGen + (repoGens[norm] ?? 0);
+      if (fetchedTicketGenRef.current.get(norm) === gen) continue;
+      fetchedTicketGenRef.current.set(norm, gen);
+      const run = (ticketRunRef.current.get(norm) ?? 0) + 1;
+      ticketRunRef.current.set(norm, run);
+      bumpInFlight(norm, 1);
       readRepoTickets(repoPath, Date.now())
         .then((read) => {
-          if (!stale) setTickets((prev) => ({ ...prev, [repoPath]: read }));
+          if (mountedRef.current && ticketRunRef.current.get(norm) === run) {
+            setTickets((prev) => ({ ...prev, [repoPath]: read }));
+          }
         })
-        .catch((err) => console.warn(`Could not read the tickets of ${repoPath}:`, err));
+        .catch((err) => console.warn(`Could not read the tickets of ${repoPath}:`, err))
+        .finally(() => bumpInFlight(norm, -1));
     }
-    return () => {
-      stale = true;
-    };
-  }, [repoKey, generation]);
+  }, [repoKey, globalGen, repoGens, bumpInFlight]);
 
   useEffect(() => {
-    let stale = false;
+    const keys = prKey ? prKey.split("\n") : [];
+    const active = new Set(keys);
+    for (const key of fetchedPrGenRef.current.keys()) {
+      if (!active.has(key)) fetchedPrGenRef.current.delete(key);
+    }
     const byKey = new Map(pullRequests.map((location) => [pullRequestKey(location), location]));
-    for (const key of prKey ? prKey.split("\n") : []) {
+    for (const key of keys) {
       const location = byKey.get(key);
       if (!location) continue;
+      const norm = normalizePath(location.repoPath);
+      const gen = globalGen + (repoGens[norm] ?? 0);
+      if (fetchedPrGenRef.current.get(key) === gen) continue;
+      fetchedPrGenRef.current.set(key, gen);
+      const run = (prRunRef.current.get(key) ?? 0) + 1;
+      prRunRef.current.set(key, run);
+      bumpInFlight(norm, 1);
       invoke<PullRequestReadiness>("get_github_pr_readiness", { repoPath: location.repoPath, repo: location.repo, number: location.number })
         .then((pr) => {
-          if (!stale) setReadiness((prev) => ({ ...prev, [key]: pr }));
+          if (mountedRef.current && prRunRef.current.get(key) === run) {
+            setReadiness((prev) => ({ ...prev, [key]: pr }));
+          }
         })
-        .catch((err) => console.warn(`Could not read pull request #${location.number}:`, err));
+        .catch((err) => console.warn(`Could not read pull request #${location.number}:`, err))
+        .finally(() => bumpInFlight(norm, -1));
     }
-    return () => {
-      stale = true;
-    };
     // `pullRequests` is read through `prKey`, which changes whenever a location does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prKey, generation]);
+  }, [prKey, globalGen, repoGens, bumpInFlight]);
 
-  const reload = useCallback(() => setGeneration((g) => g + 1), []);
-  return { tickets, readiness, reload };
+  const reload = useCallback(() => setGlobalGen((g) => g + 1), []);
+  const reloadRepo = useCallback((repoPath: string) => {
+    const norm = normalizePath(repoPath);
+    setRepoGens((prev) => ({ ...prev, [norm]: (prev[norm] ?? 0) + 1 }));
+  }, []);
+  const isRefreshing = useCallback((repoPath: string) => (inFlight[normalizePath(repoPath)] ?? 0) > 0, [inFlight]);
+  return { tickets, readiness, reload, reloadRepo, isRefreshing };
 }

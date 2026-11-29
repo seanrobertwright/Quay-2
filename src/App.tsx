@@ -630,7 +630,8 @@ export function App() {
     () => statusRows(terminals, projects, projectWorktrees, asking),
     [terminals, projects, projectWorktrees, asking]
   );
-  const openPrCount = useOpenPrCount(activeRootRepo);
+  const [openPrCountSeq, setOpenPrCountSeq] = useState(0);
+  const openPrCount = useOpenPrCount(activeRootRepo, openPrCountSeq);
   const spendTodayUsd = claudeStats?.windows?.find((w) => w.key === "today")?.cost_usd ?? null;
 
   const selectedTerminal = useMemo(
@@ -1258,6 +1259,7 @@ export function App() {
               onOpenDiffs={openRepoDiffs}
               onOpenPrePrAudit={openPrePrAudit}
               onResolveConflicts={handleResolvePrConflicts}
+              onRefresh={() => setOpenPrCountSeq((n) => n + 1)}
             />
           ),
           agents: (

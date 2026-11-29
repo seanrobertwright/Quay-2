@@ -59,3 +59,60 @@ test("a list GitHub ends early is complete", async () => {
   assert.equal(read.openComplete, true);
   assert.equal(read.viewer, null);
 });
+
+test("reloadRepo refreshes only the named project's tickets and its lane pull requests", async () => {
+  const { act, createElement } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { usePipelineReads } = await import("./pipelineReads.ts");
+
+  const calls: [string, Record<string, unknown>][] = [];
+  let holdAlpha = false;
+  let releaseAlpha: (() => void) | null = null;
+  fakeInvoke(async (cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === "list_github_issues" && args.repoPath === "E:/alpha" && args.state === "open" && holdAlpha) {
+      await new Promise<void>((r) => { releaseAlpha = r; });
+    }
+    if (cmd === "get_github_viewer") return "you";
+    if (cmd === "list_github_issues") return { items: [], endCursor: null, hasNextPage: false };
+    if (cmd === "get_github_pr_readiness") return { number: args.number, state: "OPEN" };
+    throw new Error(cmd);
+  });
+
+  let api: ReturnType<typeof usePipelineReads> | null = null;
+  const Harness = () => {
+    api = usePipelineReads(
+      ["E:/alpha", "E:/beta"],
+      [
+        { repoPath: "E:/alpha", repo: null, number: 10 },
+        { repoPath: "E:/beta", repo: null, number: 20 },
+      ],
+    );
+    return null;
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    act(() => root.render(createElement(Harness)));
+    await act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+    calls.length = 0;
+
+    holdAlpha = true;
+    act(() => api!.reloadRepo("E:/alpha"));
+    assert.equal(api!.isRefreshing("E:/alpha"), true);
+    assert.equal(api!.isRefreshing("E:/beta"), false);
+
+    await act(async () => {
+      releaseAlpha?.();
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    });
+    assert.equal(api!.isRefreshing("E:/alpha"), false);
+    assert.ok(calls.some(([cmd, args]) => cmd === "list_github_issues" && args.repoPath === "E:/alpha"));
+    assert.ok(calls.some(([cmd, args]) => cmd === "get_github_pr_readiness" && args.repoPath === "E:/alpha"));
+    assert.equal(calls.some(([, args]) => args.repoPath === "E:/beta"), false, "beta was not reloaded");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});

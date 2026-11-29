@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { FileDiff, GitGraph, GitPullRequest, LoaderCircle, RotateCw, Search, ShieldCheck, Zap } from "lucide-react";
+import { FileDiff, GitGraph, GitPullRequest, LoaderCircle, Search, ShieldCheck, Zap } from "lucide-react";
 import type { LinkRef, LinkSlotName } from "../terminal/types.ts";
 import { LauncherList, type PanelLauncher } from "../shell/ModulePanel.tsx";
 import type { GithubIssue, GithubPullRequest, GithubRepoInfo } from "./types.ts";
 import { canLoadMore, GITHUB_LIST_CAP, loadedCountLabel } from "./paging.ts";
+import { RefreshButton } from "./RefreshButton.tsx";
 import { useLoadMoreSentinel, usePagedGithubList, type PagedGithubList } from "./usePagedGithubList.ts";
 
 interface SourceControlPanelProps {
@@ -24,6 +25,8 @@ interface SourceControlPanelProps {
   onOpenPrePrAudit: () => void;
   /** Starts Archon's conflict resolution on a pull request that conflicts with its base. */
   onResolveConflicts?: (pr: GithubPullRequest) => void;
+  /** Called when the operator clicks Refresh, so the module bar's open PR count refreshes too. */
+  onRefresh?: () => void;
 }
 
 type ListKind = "prs" | "issues";
@@ -212,9 +215,12 @@ export const SourceControlPanel = ({
   onOpenDiffs,
   onOpenPrePrAudit,
   onResolveConflicts,
+  onRefresh,
 }: SourceControlPanelProps) => {
   const id = useId();
   const [repoInfo, setRepoInfo] = useState<{ repoPath: string; info: GithubRepoInfo | null } | null>(null);
+  const [repoLoading, setRepoLoading] = useState(false);
+  const repoRunRef = useRef(0);
   const [kind, setKind] = useState<ListKind>("prs");
   const [prState, setPrState] = useState<StateFilter>("open");
   const [issueState, setIssueState] = useState<StateFilter>("open");
@@ -240,12 +246,20 @@ export const SourceControlPanel = ({
   // refetches its own list and nothing else.
   const loadRepo = useCallback(() => {
     if (!repoPath) return;
+    const run = ++repoRunRef.current;
+    setRepoLoading(true);
     invoke<GithubRepoInfo | null>("get_github_repo_info", { repoPath }).then(
       (info) => {
+        if (run !== repoRunRef.current) return;
         if (info) knownRepoNames.set(repoPath, info.nwo);
         setRepoInfo({ repoPath, info });
+        setRepoLoading(false);
       },
-      () => setRepoInfo({ repoPath, info: null }),
+      () => {
+        if (run !== repoRunRef.current) return;
+        setRepoInfo({ repoPath, info: null });
+        setRepoLoading(false);
+      },
     );
   }, [repoPath]);
   const loadPrs = useCallback(() => {
@@ -307,19 +321,17 @@ export const SourceControlPanel = ({
         ) : (
           repoName && <span className="min-w-0 truncate text-[11px] text-[#c9d1d9]">{repoName}</span>
         )}
-        <button
-          type="button"
+        <RefreshButton
+          label="Refresh pull requests and issues"
+          refreshing={repoLoading || prPages.isLoadingFirstPage || issuePages.isLoadingFirstPage}
           onClick={() => {
             loadRepo();
             loadPrs();
             loadIssues();
+            onRefresh?.();
           }}
-          aria-label="Refresh pull requests and issues"
-          title="Refresh pull requests and issues"
-          className="ml-auto shrink-0 w-8 h-8 grid place-items-center rounded text-[#8b949e] hover:text-white hover:bg-[#21262d]"
-        >
-          <RotateCw aria-hidden="true" className="w-4 h-4" />
-        </button>
+          className="ml-auto"
+        />
       </div>
 
       <LauncherList

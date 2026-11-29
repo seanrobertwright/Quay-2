@@ -430,3 +430,24 @@ test("a search that hides every row says no row matches, not that the list is em
   type(field<HTMLInputElement>(container, "Filter by title, number, branch or label"), "zzz");
   assert.equal(listArea(container), "No pull request matches the filter");
 });
+
+test("the refresh button reports busy while loading, stays enabled, and notifies onRefresh", async () => {
+  const gh = heldGithub({ "E:/repo": { nwo: "o/r", prs: [pr(1, "One")], issues: [] } });
+  let refreshed = 0;
+  const { container } = await render(gh.answer, { onRefresh: () => { refreshed++; } });
+  const btn = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh pull requests and issues"]');
+  assert.ok(btn);
+  assert.equal(btn.getAttribute("aria-busy"), "true");
+  assert.equal(btn.disabled, false);
+
+  await gh.release("E:/repo");
+  assert.equal(btn.getAttribute("aria-busy"), null);
+
+  act(() => btn.click());
+  assert.equal(refreshed, 1);
+  assert.equal(btn.getAttribute("aria-busy"), "true");
+  assert.equal(btn.disabled, false);
+
+  await gh.release("E:/repo");
+  assert.equal(btn.getAttribute("aria-busy"), null);
+});

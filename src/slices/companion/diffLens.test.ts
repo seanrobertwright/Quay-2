@@ -227,3 +227,29 @@ test("Escape in the companion's merge method menu closes the menu, not the lens 
     side.remove();
   }
 });
+
+test("the refresh button reloads files and timeline while preserving the filter and viewed state", async () => {
+  const { container, calls } = await render();
+  const box = container.querySelector<HTMLInputElement>('article[data-file="README.md"] input[type="checkbox"]');
+  assert.ok(box);
+  act(() => box.click());
+  const filter = container.querySelector<HTMLInputElement>('input[aria-label="Filter changed files"]');
+  assert.ok(filter);
+  const setValue = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(filter), "value")?.set;
+  act(() => {
+    setValue?.call(filter, "README");
+    filter.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  assert.equal(stackedDiffs(container).length, 1);
+
+  const btn = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh changed files"]');
+  assert.ok(btn, "refresh button");
+  assert.equal(btn.disabled, false);
+  act(() => btn.click());
+  await settle();
+
+  assert.equal(calls.filter((c) => c === "get_github_pr_files").length, 2);
+  assert.equal(calls.filter((c) => c === "get_github_pr_timeline").length, 2);
+  assert.equal(filter.value, "README");
+  assert.equal(container.querySelector("[data-viewed-count]")?.textContent, "1 of 3 viewed");
+});

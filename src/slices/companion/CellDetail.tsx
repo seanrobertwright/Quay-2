@@ -13,7 +13,7 @@ import { formatDateTime, formatRelative, parseUtcTimestamp } from "../../lib/dat
 import type { ReadinessCellId } from "./readiness.ts";
 import { COMMENT_FILTERS, commentsByPath, filterTimeline, groupChecks, type CommentFilter } from "./cellDetails.ts";
 import { errorText, type PullRequestLocation } from "./usePullRequestReadiness.ts";
-import { useGithubRead, type GithubRead } from "./useGithubRead.ts";
+import { useGithubRead, useReloadOn, type GithubRead } from "./useGithubRead.ts";
 import { FileDiff } from "./FileDiff.tsx";
 import { MUTED, PRIMARY, SECONDARY } from "./buttonStyles.ts";
 
@@ -27,6 +27,8 @@ interface DetailProps {
   onChanged: () => void;
   /** Opens the diff lens on a file; without it the Files detail offers no lens. */
   onOpenInLens?: (file: string) => void;
+  /** Incremented by the Pull request view's Refresh button to reload the open cell detail. */
+  refreshSeq?: number;
 }
 
 /**
@@ -83,8 +85,9 @@ const OUTCOME_MARK: Record<PullRequestCheck["outcome"], { mark: string; classNam
 };
 
 /** The head commit's checks grouped failing, pending, skipped and successful; a failing check's log is open. */
-const ChecksDetail = ({ location }: DetailProps) => {
+const ChecksDetail = ({ location, refreshSeq }: DetailProps) => {
   const read = useGithubRead<PullRequestCheck[]>("get_github_pr_checks", target(location));
+  useReloadOn(refreshSeq, read.reload);
   const groups = groupChecks(read.data ?? []);
   return (
     <>
@@ -175,10 +178,12 @@ const CommentsDetail = ({
   pr,
   location,
   onChanged,
+  refreshSeq,
   initialFilter,
   focusComment,
 }: DetailProps & { initialFilter: CommentFilter; focusComment: number | null }) => {
   const read = useGithubRead<PullRequestTimeline>("get_github_pr_timeline", target(location));
+  useReloadOn(refreshSeq, read.reload);
   const [filter, setFilter] = useState<CommentFilter>(initialFilter);
   const [newestFirst, setNewestFirst] = useState(false);
   const filterName = useId();
@@ -333,9 +338,11 @@ const CommentBox = ({
 // ---- Files ----
 
 /** One changed file at a time, with a picker that marks files with comments, and previous and next. */
-const FilesDetail = ({ pr, location, onOpenInLens }: DetailProps) => {
+const FilesDetail = ({ pr, location, onOpenInLens, refreshSeq }: DetailProps) => {
   const files = useGithubRead<PullRequestFile[]>("get_github_pr_files", target(location));
   const timeline = useGithubRead<PullRequestTimeline>("get_github_pr_timeline", target(location));
+  useReloadOn(refreshSeq, files.reload);
+  useReloadOn(refreshSeq, timeline.reload);
   const [index, setIndex] = useState(0);
   const list = files.data ?? [];
   const commented = commentsByPath(timeline.data);
@@ -389,8 +396,9 @@ const FilesDetail = ({ pr, location, onOpenInLens }: DetailProps) => {
 // ---- Commits ----
 
 /** The pull request's commits, oldest first. */
-const CommitsDetail = ({ pr, location }: DetailProps) => {
+const CommitsDetail = ({ pr, location, refreshSeq }: DetailProps) => {
   const read = useGithubRead<PullRequestCommit[]>("get_github_pr_commits", target(location));
+  useReloadOn(refreshSeq, read.reload);
   const commits = read.data ?? [];
   return (
     <>

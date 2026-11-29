@@ -20,6 +20,7 @@ export interface PagedGithubList<T> {
   loadFirstPage: () => Promise<void>;
   /** Fetches the next page; does nothing while a fetch is running, when all are loaded, or at the cap. */
   loadMore: () => Promise<void>;
+  isLoadingFirstPage: boolean;
   isLoadingMore: boolean;
   loadMoreError: string | null;
 }
@@ -42,6 +43,7 @@ export function usePagedGithubList<T extends { number: number }>(
   cap: number = Infinity,
 ): PagedGithubList<T> {
   const [stored, setStored] = useState<{ repoPath: string; state: string; list: PagedList<T> }>(() => ({ repoPath, state, list: NOTHING_LOADED }));
+  const [isLoadingFirstPage, setIsLoadingFirstPage] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
 
@@ -62,6 +64,7 @@ export function usePagedGithubList<T extends { number: number }>(
   const loadFirstPage = useCallback(async () => {
     const run = ++runRef.current;
     fetchingRef.current = true;
+    setIsLoadingFirstPage(true);
     setIsLoadingMore(false);
     setLoadMoreError(null);
     try {
@@ -75,7 +78,10 @@ export function usePagedGithubList<T extends { number: number }>(
       // A superseded load's failure is no longer the list's problem
       if (run === runRef.current) throw err;
     } finally {
-      if (run === runRef.current) fetchingRef.current = false;
+      if (run === runRef.current) {
+        fetchingRef.current = false;
+        setIsLoadingFirstPage(false);
+      }
     }
   }, [fetchPage, key, repoPath, state]);
 
@@ -104,7 +110,7 @@ export function usePagedGithubList<T extends { number: number }>(
 
   const loaded = stored.repoPath === repoPath && stored.list !== NOTHING_LOADED;
   const list = loaded ? stored.list : NOTHING_LOADED;
-  return { list, loaded, loadedState: loaded ? stored.state : null, loadFirstPage, loadMore, isLoadingMore: loaded && isLoadingMore, loadMoreError: loaded ? loadMoreError : null };
+  return { list, loaded, loadedState: loaded ? stored.state : null, loadFirstPage, loadMore, isLoadingFirstPage, isLoadingMore: loaded && isLoadingMore, loadMoreError: loaded ? loadMoreError : null };
 }
 
 /**

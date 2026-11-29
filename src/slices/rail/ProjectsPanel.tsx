@@ -656,7 +656,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       )}
                       </div>
                     )}
-                    {pipeline && <PipelineSection projectPath={proj.path} pipeline={pipeline} />}
+                    {pipeline && <PipelineSection projectPath={proj.path} projectName={proj.name} pipeline={pipeline} />}
                   </div>
                 )}
               </div>

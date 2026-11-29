@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PullRequestFile, PullRequestTimeline } from "../github/types.ts";
+import { RefreshButton } from "../github/RefreshButton.tsx";
 import { Lens } from "../lens/Lens.tsx";
 import { commentsByPath } from "./cellDetails.ts";
 import { FileDiff } from "./FileDiff.tsx";
@@ -140,6 +141,15 @@ export const DiffLens = ({ target, onClose, replyStrip = null }: DiffLensProps) 
         <span data-viewed-count className={MUTED}>
           {viewed.size} of {list.length} viewed
         </span>
+        <RefreshButton
+          label="Refresh changed files"
+          refreshing={files.loading || timeline.loading}
+          onClick={() => {
+            files.reload();
+            timeline.reload();
+          }}
+          className="ml-auto"
+        />
       </div>
       {files.error && (
         <p role="alert" className="px-3 py-2 text-xs text-[#f85149] break-words">
