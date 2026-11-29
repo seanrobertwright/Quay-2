@@ -10,10 +10,10 @@ import {
   FolderOpen,
   HardDrive,
   Home,
-  Loader2,
   Star,
   X,
 } from "lucide-react";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { useOverlay } from "../overlay/useOverlay.ts";
 import {
   applyCompletion,
@@ -80,7 +80,7 @@ function VerdictChip({ verdict }: { verdict: Verdict }) {
     case "checking":
       return (
         <span className={`${base} text-[#8b949e] border-[#30363d] flex items-center gap-1`}>
-          <Loader2 className="w-3 h-3 animate-spin" /> Checking
+          <ThinkingOrb design="searching" size="small" /> Checking
         </span>
       );
     case "missing":
@@ -477,7 +477,7 @@ export const OpenProjectDialog: React.FC<OpenProjectDialogProps> = ({
                   </span>
                 ))}
               </div>
-              {isListing && <Loader2 className="w-3.5 h-3.5 ml-auto shrink-0 animate-spin text-[#8b949e]" />}
+              {isListing && <ThinkingOrb design="searching" size="small" label="Loading folders" className="ml-auto" />}
             </nav>
 
             <ul className="flex-1 overflow-y-auto p-2" aria-label="Folders">

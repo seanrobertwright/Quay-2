@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useId, type FC } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import {
   Activity,
   AlertTriangle,
@@ -502,9 +503,9 @@ export const ArchonRunMonitor: FC<ArchonRunMonitorProps> = ({
             style={{ height: detail ? Math.min(layout.height + 20, 300) : 140 }}
           >
             {!detail ? (
-              <div className="h-full flex items-center justify-center text-xs text-[#8b949e]">
-                <RotateCw className="w-4 h-4 animate-spin text-[#58a6ff] mr-2" />
-                Loading run…
+              <div role="status" className="h-full flex flex-col items-center justify-center gap-2 text-xs text-[#8b949e]">
+                <ThinkingOrb design="weaving" size="regular" />
+                <span>Loading run…</span>
               </div>
             ) : (
               <div className="relative m-2" style={{ width: layout.width, height: layout.height }}>

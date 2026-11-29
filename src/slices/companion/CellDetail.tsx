@@ -16,6 +16,7 @@ import { errorText, type PullRequestLocation } from "./usePullRequestReadiness.t
 import { useGithubRead, useReloadOn, type GithubRead } from "./useGithubRead.ts";
 import { FileDiff } from "./FileDiff.tsx";
 import { MUTED, PRIMARY, SECONDARY } from "./buttonStyles.ts";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 
 const LABELS: Record<ReadinessCellId, string> = { checks: "Checks", comments: "Comments", files: "Files", commits: "Commits" };
 
@@ -61,7 +62,10 @@ const ReadState = ({ read, what }: { read: GithubRead<unknown>; what: string }) 
       Could not read the {what}: {read.error}
     </p>
   ) : read.data === null && read.loading ? (
-    <p className={MUTED}>Reading the {what}…</p>
+    <div role="status" className={`flex items-center gap-2 ${MUTED}`}>
+      <ThinkingOrb design="connecting" size="small" />
+      <span>Reading the {what}…</span>
+    </div>
   ) : null;
 
 /** A GitHub timestamp as "3h ago", with the local date and time in its tooltip. */

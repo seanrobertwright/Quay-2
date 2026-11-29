@@ -4,7 +4,8 @@
 // limit and the budget of every contract that binds the grant, and the backend checks the
 // grant with `reduce` on a scratch mission under each of those contracts.
 import { useEffect, useId, type FC, type ReactNode } from "react";
-import { ArrowDown, LoaderCircle, TriangleAlert, X } from "lucide-react";
+import { ArrowDown, TriangleAlert, X } from "lucide-react";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { described, FieldMessages, inputClass, labelClass } from "./ConfigForms.tsx";
 import type { Draft } from "./drafts.ts";
 import { delegationChain, GRANT_PROPOSAL_NOTE, limitIssues, parentIdProblem, type GrantEdit } from "./grant.ts";
@@ -296,7 +297,10 @@ const placeOf = (d: Diagnostic) => (d.path === "" ? "" : `${d.path.slice(1).repl
 const Missions: FC<{ check: GrantCheckStatus; onOpen: (ref: DefinitionRef) => void }> = ({ check, onOpen }) => (
   <Section title="Missions">
     {check.state === "checking" ? (
-      <p className="text-xs text-[#6e7681]">Checking the grant on its contracts&apos; missions…</p>
+      <p role="status" className="flex items-center gap-2 text-xs text-[#6e7681]">
+        <ThinkingOrb design="solving" size="small" />
+        <span>Checking the grant on its contracts&apos; missions…</span>
+      </p>
     ) : check.state === "failed" ? (
       <p role="alert" className="text-xs text-[#ff7b72] break-words">
         Couldn&apos;t check the grant on its contracts&apos; missions: {check.error}
@@ -305,7 +309,7 @@ const Missions: FC<{ check: GrantCheckStatus; onOpen: (ref: DefinitionRef) => vo
       <>
         {check.pending && (
           <p role="status" className="flex items-center gap-1.5 text-[11px] text-[#8b949e]">
-            <LoaderCircle className="w-3 h-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <ThinkingOrb design="solving" size="small" />
             Checking…
           </p>
         )}

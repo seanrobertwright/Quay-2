@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, FC } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AuditReport, AuditViolation } from "./types";
 import { useOverlay } from "../overlay/useOverlay";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import {
   X,
   ShieldCheck,
@@ -235,8 +236,8 @@ export const PrePrAuditModal: FC<PrePrAuditModalProps> = ({
           )}
 
           {isLoading ? (
-            <div className="py-12 flex flex-col items-center justify-center gap-3 text-xs text-[#8b949e]">
-              <RotateCw className="w-6 h-6 animate-spin text-[#58a6ff]" />
+            <div role="status" className="py-12 flex flex-col items-center justify-center gap-3 text-xs text-[#8b949e]">
+              <ThinkingOrb design="searching" size="regular" />
               <span>Analyzing git diff for username leaks, secrets, and artifacts...</span>
             </div>
           ) : report && violations.length === 0 ? (
