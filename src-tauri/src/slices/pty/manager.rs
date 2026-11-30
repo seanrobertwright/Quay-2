@@ -242,6 +242,7 @@ fn restored_terminal(item: PersistedTerminalSession, created_at: u64) -> Termina
         permission_mode,
         live_mode: permission_mode,
         claude_status: ClaudeStatus::Exited,
+        status_since: now_ms(),
         auto_approved_count: item.auto_approved_count,
         exit_code: Some(0),
         task_title: item.task_title,
@@ -316,10 +317,7 @@ fn relaunch_request(
 /// (see `RunKind::status_after_first_output`). Returns whether the status moved.
 fn settle_after_first_output(info: &mut TerminalInfo) -> bool {
     match info.run_kind.status_after_first_output() {
-        Some(status) if info.claude_status == ClaudeStatus::Starting => {
-            info.claude_status = status;
-            true
-        }
+        Some(status) if info.claude_status == ClaudeStatus::Starting => info.set_claude_status(status),
         _ => false,
     }
 }
@@ -332,7 +330,7 @@ fn show_launch_so_far(watch: &PluginWatch, info: &mut TerminalInfo) -> bool {
         settle_after_first_output(info);
     }
     if watch.exited() {
-        info.claude_status = ClaudeStatus::Exited;
+        info.set_claude_status(ClaudeStatus::Exited);
         info.exit_code = watch.exit_code();
     }
     watch.exited()
@@ -341,7 +339,7 @@ fn show_launch_so_far(watch: &PluginWatch, info: &mut TerminalInfo) -> bool {
 /// Shows a terminal a message reached as Working (see `TerminalInfo::shows_working_on_delivery`).
 fn show_delivered(info: &mut TerminalInfo) {
     if info.shows_working_on_delivery() {
-        info.claude_status = ClaudeStatus::Working;
+        info.set_claude_status(ClaudeStatus::Working);
     }
 }
 
@@ -349,6 +347,7 @@ fn status_payload(info: &TerminalInfo) -> TerminalStatusPayload {
     TerminalStatusPayload {
         terminal_id: info.id.clone(),
         claude_status: info.claude_status.clone(),
+        status_since: info.status_since,
         plugin_hint: info.plugin_hint,
     }
 }
@@ -515,6 +514,7 @@ impl PtyManager {
             } else {
                 ClaudeStatus::Unknown
             },
+            status_since: now_ms(),
             auto_approved_count: 0,
             exit_code: None,
             task_title: None,
@@ -614,11 +614,11 @@ impl PtyManager {
         let exit_report = session.take_exit_report();
 
         let mut updated_info = info;
-        updated_info.claude_status = if updated_info.run_kind.is_agent() {
+        updated_info.set_claude_status(if updated_info.run_kind.is_agent() {
             ClaudeStatus::Starting
         } else {
             ClaudeStatus::Unknown
-        };
+        });
         updated_info.exit_code = None;
         updated_info.plugin_hint = false;
 
@@ -925,7 +925,7 @@ impl PtyManager {
             if matches!(info.claude_status, ClaudeStatus::Exited | ClaudeStatus::Unknown) {
                 return None;
             }
-            info.claude_status = ClaudeStatus::Unknown;
+            info.set_claude_status(ClaudeStatus::Unknown);
             status_payload(info)
         };
         self.notify_status_watcher(&launch.terminal_id);
@@ -1004,13 +1004,13 @@ impl PtyManager {
     pub fn update_status(&self, terminal_id: &str, status: ClaudeStatus) {
         let mut info_map = self.terminals_info.lock();
         if let Some(info) = info_map.get_mut(terminal_id) {
-            info.claude_status = status;
+            info.set_claude_status(status);
         }
     }
 
     /// `update_status`, if `launch` is running.
     pub fn update_status_of(&self, launch: &LaunchRef, status: ClaudeStatus) {
-        self.with_running(launch, |info| info.claude_status = status);
+        self.with_running(launch, |info| info.set_claude_status(status));
     }
 
     /// Starts a new launch of `terminal_id`: no plugin heard, no silence clock running, and
@@ -1157,7 +1157,7 @@ impl PtyManager {
         if info.claude_status == ClaudeStatus::Exited {
             return None;
         }
-        info.claude_status = ClaudeStatus::Unknown;
+        info.set_claude_status(ClaudeStatus::Unknown);
         // The hint tells how to install Claude Code's plugin; PiG's extension ships with Quay
         info.plugin_hint = info.run_kind == RunKind::Claude;
         Some(status_payload(info))
@@ -1219,7 +1219,7 @@ impl PtyManager {
             return Some(status_payload(info));
         }
         let heard = watch.hear(&info.claude_status);
-        info.claude_status = status_for(heard, watch.reports_own_turns());
+        info.set_claude_status(status_for(heard, watch.reports_own_turns()));
         Some(status_payload(info))
     }
 
@@ -1280,8 +1280,7 @@ impl PtyManager {
             let info = info_map.get_mut(&launch.terminal_id)?;
             let keeps = exited || (report.leaves_working && info.claude_status == ClaudeStatus::Working);
             if let Some(status) = report.status.clone().filter(|_| !keeps) {
-                moved = info.claude_status != status;
-                info.claude_status = status;
+                moved = info.set_claude_status(status);
             }
             (moved || turn_runs).then(|| status_payload(info))
         };
@@ -1406,7 +1405,7 @@ impl PtyManager {
             let Some(info) = info_map.get_mut(&launch.terminal_id) else {
                 return false;
             };
-            info.claude_status = ClaudeStatus::Exited;
+            info.set_claude_status(ClaudeStatus::Exited);
             info.exit_code = exit_code;
         }
         self.notify_launch_watchers(LaunchEvent::Over(launch.clone()));
@@ -1638,6 +1637,7 @@ mod tests {
             permission_mode: PermissionMode::Normal,
             live_mode: PermissionMode::Normal,
             claude_status: ClaudeStatus::Starting,
+            status_since: 0,
             auto_approved_count: 0,
             exit_code: None,
             task_title: None,
@@ -1692,6 +1692,7 @@ mod tests {
             permission_mode: PermissionMode::Skip,
             live_mode: PermissionMode::Skip,
             claude_status: ClaudeStatus::Exited,
+            status_since: 0,
             auto_approved_count: 0,
             exit_code: Some(0),
             task_title: Some("Role: Lead Developer".to_string()),
@@ -2068,6 +2069,7 @@ mod tests {
             permission_mode: PermissionMode::Skip,
             live_mode: PermissionMode::Skip,
             claude_status: ClaudeStatus::Starting,
+            status_since: 0,
             auto_approved_count: 0,
             exit_code: None,
             task_title: None,
@@ -2425,6 +2427,21 @@ mod tests {
     }
 
     #[test]
+    fn the_status_payload_carries_when_the_status_last_changed() {
+        let manager = PtyManager::new();
+        let launch = launched(&manager, "term-status-since", RunKind::Codex);
+        first_output(&manager, &launch);
+        manager.mark_a2a_delivered("term-status-since");
+        let working_since = manager.get_info("term-status-since").unwrap().status_since;
+
+        let sent = manager.apply_plugin_event("term-status-since", "turn.completed").unwrap();
+
+        assert_eq!(sent.claude_status, ClaudeStatus::Idle);
+        assert!(sent.status_since >= working_since, "{} < {}", sent.status_since, working_since);
+        assert_eq!(sent.status_since, manager.get_info("term-status-since").unwrap().status_since);
+    }
+
+    #[test]
     fn a_codex_terminal_works_from_a_delivery_until_its_helper_reports_the_turn_end() {
         let manager = PtyManager::new();
         let launch = launched(&manager, "term-a2a-codex", RunKind::Codex);
@@ -2727,7 +2744,7 @@ mod tests {
         let relaunch = manager.begin_launch("term-relist-exit", RunKind::Codex);
         manager.exit_launch(&relaunch, Some(2));
         // What relaunch lists: the terminal starting again
-        info.claude_status = ClaudeStatus::Starting;
+        info.set_claude_status(ClaudeStatus::Starting);
         info.exit_code = None;
 
         let listed = manager.relist_launched(&relaunch, info, || ()).ok().expect("relisted");
@@ -3052,6 +3069,7 @@ mod tests {
                 permission_mode: PermissionMode::Normal,
                 live_mode: PermissionMode::Normal,
                 claude_status: ClaudeStatus::Starting,
+                status_since: 0,
                 auto_approved_count: 0,
                 exit_code: None,
                 task_title: None,
