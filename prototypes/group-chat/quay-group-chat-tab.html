@@ -1,0 +1,1109 @@
+<title>Quay Group Chat Tab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a guided walkthrough card, then one live Quay window whose Group chat stage tab can be
+   switched between three stream layouts (feed, phase cards, seat grid) and three placement switches
+   (roster, controls, gate), a room-state strip that moves one example room through its states,
+   a comparison table, a recommendation and a decision form with one Copy button.
+   Single dark look: Quay's own palette, neon accent on live state only. */
+:root {
+  color-scheme: dark;
+  --bg: #0a0d12; --q-bg: #0d1117; --q-panel: #161b22; --q-raise: #21262d; --q-line: #30363d;
+  --fg: #c9d1d9; --muted: #8b949e; --hi: #f0f6fc; --blue: #58a6ff; --green: #3fb950; --amber: #d29922;
+  --red: #f85149; --purple: #a371f7; --go: #238636; --go-line: #2ea043; --sel: #132339; --guide: #f0b72f;
+  --neon: #39d0ff; --scrim: rgba(1,4,9,.72); --amber-wash: rgba(210,153,34,.12); --red-wash: rgba(248,81,73,.12);
+  --green-wash: rgba(63,185,80,.12); --blue-wash: rgba(88,166,255,.1); --on-go: #ffffff;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: Inter, "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+}
+body { background: var(--bg); color: var(--fg); font: 14px/1.55 var(--body); padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; color: var(--hi); text-wrap: balance; }
+h1 { font-size: 26px; } h2 { font-size: 18px; margin-top: 18px; } h3 { font-size: 14px; }
+p { margin: 0; max-width: 74ch; } .lede { color: var(--muted); margin-top: 6px; }
+.tag { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.scroll { overflow-x: auto; }
+.seg { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.seg legend { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; padding: 0; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label { border: 1px solid var(--q-line); border-radius: 8px; padding: 8px 12px; cursor: pointer; background: var(--q-panel); display: flex; flex-direction: column; gap: 1px; flex: 1 1 230px; min-width: 0; position: relative; }
+.seg label b { color: var(--hi); font: 600 14px var(--display); }
+.seg label small { color: var(--muted); font-size: 12px; }
+.seg input:checked + label { border-color: var(--blue); background: var(--sel); }
+.seg input:focus-visible + label { outline: 2px solid var(--blue); outline-offset: 2px; }
+.seg.mini label { flex: 0 1 auto; padding: 5px 10px; } .seg.mini label b { font-size: 13px; }
+.switches { display: flex; flex-wrap: wrap; gap: 12px 28px; }
+.rec-mark { font: 600 9px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bg); background: var(--guide); border-radius: 4px; padding: 0 4px; margin-left: 6px; vertical-align: 2px; }
+.seg label.seen b::after { content: " ✓"; color: var(--green); font-size: 12px; }
+.ghost { border: 1px solid var(--q-line); background: var(--q-panel); border-radius: 6px; padding: 5px 10px; }
+.ghost:hover { border-color: var(--muted); }
+
+/* walkthrough */
+.walk { border: 1px solid rgba(240,183,47,.55); background: linear-gradient(180deg, rgba(240,183,47,.08), rgba(240,183,47,.02)); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.walk .wtop { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; }
+.walk .wstep { font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--guide); }
+.walk h2 { margin: 0; font-size: 19px; }
+.walk .wprog { font: 12px var(--mono); color: var(--hi); margin-left: auto; }
+.walk .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.walk .ok { color: var(--green); font-weight: 600; }
+.wdots { display: flex; gap: 5px; flex-wrap: wrap; }
+.wdots i { width: 20px; height: 4px; border-radius: 2px; background: var(--q-line); }
+.wdots i.on { background: var(--guide); } .wdots i.ok { background: var(--green); }
+.guide { outline: 2px solid var(--guide) !important; outline-offset: 2px; animation: gpulse 1.3s ease-in-out infinite; }
+@keyframes gpulse { 50% { box-shadow: 0 0 0 6px rgba(240,183,47,.28); } }
+@media (prefers-reduced-motion: reduce) { .guide { animation: none; } }
+
+/* room-state strip */
+.job { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.job .lead { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.job button { border: 1px solid var(--q-line); border-radius: 14px; padding: 3px 11px; color: var(--muted); background: var(--q-panel); font-size: 13px; }
+.job button[aria-pressed="true"] { color: var(--hi); border-color: var(--blue); background: var(--sel); }
+.readout { font: 12px/1.6 var(--mono); color: var(--muted); border: 1px dashed var(--q-line); border-radius: 8px; padding: 8px 12px; }
+.readout b { color: var(--hi); font-weight: 500; }
+
+/* mock window */
+.shell { position: relative; display: flex; width: 1280px; height: 740px; background: var(--q-bg); border: 1px solid var(--q-line);
+  border-radius: 8px; overflow: hidden; font: 12px/1.45 "Segoe UI", system-ui, sans-serif; }
+.shell svg { width: 16px; height: 16px; flex: none; }
+.shell button { background: none; border: 0; padding: 0; text-align: left; color: inherit; }
+.shell p { max-width: none; }
+.abar { width: 48px; flex: none; background: var(--q-panel); border-right: 1px solid var(--q-line); display: flex; flex-direction: column; }
+.shell .ib { height: 44px; display: grid; place-items: center; color: var(--muted); }
+.ib svg { width: 20px; height: 20px; }
+.shell .ib:hover { color: var(--hi); background: var(--q-raise); }
+.shell .ib.on { color: var(--hi); box-shadow: inset 2px 0 0 var(--neon), inset 6px 0 10px -6px var(--neon); }
+.panel { width: 236px; flex: none; background: var(--q-panel); border-right: 1px solid var(--q-line); display: flex; flex-direction: column; overflow-y: auto; }
+.panel h4, .side h4, .sidein h4 { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0; padding: 10px 12px 4px; }
+.panel .ptitle { padding: 10px 12px; font: 600 13px var(--display); color: var(--hi); border-bottom: 1px solid var(--q-line); }
+.panel .pbtns { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
+.shell .pbtn { border: 1px solid var(--q-line); border-radius: 6px; padding: 6px 10px; background: var(--q-raise); color: var(--hi); display: flex; gap: 8px; align-items: center; }
+.shell .pbtn:hover { border-color: var(--muted); }
+.prow { padding: 5px 12px; display: flex; gap: 8px; align-items: center; color: var(--fg); }
+.prow small { color: var(--muted); margin-left: auto; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.dot.g { background: var(--green); box-shadow: 0 0 6px rgba(63,185,80,.7); } .dot.a { background: var(--amber); } .dot.r { background: var(--red); }
+.stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tabs { display: flex; height: 34px; flex: none; background: var(--q-panel); border-bottom: 1px solid var(--q-line); }
+.shell .tabb { padding: 0 14px; display: flex; gap: 8px; align-items: center; color: var(--muted); border-right: 1px solid var(--q-line); }
+.shell .tabb.on { color: var(--hi); background: var(--q-bg); box-shadow: inset 0 2px 0 var(--neon); }
+.term { flex: 1; padding: 14px 16px; font: 12px/1.6 var(--mono); color: var(--fg); white-space: pre-wrap; overflow: hidden; }
+.term .mut { color: var(--muted); }
+.comp { width: 300px; flex: none; background: var(--q-panel); border-left: 1px solid var(--q-line); display: flex; flex-direction: column; min-height: 0; }
+.comp .ctitle { padding: 8px 12px; border-bottom: 1px solid var(--q-line); font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+/* group chat tab */
+.gc { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cbar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--q-line); background: var(--q-panel); order: 0; position: relative; }
+.gc.dock .cbar { order: 8; border-bottom: 0; border-top: 1px solid var(--q-line); }
+.banner { order: 1; } .gmain, .gate { order: 2; } .gsub { order: 1; } .composer { order: 9; }
+.status { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; color: var(--hi); padding: 2px 9px; border-radius: 10px; border: 1px solid var(--q-line); }
+.status.run { border-color: rgba(63,185,80,.5); } .status.pause { border-color: var(--amber); background: var(--amber-wash); }
+.status.gatest { border-color: var(--blue); background: var(--blue-wash); } .status.stop { border-color: var(--red); background: var(--red-wash); }
+.steps { display: flex; gap: 3px; list-style: none; margin: 0; padding: 0; align-items: center; }
+.steps li { padding: 1px 8px; border-radius: 9px; border: 1px solid var(--q-line); color: var(--muted); font-size: 11px; white-space: nowrap; }
+.steps li.done { color: var(--fg); border-color: rgba(63,185,80,.45); } .steps li.done::before { content: "✓ "; color: var(--green); }
+.steps li.now { color: var(--hi); border-color: var(--neon); box-shadow: 0 0 8px -2px var(--neon); }
+.steps li.skip { text-decoration: line-through; opacity: .55; }
+.pool { color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
+.cbar .grow { flex: 1; }
+.shell .meter { display: inline-flex; gap: 8px; align-items: center; border: 1px solid var(--q-line); border-radius: 6px; padding: 3px 8px; font-variant-numeric: tabular-nums; }
+.shell .meter:hover { border-color: var(--muted); }
+.meter .bar { width: 70px; height: 6px; border-radius: 3px; background: var(--q-raise); overflow: hidden; }
+.meter .bar i { display: block; height: 100%; background: var(--green); }
+.meter.warn .bar i { background: var(--amber); } .meter.full .bar i { background: var(--red); }
+.meter.warn { border-color: var(--amber); } .meter.full { border-color: var(--red); }
+.meter small { color: var(--muted); }
+.shell .cb { border: 1px solid var(--q-line); border-radius: 6px; padding: 4px 12px; background: var(--q-raise); color: var(--hi); }
+.shell .cb:hover { border-color: var(--muted); } .shell .cb[disabled] { opacity: .45; cursor: not-allowed; }
+.shell .cb.pri { background: var(--go); border-color: var(--go-line); color: var(--on-go); font-weight: 600; }
+.shell .cb.danger { border-color: rgba(248,81,73,.6); color: var(--red); }
+.pop { position: absolute; right: 12px; top: 100%; z-index: 5; background: var(--q-raise); border: 1px solid var(--q-line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; width: 270px; box-shadow: 0 8px 24px var(--scrim); }
+.gc.dock .pop { top: auto; bottom: 100%; }
+.pop .r { display: flex; gap: 6px; align-items: center; }
+.shell input[type="text"], .shell input[type="number"], .shell select, .shell textarea { background: var(--q-bg); border: 1px solid var(--q-line); border-radius: 6px; padding: 4px 8px; color: var(--hi); min-width: 0; }
+.banner { padding: 9px 12px; border-bottom: 1px solid var(--q-line); display: flex; flex-direction: column; gap: 6px; }
+.banner.amber { background: var(--amber-wash); border-left: 3px solid var(--amber); }
+.banner.red { background: var(--red-wash); border-left: 3px solid var(--red); }
+.banner.blue { background: var(--blue-wash); border-left: 3px solid var(--blue); }
+.banner b { color: var(--hi); } .banner .r { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.banner pre, .prompt { font: 11px/1.5 var(--mono); background: var(--q-bg); border: 1px solid var(--q-line); border-radius: 6px; padding: 8px 10px; margin: 0; white-space: pre-wrap; color: var(--fg); }
+.banner pre .add { color: var(--green); } .banner pre .del { color: var(--red); }
+.gmain { flex: 1; min-height: 0; display: flex; }
+.stream { flex: 1; min-width: 0; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.side { width: 272px; flex: none; border-left: 1px solid var(--q-line); background: var(--q-panel); overflow-y: auto; display: flex; flex-direction: column; }
+.vC .side, .comp .sidein { }
+.sidein { overflow-y: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.composer { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--q-line); background: var(--q-panel); }
+.composer input { flex: 1 1 320px; padding: 6px 10px !important; }
+.composer .hint { flex-basis: 100%; color: var(--muted); font-size: 11px; }
+
+/* seats, chips */
+.st { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; color: var(--hi); white-space: nowrap; }
+.st i { width: 9px; height: 9px; border-radius: 3px; background: var(--c); flex: none; }
+.cli { font: 10px var(--mono); color: var(--muted); border: 1px solid var(--q-line); border-radius: 4px; padding: 0 4px; }
+.vd { font: 600 10px var(--mono); letter-spacing: .04em; border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+.vd.AGREE { color: var(--green); border: 1px solid rgba(63,185,80,.5); background: var(--green-wash); }
+.vd.OBJECT { color: var(--red); border: 1px solid rgba(248,81,73,.55); background: var(--red-wash); }
+.vd.OUT { color: var(--muted); border: 1px dashed var(--q-line); }
+.vd.BENCH { color: var(--amber); border: 1px dashed var(--amber); }
+.meta { color: var(--muted); font: 11px var(--mono); margin-left: auto; white-space: nowrap; }
+.orb { flex: none; }
+.shell .lnk { color: var(--blue); font-size: 11px; } .shell .lnk:hover { text-decoration: underline; }
+.mut { color: var(--muted); }
+.note { display: flex; gap: 8px; align-items: baseline; color: var(--muted); font-size: 11.5px; padding: 2px 4px; }
+.note::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; transform: translateY(-1px); }
+.note.amber::before { background: var(--amber); } .note.red::before { background: var(--red); } .note b { color: var(--fg); font-weight: 600; }
+.opmsg { align-self: flex-end; max-width: 78%; background: var(--sel); border: 1px solid rgba(88,166,255,.5); border-radius: 10px 10px 2px 10px; padding: 7px 11px; }
+.opmsg .who { font: 600 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--blue); display: flex; gap: 8px; }
+.opmsg .who span { color: var(--muted); text-transform: none; letter-spacing: 0; }
+.cut { font: 10.5px var(--mono); color: var(--amber); border-top: 1px dashed var(--amber); margin: 8px 0 4px; padding-top: 3px; }
+.vline { font: 11px var(--mono); color: var(--muted); margin-top: 4px; }
+.rb p { margin: 0 0 6px; } .rb p:last-child { margin-bottom: 0; }
+
+/* A feed */
+.msg { border-left: 2px solid var(--c, var(--q-line)); padding: 2px 0 2px 10px; display: flex; flex-direction: column; gap: 3px; }
+.msg .mh { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.msg.mod { --c: var(--q-line); color: var(--muted); } .msg.mod b { color: var(--fg); }
+.msg.syn { --c: var(--hi); background: var(--q-panel); border: 1px solid var(--q-line); border-left: 2px solid var(--hi); border-radius: 0 8px 8px 0; padding: 8px 12px; }
+.role { font: 10px var(--mono); color: var(--muted); } .ph { font: 600 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--fg); }
+.clamp { max-height: 3.1em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+.typing { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; color: var(--muted); padding: 4px; }
+.typing span { display: inline-flex; gap: 6px; align-items: center; }
+
+/* draft */
+.draft { display: flex; flex-direction: column; gap: 8px; }
+.ds h5 { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 2px; }
+.ds p, .ds ol, .ds ul { margin: 0; } .ds ol, .ds ul { padding-left: 18px; }
+.draft mark { background: rgba(57,208,255,.14); color: var(--hi); border-radius: 2px; padding: 0 2px; }
+.dis { border: 1px dashed rgba(248,81,73,.5); border-radius: 6px; padding: 6px 10px; }
+.dis.none { border-color: rgba(63,185,80,.45); }
+
+/* B cards */
+.card { border: 1px solid var(--q-line); border-radius: 8px; background: var(--q-panel); flex: none; }
+.card.run { border-color: var(--neon); box-shadow: 0 0 10px -4px var(--neon); }
+.shell .ch { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; width: 100%; padding: 7px 10px; }
+.ch .chev { width: 0; height: 0; border-left: 5px solid var(--muted); border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform .12s; }
+.card.open .ch .chev { transform: rotate(90deg); }
+.ch b { color: var(--hi); font: 600 13px var(--display); } .ch .sum { color: var(--muted); }
+.ch .res { margin-left: auto; font: 600 10px var(--mono); letter-spacing: .05em; text-transform: uppercase; }
+.res.yes { color: var(--green); } .res.no { color: var(--amber); } .res.live { color: var(--neon); }
+.tally { display: inline-flex; height: 8px; width: 110px; border-radius: 4px; overflow: hidden; background: var(--q-raise); }
+.tally i { display: block; } .tally .a { background: var(--green); } .tally .o { background: var(--red); } .tally .x { background: var(--q-line); }
+.cbody { padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--q-line); }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.shell .tile { border: 1px solid var(--q-line); border-left: 2px solid var(--c); border-radius: 6px; padding: 6px 8px; background: var(--q-bg); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.shell .tile:hover { border-color: var(--muted); border-left-color: var(--c); }
+.tile .th { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.tile .tx { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--fg); }
+.tile.open { grid-column: 1 / -1; border-color: var(--blue); border-left-color: var(--c); }
+.tile.open .tx { display: block; }
+.tile.wait { opacity: .7; } .tile.out { border-style: dashed; }
+.tile .th .meta { font-size: 10px; }
+.objfirst { order: -1; }
+
+/* C grid */
+.mx { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.mx th, .mx td { border: 1px solid var(--q-line); padding: 0; vertical-align: top; }
+.mx thead th { font: 600 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 6px 8px; text-align: left; background: var(--q-panel); }
+.mx thead th.now { color: var(--hi); box-shadow: inset 0 2px 0 var(--neon); }
+.mx th.seatc { width: 176px; background: var(--q-panel); }
+.shell .cell, .shell .rowh { display: flex; gap: 6px; align-items: center; width: 100%; padding: 6px 8px; min-height: 34px; min-width: 0; }
+.shell .cell:hover, .shell .rowh:hover { background: var(--q-raise); }
+.cell .one { flex: 1; color: var(--fg); }
+.mx td.sel { box-shadow: inset 0 0 0 2px var(--blue); }
+.mx tr.synrow td, .mx tr.synrow th { background: var(--q-panel); }
+.mxnotes { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.reader { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.reader .rh { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* roster */
+.shell .rrow { display: flex; gap: 8px; align-items: center; padding: 5px 12px; width: 100%; min-width: 0; }
+.shell .rrow:hover { background: var(--q-raise); }
+.rrow .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rrow .nm small { color: var(--muted); font: 10px var(--mono); }
+.rrow.bench { opacity: .6; } .rrow.bench .st { text-decoration: line-through; }
+.hist { display: inline-flex; gap: 3px; }
+.hist i { width: 8px; height: 8px; border-radius: 2px; background: var(--q-line); }
+.hist i.AGREE { background: var(--green); } .hist i.OBJECT { background: var(--red); } .hist i.OUT { background: none; border: 1px dashed var(--muted); box-sizing: border-box; }
+.glyph { width: 20px; display: grid; place-items: center; flex: none; color: var(--muted); font: 11px var(--mono); }
+.insp { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.insp table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.insp td, .insp th { text-align: left; padding: 3px 4px; border-bottom: 1px solid var(--q-line); font-weight: 400; }
+.insp th { color: var(--muted); font: 10px var(--mono); text-transform: uppercase; }
+
+/* gate */
+.gsub { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--q-line); }
+.shell .gsub .tg { padding: 3px 12px; border: 1px solid var(--q-line); border-radius: 12px; color: var(--muted); }
+.shell .gsub .tg.on { color: var(--hi); border-color: var(--blue); background: var(--sel); }
+.gate { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ghead { padding: 10px 14px; border-bottom: 1px solid var(--q-line); display: flex; flex-direction: column; gap: 2px; }
+.ghead h3 { font-size: 17px; } .ghead.yes h3 { color: var(--green); } .ghead.no h3 { color: var(--amber); }
+.gcols { flex: 1; min-height: 0; display: flex; }
+.gplan { flex: 1; min-width: 0; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; line-height: 1.55; }
+.gplan textarea { flex: 1; min-height: 300px; font: 12px/1.55 var(--mono); width: 100%; box-sizing: border-box; }
+.gfacts { width: 300px; flex: none; border-left: 1px solid var(--q-line); background: var(--q-panel); overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }
+.gfacts h4 { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.gfacts .f { display: flex; flex-direction: column; gap: 3px; } .gfacts .f > b { color: var(--hi); }
+.gfacts .vs { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; align-items: center; }
+.gacts { border-top: 1px solid var(--q-line); background: var(--q-panel); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gacts .why { color: var(--amber); flex-basis: 100%; font-size: 11.5px; }
+.opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.shell .optc { border: 1px solid var(--q-line); border-radius: 8px; padding: 8px 10px; background: var(--q-panel); display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.shell .optc:hover { border-color: var(--muted); }
+.shell .optc.on { border-color: var(--blue); background: var(--sel); }
+.optc b { color: var(--hi); font: 600 13px var(--display); } .optc .back { color: var(--muted); }
+.gatecard { border: 1px solid var(--blue); border-radius: 8px; flex: none; display: flex; flex-direction: column; }
+.gatecard .gcols { flex-direction: column; } .gatecard .gfacts { width: auto; border-left: 0; border-top: 1px solid var(--q-line); }
+.gatecard .gplan { overflow: visible; }
+
+/* dialogs */
+.scrim { position: absolute; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 20; }
+.dlg { background: var(--q-panel); border: 1px solid var(--q-line); border-radius: 10px; width: 900px; max-height: 690px; display: flex; flex-direction: column; box-shadow: 0 16px 48px var(--scrim); }
+.dlg.sm { width: 560px; } .dlg.md { width: 980px; }
+.dlg > header { padding: 10px 14px; border-bottom: 1px solid var(--q-line); display: flex; align-items: center; gap: 10px; }
+.dlg > header h3 { font-size: 15px; flex: 1; }
+.dlg > footer { padding: 10px 14px; border-top: 1px solid var(--q-line); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.dbody { flex: 1; min-height: 0; overflow-y: auto; display: flex; }
+.dcol { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dcol.pre { width: 210px; flex: none; border-right: 1px solid var(--q-line); gap: 4px; }
+.dcol.main { flex: 1; }
+.shell .pre-b { padding: 6px 8px; border-radius: 6px; display: flex; flex-direction: column; width: 100%; }
+.shell .pre-b small { color: var(--muted); } .shell .pre-b.on { background: var(--sel); box-shadow: inset 2px 0 0 var(--blue); } .pre-b b { color: var(--hi); }
+.fl { display: flex; flex-direction: column; gap: 3px; } .fl > span, .lab { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.frow { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-end; }
+.seatrows { display: grid; grid-template-columns: 22px minmax(0, 1fr) 190px; gap: 4px 8px; align-items: center; }
+.seatrows .n { color: var(--muted); font: 11px var(--mono); text-align: right; }
+.stepper { display: inline-flex; align-items: center; gap: 6px; }
+.shell .stepper button { width: 24px; height: 24px; border: 1px solid var(--q-line); border-radius: 6px; text-align: center; background: var(--q-raise); }
+.limits { font: 11.5px var(--mono); color: var(--hi); border: 1px dashed var(--q-line); border-radius: 6px; padding: 6px 10px; flex: 1; min-width: 0; }
+.shell .tcard { border: 1px solid var(--q-line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.shell .tcard.on { border-color: var(--blue); background: var(--sel); } .tcard b { color: var(--hi); font: 600 13px var(--display); }
+.tcard .frow { align-items: center; }
+.orders { border-collapse: collapse; width: 100%; }
+.orders th { text-align: left; font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 4px 6px; }
+.orders td { padding: 3px 6px; } .orders input, .orders select { width: 100%; box-sizing: border-box; }
+
+/* below the window */
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.notes > div { border: 1px solid var(--q-line); border-radius: 8px; padding: 12px 14px; background: var(--q-panel); min-width: 0; }
+.notes ul, .recbox ul { margin: 6px 0 0; padding-left: 18px; } .notes li, .recbox li { margin-bottom: 4px; }
+table.cmp { border-collapse: collapse; width: 100%; min-width: 760px; }
+table.cmp th, table.cmp td { border: 1px solid var(--q-line); padding: 7px 10px; text-align: left; vertical-align: top; }
+table.cmp thead th { background: var(--q-panel); color: var(--hi); font: 600 13px var(--display); }
+table.cmp tbody th { color: var(--muted); font-weight: 500; width: 190px; }
+table.cmp .cur { background: var(--sel); }
+.recbox { border: 1px solid rgba(240,183,47,.55); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.ask { display: flex; flex-direction: column; gap: 12px; }
+.q { border: 1px solid var(--q-line); border-radius: 8px; padding: 10px 14px; margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.q legend { font: 600 14px var(--display); color: var(--hi); padding: 0 6px; }
+.q legend small { display: block; font: 400 12px var(--body); color: var(--muted); }
+.opt { display: flex; gap: 8px; align-items: baseline; } .opt em { font: 600 9px var(--mono); font-style: normal; letter-spacing: .06em; text-transform: uppercase; color: var(--bg); background: var(--guide); border-radius: 4px; padding: 0 4px; margin-left: 6px; }
+.ask textarea { width: 100%; min-height: 70px; box-sizing: border-box; background: var(--q-bg); border: 1px solid var(--q-line); border-radius: 6px; padding: 8px; }
+.copyrow { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.copybtn { background: var(--go); border: 1px solid var(--go-line); color: var(--on-go); font-weight: 600; border-radius: 8px; padding: 9px 18px; }
+.toast { color: var(--green); }
+.answer { font: 12px/1.6 var(--mono); background: var(--q-panel); border: 1px solid var(--q-line); border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; margin: 0; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13v2M15 13v2"/></symbol>
+  <symbol id="i-flow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="9" y="15" width="6" height="6" rx="1"/><path d="M6 9v3h12V9M12 12v3"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M20 9h1a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-1v2l-3-2h-4"/></symbol>
+</defs></svg>
+
+<div class="wrap">
+  <header>
+    <div class="tag">Throwaway prototype · example data · click everything</div>
+    <h1>Quay Group Chat Tab</h1>
+    <p class="lede">Up to ten agents deliberate in a stage tab while you watch, pause, stop and interject, then approve a plan at the gate. This page mocks that tab three ways and walks one example room from launch to handoff. The card below tells you what to press; the amber outline shows where.</p>
+  </header>
+
+  <section class="walk" id="walk" aria-live="polite"></section>
+
+  <fieldset class="seg" id="seg">
+    <legend>Stream layout</legend>
+    <input type="radio" name="v" id="v-A" value="A"><label for="v-A"><b>A · Chat feed</b><small>One column in arrival order, like a messaging app; long replies fold to three lines</small></label>
+    <input type="radio" name="v" id="v-B" value="B" checked><label for="v-B"><b>B · Phase cards<span class="rec-mark">Recommended</span></b><small>One card per phase; the running phase is open with a tile per seat, finished phases fold to a one-line tally</small></label>
+    <input type="radio" name="v" id="v-C" value="C"><label for="v-C"><b>C · Seat grid</b><small>A row per seat, a column per phase; cells show verdicts, a reading pane shows what you pick</small></label>
+  </fieldset>
+
+  <div class="switches">
+    <fieldset class="seg mini" id="sw-roster"><legend>Roster and seat inspection</legend>
+      <input type="radio" name="roster" id="ro-tab" value="tab" checked><label for="ro-tab"><b>In the tab<span class="rec-mark">Rec</span></b></label>
+      <input type="radio" name="roster" id="ro-comp" value="comp"><label for="ro-comp"><b>In the companion</b></label>
+    </fieldset>
+    <fieldset class="seg mini" id="sw-bar"><legend>Controls</legend>
+      <input type="radio" name="bar" id="ba-top" value="top" checked><label for="ba-top"><b>Bar on top, interject below<span class="rec-mark">Rec</span></b></label>
+      <input type="radio" name="bar" id="ba-dock" value="dock"><label for="ba-dock"><b>One dock at the bottom</b></label>
+    </fieldset>
+    <fieldset class="seg mini" id="sw-gate"><legend>Gate</legend>
+      <input type="radio" name="gate" id="ga-take" value="take" checked><label for="ga-take"><b>Takes over the tab<span class="rec-mark">Rec</span></b></label>
+      <input type="radio" name="gate" id="ga-inline" value="inline"><label for="ga-inline"><b>Last card in the stream</b></label>
+    </fieldset>
+  </div>
+
+  <div class="job">
+    <span class="lead">Room state</span>
+    <span id="scenes" style="display:contents"></span>
+  </div>
+
+  <div class="scroll"><div class="shell" id="shell"></div></div>
+  <div class="readout" id="readout" aria-live="polite"></div>
+
+  <div class="notes">
+    <div><h3>What it is</h3><p id="n-what" style="margin-top:6px"></p></div>
+    <div><h3>Gains</h3><ul id="n-pro"></ul></div>
+    <div><h3>Costs</h3><ul id="n-con"></ul></div>
+  </div>
+
+  <h2>What each layout does with ten agents</h2>
+  <p class="lede">The column for the layout you are looking at is highlighted.</p>
+  <div class="scroll"><table class="cmp" id="cmp"></table></div>
+
+  <h2>My recommendation</h2>
+  <div class="recbox">
+    <h3>B · Phase cards, with the roster in the tab, the bar on top and a gate that takes over the tab</h3>
+    <ul>
+      <li><b>The stream is the phase machine.</b> The room runs Opening, Proposals, then Synthesis and Review per round. Nine Proposals arrive in whatever order the pool finishes them, so a time-ordered feed puts them in an order that means nothing. A card per phase answers "where are we" by its shape, and a finished round folds to two lines.</li>
+      <li><b>A Review card leads with the result.</b> Its header carries the tally bar and Consensus or No consensus. Open, it puts objections first and agreements after, because the objections are what the next draft has to answer.</li>
+      <li><b>The roster borrows the grid's best part.</b> Each seat row carries a dot per Review round, so you can see a seat turn from OBJECT to AGREE without the grid. Clicking a seat swaps the roster for that seat's turns, tokens and dollars.</li>
+      <li><b>Roster in the tab.</b> The tab then works with the companion closed, and the companion stays free for whatever the map decides it shows beside a Group chat.</li>
+      <li><b>Bar on top, interject below.</b> State reads top-down (status, phase, round, pool, spend, Pause, Stop) and the interject box sits where a chat box is expected. Pauses that need you appear as a band under the bar with their actions on it.</li>
+      <li><b>The gate takes over the tab.</b> The gate plan is the thing you approve, so it gets the full width beside the facts panel, with the five actions pinned at the bottom. A Plan and Transcript switch keeps the stream one click away.</li>
+    </ul>
+    <p>The cost of B: reading a whole reply takes a click on its tile, and notices sit between cards instead of inside the conversation. This is only my pick. Nothing is decided until you approve below.</p>
+  </div>
+
+  <h2>Your decision</h2>
+  <form class="ask" id="ask">
+    <fieldset class="q"><legend>1. Which stream layout do you approve?</legend>
+      <label class="opt"><input type="radio" name="fav" value="A"> A · Chat feed</label>
+      <label class="opt"><input type="radio" name="fav" value="B"> <span>B · Phase cards<em>Recommended</em></span></label>
+      <label class="opt"><input type="radio" name="fav" value="C"> C · Seat grid</label>
+      <label class="opt"><input type="radio" name="fav" value="none"> None of these; see my notes</label>
+    </fieldset>
+    <fieldset class="q"><legend>2. Where do the roster and seat inspection live?</legend>
+      <label class="opt"><input type="radio" name="qroster" value="tab"> <span>In the tab, as a rail beside the stream<em>Recommended</em></span></label>
+      <label class="opt"><input type="radio" name="qroster" value="comp"> In the companion</label>
+    </fieldset>
+    <fieldset class="q"><legend>3. Where do the controls sit?</legend>
+      <label class="opt"><input type="radio" name="qbar" value="top"> <span>Status, progress, spend, Pause and Stop on top; interject box at the bottom<em>Recommended</em></span></label>
+      <label class="opt"><input type="radio" name="qbar" value="dock"> Everything in one dock at the bottom</label>
+    </fieldset>
+    <fieldset class="q"><legend>4. How does the gate appear?</legend>
+      <label class="opt"><input type="radio" name="qgate" value="take"> <span>It takes over the tab: plan beside facts, actions pinned, a Plan and Transcript switch<em>Recommended</em></span></label>
+      <label class="opt"><input type="radio" name="qgate" value="inline"> As the last card in the stream</label>
+    </fieldset>
+    <fieldset class="q"><legend>5. Stream details<small>Tick every one you want. My picks are ticked to start; untick what you do not want.</small></legend>
+      <label class="opt"><input type="checkbox" name="det" value="fold-replies" checked> Long replies fold to a few lines until opened</label>
+      <label class="opt"><input type="checkbox" name="det" value="fold-prompts" checked> Quay's phase prompts fold to one line until opened</label>
+      <label class="opt"><input type="checkbox" name="det" value="cut-marker" checked> Mark where Quay cut the copy relayed to other agents</label>
+      <label class="opt"><input type="checkbox" name="det" value="objections-first" checked> In a Review, objections are listed before agreements</label>
+      <label class="opt"><input type="checkbox" name="det" value="draft-changes" checked> A new draft highlights what changed since the last one</label>
+      <label class="opt"><input type="checkbox" name="det" value="orbs" checked> Running turns show a thinking orb; queued turns show a plain "queued" mark</label>
+      <label class="opt"><input type="checkbox" name="det" value="turn-meta" checked> Each reply shows its time, tokens and dollars (or "unpriced")</label>
+      <label class="opt"><input type="checkbox" name="det" value="seat-colors" checked> Each seat keeps one colour across the room</label>
+    </fieldset>
+    <fieldset class="q"><legend>6. The New Group chat dialog</legend>
+      <label class="opt"><input type="radio" name="qsetup" value="ok"> <span>Approve as shown: presets on the left; problem, team, seats, limits and the limits line on the right<em>Recommended</em></span></label>
+      <label class="opt"><input type="radio" name="qsetup" value="change"> Change it; see my notes</label>
+    </fieldset>
+    <fieldset class="q"><legend>7. The pause bands (tree change, budget reached, paused by you)</legend>
+      <label class="opt"><input type="radio" name="qpause" value="ok"> <span>Approve as shown: a band under the bar that says why, with its actions on it<em>Recommended</em></span></label>
+      <label class="opt"><input type="radio" name="qpause" value="change"> Change it; see my notes</label>
+    </fieldset>
+    <fieldset class="q"><legend>8. The handoff picker and the work order review list</legend>
+      <label class="opt"><input type="radio" name="qhand" value="ok"> <span>Approve as shown: two target cards in a small dialog; the review list as an editable table<em>Recommended</em></span></label>
+      <label class="opt"><input type="radio" name="qhand" value="change"> Change it; see my notes</label>
+    </fieldset>
+    <fieldset class="q"><legend>9. Anything else? (optional)</legend>
+      <textarea id="notes" aria-label="Your notes"></textarea>
+    </fieldset>
+    <div class="copyrow">
+      <button class="copybtn" type="submit" id="copy">Copy my answers</button>
+      <span class="toast" id="copied" aria-live="polite"></span>
+    </div>
+    <pre class="answer" id="answer" tabindex="0" aria-label="Your answers as text"></pre>
+  </form>
+</div>
+
+<script>
+(() => {
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = n => "$" + n.toFixed(2);
+
+/* ---------- example room ---------- */
+const PROBLEM = `When an agent prints a very large diff, the terminal freezes for seconds and Quay's memory climbs. Agree on how to add backpressure between the PTY reader and the terminal view without losing output.`;
+const SEATS = [
+  { id: "sec", name: "Security", cli: "claude" }, { id: "perf", name: "Performance", cli: "claude" },
+  { id: "test", name: "Testing", cli: "codex" }, { id: "arch", name: "Architecture", cli: "claude" },
+  { id: "win", name: "Windows ConPTY", cli: "opencode" }, { id: "ux", name: "Operator UX", cli: "claude" },
+  { id: "rel", name: "Reliability", cli: "pig" }, { id: "simp", name: "Simplicity", cli: "codex" },
+  { id: "gen", name: "antigravity", cli: "antigravity", blank: true },
+];
+const SYN = { id: "syn", name: "Synthesizer", cli: "claude" };
+const seat = id => id === "syn" ? SYN : SEATS.find(s => s.id === id);
+const COL = { sec: "#ff7b72", perf: "#58a6ff", test: "#3fb950", arch: "#a371f7", win: "#39d0ff", ux: "#f778ba", rel: "#d29922", simp: "#7ee787", gen: "#8b949e", syn: "#f0f6fc" };
+const PRICED = { claude: 1, opencode: 1, pig: 1 };
+const CLIS = ["claude", "codex", "opencode", "pig", "antigravity"];
+
+const PROMPT = {
+  opening: `Quay to the room: here is the operator's problem. Deliberation is read-only. You may read files and run tests, builds and searches. You may not change any file.\n\n${PROBLEM}`,
+  proposals: `Write your proposal for the problem above, from your own lens. You cannot see anyone else's proposal. Keep it under 500 words.`,
+  synthesis: `Synthesizer: merge the replies below into one draft plan under these headings: Problem, Agreed approach, Rationale, Work breakdown, Risks and open questions, Reservations. Then list the open disagreements. Keep it under 1,000 words.`,
+  review: `Review the draft plan below. You also get the open disagreements and last round's objections, word for word. Give your reason in under 200 words, then end with exactly one line: VERDICT: AGREE or VERDICT: OBJECT.`,
+  deadlock: `Synthesizer: the room reached its round cap without consensus. Write the deadlock summary: the leading draft, up to 3 competing options with the seats that back each, and the open objections word for word.`,
+};
+const PROP = {
+  sec: [`Cap everything that buffers output, and keep it off disk unless we must.`, `Agent output often carries tokens and the contents of .env files. Any buffer we add needs a hard cap. Anything spooled to disk needs owner-only permissions, a unique name under the app data folder, and deletion when the pane closes. I would rather pause the reader than spool at all.`],
+  perf: [`Batch writes to the view on a frame clock and stop reading when it falls behind.`, `The freeze is the webview parsing thousands of tiny messages. Coalesce PTY chunks into one message per frame, at most 256 KB, and use the terminal's write callback as the acknowledgement. When 2 MB is unacknowledged, stop reading from the PTY. Measure with a 50 MB diff and aim for under 100 ms of main-thread block.`],
+  test: [`Write the failing test first: a 50 MB burst with a slow consumer.`, `We cannot tell whether a fix works without a harness. Add a fake PTY that emits 50 MB and a consumer that acknowledges slowly, then assert on peak memory, on byte-for-byte output, and on time to first paint. Every proposal here should be judged against that test.`],
+  arch: [`Put flow control in one module between the reader and the event emitter.`, `Today the reader thread emits straight to the webview. Add one module that owns a bounded queue and a credit count: the view grants credit as it renders, and the reader blocks when credit is zero. Nothing else in the PTY slice needs to know. Keep the wire format unchanged so swarms and reply capture keep working.`],
+  win: [`Blocking the reader is safe on ConPTY, but only if we keep draining on close.`, `ConPTY applies its own backpressure: if we stop reading the pipe, the child blocks on write, which is what we want. The trap is shutdown. Closing the pseudoconsole can hang unless the output pipe is drained on another thread, so the drain-on-close path has to bypass flow control.`],
+  ux: [`Never freeze input, and say so when output is being held.`, `Whatever we choose, Ctrl+C must reach the agent within a frame even while output is backed up. Show a small "output held" mark on the pane header while the reader is paused, so a stalled pane does not look like a hung agent. Scrollback must stay complete.`],
+  rel: [`Spool overflow to disk so a slow view can never block an agent.`, `Blocking the child is a behaviour change. An agent that prints 50 MB will now take as long as the view takes to render it, and a hidden pane could stall its agent for minutes. Spool overflow to a temporary file and replay it, so agents keep their speed and no output is lost.`, null, true],
+  simp: [`Do the smallest thing: batch per frame and block the reader. No queue module, no spool.`, `Two changes fix the reported bug: coalesce chunks per frame, and stop reading while the view is behind. Both fit in the existing reader loop in about forty lines. A credit protocol and a disk spool are new failure modes we would carry for good. Ship the small fix, measure, and add more only if the test still fails.`],
+  gen: [`Throttle hidden panes harder than visible ones.`, `A pane the operator cannot see does not need sixty frames a second. Give hidden panes one flush every 250 ms and a smaller window, and give the visible pane the full rate. That keeps the stage responsive when ten agents print at once.`],
+};
+const REV1 = {
+  sec: [`The spool as drafted has no size cap, no stated permissions and no cleanup. Agent output carries secrets. I cannot agree until the plan caps the spool, writes it owner-only under the app data folder, and deletes it when the pane closes or Quay exits.`, ``, "OBJECT"],
+  perf: [`Batching and the 2 MB window match what I would measure for. Fine with the spool for hidden panes only.`, ``, "AGREE"],
+  test: [`Task 1 comes first and the rest are judged against it.`, ``, "AGREE"],
+  arch: [`One module owns the queue and the credit. Keep the wire format unchanged.`, ``, "AGREE"],
+  win: [`Task 5 covers the shutdown hang.`, ``, "AGREE"],
+  ux: [`Input stays live and the pane says when output is held.`, ``, "AGREE"],
+  rel: [`The spool keeps hidden agents moving.`, ``, "AGREE"],
+  simp: [`Three mechanisms for one bug. Batching and blocking the reader fix the report. The spool adds a file format, cleanup and a replay path that nobody asked for. Cut task 3, or show a measurement that needs it.`, ``, "OBJECT"],
+};
+const REV2 = {
+  sec: [`The cap, the permissions and the cleanup are all in the draft now. I would still like the spool encrypted later.`, ``, "AGREE"],
+  perf: [`No change to the parts I care about.`, ``, "AGREE"], test: [`Task 3 now depends on what the harness shows. Good.`, ``, "AGREE"],
+  arch: [`Still one module. Agreed.`, ``, "AGREE"], win: [`Agreed.`, ``, "AGREE"], ux: [`Agreed.`, ``, "AGREE"],
+  rel: [`A 256 MB cap is enough for the cases I have seen.`, ``, "AGREE"],
+  simp: [`Task 3 ships only if the harness needs it. I can live with that. If hidden panes keep up without the spool, cut it.`, ``, "AGREE"],
+};
+const REV2ALT = { ...REV2,
+  rel: [`Blocking at a 256 MB cap brings back the stall I objected to in my proposal. A hidden agent that prints more than that waits on a view nobody is looking at. The cap should be 2 GB, or hidden panes should never block.`, ``, "OBJECT"],
+  simp: [`Task 3 still ships a spool without a measurement that needs one. Cut it from this plan and raise it again if the harness fails.`, ``, "OBJECT"],
+};
+const REV3ALT = { ...REV2ALT,
+  rel: [`Nothing changed for hidden panes. A 256 MB cap still stalls an agent the operator is not watching. I object for the same reason.`, ``, "OBJECT"],
+  simp: [`The spool is still in the plan with no measurement behind it. I object for the same reason.`, ``, "OBJECT"],
+};
+const WORK1 = [`Burst harness: a fake PTY, 50 MB, a slow consumer.`, `Flow-control module with frame batching and credit.`, `Disk spool for hidden panes.`, `Live input path, and the "output held" mark on the pane header.`, `Drain-on-close path that bypasses flow control.`];
+const DRAFT1 = { n: 1,
+  approach: `Add credit-based flow control between the PTY reader and the terminal view. The reader batches output into one message per frame, at most 256 KB, and stops reading when 2 MB is unacknowledged. Hidden panes spool their overflow to a temporary file and replay it, so a pane nobody is looking at never blocks its agent.`,
+  rationale: `Batching removes the freeze (Performance, Simplicity). Blocking the reader is safe on ConPTY (Windows ConPTY). The spool keeps hidden agents at full speed (Reliability).`,
+  work: WORK1, risks: `Closing the pseudoconsole can hang if the pipe is not drained. The 2 MB window is a guess until the harness runs.`, res: [],
+  open: [`Whether to spool to disk at all: Reliability for, Security and Simplicity against.`, `Whether flow control is a new module or forty lines in the reader loop: Architecture against Simplicity.`] };
+const DRAFT2 = { n: 2,
+  approach: `Add credit-based flow control between the PTY reader and the terminal view. The reader batches output into one message per frame, at most 256 KB, and stops reading when 2 MB is unacknowledged. Hidden panes spool their overflow to <mark>one temporary file per pane, capped at 256 MB, owner-only, under the app data folder, and deleted when the pane closes or Quay exits. At the cap the reader blocks as it does for a visible pane.</mark>`,
+  rationale: DRAFT1.rationale + ` <mark>The cap and cleanup answer Security's objection; the operator asked that hidden panes keep moving.</mark>`,
+  work: [WORK1[0], WORK1[1], `Disk spool for hidden panes: <mark>256 MB cap, owner-only, cleanup. Ships only if the harness shows hidden panes stall without it.</mark>`, WORK1[3], WORK1[4]],
+  risks: DRAFT1.risks, res: [["simp", `If hidden panes keep up without the spool, cut it.`], ["sec", `I would still like the spool encrypted later.`]], open: [] };
+const DRAFT3 = { ...DRAFT2, n: 3, res: [], open: [`The spool's cap: Reliability wants 2 GB or no blocking for hidden panes.`, `Whether the spool ships at all: Simplicity wants task 3 cut.`] };
+const DEFAULT_MSG = `Hidden panes matter to me: I run ten agents and watch one. Keep them moving, but keep the spool small and safe.`;
+const OPTIONS = [
+  { id: "lead", title: "Leading draft", gist: "Draft 3: flow control, plus a 256 MB spool for hidden panes that ships only if the harness needs it.", back: ["sec", "perf", "test", "arch", "win", "ux"] },
+  { id: "o1", title: "Option 1 · No spool", gist: "Batch per frame and block the reader. Cut task 3 and raise it again if the harness fails.", back: ["simp"] },
+  { id: "o2", title: "Option 2 · A 2 GB spool that never blocks", gist: "Hidden panes spool up to 2 GB and never block their agent.", back: ["rel"] },
+];
+const ORDERS = [
+  ["Burst harness for PTY output", "src-tauri/src/slices/pty/tests/", "none"], ["Flow-control module", "src-tauri/src/slices/pty/flow.rs", "1"],
+  ["Disk spool for hidden panes", "src-tauri/src/slices/pty/spool.rs", "2"], ["Live input and the output-held mark", "src/slices/terminal/", "2"],
+  ["Drain-on-close path", "src-tauri/src/slices/pty/reader.rs", "2"],
+];
+const PRESETS = {
+  "Codebase Review": { desc: "Nine lenses over one change", seats: [["Security", ""], ["Performance", ""], ["Testing", "codex"], ["Architecture", ""], ["Windows ConPTY", "opencode"], ["Operator UX", ""], ["Reliability", "pig"], ["Simplicity", "codex"], ["", "antigravity"]] },
+  "Architecture Review": { desc: "Five seats on structure", seats: [["Architecture", ""], ["Performance", ""], ["Security", ""], ["Simplicity", ""], ["Operations", ""]] },
+  "Bug Triage": { desc: "Four seats on one bug", seats: [["Reproduction", ""], ["Root cause", ""], ["Regression risk", ""], ["Fix scope", ""]] },
+};
+const SCENES = [["launch", "Not started"], ["proposals", "Proposals running"], ["review1", "After Review 1"], ["tree", "Paused: tree changed"], ["budget", "Paused: budget reached"], ["gate", "Consensus gate"], ["nogate", "No-consensus gate"], ["handoff", "Handed off"]];
+const META = {
+  proposals: { at: 1, phase: "Proposals", round: 0, spend: 1.42, run: 5, q: 1, unp: "61k" },
+  review1: { at: 3, phase: "Round 2 · Synthesis", round: 2, spend: 6.1, run: 1, q: 0, unp: "203k" },
+  tree: { at: 2, phase: "Round 1 · Review", round: 1, spend: 6.1, run: 0, q: 0, unp: "203k", pause: "tree" },
+  budget: { at: 3, phase: "Round 2 · Review", round: 2, spend: 10.04, run: 2, q: 1, unp: "371k", pause: "budget" },
+  gate: { at: 5, phase: "Consensus gate", round: 2, spend: 11.36, budget: 15, unp: "412k", gate: "yes" },
+  nogate: { at: 5, phase: "No-consensus gate", round: 3, spend: 15.2, budget: 15, unp: "655k", gate: "no" },
+  handoff: { at: 5, phase: "Handed off", round: 2, spend: 11.36, budget: 15, unp: "412k", gate: "yes" },
+};
+
+/* ---------- state ---------- */
+const S = { v: "B", roster: "tab", bar: "top", gate: "take", scene: "launch", step: 0, flags: {}, seen: {}, flip: {}, last: "Nothing yet.",
+  setup: { preset: "Codebase Review", problem: PROBLEM, cli: "claude", model: "--model opus", seats: PRESETS["Codebase Review"].seats.map(s => [...s]), syn: "", rounds: 3, timeout: 10, budget: "10" },
+  msg: DEFAULT_MSG, sent: false, handed: null };
+function resetRoom() {
+  Object.assign(S, { paused: false, stopped: false, stopAsk: false, treeDone: false, treeDiff: false, raised: false, dlg: null, open: {}, card: {}, sel: null, inspect: null,
+    gedit: false, edited: false, ground: false, gconfirm: null, opt: null, ended: null, gview: "plan", meter: false, budgetSet: undefined, target: "term", jump: true });
+}
+function setScene(id, keep) {
+  S.scene = id; resetRoom(); S.tab = id === "launch" ? "term" : "gc"; S.panel = id === "launch";
+  if (id !== "handoff") S.handed = null; else S.handed = (keep && S.handed) || keep || { target: "term" };
+  if (id === "launch" || id === "proposals") S.sent = false;
+  if (id !== "launch" && id !== "proposals" && id !== "review1") S.sent = true;
+}
+
+/* ---------- build the room for a scene ---------- */
+function mkTurns(map, pk, states = {}) {
+  return SEATS.map((s, i) => {
+    const r = map[s.id], st = states[s.id] || (r ? "done" : "out");
+    const k = pk.charCodeAt(pk.length - 1) + pk.length;
+    const tok = 3.2 + ((i * 7 + k * 3) % 50) / 10;
+    return { key: pk + ":" + s.id, pk, seat: s.id, st, head: r ? r[0] : "", body: r ? r[1] : "", v: st === "done" && r ? r[2] : null, long: !!(r && r[3]),
+      secs: 38 + ((i * 37 + k * 13) % 190), tok, usd: PRICED[s.cli] ? tok * 0.062 : null };
+  });
+}
+function room() {
+  const id = S.scene, m = { ...META[id] }, items = [];
+  if (id === "launch") return { items, m: { at: -1 } };
+  const P = (key, kind, title, round, state, extra) => items.push({ t: "phase", key, kind, title, round, state, ...extra });
+  const N = (cls, html) => items.push({ t: "note", cls, html });
+  P("open", "opening", "Opening", 0, "done", {});
+  if (id === "proposals") {
+    P("prop", "proposals", "Proposals", 0, "run", { turns: mkTurns(PROP, "prop", { test: "run", win: "run", ux: "run", rel: "run", simp: "run", gen: "queue" }) });
+  } else {
+    P("prop", "proposals", "Proposals", 0, "done", { turns: mkTurns(PROP, "prop") });
+    P("syn1", "synthesis", "Synthesis", 1, "done", { draft: DRAFT1 });
+    P("rev1", "review", "Review", 1, "done", { turns: mkTurns(REV1, "rev1") });
+    N("amber", `<b>antigravity sat out Round 1 · Review.</b> Its turn timed out after 10 minutes and the retry failed too.`);
+    if (S.sent) items.push({ t: "op", text: S.msg, to: "Round 2 · Synthesis" });
+    if (id === "tree") {
+      N("red", `<b>Working tree changed during Round 1 · Review.</b> Quay paused the room.`);
+      if (S.treeDone) { N("", `You resumed the room.`); P("syn2", "synthesis", "Synthesis", 2, "run", {}); m.pause = null; m.phase = "Round 2 · Synthesis"; m.round = 2; m.at = 3; m.run = 1; }
+    } else if (id === "review1") {
+      P("syn2", "synthesis", "Synthesis", 2, "run", {});
+    } else {
+      const alt = id === "nogate";
+      P("syn2", "synthesis", "Synthesis", 2, "done", { draft: DRAFT2 });
+      N("amber", `<b>The room has spent 80% of its $10.00 budget.</b> Nothing stops yet.`);
+      if (id === "budget") {
+        P("rev2", "review", "Review", 2, "run", { turns: mkTurns(REV2, "rev2", S.raised ? { sec: "run", simp: "run", rel: "run" } : { sec: "run", simp: "run", rel: "hold" }) });
+        N("amber", `<b>antigravity is benched.</b> It sat out two phases in a row and gets no more turns in this room.`);
+        if (S.raised) { N("", `You raised the room budget to $15.00.`); m.pause = null; m.budget = 15; m.run = 3; m.q = 0; }
+        else N("red", `<b>Room budget reached: $10.04 of $10.00.</b> Quay paused the room. Two running turns will finish.`);
+      } else {
+        P("rev2", "review", "Review", 2, "done", { turns: mkTurns(alt ? REV2ALT : REV2, "rev2") });
+        N("amber", `<b>antigravity is benched.</b> It sat out two phases in a row and gets no more turns in this room.`);
+        N("", `You raised the room budget to $15.00.`);
+        if (alt) {
+          P("syn3", "synthesis", "Synthesis", 3, "done", { draft: DRAFT3 });
+          P("rev3", "review", "Review", 3, "done", { turns: mkTurns(REV3ALT, "rev3") });
+          N("amber", `<b>Round cap reached: 3 of 3 rounds, no consensus.</b> The Synthesizer writes the deadlock summary.`);
+          P("dead", "deadlock", "Deadlock summary", 3, "done", { draft: DRAFT3, dead: true });
+        }
+      }
+    }
+  }
+  m.benched = ["budget", "gate", "nogate", "handoff"].includes(id) ? ["gen"] : [];
+  m.budget = S.budgetSet !== undefined ? S.budgetSet : (m.budget || 10);
+  if (S.budgetSet !== undefined && S.budgetSet !== null && S.budgetSet <= m.spend && !m.gate && !m.pause) m.pause = "budget";
+  return { items, m };
+}
+const phaseName = it => it.round && it.kind !== "deadlock" ? `Round ${it.round} · ${it.title}` : it.title;
+const reached = m => m.budget !== null && m.spend >= m.budget;
+function statusOf(m) {
+  if (S.stopped) return ["stop", "Stopped"]; if (S.ended) return ["stop", "Ended"]; if (S.scene === "handoff") return ["gatest", "Handed off"];
+  if (m.gate) return ["gatest", "At the gate"]; if (m.pause || S.paused) return ["pause", "Paused"]; return ["run", "Running"];
+}
+
+/* ---------- small parts ---------- */
+const orb = (px = 16) => `<canvas class="orb" width="${px * 2}" height="${px * 2}" style="width:${px}px;height:${px}px" role="img" aria-label="working"></canvas>`;
+const seatTag = id => `<span class="st" style="--c:${COL[id]}"><i></i>${esc(seat(id).name)}</span>`;
+const cliTag = id => `<span class="cli">${seat(id).cli}</span>`;
+const vd = v => v ? `<span class="vd ${v}">${v === "OUT" ? "SAT OUT" : v === "BENCH" ? "BENCHED" : v}</span>` : "";
+const tmeta = t => `${t.secs} s · ${t.tok.toFixed(1)}k tok · ${t.usd === null ? "unpriced" : money(t.usd)}`;
+function replyHTML(t, full) {
+  let o = `<p><b>${esc(t.head)}</b></p>`;
+  if (t.body) o += `<p>${esc(t.body)}</p>`;
+  if (full && t.long) o += `<div class="cut">Quay cut the copy sent to other agents here, at 1,000 words. You see the whole reply.</div><p>${esc("In the worst case I measured, a hidden pane held 1.4 GB before the view caught up. (The real reply runs on for another 240 words; this mock shortens it.)")}</p>`;
+  if (full && t.v) o += `<div class="vline">VERDICT: ${t.v}</div>`;
+  return o;
+}
+function draftHTML(d, full) {
+  const sec = (t, b) => `<div class="ds"><h5>${t}</h5>${b}</div>`;
+  let o = "";
+  if (full) o += sec("Problem", `<p>${esc(PROBLEM)}</p>`);
+  o += sec("Agreed approach", `<p>${d.approach}</p>`);
+  if (full) o += sec("Rationale", `<p>${d.rationale}</p>`);
+  o += sec("Work breakdown", `<ol>${d.work.map(w => `<li>${w}</li>`).join("")}</ol>`);
+  if (full) o += sec("Risks and open questions", `<p>${d.risks}</p>`) + sec("Reservations", d.res.length ? `<ul>${d.res.map(r => `<li>${seatTag(r[0])}: ${esc(r[1])}</li>`).join("")}</ul>` : `<p class="mut">None.</p>`);
+  return `<div class="draft">${o}</div>`;
+}
+const disHTML = d => d.open.length ? `<div class="dis"><div class="lab">Open disagreements</div><ul style="margin:2px 0 0;padding-left:18px">${d.open.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : `<div class="dis none"><span class="lab">Open disagreements</span> None.</div>`;
+function deadHTML() {
+  return `<div class="lab">Competing options</div>` + OPTIONS.map(o => `<p><b>${esc(o.title)}.</b> ${esc(o.gist)} <span class="mut">Backed by ${o.back.map(b => seat(b).name).join(", ")}.</span></p>`).join("") +
+    `<div class="lab">Open objections, word for word</div>` + ["rel", "simp"].map(i => `<p>${seatTag(i)}: ${esc(REV3ALT[i][0])}</p>`).join("");
+}
+function tallyOf(turns) {
+  const a = turns.filter(t => t.v === "AGREE").length, o = turns.filter(t => t.v === "OBJECT").length, x = turns.filter(t => t.st === "out").length;
+  const live = turns.filter(t => t.st === "run" || t.st === "queue" || t.st === "hold").length;
+  return { a, o, x, live, n: turns.length, ok: !live && o === 0 && a >= 6 };
+}
+let firstReply = true;
+const gReply = () => { if (firstReply) { firstReply = false; return ` data-g="reply"`; } return ""; };
+const noteHTML = it => `<div class="note ${it.cls}"><span>${it.html}</span></div>`;
+const opHTML = it => `<div class="opmsg"><div class="who">You<span>to the whole room · joins ${esc(it.to)}</span></div>${esc(it.text)}</div>`;
+const waitLabel = { run: "working", queue: "queued for a pool slot", hold: "held: no new turn starts while paused", out: "sat out" };
+
+/* ---------- A · feed ---------- */
+function streamA(R) {
+  let o = "";
+  for (const it of R.items) {
+    if (it.t === "note") { o += noteHTML(it); continue; }
+    if (it.t === "op") { o += opHTML(it); continue; }
+    const pk = "p:" + it.key, po = S.open[pk];
+    o += `<div class="msg mod"><div class="mh"><b>Quay</b><span class="role">moderator</span><span class="ph">${phaseName(it)}</span><button class="lnk" data-act="open" data-arg="${pk}">${po ? "Hide prompt" : "Show prompt"}</button></div>${po ? `<pre class="prompt">${esc(PROMPT[it.kind])}</pre>` : `<p class="one">${esc(PROMPT[it.kind].split("\n")[0])}</p>`}</div>`;
+    if (it.kind === "synthesis" || it.kind === "deadlock") {
+      if (it.state === "run") o += `<div class="typing"><span>${orb()} ${seatTag("syn")} is writing Draft ${it.round}</span></div>`;
+      else { const dk = "d:" + it.key, full = S.open[dk];
+        o += `<div class="msg syn"><div class="mh">${seatTag("syn")}${cliTag("syn")}<span class="ph">${it.dead ? "Deadlock summary" : "Draft " + it.draft.n}</span><span class="meta">58 s · 9.4k tok · $0.71</span></div>${it.dead ? deadHTML() : draftHTML(it.draft, full) + disHTML(it.draft)}${it.dead ? "" : `<button class="lnk" data-act="open" data-arg="${dk}">${full ? "Show less" : "Show all six sections"}</button>`}</div>`; }
+    }
+    if (it.turns) {
+      for (const t of it.turns.filter(t => t.st === "done")) { const op = S.open[t.key];
+        o += `<div class="msg" style="--c:${COL[t.seat]}"><div class="mh">${seatTag(t.seat)}${cliTag(t.seat)}${vd(t.v)}<span class="meta">${tmeta(t)}</span></div><div class="rb ${op ? "" : "clamp"}">${replyHTML(t, op)}</div><button class="lnk" data-act="open" data-arg="${t.key}"${gReply()}>${op ? "Show less" : "Show all"}</button></div>`; }
+      const w = it.turns.filter(t => t.st !== "done");
+      if (w.length) o += `<div class="typing">${w.map(t => `<span>${t.st === "run" ? orb() : ""}${seatTag(t.seat)} <span class="mut">${waitLabel[t.st]}</span></span>`).join("")}</div>`;
+    }
+  }
+  return o;
+}
+
+/* ---------- B · phase cards ---------- */
+function streamB(R) {
+  let o = ""; const phases = R.items.filter(i => i.t === "phase"), last = phases[phases.length - 1];
+  for (const it of R.items) {
+    if (it.t === "note") { o += noteHTML(it); continue; }
+    if (it.t === "op") { o += opHTML(it); continue; }
+    const def = it === last || (it.kind === "synthesis" && it.state === "done" && !phases.some(p => p.kind === "synthesis" && p.state === "done" && p.round > it.round));
+    const open = S.card[it.key] !== undefined ? S.card[it.key] : def;
+    let sum = "", res = "";
+    if (it.kind === "opening") sum = `Quay posted your problem to the room`;
+    if (it.turns) { const t = tallyOf(it.turns), done = it.turns.filter(x => x.st === "done").length;
+      if (it.kind === "proposals") sum = t.live ? `${done} of ${t.n} in · ${it.turns.filter(x => x.st === "run").length} working · ${it.turns.filter(x => x.st === "queue").length} queued` : `${done} of ${t.n} answered`;
+      else { sum = `<span class="tally" title="agree / object / sat out"><i class="a" style="width:${t.a / t.n * 100}%"></i><i class="o" style="width:${t.o / t.n * 100}%"></i><i class="x" style="width:${t.x / t.n * 100}%"></i></span> ${t.a} agree · ${t.o} object · ${t.x} sat out${t.live ? ` · ${t.live} to come` : ""}`;
+        res = t.live ? "" : t.ok ? `<span class="res yes">Consensus</span>` : `<span class="res no">No consensus</span>`; }
+    }
+    if (it.kind === "synthesis") sum = it.state === "run" ? `the Synthesizer is writing Draft ${it.round}` : `Draft ${it.draft.n} · ${it.draft.open.length ? it.draft.open.length + " open disagreements" : "no open disagreements"}`;
+    if (it.kind === "deadlock") sum = `leading draft and 2 competing options`;
+    if (it.state === "run") res = `<span class="res live">${orb(14)} Running</span>`;
+    o += `<section class="card ${open ? "open" : ""} ${it.state}"><button class="ch" data-act="card" data-arg="${it.key}" aria-expanded="${open}"><span class="chev"></span><b>${phaseName(it)}</b><span class="sum">${sum}</span>${res}</button>`;
+    if (open) { const pk = "p:" + it.key, po = S.open[pk];
+      o += `<div class="cbody"><div><button class="lnk" data-act="open" data-arg="${pk}">${po ? "Hide Quay's prompt" : "Show Quay's prompt"}</button>${po ? `<pre class="prompt" style="margin-top:4px">${esc(PROMPT[it.kind])}</pre>` : ""}</div>`;
+      if (it.kind === "synthesis" && it.state === "done") { const dk = "d:" + it.key, full = S.open[dk];
+        o += `<div class="mh" style="display:flex;gap:8px;align-items:center">${seatTag("syn")}${cliTag("syn")}<span class="meta">58 s · 9.4k tok · $0.71</span></div>${draftHTML(it.draft, full)}${disHTML(it.draft)}<div><button class="lnk" data-act="open" data-arg="${dk}">${full ? "Show less" : "Show all six sections"}</button></div>`; }
+      if (it.kind === "synthesis" && it.state === "run") o += `<div class="typing"><span>${orb()} ${seatTag("syn")} is merging the replies into Draft ${it.round}</span></div>`;
+      if (it.kind === "deadlock") o += deadHTML();
+      if (it.turns) o += `<div class="tiles">${it.turns.map(t => {
+        if (t.st !== "done") return `<div class="tile wait ${t.st}" style="--c:${COL[t.seat]}"><div class="th">${t.st === "run" ? orb(14) : ""}${seatTag(t.seat)}${cliTag(t.seat)}</div><div class="tx mut">${waitLabel[t.st]}${t.st === "out" ? ": timed out, retry failed" : ""}</div></div>`;
+        const op = S.open[t.key];
+        return `<button class="tile ${op ? "open" : ""} ${t.v === "OBJECT" ? "objfirst" : ""}" style="--c:${COL[t.seat]}" data-act="open" data-arg="${t.key}" aria-expanded="${!!op}"${gReply()}><div class="th">${seatTag(t.seat)}${cliTag(t.seat)}${vd(t.v)}<span class="meta">${op ? tmeta(t) : t.secs + " s"}</span></div><div class="tx rb">${op ? replyHTML(t, true) : esc(t.head)}</div></button>`;
+      }).join("")}</div>`;
+      o += `</div>`;
+    }
+    o += `</section>`;
+  }
+  return o;
+}
+
+/* ---------- C · seat grid ---------- */
+function streamC(R) {
+  const cols = R.items.filter(i => i.t === "phase" && i.turns), syns = R.items.filter(i => i.t === "phase" && (i.kind === "synthesis" || i.kind === "deadlock"));
+  let o = `<table class="mx"><thead><tr><th class="seatc">Seat</th>${cols.map(c => `<th class="${c.state === "run" ? "now" : ""}">${phaseName(c)}</th>`).join("")}</tr></thead><tbody>`;
+  for (const s of SEATS) {
+    o += `<tr><th class="seatc"><button class="rowh" data-act="seat" data-arg="${s.id}" data-g="seat-${s.id}">${seatTag(s.id)}${cliTag(s.id)}</button></th>`;
+    for (const c of cols) { const t = c.turns.find(x => x.seat === s.id);
+      if (t.st !== "done") o += `<td><div class="cell mut">${t.st === "run" ? orb(14) : ""}${t.st === "out" ? vd("OUT") : waitLabel[t.st].split(":")[0]}</div></td>`;
+      else o += `<td class="${S.sel === t.key ? "sel" : ""}"><button class="cell" data-act="sel" data-arg="${t.key}"${gReply()}>${vd(t.v)}<span class="one">${esc(t.head)}</span></button></td>`;
+    }
+    o += `</tr>`;
+  }
+  o += `<tr class="synrow"><th class="seatc"><div class="rowh">${seatTag("syn")}${cliTag("syn")}</div></th>`;
+  cols.forEach((c, i) => {
+    if (i === 0) { o += `<td><div class="cell mut">does not propose</div></td>`; return; }
+    const mine = syns.filter(s => s.round === c.round || (s.state === "run" && s.round === c.round));
+    o += `<td>${mine.map(s => `<button class="cell" data-act="sel" data-arg="d:${s.key}"><span class="one" style="color:var(--hi)">${s.dead ? "Deadlock summary" : "Draft " + s.draft.n}</span></button>`).join("") || `<div class="cell mut">no draft</div>`}</td>`;
+  });
+  o += `</tr></tbody></table>`;
+  const run = syns.find(s => s.state === "run");
+  if (run) o += `<div class="typing"><span>${orb()} ${seatTag("syn")} is writing Draft ${run.round}; a Round ${run.round} · Review column appears when it lands</span></div>`;
+  const notes = R.items.filter(i => i.t !== "phase");
+  if (notes.length) o += `<div class="mxnotes"><div class="lab">Notices and your messages</div>${notes.map(n => n.t === "op" ? `<div class="note"><span><b>You:</b> ${esc(n.text)} <span class="mut">(joins ${esc(n.to)})</span></span></div>` : noteHTML(n)).join("")}</div>`;
+  return o;
+}
+function readerHTML(R) {
+  const phases = R.items.filter(i => i.t === "phase");
+  let key = S.sel;
+  if (!key) { const d = [...phases].reverse().find(p => p.draft); if (d) key = "d:" + d.key; }
+  if (!key) return `<div class="reader"><h4 style="padding:0">Reading pane</h4><p class="mut">Pick a cell to read the whole reply. The latest draft shows here once the Synthesizer writes one.</p></div>`;
+  if (key.startsWith("d:")) { const p = phases.find(x => x.key === key.slice(2));
+    if (!p || !p.draft) return `<div class="reader"><p class="mut">That draft is not written yet.</p></div>`;
+    return `<div class="reader"><div class="rh">${seatTag("syn")}<span class="ph">${p.dead ? "Deadlock summary" : "Draft " + p.draft.n}</span></div>${p.dead ? deadHTML() : draftHTML(p.draft, true) + disHTML(p.draft)}</div>`; }
+  const t = phases.flatMap(p => p.turns || []).find(x => x.key === key);
+  if (!t) return `<div class="reader"><p class="mut">Pick a cell to read the whole reply.</p></div>`;
+  const ph = phases.find(p => p.key === t.pk);
+  return `<div class="reader"><div class="rh">${seatTag(t.seat)}${cliTag(t.seat)}${vd(t.v)}</div><div class="ph">${phaseName(ph)}</div><div class="rb">${replyHTML(t, true)}</div><div class="mut" style="font:11px var(--mono)">${tmeta(t)}</div></div>`;
+}
+
+/* ---------- roster and inspection ---------- */
+function seatFacts(R, id) {
+  const phases = R.items.filter(i => i.t === "phase" && i.turns), rows = phases.map(p => ({ p, t: p.turns.find(x => x.seat === id) }));
+  const done = rows.filter(r => r.t.st === "done"), lastRow = rows[rows.length - 1];
+  return { rows, hist: rows.filter(r => r.p.kind === "review").map(r => r.t.st === "done" ? r.t.v : r.t.st === "out" ? "OUT" : ""), tok: done.reduce((a, r) => a + r.t.tok, 0),
+    usd: PRICED[seat(id).cli] ? done.reduce((a, r) => a + r.t.usd, 0) : null, now: lastRow ? lastRow.t.st : "done", bench: R.m.benched.includes(id) };
+}
+function rosterHTML(R) {
+  let o = `<h4>Seats · ${SEATS.length} and the Synthesizer</h4>`;
+  for (const s of SEATS) { const f = seatFacts(R, s.id), live = R.m.gate || S.stopped ? "done" : f.now;
+    o += `<button class="rrow ${f.bench ? "bench" : ""}" data-act="seat" data-arg="${s.id}" data-g="seat-${s.id}"><span class="glyph">${f.bench ? "—" : live === "run" ? orb(16) : live === "queue" || live === "hold" ? "…" : live === "out" ? "!" : "✓"}</span><span class="nm">${seatTag(s.id)}<small>${s.cli}${s.blank ? " · no lens" : ""} · ${f.usd === null ? f.tok.toFixed(1) + "k tok, unpriced" : money(f.usd)}</small></span>${f.bench ? vd("BENCH") : `<span class="hist" title="one mark per Review round">${f.hist.map(h => `<i class="${h}"></i>`).join("")}</span>`}</button>`; }
+  const synRun = R.items.some(i => i.t === "phase" && i.kind === "synthesis" && i.state === "run") && !S.stopped;
+  o += `<div class="rrow"><span class="glyph">${synRun ? orb(16) : "✓"}</span><span class="nm">${seatTag("syn")}<small>claude · writes drafts, does not vote</small></span></div>`;
+  o += `<p class="mut" style="padding:8px 12px;font-size:11px">Squares are verdicts, one per Review round: green agreed, red objected, dashed sat out. Pick a seat to see its turns and spend.</p>`;
+  return o;
+}
+function inspectHTML(R) {
+  const s = seat(S.inspect), f = seatFacts(R, s.id);
+  return `<div class="insp"><button class="lnk" data-act="back">← All seats</button><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${seatTag(s.id)}${cliTag(s.id)}${f.bench ? vd("BENCH") : ""}</div>
+    <div class="mut">Lens: ${s.blank ? "none (a generalist, named after its CLI)" : esc(s.name)}</div>
+    ${f.bench ? `<div class="note amber"><span>Benched after sitting out two phases in a row. It gets no more turns, and it still counts toward the quorum.</span></div>` : ""}
+    <table><thead><tr><th>Phase</th><th>Result</th><th>Time</th><th>Tokens</th><th>$</th></tr></thead><tbody>${f.rows.map(r => `<tr><td>${phaseName(r.p)}</td><td>${r.t.st === "done" ? (r.t.v ? vd(r.t.v) : "answered") : r.t.st === "out" ? "sat out · 2 runs" : waitLabel[r.t.st].split(":")[0]}</td><td>${r.t.st === "done" ? r.t.secs + " s" : r.t.st === "out" ? "10 min ×2" : "—"}</td><td>${r.t.st === "done" ? r.t.tok.toFixed(1) + "k" : "—"}</td><td>${r.t.st === "done" ? (r.t.usd === null ? "unpriced" : money(r.t.usd)) : "—"}</td></tr>`).join("")}</tbody></table>
+    <div><b style="color:var(--hi)">Total:</b> ${f.tok.toFixed(1)}k tokens · ${f.usd === null ? "unpriced: this CLI reports no dollars, so it does not count against the room budget" : money(f.usd)}</div>
+    <p class="mut">A seat has no terminal during deliberation. Each turn is one headless run that resumes the seat's session, so this is its whole record. Open a reply from the stream to read it.</p></div>`;
+}
+const sideHTML = R => S.inspect ? inspectHTML(R) : S.v === "C" ? readerHTML(R) : rosterHTML(R);
+
+/* ---------- control bar, bands, composer ---------- */
+function barHTML(R) {
+  const m = R.m, [sc, sl] = statusOf(m), names = ["Opening", "Proposals", "Round 1", "Round 2", "Round 3", "Gate"];
+  const skip = m.gate === "yes" ? [4] : [];
+  const pct = m.budget === null ? 0 : Math.min(100, m.spend / m.budget * 100), mc = m.budget === null ? "" : pct >= 100 ? "full" : pct >= 80 ? "warn" : "";
+  const quiet = m.gate || S.stopped || S.ended, holding = m.pause === "budget";
+  const pool = quiet ? "no turns running" : m.pause === "tree" ? "0 working · pool of 5" : `${m.run} ${holding || S.paused ? "finishing" : "working"}${m.q ? ` · ${m.q} ${holding || S.paused ? "held" : "queued"}` : ""} · pool of 5`;
+  return `<div class="cbar"><span class="status ${sc}">${sc === "run" ? orb(14) : ""}${sl}</span>
+    <ol class="steps" aria-label="Room progress">${names.map((n, i) => `<li class="${skip.includes(i) ? "skip" : i < m.at ? "done" : i === m.at ? "now" : ""}">${n}</li>`).join("")}</ol>
+    <span class="pool">${m.round ? `Round ${m.round} of 3 · ` : ""}${pool}</span><span class="grow"></span>
+    <button class="meter ${mc}" data-act="meter" aria-expanded="${!!S.meter}" title="Room budget: click to change"><span>${money(m.spend)} <small>/ ${m.budget === null ? "no budget" : money(m.budget)}</small></span><span class="bar"><i style="width:${pct}%"></i></span><small>+${m.unp} tok unpriced</small></button>
+    ${S.stopAsk ? `<span style="color:var(--hi)">Stop the room? Running turns are killed and their partial replies are thrown away.</span><button class="cb danger" data-act="stop-yes">Stop the room</button><button class="cb" data-act="stop-no">Keep going</button>`
+      : `<button class="cb" data-act="pause" data-g="pause" ${quiet || m.pause ? "disabled" : ""}>${S.paused ? "Resume" : "Pause"}</button><button class="cb danger" data-act="stop" ${quiet ? "disabled" : ""}>Stop</button>`}
+    ${S.meter ? `<div class="pop"><b style="color:var(--hi)">Room budget</b><span class="mut">Counts dollars from the 6 priced seats and the Synthesizer. 3 seats are unpriced and never count.</span><div class="r">$ <input type="number" id="budget-in" min="0.01" max="10000" step="1" value="${m.budget === null ? "" : m.budget}" aria-label="Room budget in dollars" style="width:90px"><button class="cb" data-act="budget-set">Set</button><button class="cb" data-act="budget-none">No budget</button></div><span class="mut">Lowering it below ${money(m.spend)} pauses the room at once.</span></div>` : ""}</div>`;
+}
+function bandHTML(R) {
+  const m = R.m;
+  if (S.stopped) return `<div class="banner red"><div><b>Stopped.</b> Running turns were killed and their partial replies thrown away. The room never reached the gate. The transcript below is kept.</div></div>`;
+  if (S.ended) return `<div class="banner blue"><div><b>Room ended.</b> ${S.ended === "saved" ? "The plan was saved as Markdown to the location you chose. No work started." : "The plan was discarded. No work started."}</div></div>`;
+  if (S.scene === "handoff") { const t = S.handed && S.handed.target === "machina";
+    return `<div class="banner blue"><div class="r"><b>Handed off to</b> ${t ? "5 Machina work orders" : `one terminal, resuming the ${esc(seat((S.handed && S.handed.seat) || "syn").name)} session`}. <button class="cb" data-act="focus-term">${t ? "Open in the Workflows panel" : "Focus the terminal"}</button></div><div class="mut">This tab is now a read-only record: the transcript, the gate plan and the facts. Progress lives ${t ? "in the Workflows panel" : "in the terminal"}, not here.</div></div>`; }
+  if (m.pause === "tree") return `<div class="banner red"><div><b>Paused: the working tree changed during Round 1 · Review.</b> Deliberation is read-only, and Quay checks the tree after every phase. Turns that ran in this phase: all nine seats' Review turns.</div>
+    <div class="r"><code style="font:11px var(--mono);color:var(--hi)">M src-tauri/src/slices/pty/reader.rs</code><span class="mut">+3 −1</span><button class="cb" data-act="tree-diff">${S.treeDiff ? "Hide the change" : "View the change"}</button><button class="cb pri" data-act="tree-resume" data-g="tree-resume">Resume the room</button><button class="cb danger" data-act="stop">Stop</button></div>
+    ${S.treeDiff ? `<pre><span class="mut">@@ fn read_loop @@</span>\n<span class="del">-    let mut buf = [0u8; 4096];</span>\n<span class="add">+    // try a bigger read to see if the freeze moves</span>\n<span class="add">+    let mut buf = [0u8; 65536];</span>\n<span class="add">+    eprintln!("read {} bytes", n);</span></pre>` : ""}</div>`;
+  if (m.pause === "budget") { const up = m.budget * 1.5;
+    return `<div class="banner amber"><div><b>Paused: the room budget is reached, ${money(m.spend)} of ${money(m.budget)}.</b> Turns that were already running finish and their replies are kept. No new turn starts.</div>
+    <div class="r"><button class="cb pri" data-act="raise" data-g="raise">Raise the budget by 50%, to ${money(up)}</button><button class="cb" data-act="togate">Go to the gate now</button><button class="cb danger" data-act="stop">Stop</button></div>
+    <div class="mut">Go to the gate now runs one closing Synthesizer turn and opens a No-consensus gate with what the room has so far.</div></div>`; }
+  if (S.paused) return `<div class="banner amber"><div class="r"><b>Paused by you.</b> Running turns finish and their replies are kept. No new turn starts. Messages you send join the next phase. <button class="cb pri" data-act="pause" data-g="pause">Resume</button></div></div>`;
+  return "";
+}
+function composerHTML(R) {
+  const m = R.m, off = m.gate || S.stopped || S.ended || S.scene === "handoff";
+  const next = { proposals: "Round 1 · Synthesis", review1: "Round 2 · Review", tree: "Round 2 · Synthesis", budget: "Round 3 · Synthesis" }[S.scene] || "the next phase";
+  return `<form class="composer" data-form="interject"><label class="lab" for="interj">Interject</label><input type="text" id="interj" data-f="msg" value="${off ? "" : esc(S.sent ? "" : S.msg)}" placeholder="${off ? "The room is not deliberating" : "Say something to the whole room"}" ${off ? "disabled" : ""}><button class="cb" type="submit" data-g="send" ${off ? "disabled" : ""}>Send to the room</button>
+    <span class="hint">${off ? (m.gate ? "At the gate, use Another round to send feedback to the room." : "No turns will run.") : `Your message shows in the stream at once. Every seat and the Synthesizer get it, word for word, at the start of the next phase: ${next}. Turns already running are not disturbed.`}</span></form>`;
+}
+
+/* ---------- gate ---------- */
+function factsHTML(R) {
+  const m = R.m, no = m.gate === "no", last = [...R.items].reverse().find(i => i.t === "phase" && i.kind === "review");
+  return `<h4>Facts · written by Quay, not by a model</h4>
+    <div class="f"><b>Result</b>${no ? "No consensus after 3 of 3 rounds" : "Consensus in round 2 of 3"}<span class="mut">${no ? "6 of 8 answers agree. Consensus needs every answer to agree." : "8 of 8 answers agree. The quorum is 6 of 9 seats."}</span></div>
+    <div class="f"><b>Final verdicts</b><div class="vs">${last.turns.map(t => `${seatTag(t.seat)}${t.st === "done" ? vd(t.v) : vd("BENCH")}`).join("")}</div></div>
+    <div class="f"><b>Sat out</b>antigravity: Round 1 · Review and Round 2 · Review. Benched.</div>
+    <div class="f"><b>Interjections</b>1, from you, before Round 2 · Synthesis</div>
+    <div class="f"><b>Spend</b>${money(m.spend)} of ${m.budget === null ? "no budget" : money(m.budget)} · budget raised once<span class="mut">${m.unp} tokens from 3 unpriced seats (Testing, Simplicity, antigravity)${no ? ". The closing turn ran over budget, as closing turns may." : ""}</span></div>
+    <div class="f"><b>Plan</b>${S.edited ? "Edited by you. The seats did not review the edit." : no ? (S.opt ? `You chose: ${esc(OPTIONS.find(o => o.id === S.opt).title)}` : "No option chosen yet") : "As the seats agreed, word for word"}</div>`;
+}
+function planMD(d) {
+  return `## Problem\n${PROBLEM}\n\n## Agreed approach\n${d.approach.replace(/<\/?mark>/g, "")}\n\n## Rationale\n${d.rationale.replace(/<\/?mark>/g, "")}\n\n## Work breakdown\n${d.work.map((w, i) => `${i + 1}. ${w.replace(/<\/?mark>/g, "")}`).join("\n")}\n\n## Risks and open questions\n${d.risks}\n\n## Reservations\n${d.res.map(r => `- ${seat(r[0]).name}: ${r[1]}`).join("\n") || "None."}`;
+}
+function gateParts(R) {
+  const m = R.m, no = m.gate === "no", d = no ? DRAFT3 : DRAFT2, need = no && !S.opt, hand = S.scene === "handoff", over = reached(m);
+  const head = `<div class="ghead ${no ? "no" : "yes"}"><h3>${hand ? "Gate plan · approved" : no ? "No consensus after 3 rounds" : "Consensus reached in round 2 of 3"}</h3><span class="mut">${hand ? "This is the plan the executing agent was given, word for word, with every section." : no ? "Pick the leading draft or one of the competing options. The five actions then apply to your pick. The room waits here with no time limit." : "Every seat that answered agreed. Nothing starts until you approve. The room waits here with no time limit."}</span></div>`;
+  let plan = "";
+  if (no && !hand) plan += `<div class="opts">${OPTIONS.map(o => `<button class="optc ${S.opt === o.id ? "on" : ""}" data-act="opt" data-arg="${o.id}" data-g="opt" aria-pressed="${S.opt === o.id}"><b>${esc(o.title)}</b><span>${esc(o.gist)}</span><span class="back">Backed by ${o.back.length}: ${o.back.map(b => seat(b).name).join(", ")}</span></button>`).join("")}</div>
+    <div class="dis"><div class="lab">Open objections, word for word</div>${["rel", "simp"].map(i => `<p style="margin-top:4px">${seatTag(i)}: ${esc(REV3ALT[i][0])}</p>`).join("")}</div>`;
+  plan += S.gedit ? `<label class="lab" for="plan-edit">Editing the plan as Markdown</label><textarea id="plan-edit">${esc(planMD(d))}</textarea>` : draftHTML(d, true);
+  let acts;
+  if (hand || S.ended) acts = "";
+  else if (S.gedit) acts = `<button class="cb pri" data-act="edit-approve">Approve as edited</button><button class="cb" data-act="edit-review" ${over ? "disabled" : ""}>Send to Review</button><button class="cb" data-act="edit-cancel">Cancel the edit</button>${over ? `<span class="why">Send to Review is off: the room budget is reached. Raise or clear it from the spend meter first.</span>` : `<span class="mut">Approve as edited skips the seats. Send to Review runs one extra round on your edit.</span>`}`;
+  else if (S.ground) acts = `<label class="lab" for="round-fb">What should change?</label><input type="text" id="round-fb" style="flex:1 1 300px" value="Settle the spool question with a measurement, not an opinion."><button class="cb pri" data-act="round-go">Run one more round</button><button class="cb" data-act="round-cancel">Cancel</button>`;
+  else if (S.gconfirm) acts = `<span style="color:var(--hi)">${S.gconfirm === "save" ? "Save the plan as a Markdown file and end the room without starting work?" : "Discard the plan and end the room?"}</span><button class="cb ${S.gconfirm === "save" ? "pri" : "danger"}" data-act="confirm-yes">${S.gconfirm === "save" ? "Choose where to save" : "Discard the plan"}</button><button class="cb" data-act="confirm-no">Back</button>`;
+  else acts = `<button class="cb pri" data-act="approve" data-g="approve" ${need ? "disabled" : ""}>Approve and start work</button><button class="cb" data-act="edit" ${need ? "disabled" : ""}>Edit</button><button class="cb" data-act="round" ${need || over ? "disabled" : ""}>Another round</button><button class="cb" data-act="save" ${need ? "disabled" : ""}>Save plan</button><button class="cb danger" data-act="discard">Discard</button>${need ? `<span class="why">Pick the leading draft or an option first.</span>` : over ? `<span class="why">Another round is off: the room budget is reached (${money(m.spend)} of ${money(m.budget)}). Raise or clear it from the spend meter first.</span>` : ""}`;
+  return { head, plan, acts };
+}
+function gateView(R) {
+  const g = gateParts(R);
+  return `<div class="gate">${g.head}<div class="gcols"><div class="gplan">${g.plan}</div><aside class="gfacts">${factsHTML(R)}</aside></div>${g.acts ? `<div class="gacts">${g.acts}</div>` : ""}</div>`;
+}
+function gateCard(R) {
+  const g = gateParts(R);
+  return `<section class="gatecard" id="gatecard">${g.head}<div class="gcols"><div class="gplan">${g.plan}</div><aside class="gfacts">${factsHTML(R)}</aside></div>${g.acts ? `<div class="gacts">${g.acts}</div>` : ""}</section>`;
+}
+
+/* ---------- dialogs ---------- */
+function limitsText() {
+  const s = S.setup, p = s.seats.length, r = +s.rounds || 3, turns = p + r * (p + 1) + 1;
+  const unp = s.seats.filter(x => !PRICED[x[1] || s.cli]).length;
+  return `Up to ${turns} turns · ${r} round${r === 1 ? "" : "s"} · 5 at a time · ${s.budget === "" ? "no budget" : "$" + s.budget + " budget"} · ${unp} of ${p} seats unpriced · ${s.timeout} min per turn`;
+}
+function setupDlg() {
+  const s = S.setup, sel = (v, i) => `<select data-f="seatcli" data-i="${i}" aria-label="CLI for seat ${i + 1}"><option value="">Team default (${s.cli})</option>${CLIS.map(c => `<option ${v === c ? "selected" : ""}>${c}</option>`).join("")}</select>`;
+  return `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><header><h3 id="dlg-t">New Group chat · project Quay2</h3><button class="cb" data-act="dlg-close">Cancel</button></header>
+  <div class="dbody"><div class="dcol pre"><div class="lab">Built-in presets</div>${Object.entries(PRESETS).map(([k, p]) => `<button class="pre-b ${s.preset === k ? "on" : ""}" data-act="preset" data-arg="${k}"><b>${k}</b><small>${p.seats.length} seats · ${p.desc}</small></button>`).join("")}
+    <div class="lab" style="margin-top:10px">Your presets</div><p class="mut" style="padding:0 8px">None yet.</p><button class="cb" data-act="noop" style="margin-top:auto">Save this team as a preset</button></div>
+  <div class="dcol main">
+    <label class="fl"><span>Problem</span><textarea data-f="problem" rows="3">${esc(s.problem)}</textarea></label>
+    <div class="frow"><label class="fl"><span>Team CLI</span><select data-f="cli">${CLIS.map(c => `<option ${s.cli === c ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+      <label class="fl"><span>Flags</span><input type="text" data-f="model" value="${esc(s.model)}" style="width:150px"></label>
+      <label class="fl"><span>Synthesizer CLI</span><select data-f="syn"><option value="">Team default (${s.cli})</option>${CLIS.map(c => `<option ${s.syn === c ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+      <div class="fl"><span>Seats (2 to 9)</span><div class="stepper"><button data-act="seats" data-arg="-1" aria-label="One seat fewer">−</button><b style="color:var(--hi);min-width:14px;text-align:center">${s.seats.length}</b><button data-act="seats" data-arg="1" aria-label="One seat more">+</button><span class="mut">plus the Synthesizer</span></div></div></div>
+    <div class="seatrows"><span></span><span class="lab">Lens (blank makes a generalist)</span><span class="lab">CLI</span>${s.seats.map((x, i) => `<span class="n">${i + 1}</span><input type="text" data-f="lens" data-i="${i}" value="${esc(x[0])}" placeholder="generalist" aria-label="Lens for seat ${i + 1}">${sel(x[1], i)}`).join("")}</div>
+    <div class="frow"><label class="fl"><span>Round cap (1 to 5)</span><input type="number" data-f="rounds" min="1" max="5" value="${s.rounds}" style="width:70px"></label>
+      <label class="fl"><span>Turn timeout, minutes (2 to 30)</span><input type="number" data-f="timeout" min="2" max="30" value="${s.timeout}" style="width:70px"></label>
+      <label class="fl"><span>Room budget, $ (clear for none)</span><input type="number" data-f="budget" min="0.01" max="10000" value="${esc(s.budget)}" style="width:90px"></label></div>
+  </div></div>
+  <footer><div class="limits" id="limits">${limitsText()}</div><button class="cb pri" data-act="start" data-g="start">Start Group chat</button></footer></div></div>`;
+}
+function pickDlg() {
+  const t = S.target;
+  return `<div class="scrim"><div class="dlg sm" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><header><h3 id="dlg-t">Start the agreed work</h3><button class="cb" data-act="dlg-close">Cancel</button></header>
+  <div class="dcol"><button class="tcard ${t === "term" ? "on" : ""}" data-act="target" data-arg="term" aria-pressed="${t === "term"}"><b>Run in one terminal</b><span>One agent does the work in an ordinary Quay terminal. It resumes a seat's session, so it remembers the deliberation.</span></button>
+    ${t === "term" ? `<div class="frow" style="padding:0 12px"><label class="fl"><span>Resume the session of</span><select id="pick-seat"><option value="syn">Synthesizer (claude)</option>${SEATS.filter(s => s.id !== "gen").map(s => `<option value="${s.id}">${s.name} (${s.cli})</option>`).join("")}</select></label><label class="fl"><span>Permission mode</span><select id="pick-mode"><option>Ask (the default for a new claude terminal)</option><option>Accept edits</option><option>Plan</option><option>Skip</option></select></label></div>` : ""}
+    <button class="tcard ${t === "machina" ? "on" : ""}" data-act="target" data-arg="machina" aria-pressed="${t === "machina"}"><b>Submit as Machina work orders</b><span>The Synthesizer drafts one work order per task in the Work breakdown. You review every draft before anything is submitted.</span><span class="mut">Shown off, with the reason and a link to Factory config, when the repository has no approved factory config.</span></button></div>
+  <footer><span class="mut" style="flex:1">The agent gets the gate plan word for word, with a header Quay writes: where the plan came from, and that it may now change files.</span><button class="cb pri" data-act="pick-start" data-g="pick-start">${t === "term" ? "Open the terminal" : "Draft the work orders"}</button></footer></div></div>`;
+}
+function ordersDlg() {
+  return `<div class="scrim"><div class="dlg md" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><header><h3 id="dlg-t">Review 5 work order drafts</h3><button class="cb" data-act="dlg-close">Cancel</button></header>
+  <div class="dcol" style="overflow-y:auto"><p class="mut">The Synthesizer drafted these from the Work breakdown in one read-only turn. Edit anything. Nothing is submitted until you confirm, and Machina's own admission checks still run.</p>
+  <table class="orders"><thead><tr><th style="width:26px">#</th><th>Title</th><th>Allowed output paths</th><th style="width:90px">Depends on</th><th style="width:110px">Author</th><th style="width:80px">Budget $</th><th style="width:90px">Corrections</th></tr></thead><tbody>
+  ${ORDERS.map((o, i) => `<tr><td>${i + 1}</td><td><input type="text" value="${esc(o[0])}" aria-label="Title ${i + 1}"></td><td><input type="text" value="${esc(o[1])}" aria-label="Paths ${i + 1}"></td><td><input type="text" value="${o[2]}" aria-label="Depends on ${i + 1}"></td><td><select aria-label="Author ${i + 1}">${CLIS.map(c => `<option>${c}</option>`).join("")}</select></td><td><input type="number" value="5" aria-label="Budget ${i + 1}"></td><td><input type="number" value="2" aria-label="Correction limit ${i + 1}"></td></tr>`).join("")}
+  </tbody></table></div>
+  <footer><span class="mut" style="flex:1">Author, budget and correction limit start from the team CLI and the factory config.</span><button class="cb" data-act="orders-back">Back</button><button class="cb pri" data-act="orders-submit" data-g="orders-submit">Submit 5 work orders</button></footer></div></div>`;
+}
+
+/* ---------- shell ---------- */
+const icon = n => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
+function panelHTML() {
+  const live = S.scene !== "launch";
+  return `<aside class="panel"><div class="ptitle">Agents</div><div class="pbtns"><button class="pbtn" data-act="noop">${icon("flow")} New swarm</button><button class="pbtn" data-act="new" data-g="new">${icon("chat")} New Group chat</button></div>
+    <h4>Running</h4><div class="prow"><span class="dot g"></span>claude · quay2<small>terminal</small></div>${live ? `<div class="prow"><span class="dot ${S.scene === "handoff" ? "" : "g"}"></span>Group chat · PTY backpressure<small>${S.scene === "handoff" ? "handed off" : "10 agents"}</small></div>` : ""}
+    <h4>Swarm presets</h4><div class="prow">Tri-Agent Council</div><div class="prow">Red Team, Blue Team</div>
+    <h4>Group chat presets</h4>${Object.keys(PRESETS).map(k => `<div class="prow">${k}</div>`).join("")}
+    <p class="mut" style="padding:10px 12px;font-size:11px">The command palette also has New Group chat. Both open the same dialog for the selected project.</p></aside>`;
+}
+function gcHTML(R) {
+  const m = R.m, take = m.gate && S.gate === "take";
+  const sub = take ? `<div class="gsub"><span class="lab">Show</span><button class="tg ${S.gview === "plan" ? "on" : ""}" data-act="gview" data-arg="plan" aria-pressed="${S.gview === "plan"}">Plan</button><button class="tg ${S.gview === "stream" ? "on" : ""}" data-act="gview" data-arg="stream" aria-pressed="${S.gview === "stream"}">Transcript</button></div>` : "";
+  firstReply = true;
+  const stream = S.v === "A" ? streamA(R) : S.v === "B" ? streamB(R) : streamC(R);
+  const main = take && S.gview === "plan" ? gateView(R) :
+    `<div class="gmain v${S.v}"><div class="stream" id="stream">${stream}${m.gate && S.gate === "inline" ? gateCard(R) : ""}</div>${S.roster === "tab" ? `<aside class="side">${sideHTML(R)}</aside>` : ""}</div>`;
+  return `<div class="gc ${S.bar === "dock" ? "dock" : ""}">${barHTML(R)}${bandHTML(R)}${sub}${main}${composerHTML(R)}</div>`;
+}
+const shell = $("#shell");
+let orbs = [];
+function render() {
+  const R = room(), live = S.scene !== "launch";
+  const keep = {}; ["#stream", ".gplan"].forEach(q => { const e = $(q, shell); if (e) keep[q] = e.scrollTop; });
+  const tabs = `<div class="tabs" role="tablist" aria-label="Stage tabs"><button class="tabb ${S.tab === "term" ? "on" : ""}" data-act="tab" data-arg="term">${icon("term")} claude · quay2</button>${live ? `<button class="tabb ${S.tab === "gc" ? "on" : ""}" data-act="tab" data-arg="gc">${icon("chat")} Group chat · PTY backpressure</button>` : ""}${S.scene === "handoff" && !(S.handed && S.handed.target === "machina") ? `<button class="tabb ${S.tab === "work" ? "on" : ""}" data-act="tab" data-arg="work">${icon("term")} claude · backpressure plan</button>` : ""}</div>`;
+  const body = S.tab === "gc" && live ? gcHTML(R) : S.tab === "work" ? `<div class="term"><span class="mut">Resumed the Synthesizer's session. Deliberation is over; you may now change files.</span>\n\n> Working through the Work breakdown in order.\n> Task 1 of 5: Burst harness: a fake PTY, 50 MB, a slow consumer.\n\n<span class="mut">An ordinary Quay terminal from here on.</span></div>`
+    : `<div class="term"><span class="mut">E:\\Projects\\Quay2 (master)</span>\n> claude\n\n  Ready. What should we work on?\n\n<span class="mut">An ordinary terminal. ${live ? "The Group chat is in the tab beside this one." : "Start a Group chat from the Agents panel on the left."}</span></div>`;
+  const comp = S.roster === "comp" && S.tab === "gc" && live ? `<aside class="comp"><div class="ctitle">Companion · Group chat</div><div class="sidein">${sideHTML(R)}</div></aside>` : "";
+  shell.innerHTML = `<nav class="abar" aria-label="Module bar"><button class="ib" data-act="noop" aria-label="Projects">${icon("folder")}</button><button class="ib" data-act="noop" aria-label="Source control">${icon("branch")}</button><button class="ib ${S.panel ? "on" : ""}" data-act="panel" aria-label="Agents" aria-pressed="${!!S.panel}">${icon("bot")}</button><button class="ib" data-act="noop" aria-label="Workflows">${icon("flow")}</button></nav>
+    ${S.panel ? panelHTML() : ""}<div class="stage">${tabs}${body}</div>${comp}${S.dlg === "setup" ? setupDlg() : S.dlg === "pick" ? pickDlg() : S.dlg === "orders" ? ordersDlg() : ""}`;
+  orbs = $$("canvas.orb", shell);
+  const st = $("#stream", shell);
+  if (st) { if (S.jump) { const gcEl = $("#gatecard", shell); st.scrollTop = gcEl ? gcEl.offsetTop - st.offsetTop - 8 : S.v === "C" ? 0 : st.scrollHeight; } else if (keep["#stream"] !== undefined) st.scrollTop = keep["#stream"]; }
+  const gp = $(".gplan", shell); if (gp && !S.jump && keep[".gplan"] !== undefined) gp.scrollTop = keep[".gplan"];
+  S.jump = false;
+  outside(R); walk(); paintOrbs(performance.now());
+}
+
+/* ---------- thinking orbs ---------- */
+function paintOrbs(t) {
+  for (const c of orbs) { let x; try { x = c.getContext("2d"); } catch (e) { x = null; } if (!x) continue;
+    const w = c.width, n = w > 30 ? 30 : 22; x.clearRect(0, 0, w, w);
+    for (let i = 0; i < n; i++) { const y = 1 - 2 * (i + .5) / n, r = Math.sqrt(1 - y * y), a = i * 2.39996 + t * .0017, d = (Math.sin(a) * r + 1) / 2;
+      x.globalAlpha = .2 + .8 * d; x.fillStyle = "#39d0ff"; x.beginPath(); x.arc(w / 2 + Math.cos(a) * r * w * .38, w / 2 + y * w * .38, w * (.03 + .045 * d), 0, 6.3); x.fill(); } }
+}
+const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+if (!still && window.requestAnimationFrame) { const loop = t => { paintOrbs(t); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+
+/* ---------- actions ---------- */
+function act(a, arg) {
+  const say = t => { S.last = t; };
+  switch (a) {
+    case "noop": say("That control is outside this prototype."); break;
+    case "panel": S.panel = !S.panel; break;
+    case "new": S.dlg = "setup"; say("Opened the New Group chat dialog."); break;
+    case "dlg-close": S.dlg = null; break;
+    case "preset": S.setup.preset = arg; S.setup.seats = PRESETS[arg].seats.map(s => [...s]); break;
+    case "seats": { const s = S.setup.seats, n = s.length + +arg; if (n >= 2 && n <= 9) { if (+arg > 0) s.push(["", ""]); else s.pop(); } break; }
+    case "start": S.flags.started = true; setScene("proposals"); say("Started the room. The dialog closed and the Group chat stage tab opened. The mock always runs the nine-seat example."); break;
+    case "tab": S.tab = arg; break;
+    case "open": S.open[arg] = !S.open[arg]; if (!arg.startsWith("p:") && !arg.startsWith("d:")) S.flags.opened = true; break;
+    case "sel": S.sel = arg; S.inspect = null; if (!arg.startsWith("d:")) S.flags.opened = true; break;
+    case "card": { const cur = $(`[data-act="card"][data-arg="${arg}"]`, shell); S.card[arg] = !(cur && cur.getAttribute("aria-expanded") === "true"); break; }
+    case "seat": S.inspect = arg; S.flags.inspected = true; say(`Inspecting ${seat(arg).name}: its turns, tokens and dollars.`); break;
+    case "back": S.inspect = null; break;
+    case "pause": if (S.paused) { S.paused = false; S.flags.resumed = true; say("Resumed. The next turn starts."); } else { S.paused = true; S.flags.paused = true; say("Paused. Running turns finish; no new turn starts."); } break;
+    case "stop": S.stopAsk = true; break;
+    case "stop-no": S.stopAsk = false; break;
+    case "stop-yes": S.stopAsk = false; S.stopped = true; S.paused = false; say("Stopped the room. Running turns were killed."); break;
+    case "meter": S.meter = !S.meter; break;
+    case "budget-set": { const v = parseFloat($("#budget-in", shell).value); if (v > 0 && v <= 10000) { S.budgetSet = v; S.meter = false; say(`Set the room budget to ${money(v)}.`); } else say("Enter a budget above $0 and at most $10,000."); break; }
+    case "budget-none": S.budgetSet = null; S.meter = false; say("Cleared the budget. The room has no dollar stop; the round cap and timeouts still bound it."); break;
+    case "tree-diff": S.treeDiff = !S.treeDiff; break;
+    case "tree-resume": S.treeDone = true; S.flags.treeDone = true; say("Resumed after the tree change. The change stays in your working tree; Quay takes a fresh snapshot."); break;
+    case "raise": S.raised = true; S.flags.raised = true; say("Raised the room budget by 50%, to $15.00. The held turn starts."); break;
+    case "togate": setScene("nogate"); say("Went to the gate. One closing Synthesizer turn wrote the summary; the room is at a No-consensus gate."); break;
+    case "gview": S.gview = arg; S.jump = true; break;
+    case "approve": S.dlg = "pick"; say("Approve opens the handoff picker. Nothing has started yet."); break;
+    case "target": S.target = arg; break;
+    case "pick-start": if (S.target === "machina") { S.dlg = "orders"; say("One Synthesizer turn drafted a work order per task."); } else { const who = $("#pick-seat", shell).value; S.flags.handed = true; setScene("handoff", { target: "term", seat: who }); say("Handed off to one terminal. The room is over; this tab is a read-only record."); } break;
+    case "orders-back": S.dlg = "pick"; break;
+    case "orders-submit": S.flags.handed = true; setScene("handoff", { target: "machina" }); say("Submitted 5 work orders to Machina. The room is over; this tab is a read-only record."); break;
+    case "focus-term": if (S.handed && S.handed.target === "machina") say("Would open the work orders in the Workflows panel."); else { S.tab = "work"; say("Focused the terminal that is doing the work."); } break;
+    case "edit": S.gedit = true; break;
+    case "edit-cancel": S.gedit = false; break;
+    case "edit-approve": S.gedit = false; S.edited = true; S.dlg = "pick"; say("Approved as edited. The facts panel marks the plan as edited by you."); break;
+    case "edit-review": S.gedit = false; say("Sent your edit to Review. That is one extra round; the room comes back to the gate after it."); break;
+    case "round": S.ground = true; break;
+    case "round-cancel": S.ground = false; break;
+    case "round-go": S.ground = false; say("One more round: your feedback goes in as an interjection, then Synthesis, then Review, then back to the gate."); break;
+    case "save": S.gconfirm = "save"; break;
+    case "discard": S.gconfirm = "discard"; break;
+    case "confirm-no": S.gconfirm = null; break;
+    case "confirm-yes": S.ended = S.gconfirm === "save" ? "saved" : "discarded"; S.gconfirm = null; say(S.ended === "saved" ? "Saved the plan and ended the room. No work started." : "Discarded the plan and ended the room."); break;
+    case "opt": S.opt = arg; S.flags.picked = true; say(`Chose ${OPTIONS.find(o => o.id === arg).title}. The five actions now apply to it.`); break;
+  }
+  render(); check();
+}
+shell.addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (!b || b.disabled) return; e.preventDefault(); act(b.dataset.act, b.dataset.arg); });
+shell.addEventListener("submit", e => { e.preventDefault(); const v = ($("#interj", shell).value || "").trim(); if (!v) return;
+  S.msg = v; S.sent = true; S.flags.sent = true; S.jump = true; S.last = "Sent your message. It shows in the stream now and joins the next phase's prompts."; render(); check(); });
+shell.addEventListener("input", e => { const f = e.target.dataset.f, s = S.setup; if (!f) return; const v = e.target.value;
+  if (f === "msg") { if (!S.sent) S.msg = v; return; }
+  if (f === "lens") s.seats[+e.target.dataset.i][0] = v; else if (f === "seatcli") s.seats[+e.target.dataset.i][1] = v; else s[f] = v;
+  const l = $("#limits", shell); if (l) l.textContent = limitsText(); });
+
+/* ---------- outside the window ---------- */
+const NOTES = {
+  A: { what: `One column in arrival order, like a messaging app. Quay's prompts, every seat's reply, the Synthesizer's drafts and the notices all scroll past together. Long replies fold to three lines.`,
+    pro: [`Nothing to learn: it reads like any chat.`, `Notices and your messages sit exactly where they happened.`, `Good for a room of two or three seats.`],
+    con: [`Nine Proposals arrive in whatever order the pool finishes them, so the order means nothing.`, `One round is about nineteen messages. A three-round room is about forty.`, `Finding who objected means scrolling and reading chips.`, `The draft plan scrolls away as the Review answers arrive under it.`] },
+  B: { what: `A stack of cards, one for each phase the machine ran: Opening, Proposals, then Synthesis and Review for each round. The running phase is open with a tile per seat. Finished phases fold to one line with their tally.`,
+    pro: [`The layout is the phase machine, so you always know where the room is.`, `A finished round is two lines, so ten agents over three rounds fit on one screen.`, `A Review card leads with the tally and lists objections first.`, `Drafts get the full width of the stream.`],
+    con: [`Reading a whole reply takes a click on its tile.`, `One seat's history is spread across cards; the roster's verdict squares cover that.`, `Notices sit between cards, not inside the conversation.`] },
+  C: { what: `A grid with a row per seat and a column per phase. Each cell shows the verdict and the reply's first line. A reading pane beside the grid shows the reply or draft you pick.`,
+    pro: [`You can see every seat's verdict in every round at once.`, `Ten agents fit with no scrolling, and a row is a seat's whole history.`, `Best view for the question "is the room converging?"`],
+    con: [`The draft plan, the thing you approve, lives in a pane about 270 px wide.`, `Reading anything is always a click.`, `Notices and your own messages have no natural place and end up in a list underneath.`, `Extra rounds make the grid scroll sideways.`] },
+};
+const CMP = [
+  ["Nine Proposals arriving at once", "Nine messages in pool order, then five 'working' lines", "One card, nine tiles, each with its state", "One column of nine cells"],
+  ["Who objected this round", "Scroll the round and read the chips", "Tally bar in the card header; objections listed first", "Read down one column"],
+  ["Is a seat coming round?", "Scroll between rounds", "Verdict squares on the roster row", "Read along one row"],
+  ["Reading the draft plan", "A message that scrolls away", "A card at full width, changes highlighted", "A narrow reading pane"],
+  ["Height of one finished round", "About 19 messages", "2 folded lines", "1 column"],
+  ["Notices and your messages", "Inline, where they happened", "Between cards", "A list under the grid"],
+  ["Reading one whole reply", "Show all, in place", "Open the tile, in place", "Pick the cell, read in the pane"],
+];
+function outside(R) {
+  $$("#scenes button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.s === S.scene)));
+  const n = NOTES[S.v]; $("#n-what").textContent = n.what;
+  $("#n-pro").innerHTML = n.pro.map(x => `<li>${esc(x)}</li>`).join(""); $("#n-con").innerHTML = n.con.map(x => `<li>${esc(x)}</li>`).join("");
+  const ci = "ABC".indexOf(S.v) + 1;
+  $("#cmp").innerHTML = `<thead><tr><th></th>${["A · Chat feed", "B · Phase cards", "C · Seat grid"].map((h, i) => `<th class="${i + 1 === ci ? "cur" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${CMP.map(r => `<tr><th>${esc(r[0])}</th>${[1, 2, 3].map(i => `<td class="${i === ci ? "cur" : ""}">${esc(r[i])}</td>`).join("")}</tr>`).join("")}</tbody>`;
+  const m = R.m, st = S.scene === "launch" ? "No room" : statusOf(m)[1];
+  $("#readout").innerHTML = `<b>State</b> ${st}${S.scene === "launch" ? "" : ` · ${esc(m.phase)} · spend ${money(m.spend)} of ${m.budget === null ? "no budget" : money(m.budget)}`} &nbsp;|&nbsp; <b>Layout</b> ${S.v} · roster ${S.roster === "tab" ? "in the tab" : "in the companion"} · controls ${S.bar === "top" ? "on top" : "docked"} · gate ${S.gate === "take" ? "takes over" : "in the stream"} &nbsp;|&nbsp; <b>Last action</b> ${esc(S.last)}`;
+}
+$("#scenes").innerHTML = SCENES.map(([id, l]) => `<button type="button" data-s="${id}" aria-pressed="false">${l}</button>`).join("");
+$("#scenes").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; setScene(b.dataset.s); S.last = `Jumped the room to: ${b.textContent}.`; render(); check(); });
+$("#seg").addEventListener("change", e => { S.v = e.target.value; S.seen[S.v] = true; S.sel = null; S.inspect = null; S.jump = true; S.last = `Switched the stream layout to ${S.v}.`; render(); check(); });
+[["roster", "#sw-roster"], ["bar", "#sw-bar"], ["gate", "#sw-gate"]].forEach(([k, q]) => $(q).addEventListener("change", e => { S[k] = e.target.value; S.flip[k] = true; S.jump = k === "gate"; S.last = `Switched ${k === "bar" ? "controls" : k} to ${e.target.nextElementSibling.textContent.replace(/Rec$/, "")}.`; render(); check(); }));
+
+/* ---------- walkthrough ---------- */
+const STEPS = [
+  { scene: "launch", title: "Start a Group chat", text: `A Group chat starts from the Agents panel or the command palette. Press <b>New Group chat</b> in the Agents panel.`, guide: () => `[data-g="new"]`, done: () => S.dlg === "setup" || S.flags.started },
+  { scene: "launch", pre: () => { S.dlg = "setup"; }, title: "Set up the team", text: `This is the New Group chat dialog. Try a preset on the left, change the seat count, and watch the limits line at the bottom recount. Then press <b>Start Group chat</b>. Whatever you set, the mock runs the nine-seat example.`, guide: () => `[data-g="start"]`, done: () => S.flags.started },
+  { scene: "proposals", title: "Watch Proposals arrive, in all three layouts", text: `Nine seats are writing proposals, five at a time. Each cannot see the others. Look at the stream, then pick each of the other two <b>Stream layout</b> cards above the window.`, guide: () => ["A", "B", "C"].filter(v => !S.seen[v]).map(v => `label[for="v-${v}"]`).join(","), done: () => S.seen.A && S.seen.B && S.seen.C },
+  { scene: "proposals", title: "Read one whole reply", text: `Replies are folded so nine of them fit. Open the outlined one.`, guide: () => `[data-g="reply"]`, done: () => S.flags.opened },
+  { scene: "review1", pre: () => { S.sent = false; S.msg = DEFAULT_MSG; }, title: "Interject", text: `Round 1 is over: six agreed, two objected, one sat out. The Synthesizer is writing Draft 2. Tell the room something: a message is ready in the box at the bottom. Press <b>Send to the room</b>.`, guide: () => `[data-g="send"]`, done: () => S.flags.sent },
+  { scene: "review1", keepSent: true, title: "Pause, then resume", text: `Press <b>Pause</b>. Read the band that appears, then press <b>Resume</b>.`, guide: () => `[data-g="pause"]`, done: () => S.flags.paused && S.flags.resumed },
+  { scene: "tree", title: "A seat changed a file", text: `Deliberation is read-only, and Quay checks the working tree after every phase. Here the check failed and the room paused itself. Open <b>View the change</b> if you like, then press <b>Resume the room</b>.`, guide: () => `[data-g="tree-resume"]`, done: () => S.flags.treeDone },
+  { scene: "budget", title: "The room budget is reached", text: `The spend meter went amber at 80% and red at 100%, and the room paused. Press <b>Raise the budget by 50%</b>.`, guide: () => `[data-g="raise"]`, done: () => S.flags.raised },
+  { scene: "budget", pre: () => { S.raised = true; }, title: "Inspect a seat", text: `Seats have no terminal while they deliberate, so inspecting a seat means its turns and spend. antigravity has been benched. Press its name.`, guide: () => `[data-g="seat-gen"]`, done: () => S.flags.inspected },
+  { scene: "gate", hold: true, title: "The consensus gate", text: `Every seat that answered agreed. Read the plan and the facts beside it, then press <b>Approve and start work</b> and start it in one terminal.`, guide: () => S.dlg === "pick" ? `[data-g="pick-start"]` : S.dlg === "orders" ? `[data-g="orders-submit"]` : `[data-g="approve"]`, done: () => S.flags.handed },
+  { scene: "nogate", hold: true, title: "The other ending: no consensus", text: `Here two seats kept objecting until the round cap. The gate looks the same, but you choose first. Pick the leading draft or one of the options.`, guide: () => S.opt ? "" : `[data-g="opt"]`, done: () => S.flags.picked },
+  { scene: "gate", title: "Flip the three placement switches", text: `Above the window are three small switches: where the roster lives, where the controls sit, and how the gate appears. Flip each one once and look at the window.`, guide: () => [["roster", "ro-comp", "ro-tab"], ["bar", "ba-dock", "ba-top"], ["gate", "ga-inline", "ga-take"]].filter(x => !S.flip[x[0]]).map(x => `label[for="${S[x[0]] === $("#" + x[1]).value ? x[2] : x[1]}"]`).join(","), done: () => S.flip.roster && S.flip.bar && S.flip.gate },
+  { scene: null, final: true, title: "Your decision", text: `That is every state. Use the <b>Room state</b> strip to revisit any of them. Then answer the questions at the bottom of the page and press <b>Copy my answers</b>, and paste the result back to me.`, guide: () => `#copy`, done: () => false },
+];
+let advTimer = null;
+function enter(i) {
+  clearTimeout(advTimer); advTimer = null; S.step = i; const st = STEPS[i]; S.flags = {};
+  if (i === 2) { S.seen = {}; S.seen[S.v] = true; } if (i === 11) S.flip = {};
+  if (st.scene) { const sent = S.sent; setScene(st.scene); if (st.keepSent) S.sent = sent || true; }
+  if (st.pre) st.pre();
+  S.last = "Nothing yet."; render();
+}
+function walk() {
+  const i = S.step, st = STEPS[i], ok = st.done();
+  $("#walk").innerHTML = `<div class="wtop"><span class="wstep">Step ${i + 1} of ${STEPS.length}</span><h2>${st.title}</h2><span class="wprog">${ok ? `<span class="ok">Done ✓</span>` : ""}</span></div>
+    <p>${st.text}</p>${ok && st.hold ? `<p class="ok">Done. Have a look at the result, then press Next step.</p>` : ""}
+    <div class="row"><div class="wdots" aria-hidden="true">${STEPS.map((_, k) => `<i class="${k < i ? "ok" : k === i ? "on" : ""}"></i>`).join("")}</div>
+    <button class="ghost" type="button" id="w-back" ${i === 0 ? "disabled" : ""}>Back</button>${st.final ? "" : `<button class="ghost" type="button" id="w-next">${ok ? "Next step" : "Skip this step"}</button>`}<button class="ghost" type="button" id="w-again">Show me where</button></div>`;
+  $$(".guide").forEach(e => e.classList.remove("guide"));
+  const sel = ok && st.hold ? "#w-next" : ok ? "" : st.guide();
+  if (sel) { const all = $$(sel); (sel.includes("data-g=\"opt\"") || sel.startsWith("label") ? all : all.slice(0, 1)).forEach(e => e.classList.add("guide")); }
+  $("#w-back").onclick = () => enter(Math.max(0, i - 1));
+  if (!st.final) $("#w-next").onclick = () => enter(i + 1);
+  $("#w-again").onclick = () => { const g = $(".guide"); if (g && g.scrollIntoView) g.scrollIntoView({ block: "center", behavior: "smooth" }); else enter(i); };
+  $$("#seg label").forEach(l => l.classList.toggle("seen", !!S.seen[l.htmlFor.slice(2)] && i === 2));
+}
+function check() {
+  const i = S.step, st = STEPS[i];
+  if (st.final || st.hold || advTimer || !st.done()) return;
+  advTimer = setTimeout(() => { advTimer = null; if (S.step === i) enter(i + 1); }, 1100);
+}
+
+/* ---------- decision form ---------- */
+const ask = $("#ask");
+function answers() {
+  const f = new FormData(ask), g = k => f.get(k) || "(not answered)";
+  const det = f.getAll("det"), all = $$('input[name="det"]', ask).map(x => x.value);
+  return [`Group chat stage tab prototype: my answers`,
+    `1. Stream layout: ${g("fav")}`, `2. Roster and seat inspection: ${g("qroster")}`, `3. Controls: ${g("qbar")}`, `4. Gate: ${g("qgate")}`,
+    `5. Stream details kept: ${det.join(", ") || "none"}`, `   Stream details dropped: ${all.filter(x => !det.includes(x)).join(", ") || "none"}`,
+    `6. New Group chat dialog: ${g("qsetup")}`, `7. Pause bands: ${g("qpause")}`, `8. Handoff picker and review list: ${g("qhand")}`,
+    `9. Notes: ${$("#notes").value.trim() || "(none)"}`].join("\n");
+}
+const showAnswers = () => { $("#answer").textContent = answers(); };
+ask.addEventListener("input", showAnswers); ask.addEventListener("change", showAnswers);
+ask.addEventListener("submit", e => { e.preventDefault(); const t = answers(); $("#answer").textContent = t; const done = m => { $("#copied").textContent = m; };
+  const fallback = () => { const r = document.createRange(); r.selectNodeContents($("#answer")); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); done("Copy was blocked. The text is selected below: press Ctrl+C."); };
+  try { navigator.clipboard.writeText(t).then(() => done("Copied. Paste it back to Claude."), fallback); } catch (err) { fallback(); } });
+
+window.__gc = { S, enter, act, STEPS, room };
+S.seen[S.v] = true; enter(0); showAnswers();
+})();
+</script>
