@@ -261,3 +261,210 @@ _Avoid_: modal, dialog, surface
 The accent edge and glow and the QUAY badge on a Quay card. In a lens the badge stands alone. Quay never
 draws it on an agent surface, which can only show a picture of it inside its frame.
 _Avoid_: brand, highlight
+
+## Group chat
+
+The terms of the Group chat spec. The feature is not built yet.
+
+**Group chat**:
+An orchestrated deliberation in a stage tab: the operator states a problem, a team of agents proposes
+and reviews in fixed phases, and the operator decides at a gate what happens to the plan. It is the
+feature's name and the name on everything the operator sees.
+_Avoid_: council (the Tri-Agent Council is a swarm preset), channel, workspace
+
+**Room**:
+One Group chat, from its creation to its record.
+_Avoid_: session, which is a CLI's; conversation, thread
+
+**Seat**:
+One agent's place in a room: a CLI, its flags and, for a participant, a perspective. A seat has no
+terminal during deliberation.
+_Avoid_: slot, member, agent terminal
+
+**Participant**:
+A seat that proposes and reviews. A room has 2 to 9.
+_Avoid_: voter, member
+
+**Synthesizer**:
+The seat that merges the proposals into a draft plan and lists the open disagreements. It makes no
+proposal and gives no verdict.
+_Avoid_: facilitator, judge; and moderator, which is Quay
+
+**Perspective**:
+A participant seat's optional one-line point of view, such as Security or Testing.
+_Avoid_: lens, which is a view that slides over the terminal; role, persona
+
+**Group chat preset**:
+A saved team: a title, a description, the seats with their perspectives, the CLI defaults and the
+limits.
+_Avoid_: swarm preset, which is another catalog; template
+
+**Phase**:
+One step of a deliberation: Opening, Proposals, Synthesis or Review. Quay moves the room from one to
+the next, and no model does.
+_Avoid_: stage, which is the middle of the window; step; and node phase, which is a graph run's
+
+**Proposals**:
+The phase in which every participant answers the problem in parallel, without seeing another's answer.
+_Avoid_: brainstorm, first round (a round starts with a Synthesis)
+
+**Synthesis**:
+The phase in which the Synthesizer writes a draft plan from the proposals or from the last Review.
+_Avoid_: summary, merge
+
+**Review**:
+The phase in which every participant answers the draft with a verdict.
+_Avoid_: vote, critique; and code review, which is another thing
+
+**Round**:
+One Synthesis and the Review that follows it.
+_Avoid_: iteration, cycle
+
+**Round cap**:
+The most rounds a room runs by itself. The operator can grant one more at a time at the gate.
+_Avoid_: round limit, max rounds
+
+**Turn**:
+One seat's reply in one phase. It takes up to three seat runs.
+_Avoid_: message, response
+
+**Seat run**:
+One headless CLI process started for a turn.
+_Avoid_: plain "run" where a graph run or a work order could be meant
+
+**Verdict line**:
+The last line of a Review reply: exactly `VERDICT: AGREE` or `VERDICT: OBJECT`.
+_Avoid_: vote, sign-off
+
+**Unreadable turn**:
+A turn whose reply lacks the shape its phase requires, such as a Review reply with no verdict line.
+_Avoid_: malformed reply, parse error
+
+**Failed turn**:
+A turn that reached its timeout, exited with an error, came back empty or denied, or stayed unreadable
+after its re-prompt.
+_Avoid_: error, crash
+
+**Cut-off turn**:
+A turn that died because Quay stopped. It is not a failed turn.
+_Avoid_: interrupted turn, failed turn
+
+**Sits out**:
+Said of a seat whose turn failed and failed again on its retry: the phase goes on without it.
+_Avoid_: skipped, dropped
+
+**Benched**:
+Said of a seat that sat out two phases in a row: it gets no more turns in the room.
+_Avoid_: removed, disabled, kicked
+
+**Interjection**:
+An operator message to the whole room, which every seat receives at the start of the next phase.
+_Avoid_: comment, nudge, steer
+
+**Quay (moderator)**:
+Quay as a speaker in a room's stream: its fixed phase prompts, shown word for word.
+_Avoid_: system, facilitator
+
+**Consensus**:
+Every participant who answered a Review agreed, and the quorum answered.
+_Avoid_: majority, agreement
+
+**Quorum**:
+Two-thirds of a room's participant seats: the fewest that must answer a Review for it to reach
+consensus.
+_Avoid_: threshold, supermajority
+
+**Consensus gate**:
+Where a room stops for the operator's decision on its plan. No agent changes a file before it. Say
+"the gate" where the text is clear.
+_Avoid_: approval screen, checkpoint; and Machina's gate, which checks a deliverable
+
+**No-consensus gate**:
+The gate a room reaches without consensus: the operator picks the leading draft or a competing option
+before acting.
+_Avoid_: deadlock screen
+
+**Deadlock summary**:
+What the Synthesizer writes for a No-consensus gate: the leading draft, up to three competing options
+with the seats that back each, and the open objections.
+_Avoid_: stalemate report
+
+**Gate plan**:
+The plan the gate shows, in six fixed sections. At a Consensus gate it is the draft the seats agreed
+to, word for word.
+_Avoid_: final plan, summary
+
+**Facts panel**:
+The panel at the gate that Quay writes from the room's own record: the result, the verdicts, the seats
+that sat out, the interjections and the spend. No model writes it.
+_Avoid_: stats, summary
+
+**Closing turn**:
+A single Synthesizer turn that ends a room with a plan: the deadlock summary or the work order drafts.
+It runs even when the room budget is reached.
+_Avoid_: final turn, wrap-up
+
+**Handoff**:
+Giving the approved gate plan to what will do the work: one terminal, or Machina as work orders.
+_Avoid_: execution, launch
+
+**Room budget**:
+The dollars a room may spend, counted from its priced seats. The room pauses when it is reached.
+_Avoid_: cost cap; and daily spend limit, which is Quay-wide
+
+**Unpriced seat**:
+A seat whose CLI reports tokens and no dollars. Quay shows its tokens and never guesses a price.
+_Avoid_: free seat
+
+**Limits line**:
+The line in the New Group chat dialog that states the most turns the room can run, the rounds, the
+pool size, the budget and how many seats are unpriced.
+_Avoid_: estimate
+
+**Phase card**:
+The card a phase has in a room's stream.
+_Avoid_: message, bubble
+
+**Roster**:
+The rail in the Group chat stage tab that lists the seats with their state, spend and verdicts.
+_Avoid_: member list, sidebar
+
+**Control bar**:
+The bar on top of the Group chat stage tab: the room's status, its progress, the pool, the spend
+meter, Pause and Stop.
+_Avoid_: toolbar, header
+
+**Spend meter**:
+The control bar's reading of a room's dollars against its room budget, with the unpriced seats'
+tokens beside it.
+_Avoid_: cost bar; and spend ticker, which is the module bar's
+
+**Pause band**:
+The band under the control bar that says why a room is not running and carries the actions for it.
+_Avoid_: banner; and shell-wide warning, which is for the whole window
+
+**Room status**:
+Where a room stands: Running, Paused, At the gate, Handed off, Plan saved, Discarded or Stopped. The
+last four are final.
+_Avoid_: Ended, which is said of a surface; state
+
+**Live**:
+Said of a room that is Running, Paused or At the gate.
+_Avoid_: active, open
+
+**Waiting**:
+Said of a live room that cannot go on without the operator, for any reason except that the operator
+paused it.
+_Avoid_: blocked, stuck; and wait, which is a tool call's bounded time
+
+**Interrupted**:
+The pause a Running room comes back in after Quay stopped.
+_Avoid_: crashed, recovered
+
+**Room record**:
+A room that is over, kept read-only for 90 days.
+_Avoid_: "record" alone, since the surface record is another thing; history, archive
+
+**Room item**:
+The attention queue's item for a waiting room.
+_Avoid_: notification, alert
