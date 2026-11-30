@@ -280,7 +280,12 @@ pub struct TerminalInfo {
     pub run_kind: RunKind,
     pub permission_mode: PermissionMode,
     pub live_mode: PermissionMode,
+    /// Written only through `set_claude_status`, which keeps `status_since` with it.
     pub claude_status: ClaudeStatus,
+    /// When `claude_status` last changed, in epoch milliseconds: how long a terminal has been
+    /// Ready or Waiting.
+    #[serde(default)]
+    pub status_since: i64,
     pub auto_approved_count: u32,
     pub exit_code: Option<i32>,
     #[serde(default)]
@@ -430,6 +435,17 @@ fn check_ref(link_ref: &LinkRef) -> Result<(), String> {
 }
 
 impl TerminalInfo {
+    /// Sets the terminal's status, and moves `status_since` to now when the status changed.
+    /// Returns whether it changed.
+    pub fn set_claude_status(&mut self, status: ClaudeStatus) -> bool {
+        if self.claude_status == status {
+            return false;
+        }
+        self.claude_status = status;
+        self.status_since = crate::dates::now_ms();
+        true
+    }
+
     /// The terminal's level on the A2A bus now, or `None` when it is not a peer. It is its
     /// CLI's level, except that a Claude or PiG terminal shown as Unknown is a listener: Quay
     /// hasn't heard from its event-bridge plugin or PiG extension, so it can't see the turn
@@ -471,6 +487,8 @@ impl TerminalInfo {
 pub struct TerminalStatusPayload {
     pub terminal_id: String,
     pub claude_status: ClaudeStatus,
+    /// When `claude_status` last changed, in epoch milliseconds.
+    pub status_since: i64,
     pub plugin_hint: bool,
 }
 
@@ -546,6 +564,7 @@ pub fn test_terminal(id: &str, run_kind: RunKind, claude_status: ClaudeStatus) -
         permission_mode: PermissionMode::Skip,
         live_mode: PermissionMode::Skip,
         claude_status,
+        status_since: 0,
         auto_approved_count: 0,
         exit_code: None,
         task_title: None,
@@ -586,6 +605,60 @@ mod tests {
 
     fn terminal(run_kind: RunKind, claude_status: ClaudeStatus) -> TerminalInfo {
         test_terminal("term-level", run_kind, claude_status)
+    }
+
+    #[test]
+    fn a_status_change_moves_status_since_to_now_and_reports_it() {
+        let mut info = terminal(RunKind::Claude, ClaudeStatus::Starting);
+        let before = crate::dates::now_ms();
+
+        assert!(info.set_claude_status(ClaudeStatus::Idle));
+
+        assert_eq!(info.claude_status, ClaudeStatus::Idle);
+        assert!(info.status_since >= before, "{} < {}", info.status_since, before);
+    }
+
+    #[test]
+    fn writing_the_same_status_again_keeps_status_since() {
+        let mut info = terminal(RunKind::Claude, ClaudeStatus::Idle);
+        info.status_since = 42;
+
+        assert!(!info.set_claude_status(ClaudeStatus::Idle));
+
+        assert_eq!(info.status_since, 42);
+    }
+
+    /// `status_since` is only right while every write of `claude_status` goes through
+    /// `set_claude_status`, so a plain assignment anywhere else in the crate fails this test.
+    #[test]
+    fn claude_status_is_written_only_through_its_setter() {
+        fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    rust_files(&path, out);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        rust_files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        // Built at run time, so this test's own source holds neither
+        let assignment = [".claude_status", " = "].concat();
+        let setter_body = ["self", &assignment, "status;"].concat();
+        let offenders: Vec<String> = files
+            .iter()
+            .flat_map(|path| {
+                let text = std::fs::read_to_string(path).unwrap();
+                text.lines()
+                    .enumerate()
+                    .filter(|(_, line)| line.contains(&assignment) && line.trim() != setter_body)
+                    .map(|(i, line)| format!("{}:{}: {}", path.display(), i + 1, line.trim()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert!(offenders.is_empty(), "write claude_status with set_claude_status:\n{}", offenders.join("\n"));
     }
 
     fn kinds_at(level: Option<BusLevel>) -> Vec<RunKind> {
