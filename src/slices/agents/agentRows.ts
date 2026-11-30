@@ -2,6 +2,7 @@ import { busLevel, type TerminalInfo } from "../terminal/types.ts";
 import type { TrailMessage } from "../orchestrator/trailMessages.ts";
 import type { ClaudeSessionSummary } from "../sessions/types.ts";
 import { terminalDot, type DotStatus } from "../shell/terminalStatus.ts";
+import type { AttentionLevel } from "../attention/attentionQueue.ts";
 import { isSamePath } from "../../utils/paths.ts";
 
 /** How many Waiting on you rows show before the section scrolls. */
@@ -31,13 +32,13 @@ export interface AgentRow {
  * One row per agent terminal in `project`, in `terminals` order: every terminal on the A2A bus,
  * so not a plain shell or an Archon runner. A worktree is its own project, as on the stage.
  * `messages` is the trail, newest first. A terminal in `asking` has an attention item waiting on the operator,
- * so it shows as waiting, as its dot in the status list does.
+ * so it shows that item's level, as its dot in the status list does.
  */
 export function agentRows(
   terminals: readonly TerminalInfo[],
   project: string,
   messages: readonly TrailMessage[],
-  asking: ReadonlySet<string> = new Set(),
+  asking: ReadonlyMap<string, AttentionLevel> = new Map(),
 ): AgentRow[] {
   const rows: AgentRow[] = [];
   for (const terminal of terminals) {

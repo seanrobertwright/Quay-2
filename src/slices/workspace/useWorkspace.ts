@@ -359,9 +359,9 @@ export function useWorkspace() {
   // goes Unknown with the plugin hint after 30 silent seconds, and drops the hint when dismissed
   useEffect(() => {
     const unlistenPromise = listen<TerminalStatusPayload>("terminal-status", (event) => {
-      const { terminal_id, claude_status, plugin_hint } = event.payload;
+      const { terminal_id, claude_status, status_since, plugin_hint } = event.payload;
       setTerminals((prev) =>
-        prev.map((t) => (t.id === terminal_id ? { ...t, claude_status, plugin_hint } : t))
+        prev.map((t) => (t.id === terminal_id ? { ...t, claude_status, status_since, plugin_hint } : t))
       );
     });
 
@@ -388,7 +388,7 @@ export function useWorkspace() {
         prev.map((t) => {
           const backend = listed.get(t.id);
           return backend && t.claude_status === "starting"
-            ? { ...t, claude_status: backend.claude_status, plugin_hint: backend.plugin_hint }
+            ? { ...t, claude_status: backend.claude_status, status_since: backend.status_since, plugin_hint: backend.plugin_hint }
             : t;
         })
       );

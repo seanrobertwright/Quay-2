@@ -1,13 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import {
-  type Envelope,
-  isSubagentTurn,
-  type PermissionRequestPayload,
-  type PermissionResolvedPayload,
-} from "../bridge/useBridgeEvents.ts";
-import type { TerminalExitedPayload, TerminalInfo, TerminalStatusPayload } from "../terminal/types.ts";
+import type { PermissionRequestPayload, PermissionResolvedPayload } from "../bridge/useBridgeEvents.ts";
+import type { TerminalExitedPayload, TerminalInfo } from "../terminal/types.ts";
 import {
   applyAttentionEvent,
   attentionItems,
@@ -19,7 +14,6 @@ import {
   type UndeliveredAnswer,
   undeliveredAnswer,
 } from "./attentionQueue.ts";
-import { onUserInput } from "../terminal/userInput.ts";
 import { onTerminalRelaunched } from "../terminal/terminalRelaunched.ts";
 import { useAskingSurfaces } from "../surface/surfaceAttention.ts";
 
@@ -55,7 +49,7 @@ export type AnswerPermission = (
 ) => Promise<void>;
 
 export interface AttentionQueueView {
-  /** Every waiting item, oldest first. */
+  /** Every waiting item: blocked ones, then ready ones, each oldest first. */
   items: AttentionItem[];
   /** The ids of every permission request still waiting, oldest first. */
   pendingPermissionIds: string[];
@@ -71,8 +65,6 @@ export interface AttentionQueueView {
   undeliveredAnswer: UndeliveredAnswer | null;
   /** Closes the notice about the answer that reached no agent. */
   dismissUndeliveredAnswer: () => void;
-  /** Clears the terminal's finished turn without acting on it. Its permission requests stay. */
-  dismissFinishedTurn: (terminalId: string) => void;
   /**
    * How many of `terminalId`'s permission requests the queue dropped to stay within its cap, since
    * the terminal was launched; null counts the requests that named no terminal.
@@ -81,23 +73,19 @@ export interface AttentionQueueView {
 }
 
 /**
- * The attention queue, fed from the backend: permission requests and their resolutions, the
- * bridge's turn events, terminal status, the user's input to a terminal, and which surfaces ask. It
- * lives in memory only, so an app restart starts it empty; on a webview reload the backend's pending
- * permissions rebuild its permission items, and the surfaces it holds the surface items.
+ * The attention queue, fed from the backend: permission requests and their resolutions, which
+ * surfaces ask, and `terminals` with their status. A Ready or Waiting agent terminal is listed from
+ * its status, with the time the backend says it got there, so the queue says what the terminal
+ * says and a webview reload keeps it. Permission and surface items live in memory; on a webview
+ * reload the backend's pending permissions rebuild the permission items, and the surfaces it holds
+ * the surface items.
  *
- * A new turn starting is the bridge's `turn.started` from the terminal's own session (Claude,
- * OpenCode and PiG send it, including for a prompt a peer typed in over A2A), or a
- * `terminal-status` of Working, for the CLIs that send no turn start (Codex and Antigravity go
- * Working on their own turn reports). The backend sends none with a turn it hears of while the
- * terminal's output still shows that turn running, so the turn stays listed.
- *
- * A terminal's items all go when it ends: its process exits (`terminal-exited`), it leaves the
- * terminal list (closed), or the user relaunches it.
+ * A terminal's permission and surface items all go when it ends: its process exits
+ * (`terminal-exited`), it leaves the terminal list (closed), or the user relaunches it.
  *
  * Returns the waiting items, the ids of every pending request, whether those that were pending when the
  * page loaded are among them, the latest answer that reached no agent, each terminal's count of requests its cap
- * dropped, and the user's actions on them, including dismissing a terminal's finished turn.
+ * dropped, and the user's actions on them.
  */
 export function useAttentionQueue(terminals: TerminalInfo[]): AttentionQueueView {
   const [queue, dispatch] = useReducer(applyAttentionEvent, emptyAttentionQueue);
@@ -164,37 +152,14 @@ export function useAttentionQueue(terminals: TerminalInfo[]): AttentionQueueView
       listen<PermissionResolvedPayload>("permission-resolved", ({ payload }) =>
         dispatch({ type: "permissionResolved", requestId: payload.requestId })
       ),
-      listen<Envelope>("bridge-event", ({ payload: envelope }) => {
-        const terminalId = envelope.tag;
-        if (!terminalId) return;
-        const subagent = isSubagentTurn(envelope);
-        if (envelope.type === "turn.completed") {
-          dispatch({
-            type: "turnCompleted",
-            terminalId,
-            project: projectOf(terminalsRef.current, terminalId),
-            subagent,
-            at: Date.now(),
-          });
-        } else if (envelope.type === "turn.started") {
-          dispatch({ type: "turnStarted", terminalId, subagent });
-        }
-      }),
       listen<TerminalExitedPayload>("terminal-exited", ({ payload }) =>
         dispatch({ type: "terminalEnded", terminalId: payload.terminal_id })
       ),
-      listen<TerminalStatusPayload>("terminal-status", ({ payload }) => {
-        if (payload.claude_status === "working") {
-          dispatch({ type: "turnStarted", terminalId: payload.terminal_id, subagent: false });
-        }
-      }),
     ];
-    const stopInput = onUserInput((terminalId) => dispatch({ type: "userInput", terminalId }));
     const stopRelaunched = onTerminalRelaunched((terminalId) =>
       dispatch({ type: "terminalEnded", terminalId })
     );
     return () => {
-      stopInput();
       stopRelaunched();
       for (const unlisten of unlistens) unlisten.then((stop) => stop());
     };
@@ -223,12 +188,7 @@ export function useAttentionQueue(terminals: TerminalInfo[]): AttentionQueueView
     []
   );
 
-  const dismissFinishedTurn = useCallback(
-    (terminalId: string) => dispatch({ type: "finishedTurnDismissed", terminalId }),
-    []
-  );
-
-  const items = useMemo(() => attentionItems(queue), [queue]);
+  const items = useMemo(() => attentionItems(queue, terminals), [queue, terminals]);
   const pending = useMemo(() => pendingPermissionIds(queue), [queue]);
   const dropped = useCallback((terminalId: string | null) => droppedPermissionCount(queue, terminalId), [queue]);
   return {
@@ -238,7 +198,6 @@ export function useAttentionQueue(terminals: TerminalInfo[]): AttentionQueueView
     answerPermission,
     undeliveredAnswer: undeliveredAnswer(queue),
     dismissUndeliveredAnswer,
-    dismissFinishedTurn,
     droppedPermissionCount: dropped,
   };
 }

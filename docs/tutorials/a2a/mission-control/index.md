@@ -123,16 +123,13 @@ The PowerShell terminal from step 1 is still open. Close `pwsh` as in Do 1, so o
 :::
 
 ::: see
-![The Agents panel down the left, beside the 2x2 grid: under Agents in the project, planner-agent, builder-agent and verifier-agent, each reading claude · full peer and idle, with no reply preview under any of them, and no row for terminal-shell.](./03-panel-open.webp)
+![The Agents panel down the left, beside the 2x2 grid: under Agents in the project, planner-agent, builder-agent and verifier-agent, each reading claude · full peer and ready, with no reply preview under any of them, and no row for terminal-shell.](./03-panel-open.webp)
 :::
 
 ::: must
-- **Agents in the project** lists `planner-agent`, `builder-agent` and `verifier-agent`, each reading `claude · full peer` and `idle`, and nothing else.
+- **Agents in the project** lists `planner-agent`, `builder-agent` and `verifier-agent`, each reading `claude · full peer` and `ready`, and nothing else.
 - No agent has a reply preview under its row yet, because no one has sent it a message.
-:::
-
-::: may
-- Whether **Waiting on you** lists the agents as having finished their turn, after confirming their roles, or reads `Nothing is waiting on you`.
+- **Waiting on you** lists each of the three agents as `ready for your next prompt`.
 :::
 
 ::: ifnot an agent reads claude · listener

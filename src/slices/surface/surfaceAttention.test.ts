@@ -10,7 +10,7 @@ import { nextWaitingTerminal, statusRows, waitingTerminals } from "../shell/term
 import type { TerminalInfo } from "../terminal/types.ts";
 import { companionPrefs } from "../companion/companionPrefs.ts";
 import { memoryStorage, terminalInfo } from "../companion/fixtures/companionFixtures.ts";
-import { answered, arrives, changed, emit, mount, redraw, removed, surface, unmount } from "./fixtures/surfaceFixtures.ts";
+import { answered, arrives, changed, mount, redraw, removed, surface, unmount } from "./fixtures/surfaceFixtures.ts";
 import type { SurfaceKey, SurfaceRecord } from "./surfaceTypes.ts";
 
 const { startSurfaces } = await import("./surfaceHost.ts");
@@ -38,7 +38,6 @@ beforeEach(() => {
 });
 afterEach(unmount);
 
-const turnEnds = (terminalId: string) => emit("bridge-event", { type: "turn.completed", tag: terminalId, data: {} });
 
 let opened: AttentionItem[] = [];
 let nextWait: string | null = null;
@@ -122,12 +121,11 @@ test("an update of a surface that asks, or of one that does not, draws nothing o
   assert.deepEqual(waitingRows(container), ["fix-75: question for you"]);
 });
 
-test("a question takes the place of its terminal's finished turn, and another terminal's stays", async () => {
-  const container = await mount(createElement(Waiting, { terminals: [T1, T2] }));
-  await turnEnds("t1");
-  await turnEnds("t2");
+test("a question takes the place of its Ready terminal's item and comes first, and another Ready terminal's stays", async () => {
+  const ready = (terminal: TerminalInfo): TerminalInfo => ({ ...terminal, claude_status: "idle", status_since: 1 });
+  const container = await mount(createElement(Waiting, { terminals: [ready(T1), ready(T2)] }));
   await arrives(surface("ask_1"));
-  assert.deepEqual(waitingRows(container), ["docs: finished its turn", "fix-75: question for you"]);
+  assert.deepEqual(waitingRows(container), ["fix-75: question for you", "docs: ready for your next prompt"]);
 });
 
 test("questions Rust already holds when the page loads wait too, and those of a terminal that closes go", async () => {

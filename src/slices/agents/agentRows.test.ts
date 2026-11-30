@@ -50,7 +50,7 @@ test("an agent row is each agent terminal of the project, with its run kind and 
 test("an agent waiting on a permission request shows as waiting in its row, as its dot does", () => {
   const terminals = [term("asks", "claude", "C:/repo", "working"), term("busy", "claude", "C:/repo", "working")];
   assert.deepEqual(
-    agentRows(terminals, "C:/repo", [], new Set(["asks"])).map((r) => [r.terminal.id, r.status]),
+    agentRows(terminals, "C:/repo", [], new Map([["asks", "blocked"]])).map((r) => [r.terminal.id, r.status]),
     [
       ["asks", "waiting"],
       ["busy", "working"],
