@@ -1,10 +1,14 @@
+import { isAgentRunKind, type TerminalInfo } from "../terminal/types.ts";
+
 /**
- * The attention queue: every session waiting on the user, oldest first. It takes plain events
- * and returns the ordered list of waiting items. It knows nothing of Tauri or React; the hook
- * that feeds it (`useAttentionQueue`) turns bridge events into these events. The module bar's
- * Agents icon renders its count, the Agents panel's Waiting on you its rows, and the companion's
- * Activity view a terminal's permission requests. An asking surface's item says only that it waits;
- * the companion's Surface view or the surface's stage tab draws it from the surface store.
+ * The attention queue: everything waiting on the user. Permission requests and asking surfaces
+ * come from plain events; a terminal's own item comes from its status, so the queue lists an
+ * agent exactly while its terminal reads Ready or Waiting. It knows nothing of Tauri or React;
+ * the hook that feeds it (`useAttentionQueue`) turns backend events into these events. The module
+ * bar's Agents icon renders its count, the Agents panel's Waiting on you its rows, and the
+ * companion's Activity view a terminal's permission requests. An asking surface's item says only
+ * that it waits; the companion's Surface view or the surface's stage tab draws it from the
+ * surface store.
  */
 
 /** A permission request as the backend reports it: an agent is blocked until the user answers. */
@@ -28,13 +32,26 @@ export interface PermissionItem extends PendingPermission {
   waitingSince: number;
 }
 
-/** An agent that finished its turn and sits idle until the user gives it the next one. */
-export interface FinishedTurnItem {
-  kind: "finishedTurn";
+/** An agent terminal that reads Ready: it sits at its prompt until the user gives it work. */
+export interface ReadyItem {
+  kind: "ready";
   terminalId: string;
-  /** The terminal's project, or null while the terminal is not known yet. */
-  project: string | null;
-  /** When the item started waiting, in epoch milliseconds. */
+  project: string;
+  /** When the terminal went Ready, in epoch milliseconds. */
+  waitingSince: number;
+}
+
+/**
+ * An agent terminal that reads Waiting with no permission request or surface of its own in the
+ * queue, such as one asking a question in the terminal itself.
+ */
+export interface BlockedItem {
+  kind: "blocked";
+  terminalId: string;
+  project: string;
+  /** The tool the agent is on, when its CLI said. */
+  tool: string | null;
+  /** When the terminal went Waiting, in epoch milliseconds. */
   waitingSince: number;
 }
 
@@ -59,7 +76,23 @@ export interface SurfaceItem extends AskingSurface {
 }
 
 /** One thing waiting on the user. A tagged union on `kind`, so more kinds can join later. */
-export type AttentionItem = PermissionItem | FinishedTurnItem | SurfaceItem;
+export type AttentionItem = PermissionItem | SurfaceItem | BlockedItem | ReadyItem;
+
+/**
+ * How an item waits: `blocked` on a decision (a permission request, an asking surface or a
+ * Waiting terminal), or `ready` for the next prompt. Blocked items come first.
+ */
+export type AttentionLevel = "blocked" | "ready";
+
+export function attentionLevel(item: AttentionItem): AttentionLevel {
+  return item.kind === "ready" ? "ready" : "blocked";
+}
+
+/** A terminal as the queue reads it. */
+export type QueuedTerminal = Pick<
+  TerminalInfo,
+  "id" | "project_path" | "run_kind" | "claude_status" | "status_since" | "current_tool"
+>;
 
 /**
  * An answer the user gave that reached no agent, because the agent had stopped waiting for it.
@@ -97,30 +130,11 @@ export type AttentionEvent =
   | { type: "permissionAnswerUndelivered"; requestId: string; error: string }
   /** The user closed the notice about the answer that reached nobody. */
   | { type: "undeliveredAnswerDismissed" }
-  | {
-      type: "turnCompleted";
-      terminalId: string;
-      project: string | null;
-      /** Whether the turn was a subagent's rather than the terminal's own. */
-      subagent: boolean;
-      at: number;
-    }
-  /** A new turn started on the terminal, whoever started it: the user or a peer over A2A. */
-  | {
-      type: "turnStarted";
-      terminalId: string;
-      /** Whether the turn was a subagent's rather than the terminal's own. */
-      subagent: boolean;
-    }
-  /** The user typed or pasted into the terminal. Focusing it is not input. */
-  | { type: "userInput"; terminalId: string }
   /**
    * Every surface that asks now. One that is no longer among them goes, one that still is keeps its
    * waiting time, and a new one waits from `at`.
    */
   | { type: "surfacesAsking"; surfaces: readonly AskingSurface[]; at: number }
-  /** The user dismissed the terminal's finished turn without acting on it. */
-  | { type: "finishedTurnDismissed"; terminalId: string }
   /**
    * The terminal closed, its process exited, or it was relaunched. Nothing it was waiting on can
    * be answered any more, so all its items go.
@@ -141,8 +155,6 @@ export const PERMISSIONS_PER_TERMINAL = 20;
 export interface AttentionQueue {
   /** Permission items by request id, at most `PERMISSIONS_PER_TERMINAL` per terminal. */
   readonly permissions: ReadonlyMap<string, PermissionItem>;
-  /** Finished-turn items by terminal id, so a terminal has at most one. */
-  readonly finishedTurns: ReadonlyMap<string, FinishedTurnItem>;
   /** Asking surfaces by `surfaceKey`. */
   readonly surfaces: ReadonlyMap<string, SurfaceItem>;
   /** The keys of surfaces that were waiting when their terminal ended, while they are still said to ask. */
@@ -155,7 +167,6 @@ export interface AttentionQueue {
 
 export const emptyAttentionQueue: AttentionQueue = {
   permissions: new Map(),
-  finishedTurns: new Map(),
   surfaces: new Map(),
   endedSurfaces: new Set(),
   droppedPermissions: new Map(),
@@ -188,27 +199,8 @@ export function applyAttentionEvent(queue: AttentionQueue, event: AttentionEvent
     }
     case "undeliveredAnswerDismissed":
       return queue.undeliveredAnswer ? { ...queue, undeliveredAnswer: null } : queue;
-    case "turnCompleted": {
-      // A subagent's turn says nothing about whether the terminal's own agent is idle
-      if (event.subagent) return queue;
-      const finishedTurns = new Map(queue.finishedTurns);
-      // A newer turn replaces the older item but keeps when the terminal started waiting
-      const older = finishedTurns.get(event.terminalId);
-      finishedTurns.set(event.terminalId, {
-        kind: "finishedTurn",
-        terminalId: event.terminalId,
-        project: event.project,
-        waitingSince: older?.waitingSince ?? event.at,
-      });
-      return { ...queue, finishedTurns };
-    }
-    case "turnStarted":
-      return event.subagent ? queue : clearFinishedTurn(queue, event.terminalId);
     case "surfacesAsking":
       return setSurfaces(queue, event.surfaces, event.at);
-    case "userInput":
-    case "finishedTurnDismissed":
-      return clearFinishedTurn(queue, event.terminalId);
     case "terminalEnded":
       return endTerminal(queue, event.terminalId);
     case "terminalsKnown":
@@ -268,7 +260,7 @@ function setSurfaces(queue: AttentionQueue, asking: readonly AskingSurface[], at
 /** The queue with each item that has no project given its terminal's project from `terminals`. */
 function fillProjects(queue: AttentionQueue, terminals: readonly KnownTerminal[]): AttentionQueue {
   const projects = new Map(terminals.map((t) => [t.terminalId, t.project]));
-  const fill = <T extends AttentionItem>(items: ReadonlyMap<string, T>): ReadonlyMap<string, T> => {
+  const fill = <T extends PermissionItem | SurfaceItem>(items: ReadonlyMap<string, T>): ReadonlyMap<string, T> => {
     let filled: Map<string, T> | null = null;
     for (const [key, item] of items) {
       if (item.project !== null || item.terminalId === null) continue;
@@ -280,10 +272,9 @@ function fillProjects(queue: AttentionQueue, terminals: readonly KnownTerminal[]
     return filled ?? items;
   };
   const permissions = fill(queue.permissions);
-  const finishedTurns = fill(queue.finishedTurns);
   const surfaces = fill(queue.surfaces);
-  if (permissions === queue.permissions && finishedTurns === queue.finishedTurns && surfaces === queue.surfaces) return queue;
-  return { ...queue, permissions, finishedTurns, surfaces };
+  if (permissions === queue.permissions && surfaces === queue.surfaces) return queue;
+  return { ...queue, permissions, surfaces };
 }
 
 /** The queue without any of `terminalId`'s items, and with its dropped count back at zero. */
@@ -300,15 +291,7 @@ function endTerminal(queue: AttentionQueue, terminalId: string): AttentionQueue 
     surfaces.delete(key);
     endedSurfaces.add(key);
   }
-  return { ...clearFinishedTurn(queue, terminalId), permissions, surfaces, endedSurfaces, droppedPermissions };
-}
-
-/** The queue without `terminalId`'s finished-turn item. */
-function clearFinishedTurn(queue: AttentionQueue, terminalId: string): AttentionQueue {
-  if (!queue.finishedTurns.has(terminalId)) return queue;
-  const finishedTurns = new Map(queue.finishedTurns);
-  finishedTurns.delete(terminalId);
-  return { ...queue, finishedTurns };
+  return { ...queue, permissions, surfaces, endedSurfaces, droppedPermissions };
 }
 
 /** The ids of every permission request still waiting, oldest first. */
@@ -319,28 +302,51 @@ export function pendingPermissionIds(queue: AttentionQueue): string[] {
 }
 
 /**
- * Every waiting item, oldest first by when it started waiting, across all kinds. Surfaces that
- * started waiting together are in the order they were shown. A terminal's finished turn stands
- * aside while one of its surfaces asks.
+ * Every waiting item: the blocked ones, then the ready ones (see `attentionLevel`), each oldest
+ * first by when it started waiting. Surfaces that started waiting together are in the order they
+ * were shown.
+ *
+ * Each agent terminal in `terminals` that reads Ready has a ready item, and one that reads
+ * Waiting a blocked item, unless the queue holds a permission request or an asking surface of its
+ * own, which stands for it instead. No other terminal has a status item: not a shell, nor one
+ * that is starting, working, exited or Unknown.
  */
-export function attentionItems(queue: AttentionQueue): AttentionItem[] {
+export function attentionItems(queue: AttentionQueue, terminals: readonly QueuedTerminal[]): AttentionItem[] {
   const surfaces = [...queue.surfaces.values()].sort((a, b) => a.order - b.order);
-  const asking = new Set(surfaces.map((item) => item.terminalId));
-  const finishedTurns = [...queue.finishedTurns.values()].filter((item) => !asking.has(item.terminalId));
-  return [...queue.permissions.values(), ...finishedTurns, ...surfaces].sort((a, b) => a.waitingSince - b.waitingSince);
+  const held = [...queue.permissions.values(), ...surfaces];
+  const holding = new Set(held.map((item) => item.terminalId));
+  const fromStatus = terminals.flatMap((t) => (holding.has(t.id) ? [] : statusItem(t)));
+  const all = [...held, ...fromStatus].sort((a, b) => a.waitingSince - b.waitingSince);
+  return [...all.filter((item) => attentionLevel(item) === "blocked"), ...all.filter((item) => attentionLevel(item) === "ready")];
+}
+
+/** The item `terminal`'s status alone makes, if any (see `attentionItems`). */
+function statusItem(terminal: QueuedTerminal): (ReadyItem | BlockedItem)[] {
+  if (!isAgentRunKind(terminal.run_kind)) return [];
+  const waiting = { terminalId: terminal.id, project: terminal.project_path, waitingSince: terminal.status_since ?? 0 };
+  switch (terminal.claude_status) {
+    case "idle":
+      return [{ kind: "ready", ...waiting }];
+    case "waiting":
+      return [{ kind: "blocked", ...waiting, tool: terminal.current_tool ?? null }];
+    default:
+      return [];
+  }
 }
 
 /**
  * A key for `item` that names the thing waiting, never its place in the list: the request id
- * for a permission, the terminal for a finished turn (a terminal has at most one), and the
- * terminal, id and order of a surface.
+ * for a permission, the terminal for a ready or blocked item (a terminal has at most one), and
+ * the terminal, id and order of a surface.
  */
 export function attentionItemKey(item: AttentionItem): string {
   switch (item.kind) {
     case "permission":
       return `permission:${item.requestId}`;
-    case "finishedTurn":
-      return `finishedTurn:${item.terminalId}`;
+    case "ready":
+      return `ready:${item.terminalId}`;
+    case "blocked":
+      return `blocked:${item.terminalId}`;
     case "surface":
       return `surface:${surfaceKey(item)}`;
   }

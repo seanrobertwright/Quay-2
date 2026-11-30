@@ -164,6 +164,8 @@ export interface TerminalInfo {
   permission_mode: PermissionMode;
   live_mode: PermissionMode;
   claude_status: ClaudeStatus;
+  /** When `claude_status` last changed, in epoch milliseconds. Absent from an older backend. */
+  status_since?: number;
   auto_approved_count: number;
   exit_code?: number | null;
   task_title?: string | null;
@@ -227,6 +229,8 @@ export interface TerminalLink {
 export interface TerminalStatusPayload {
   terminal_id: string;
   claude_status: ClaudeStatus;
+  /** When `claude_status` last changed, in epoch milliseconds. */
+  status_since: number;
   plugin_hint: boolean;
 }
 

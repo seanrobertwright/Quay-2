@@ -137,7 +137,7 @@ test("a short window shows fewer rows, keeping waiting terminals, and never less
 
 test("a terminal with a permission request waiting shows the amber waiting dot whatever its status", () => {
   const terminals = [term("asks", "C:/a", "working"), term("quiet", "C:/a", "working")];
-  const rows = statusRows(terminals, [project("C:/a", "A")], {}, new Set(["asks"]));
+  const rows = statusRows(terminals, [project("C:/a", "A")], {}, new Map([["asks", "blocked"]]));
   assert.deepEqual(rows.map((r) => [r.terminal.id, r.status]), [
     ["asks", "waiting"],
     ["quiet", "working"],
@@ -164,32 +164,49 @@ test("a project's secondary worktrees leave out the main one and its own folder"
   assert.deepEqual(secondaryWorktrees("C:/main", wts).map((w) => w.path), ["C:/linked", "C:/linked/.wt/two"]);
 });
 
-test("the waiting terminals are those with a permission request or a finished turn waiting", () => {
+const ready = (terminalId: string): AttentionItem => ({ kind: "ready", terminalId, project: "C:/a", waitingSince: 1 });
+
+test("each waiting terminal is at its most urgent item's level, and a request with no terminal counts for none", () => {
   const waiting = waitingTerminals([
-    { kind: "permission", requestId: "r1", terminalId: "asks", project: "C:/a", tool: "Bash", waitingSince: 1 },
+    ready("both"),
+    { kind: "permission", requestId: "r1", terminalId: "both", project: "C:/a", tool: "Bash", waitingSince: 1 },
     { kind: "permission", requestId: "r2", terminalId: null, project: null, tool: "Bash", waitingSince: 2 },
-    { kind: "finishedTurn", terminalId: "done", project: "C:/a", waitingSince: 3 },
+    { kind: "blocked", terminalId: "asks", project: "C:/a", tool: null, waitingSince: 3 },
+    ready("done"),
   ]);
-  assert.deepEqual([...waiting].sort(), ["asks", "done"]);
+  assert.deepEqual([...waiting].sort(), [["asks", "blocked"], ["both", "blocked"], ["done", "ready"]]);
 });
 
-test("a terminal with a finished turn is waiting; once the item clears it is not", () => {
-  const terminals = [term("done", "C:/a", "idle"), term("other", "C:/a", "idle")];
-  const finished: AttentionItem[] = [{ kind: "finishedTurn", terminalId: "done", project: "C:/a", waitingSince: 1 }];
-  const statuses = (items: AttentionItem[]) =>
-    statusRows(terminals, [project("C:/a", "A")], {}, waitingTerminals(items)).map((r) => r.status);
-  assert.deepEqual(statuses(finished), ["waiting", "idle"]);
-  // The queue drops the item on user input or a new turn.
-  assert.deepEqual(statuses([]), ["idle", "idle"]);
+test("a ready terminal shows the plain ready dot, apart from a blocked one's haloed waiting dot", () => {
+  const terminals = [term("done", "C:/a", "idle"), term("asks", "C:/a", "waiting"), term("other", "C:/a", "working")];
+  const items: AttentionItem[] = [ready("done"), { kind: "blocked", terminalId: "asks", project: "C:/a", tool: null, waitingSince: 1 }];
+  const statuses = statusRows(terminals, [project("C:/a", "A")], {}, waitingTerminals(items)).map((r) => r.status);
+  assert.deepEqual(statuses, ["ready", "waiting", "working"]);
 });
 
-test("next and prev waiting reach a terminal whose only wait is a finished turn", () => {
-  const terminals = [term("a", "C:/a"), term("done", "C:/a"), term("c", "C:/a")];
-  const items: AttentionItem[] = [{ kind: "finishedTurn", terminalId: "done", project: "C:/a", waitingSince: 1 }];
-  const rows = statusRows(terminals, [project("C:/a", "A")], {}, waitingTerminals(items));
-  assert.equal(nextWaitingTerminal(rows, "a"), "done");
-  assert.equal(prevWaitingTerminal(rows, "c"), "done");
-  assert.equal(rows.filter((r) => r.status === "waiting").length, waitingTerminals(items).size);
+test("next and prev waiting visit blocked terminals before ready ones, wrapping", () => {
+  const terminals = [term("r1", "C:/a"), term("b1", "C:/a"), term("w", "C:/a", "working"), term("r2", "C:/a"), term("b2", "C:/a")];
+  const levels = new Map([["r1", "ready"], ["b1", "blocked"], ["r2", "ready"], ["b2", "blocked"]] as const);
+  const rows = statusRows(terminals, [project("C:/a", "A")], {}, levels);
+  // The order is b1, b2, r1, r2
+  assert.equal(nextWaitingTerminal(rows, null), "b1");
+  assert.equal(nextWaitingTerminal(rows, "b1"), "b2");
+  assert.equal(nextWaitingTerminal(rows, "b2"), "r1");
+  assert.equal(nextWaitingTerminal(rows, "r2"), "b1");
+  // From a terminal that is not waiting: the next blocked row after it in the list
+  assert.equal(nextWaitingTerminal(rows, "w"), "b2");
+  assert.equal(prevWaitingTerminal(rows, null), "b2");
+  assert.equal(prevWaitingTerminal(rows, "r1"), "b2");
+  assert.equal(prevWaitingTerminal(rows, "b1"), "r2");
+});
+
+test("past the cap, waiting and exited rows show first, then ready ones, then the rest", () => {
+  const rows = rowsOf(["idle", "idle", "idle", "idle", "waiting", "idle", "idle"]);
+  rows[2].status = "ready";
+  rows[5].status = "ready";
+  const { rows: shown, hidden } = capStatusRows(rows, 4);
+  assert.deepEqual(ids(shown), ["t2", "t4", "t5"]);
+  assert.equal(hidden, 4);
 });
 
 test("the next waiting terminal is the first waiting row after the selected one, wrapping, else none", () => {

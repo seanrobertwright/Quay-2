@@ -1,20 +1,27 @@
 import type { TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { GitWorktree } from "../git/types.ts";
-import type { AttentionItem } from "../attention/attentionQueue.ts";
+import { attentionLevel, type AttentionItem, type AttentionLevel } from "../attention/attentionQueue.ts";
 import { WAITING_ON_YOU } from "../../lib/waiting.ts";
 import { isSamePath, isSubpathOf } from "../../utils/paths.ts";
 
-/** The four dots of the module bar's terminal status list. */
-export type DotStatus = "working" | "waiting" | "idle" | "exited";
+/**
+ * The five dots of the module bar's terminal status list. `waiting` and `ready` are the two levels
+ * of an attention item waiting on the operator: blocked on a decision, or ready for the next prompt.
+ */
+export type DotStatus = "working" | "waiting" | "ready" | "idle" | "exited";
 
 /** Each dot's status as a screen reader and the tooltip say it. */
 export const DOT_STATUS_LABELS: Record<DotStatus, string> = {
   working: "working",
   waiting: WAITING_ON_YOU,
+  ready: "ready",
   idle: "idle",
   exited: "exited",
 };
+
+/** Whether a dot marks a terminal waiting on the operator, at either level. */
+export const waitsOnYou = (status: DotStatus): boolean => status === "waiting" || status === "ready";
 
 /** The most rows the list shows, the +N row included, however tall the window. */
 export const STATUS_ROW_CAP = 12;
@@ -43,14 +50,35 @@ export function dotStatus(terminal: Pick<TerminalInfo, "claude_status">): DotSta
   }
 }
 
-/** The terminals with anything waiting on the operator among `items`: a permission request, a finished turn or an asking surface. */
-export function waitingTerminals(items: readonly AttentionItem[]): Set<string> {
-  return new Set(items.flatMap((item) => (item.terminalId ? [item.terminalId] : [])));
+/**
+ * The terminals with anything waiting on the operator among `items`, each at its most urgent
+ * level: `blocked` when any of its items is, else `ready`.
+ */
+export function waitingTerminals(items: readonly AttentionItem[]): Map<string, AttentionLevel> {
+  const levels = new Map<string, AttentionLevel>();
+  for (const item of items) {
+    if (!item.terminalId || levels.get(item.terminalId) === "blocked") continue;
+    levels.set(item.terminalId, attentionLevel(item));
+  }
+  return levels;
 }
 
-/** A terminal's dot: amber waiting while it is in `asking` (an attention item waits on it), else its status. */
-export function terminalDot(terminal: Pick<TerminalInfo, "id" | "claude_status">, asking: ReadonlySet<string>): DotStatus {
-  return asking.has(terminal.id) ? "waiting" : dotStatus(terminal);
+/**
+ * A terminal's dot: `waiting` while an item in `asking` blocks it, `ready` while it waits only for
+ * its next prompt, else its status.
+ */
+export function terminalDot(
+  terminal: Pick<TerminalInfo, "id" | "claude_status">,
+  asking: ReadonlyMap<string, AttentionLevel>,
+): DotStatus {
+  switch (asking.get(terminal.id)) {
+    case "blocked":
+      return "waiting";
+    case "ready":
+      return "ready";
+    default:
+      return dotStatus(terminal);
+  }
 }
 
 /**
@@ -81,13 +109,13 @@ export interface StatusRow {
  * gives every terminal a row.
  *
  * A terminal in `asking`, the terminals with an attention item waiting on the operator, shows
- * the waiting dot whatever its status.
+ * that item's dot (see `terminalDot`) whatever its status.
  */
 export function statusRows(
   terminals: readonly TerminalInfo[],
   projects: readonly Project[],
   projectWorktrees: Readonly<Record<string, readonly GitWorktree[]>>,
-  asking: ReadonlySet<string> = new Set(),
+  asking: ReadonlyMap<string, AttentionLevel> = new Map(),
 ): StatusRow[] {
   // Each terminal's project: an exact project or worktree folder first, so a project nested
   // inside another keeps its own terminals, then the deepest project folder that holds it.
@@ -128,48 +156,62 @@ export function statusRows(
 }
 
 /**
- * The terminal `Ctrl+Shift+B q` selects: the first waiting row after the selected terminal's, in
- * list order, wrapping to the top; the first waiting row when the selected terminal has no row.
- * Null when no terminal waits.
+ * The order `Ctrl+Shift+B q` and the pie's Next wait visit terminals in: the waiting (blocked)
+ * rows in list order, then the ready rows in list order.
  */
-export function nextWaitingTerminal(rows: readonly StatusRow[], selectedId: string | null): string | null {
-  const from = rows.findIndex((r) => r.terminal.id === selectedId);
+function waitingOrder(rows: readonly StatusRow[]): string[] {
+  const ids = (status: DotStatus) => rows.filter((r) => r.status === status).map((r) => r.terminal.id);
+  return [...ids("waiting"), ...ids("ready")];
+}
+
+/**
+ * The waiting terminal one step from the selected one, `dir` 1 forward or -1 back. A waiting
+ * selected terminal steps through the waiting order, wrapping. Any other selection goes to the
+ * most urgent waiting group (blocked if any terminal is, else ready): the first row of it after
+ * the selected row, or before it, in list order and wrapping; from no row, the group's first or
+ * last. Null when no terminal waits.
+ */
+function stepWaiting(rows: readonly StatusRow[], selectedId: string | null, dir: 1 | -1): string | null {
+  const order = waitingOrder(rows);
+  if (order.length === 0) return null;
+  const at = order.indexOf(selectedId ?? "");
+  if (at !== -1) return order[(at + dir + order.length) % order.length];
+  const group: DotStatus = rows.some((r) => r.status === "waiting") ? "waiting" : "ready";
+  const found = rows.findIndex((r) => r.terminal.id === selectedId);
+  const from = found !== -1 ? found : dir === 1 ? -1 : rows.length;
   for (let step = 1; step <= rows.length; step++) {
-    const row = rows[(from + step + rows.length) % rows.length];
-    if (row.status === "waiting") return row.terminal.id;
+    const row = rows[(((from + dir * step) % rows.length) + rows.length) % rows.length];
+    if (row.status === group) return row.terminal.id;
   }
   return null;
 }
 
-/**
- * The terminal the pie's Next wait › Prev slice selects: the first waiting row before the selected
- * terminal's, in list order, wrapping to the bottom; the last waiting row when the selected
- * terminal has no row. Null when no terminal waits.
- */
+/** The terminal `Ctrl+Shift+B q` selects: the next one waiting (see `stepWaiting`). */
+export function nextWaitingTerminal(rows: readonly StatusRow[], selectedId: string | null): string | null {
+  return stepWaiting(rows, selectedId, 1);
+}
+
+/** The terminal the pie's Next wait › Prev slice selects: the previous one waiting (see `stepWaiting`). */
 export function prevWaitingTerminal(rows: readonly StatusRow[], selectedId: string | null): string | null {
-  const found = rows.findIndex((r) => r.terminal.id === selectedId);
-  const from = found === -1 ? rows.length : found;
-  for (let step = 1; step <= rows.length; step++) {
-    const row = rows[(from - step + rows.length) % rows.length];
-    if (row.status === "waiting") return row.terminal.id;
-  }
-  return null;
+  return stepWaiting(rows, selectedId, -1);
 }
 
 const urgent = (row: StatusRow) => row.status === "waiting" || row.status === "exited";
 
 /**
  * The rows that show when `cap` rows fit. At or below the cap every row shows in order, so rows
- * never reorder. Past it one row goes to +N: waiting and exited terminals take the rest first
- * (the first ones, if there are more than fit), the others fill what is left in order, and the
- * shown rows keep their order. `hidden` is the N.
+ * never reorder. Past it one row goes to +N: waiting and exited terminals take the rest first,
+ * then ready ones (the first ones, if there are more than fit), the others fill what is left in
+ * order, and the shown rows keep their order. `hidden` is the N.
  */
 export function capStatusRows(rows: readonly StatusRow[], cap = STATUS_ROW_CAP): { rows: StatusRow[]; hidden: number } {
   if (rows.length <= cap) return { rows: [...rows], hidden: 0 };
   const slots = Math.max(cap - 1, 0);
   const urgentRows = rows.filter(urgent).slice(0, slots);
-  const fill = rows.filter((r) => !urgent(r)).slice(0, slots - urgentRows.length);
-  const shown = new Set([...urgentRows, ...fill]);
+  const readyRows = rows.filter((r) => r.status === "ready").slice(0, slots - urgentRows.length);
+  const taken = urgentRows.length + readyRows.length;
+  const fill = rows.filter((r) => !urgent(r) && r.status !== "ready").slice(0, slots - taken);
+  const shown = new Set([...urgentRows, ...readyRows, ...fill]);
   const kept = rows.filter((r) => shown.has(r));
   return { rows: kept, hidden: rows.length - kept.length };
 }

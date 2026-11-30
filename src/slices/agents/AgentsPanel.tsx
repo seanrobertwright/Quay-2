@@ -5,7 +5,7 @@ import type { TerminalInfo } from "../terminal/types.ts";
 import type { TrailMessage } from "../orchestrator/trailMessages.ts";
 import type { SwarmPreset } from "../orchestrator/swarmTypes.ts";
 import type { ClaudeSessionSummary } from "../sessions/types.ts";
-import { attentionItemKey, waitedLabel, type AttentionItem } from "../attention/attentionQueue.ts";
+import { attentionItemKey, attentionLevel, waitedLabel, type AttentionItem } from "../attention/attentionQueue.ts";
 import { lookOf } from "../surface/looks/index.ts";
 import { waitingTerminals, DOT_STATUS_LABELS } from "../shell/terminalStatus.ts";
 import { formatRelative } from "../../lib/dates.ts";
@@ -161,14 +161,19 @@ function whatWaits(item: AttentionItem): string {
   switch (item.kind) {
     case "permission":
       return `${item.tool} permission request`;
-    case "finishedTurn":
-      return "finished its turn";
+    case "ready":
+      return "ready for your next prompt";
+    case "blocked":
+      return item.tool ? `waiting for a decision (${item.tool})` : "waiting for a decision";
     case "surface":
       return `${lookOf(item.tool).kind.toLowerCase()} for you`;
   }
 }
 
-/** Waiting on you: one row per waiting item, oldest first; five show, then the list scrolls. */
+/**
+ * Waiting on you: one row per waiting item, blocked ones first, then ready ones, each oldest
+ * first; five show, then the list scrolls. A blocked row's dot has a halo, as in the status list.
+ */
 const WaitingRows = ({
   waiting,
   droppedPermissionCount,
@@ -201,7 +206,10 @@ const WaitingRows = ({
               onClick={() => onOpenWaiting(item)}
               className="w-full h-full px-2 flex items-center gap-2 rounded-md text-left hover:bg-[#161b22]"
             >
-              <span aria-hidden="true" className="shrink-0 w-2 h-2 rounded-full bg-[#d29922] shadow-[0_0_0_3px_#d2992233]" />
+              <span
+                aria-hidden="true"
+                className={`shrink-0 w-2 h-2 rounded-full bg-[#d29922] ${attentionLevel(item) === "blocked" ? "shadow-[0_0_0_3px_#d2992233]" : ""}`}
+              />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-white">{name}</span>
                 <span className="block truncate text-[11px] text-[#8b949e]">

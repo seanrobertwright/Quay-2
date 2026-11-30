@@ -13,7 +13,7 @@ import { ProjectsPanel } from "./slices/rail/ProjectsPanel";
 import { useProjectsPipeline, type PipelineMoves } from "./slices/rail/useProjectsPipeline";
 import { ModuleBar } from "./slices/shell/ModuleBar";
 import { TerminalStatusList } from "./slices/shell/TerminalStatusList";
-import { waitingTerminals, nextWaitingTerminal, prevWaitingTerminal, statusRows, terminalDot } from "./slices/shell/terminalStatus";
+import { waitingTerminals, nextWaitingTerminal, prevWaitingTerminal, statusRows, terminalDot, waitsOnYou } from "./slices/shell/terminalStatus";
 import { useOpenPrCount } from "./slices/github/useOpenPrCount";
 import { ModulePanel } from "./slices/shell/ModulePanel";
 import { ProjectPanel, type ProjectPanelFocus } from "./slices/shell/ProjectPanel";
@@ -637,7 +637,7 @@ export function App() {
     }
   };
 
-  // A terminal with an attention item waiting shows the amber waiting dot.
+  // A terminal with an attention item waiting shows an amber dot: haloed when blocked, plain when ready.
   const asking = useMemo(() => waitingTerminals(waitingItems), [waitingItems]);
   const terminalStatusRows = useMemo(
     () => statusRows(terminals, projects, projectWorktrees, asking),
@@ -886,7 +886,7 @@ export function App() {
   shellPrefsRef.current = shellPrefs;
   const mergeUndoRef = useRef(mergeUndo);
   mergeUndoRef.current = mergeUndo;
-  const isWaiting = useCallback((terminal: TerminalInfo) => terminalDot(terminal, asking) === "waiting", [asking]);
+  const isWaiting = useCallback((terminal: TerminalInfo) => waitsOnYou(terminalDot(terminal, asking)), [asking]);
   const { pipeline: projectsPipeline, reload: reloadPipeline } = useProjectsPipeline(
     terminals,
     projects,

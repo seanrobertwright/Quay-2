@@ -20,10 +20,10 @@ test("a terminal waits in the companion when a surface of its asks there, or a p
   assert.equal(waitsInCompanion("t1", 0, [permission("t1")]), true);
 });
 
-test("nothing waits in the companion for a quiet terminal, another terminal's request, a finished turn, or no terminal", () => {
+test("nothing waits in the companion for a quiet terminal, another terminal's request, a ready terminal, or no terminal", () => {
   assert.equal(waitsInCompanion("t1", 0, []), false);
   assert.equal(waitsInCompanion("t1", 0, [permission("t2")]), false);
-  assert.equal(waitsInCompanion("t1", 0, [{ kind: "finishedTurn", terminalId: "t1", project: null, waitingSince: 1 }]), false);
+  assert.equal(waitsInCompanion("t1", 0, [{ kind: "ready", terminalId: "t1", project: "C:/a", waitingSince: 1 }]), false);
   assert.equal(waitsInCompanion(null, 0, [permission("t1")]), false);
 });
 
