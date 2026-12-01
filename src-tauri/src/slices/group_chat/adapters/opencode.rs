@@ -12,11 +12,21 @@
 
 use serde::Deserialize;
 
-use super::{no_launch_files, quote_error, run_args, CliAdapter, CliCommand, Launch, ParsedReply, RunInput, Usage};
+use super::{
+    no_launch_files, quote_error, run_args, CliAdapter, CliCommand, Counted, Launch, ParsedReply, RunInput, Usage, UsageCounting,
+};
 
 /// OpenCode as a seat runs it.
-pub const ADAPTER: CliAdapter =
-    CliAdapter { id: "opencode", display_name: "OpenCode", launch_files: no_launch_files, command, parse };
+///
+/// Its tokens and dollars are the sum over the steps of the one run, so both are counted per run.
+pub const ADAPTER: CliAdapter = CliAdapter {
+    id: "opencode",
+    display_name: "OpenCode",
+    launch_files: no_launch_files,
+    usage: UsageCounting { tokens: Counted::PerRun, dollars: Some(Counted::PerRun) },
+    command,
+    parse,
+};
 
 /// The per-launch config override, which OpenCode merges over the operator's own config. In
 /// testing, the denied shell was left out of the model's tool list altogether.

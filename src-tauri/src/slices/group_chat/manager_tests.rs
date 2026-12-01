@@ -375,6 +375,7 @@ fn an_opencode_seat_and_synthesizer_run_on_opencode_and_keep_the_session_and_dol
         synthesizer: Some(SeatInput { cli: "opencode".into() }),
         round_cap: None,
         turn_timeout_minutes: None,
+        budget: None,
     };
 
     rooms.start(project.to_str().unwrap(), &setup).unwrap();
