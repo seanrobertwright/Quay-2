@@ -7,7 +7,8 @@
 //!
 //! `opencode run` never exited by itself after answering in testing: it went on to compact the
 //! session and start a turn of its own. So the reply is the text of the step that ends in the first
-//! `step_finish` with reason `stop`, and the run is killed as soon as that event has arrived.
+//! `step_finish` with reason `stop`, and the run is killed as soon as that event has arrived, whether
+//! its reply parsed or not.
 
 use serde::Deserialize;
 
@@ -21,12 +22,12 @@ pub const ADAPTER: CliAdapter = CliAdapter { id: "opencode", display_name: "Open
 pub const CONFIG: &str = r#"{"permission":{"bash":"deny","edit":"deny"}}"#;
 
 /// How every OpenCode run is launched: with the override, without an inherited `PWD`, which
-/// OpenCode takes as its folder over the one it was started in, and killed once it has answered,
-/// since it never exits by itself.
+/// OpenCode takes as its folder over the one it was started in, and read only up to its first stop
+/// or failure, then killed, since it never exits by itself.
 pub const LAUNCH: Launch = Launch {
     env: &[("OPENCODE_CONFIG_CONTENT", CONFIG)],
     env_remove: &["PWD"],
-    kill_once_answered: true,
+    read_to_the_end: Some(read_to_the_end),
 };
 
 /// The command for one run of an OpenCode seat.
@@ -125,47 +126,64 @@ fn session_id(raw: &str) -> Result<String, String> {
 /// an empty reply, a session id that isn't one or a cost that isn't a dollar figure fails, with the
 /// reason.
 pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
-    let text = String::from_utf8_lossy(stdout);
-    if text.trim().is_empty() {
+    if String::from_utf8_lossy(stdout).trim().is_empty() {
         return Err("OpenCode printed nothing.".to_string());
     }
+    read(stdout).unwrap_or_else(|| Err("OpenCode's output ended before its reply did.".to_string()))
+}
+
+/// Whether the whole lines an OpenCode run has printed so far reach the point where `parse` stops
+/// reading: the first `step_finish` with reason `stop`, an error event, or a line that isn't JSON.
+/// From there what `parse` returns is final, a reply or a failure. A line still arriving is not
+/// read, so a run partway through printing one is not read to the end.
+pub fn read_to_the_end(stdout: &[u8]) -> bool {
+    let whole_lines = stdout.iter().rposition(|&b| b == b'\n').map_or(&stdout[..0], |end| &stdout[..=end]);
+    read(whole_lines).is_some()
+}
+
+/// What `parse` finds, or `None` when the output ends before the point where `parse` stops reading.
+fn read(stdout: &[u8]) -> Option<Result<ParsedReply, String>> {
+    let text = String::from_utf8_lossy(stdout);
     let mut texts: Vec<TextPart> = Vec::new();
     let mut usage = Usage { cost_usd: Some(0.0), ..Usage::default() };
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let event: Event = serde_json::from_str(line)
-            .map_err(|e| format!("OpenCode's output couldn't be read as its JSON events: {e}"))?;
+        let event: Event = match serde_json::from_str(line) {
+            Ok(event) => event,
+            Err(e) => return Some(Err(format!("OpenCode's output couldn't be read as its JSON events: {e}"))),
+        };
         match event {
             Event::Text { part } if !part.synthetic => texts.push(part),
             Event::Error { error } => {
                 let said = error.data.map(|d| d.message).filter(|m| !m.trim().is_empty()).unwrap_or(error.name);
-                return Err(format!("OpenCode reported an error: {}", quote_error(&said)));
+                return Some(Err(format!("OpenCode reported an error: {}", quote_error(&said))));
             }
             Event::StepFinish { session_id: session, part } => {
                 if !part.cost.is_finite() || part.cost < 0.0 {
-                    return Err("OpenCode reported a cost that isn't a dollar figure.".to_string());
+                    return Some(Err("OpenCode reported a cost that isn't a dollar figure.".to_string()));
                 }
                 let tokens = &part.tokens;
                 usage.input_tokens += tokens.input + tokens.cache.read + tokens.cache.write;
                 usage.output_tokens += tokens.output + tokens.reasoning;
                 usage.cost_usd = usage.cost_usd.map(|c| c + part.cost);
                 if part.reason == "stop" {
-                    let session_id = session_id(&session)?;
-                    let reply: String = texts
-                        .into_iter()
-                        .filter(|t| t.message_id == part.message_id)
-                        .map(|t| t.text)
-                        .collect::<Vec<_>>()
-                        .join("\n\n");
-                    if reply.trim().is_empty() {
-                        return Err("OpenCode returned an empty reply.".to_string());
-                    }
-                    return Ok(ParsedReply { text: reply, session_id, usage });
+                    return Some(reply_at_stop(texts, &part.message_id, &session, usage));
                 }
             }
             Event::Text { .. } | Event::Other => {}
         }
     }
-    Err("OpenCode's output ended before its reply did.".to_string())
+    None
+}
+
+/// The reply in the step that stopped: the text of its message, with the stop's session id.
+fn reply_at_stop(texts: Vec<TextPart>, message_id: &str, session: &str, usage: Usage) -> Result<ParsedReply, String> {
+    let session_id = session_id(session)?;
+    let reply: String =
+        texts.into_iter().filter(|t| t.message_id == message_id).map(|t| t.text).collect::<Vec<_>>().join("\n\n");
+    if reply.trim().is_empty() {
+        return Err("OpenCode returned an empty reply.".to_string());
+    }
+    Ok(ParsedReply { text: reply, session_id, usage })
 }
 
 #[cfg(test)]

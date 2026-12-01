@@ -75,18 +75,22 @@ pub struct CliCommand {
     pub stdin: String,
 }
 
-/// What a run needs besides its command: environment variables to set and to remove, and whether
-/// its process tree is killed as soon as it has answered rather than left a while to exit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a run needs besides its command: environment variables to set and to remove, and, for a
+/// CLI that never exits by itself, how to tell that what it has printed is all Quay reads.
+#[derive(Debug, Clone, Copy)]
 pub struct Launch {
     pub env: &'static [(&'static str, &'static str)],
     pub env_remove: &'static [&'static str],
-    pub kill_once_answered: bool,
+    /// Whether what the run has printed so far is all Quay reads. Once it is, the parse is final,
+    /// a reply or a failure, and the process tree is killed then and there. `None` for a CLI that
+    /// exits by itself: Quay reads it until a parse succeeds or it exits, and a tree that answered
+    /// is left a while to finish.
+    pub read_to_the_end: Option<fn(&[u8]) -> bool>,
 }
 
 impl Launch {
     /// A run that needs nothing besides its command.
-    pub const PLAIN: Launch = Launch { env: &[], env_remove: &[], kill_once_answered: false };
+    pub const PLAIN: Launch = Launch { env: &[], env_remove: &[], read_to_the_end: None };
 }
 
 /// What a run that answered printed, once parsed.

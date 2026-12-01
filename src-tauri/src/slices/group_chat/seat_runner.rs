@@ -81,11 +81,11 @@ impl SeatRunner for CliSeatRunner {
         if !tie.hold(tree.clone()) {
             return Err(format!("The room was stopped before {} could answer.", command.program));
         }
-        let result = answer(stdin, stdout, &tree, &command, adapter.parse);
+        let result = answer(stdin, stdout, &tree, &command, adapter.parse, launch.read_to_the_end);
         // A tree that answered is left a while to finish by itself, unless its CLI never exits by
         // itself; one that didn't answer, or that Stop killed, is killed now
         match result {
-            Ok(_) if !tie.is_killed() && !launch.kill_once_answered => {
+            Ok(_) if !tie.is_killed() && launch.read_to_the_end.is_none() => {
                 std::thread::spawn(move || finish(&tree));
             }
             _ => tree.kill(),
@@ -133,13 +133,15 @@ impl RunProcess for TiedTree {
     }
 }
 
-/// Writes the prompt and reads the reply, which counts as soon as what was printed parses.
+/// Writes the prompt and reads the reply, which counts as soon as what was printed parses. Once
+/// `read_to_the_end` says what was printed is all Quay reads, a failed parse is final too.
 fn answer(
     stdin: Option<ChildStdin>,
     stdout: Option<ChildStdout>,
     tree: &TiedTree,
     command: &CliCommand,
     parse: fn(&[u8]) -> Result<ParsedReply, String>,
+    read_to_the_end: Option<fn(&[u8]) -> bool>,
 ) -> Result<ParsedReply, String> {
     let program = command.program;
     if let Some(mut stdin) = stdin {
@@ -161,8 +163,10 @@ fn answer(
         }
         // The JSON reply is printed whole and ends its line; the process may live on a while
         if buf[..n].contains(&b'\n') {
-            if let Ok(reply) = parse(&out) {
-                return Ok(reply);
+            match parse(&out) {
+                Ok(reply) => return Ok(reply),
+                Err(e) if read_to_the_end.is_some_and(|done| done(&out)) => return Err(e),
+                Err(_) => {}
             }
         }
     }

@@ -7,7 +7,7 @@
 //! error is a captured run that loaded the operator's plugins and failed with a server error.
 
 use super::super::{Cli, CliCommand, RunInput};
-use super::{command, parse, CONFIG};
+use super::{command, parse, read_to_the_end, CONFIG};
 
 const FIRST: &str = include_str!("../fixtures/opencode/first.jsonl");
 const RESUMED: &str = include_str!("../fixtures/opencode/resumed.jsonl");
@@ -57,8 +57,37 @@ fn a_run_starts_in_the_room_s_folder_whatever_folder_quay_s_own_environment_name
 }
 
 #[test]
-fn quay_kills_an_opencode_run_as_soon_as_it_has_answered() {
-    assert!(Cli::OpenCode.launch().kill_once_answered);
+fn quay_reads_an_opencode_run_only_up_to_its_first_stop_then_kills_it() {
+    let read_to_the_end = Cli::OpenCode.launch().read_to_the_end.expect("OpenCode never exits by itself");
+    assert!(read_to_the_end(FIRST.as_bytes()));
+}
+
+#[test]
+fn a_run_is_read_to_the_end_once_its_first_stop_has_arrived_whether_or_not_its_reply_parses() {
+    // OpenCode never exits, so a reply that fails at its stop fails the turn there and then,
+    // not at the turn timeout
+    let bad_session = FIRST.replace(SESSION, "ses_short");
+    let bad_cost = FIRST.replacen("\"cost\":0}", "\"cost\":-1}", 1);
+    for (name, out) in [("first", FIRST), ("empty", EMPTY), ("session", &bad_session), ("cost", &bad_cost)] {
+        assert!(read_to_the_end(out.as_bytes()), "{name}");
+    }
+    assert!(parse(EMPTY.as_bytes()).is_err());
+}
+
+#[test]
+fn a_run_is_read_to_the_end_at_an_error_event_or_a_whole_line_that_isn_t_json() {
+    assert!(read_to_the_end(ERROR.as_bytes()));
+    assert!(read_to_the_end(b"not json at all
+"));
+}
+
+#[test]
+fn a_run_short_of_its_first_stop_or_partway_through_a_line_is_not_read_to_the_end() {
+    let at = FIRST.find("{\"type\":\"step_finish\"").unwrap();
+    assert!(!read_to_the_end(&FIRST.as_bytes()[..at]));
+    // A line still arriving is not yet broken JSON
+    assert!(!read_to_the_end(BROKEN.trim_end().as_bytes()));
+    assert!(!read_to_the_end(b""));
 }
 
 #[test]
@@ -134,8 +163,8 @@ fn broken_json_is_a_failure_never_a_guess() {
 
 #[test]
 fn a_run_that_has_not_reached_its_first_stop_has_no_reply_yet() {
-    // The seat runner parses what has arrived at each line end and reads on until a parse
-    // succeeds, so a run that never stops runs into the turn timeout
+    // The seat runner parses what has arrived at each line end and reads on until the output is
+    // read to the end, so a run that never stops runs into the turn timeout
     let at = FIRST.find("{\"type\":\"step_finish\"").unwrap();
     let err = parse(FIRST[..at].as_bytes()).unwrap_err();
     assert!(err.contains("ended before its reply"), "{err}");
