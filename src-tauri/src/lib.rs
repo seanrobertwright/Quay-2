@@ -425,7 +425,7 @@ pub fn run() {
             slices::group_chat::commands::group_chat_stop_rooms_in,
             slices::group_chat::commands::group_chat_export,
             slices::group_chat::commands::group_chat_unreadable_rooms,
-            slices::group_chat::commands::group_chat_delete_record,
+            slices::group_chat::commands::group_chat_delete_room_record,
             praxis_binding_suggestions,
             praxis_changes,
             praxis_check_binding,

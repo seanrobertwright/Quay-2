@@ -117,7 +117,7 @@ test("a record's tab offers Delete record, which confirms and then deletes the r
   await act(async () => button("Delete record")!.click());
   assert.deepEqual(calls, []);
   await act(async () => button("Delete")!.click());
-  assert.deepEqual(calls, [["group_chat_delete_record", { roomId: ROOM_ID }]]);
+  assert.deepEqual(calls, [["group_chat_delete_room_record", { roomId: ROOM_ID }]]);
   assert.deepEqual(gone, [ROOM_ID]);
 });
 

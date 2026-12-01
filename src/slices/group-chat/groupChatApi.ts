@@ -135,8 +135,8 @@ export const ROOM_REMOVED_EVENT = "group-chat-room-removed";
  * Deletes the record of the room `roomId`, or a room that couldn't be read: the room manager
  * removes its folder in Quay's storage folder, and refuses a live room. Ask the operator first.
  */
-export async function deleteRecord(roomId: string): Promise<void> {
-  await invoke("group_chat_delete_record", { roomId });
+export async function deleteRoomRecord(roomId: string): Promise<void> {
+  await invoke("group_chat_delete_room_record", { roomId });
 }
 
 /** The rooms Quay found in its storage folder but couldn't read. A value that isn't one is left out. */

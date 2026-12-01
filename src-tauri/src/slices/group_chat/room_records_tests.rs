@@ -83,7 +83,7 @@ fn criterion_17_a_record_older_than_90_days_is_pruned_and_a_live_room_of_any_age
     assert!(storage.join(&live).join("state.json").is_file());
 
     clock.store(NOW + 1_000 * DAY, Ordering::SeqCst);
-    assert!(rooms.prune_records().is_empty(), "a live room of any age is not pruned");
+    assert!(rooms.prune_room_records().is_empty(), "a live room of any age is not pruned");
     assert_eq!(ids(&rooms), vec![live]);
 }
 
@@ -100,9 +100,9 @@ fn the_daily_prune_removes_a_record_once_it_is_older_than_90_days_and_reports_it
     rooms.discard(&record).unwrap();
 
     clock.store(NOW + 30 * DAY, Ordering::SeqCst);
-    assert!(rooms.prune_records().is_empty());
+    assert!(rooms.prune_room_records().is_empty());
     clock.store(NOW + 91 * DAY, Ordering::SeqCst);
-    let pruned: Vec<String> = rooms.prune_records().iter().map(ToString::to_string).collect();
+    let pruned: Vec<String> = rooms.prune_room_records().iter().map(ToString::to_string).collect();
     assert_eq!(pruned, vec![record.clone()]);
     assert!(rooms.rooms().is_empty());
     assert!(!storage.join(&record).exists());
@@ -110,7 +110,7 @@ fn the_daily_prune_removes_a_record_once_it_is_older_than_90_days_and_reports_it
 }
 
 #[test]
-fn delete_record_removes_the_rooms_folder_reports_it_removed_and_leaves_the_other_rooms() {
+fn delete_room_record_removes_the_rooms_folder_reports_it_removed_and_leaves_the_other_rooms() {
     let (ended_in, live_in) = (TempDir::new("gc-project"), TempDir::new("gc-project"));
     let storage = TempDir::new("gc-storage");
     let clock = Arc::new(AtomicI64::new(NOW));
@@ -122,41 +122,41 @@ fn delete_record_removes_the_rooms_folder_reports_it_removed_and_leaves_the_othe
     let live = room_at_the_gate(&rooms, &changes, &live_in);
     rooms.discard(&record).unwrap();
 
-    rooms.delete_record(&record).unwrap();
+    rooms.delete_room_record(&record).unwrap();
     assert_eq!(ids(&rooms), vec![live.clone()]);
     assert!(!storage.join(&record).exists());
     assert!(storage.join(&live).join("state.json").is_file());
     assert_eq!(removed.lock().unwrap().iter().map(ToString::to_string).collect::<Vec<_>>(), vec![record.clone()]);
-    assert!(rooms.delete_record(&record).unwrap_err().contains("isn't"), "a record is deleted once");
+    assert!(rooms.delete_room_record(&record).unwrap_err().contains("isn't"), "a record is deleted once");
 }
 
 #[test]
-fn delete_record_refuses_a_live_room_so_nothing_else_deletes_one() {
+fn delete_room_record_refuses_a_live_room_so_nothing_else_deletes_one() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");
     let clock = Arc::new(AtomicI64::new(NOW));
     let (rooms, changes) = manager(&storage, clock.clone());
     let live = room_at_the_gate(&rooms, &changes, &project);
 
-    let refusal = rooms.delete_record(&live).unwrap_err();
+    let refusal = rooms.delete_room_record(&live).unwrap_err();
     assert!(refusal.contains("live"), "{refusal}");
     assert_eq!(ids(&rooms), vec![live.clone()]);
     assert!(storage.join(&live).join("state.json").is_file());
 }
 
 #[test]
-fn delete_record_refuses_an_id_quay_did_not_make() {
+fn delete_room_record_refuses_an_id_quay_did_not_make() {
     let storage = TempDir::new("gc-storage");
     let (rooms, _changes) = manager(&storage, Arc::new(AtomicI64::new(NOW)));
     std::fs::create_dir_all(storage.join("keep")).unwrap();
     for id in ["..", "keep", "../gc-storage", "0193D1F2-7A6B-4C8D-9E0F-1A2B3C4D5E6F"] {
-        assert!(rooms.delete_record(id).is_err(), "{id}");
+        assert!(rooms.delete_room_record(id).is_err(), "{id}");
     }
     assert!(storage.join("keep").is_dir());
 }
 
 #[test]
-fn a_room_that_cant_be_read_says_its_folder_when_it_can_and_delete_record_removes_it() {
+fn a_room_that_cant_be_read_says_its_folder_when_it_can_and_delete_room_record_removes_it() {
     let storage = TempDir::new("gc-storage");
     let damaged = RoomId::new().to_string();
     let newer = RoomId::new().to_string();
@@ -172,7 +172,7 @@ fn a_room_that_cant_be_read_says_its_folder_when_it_can_and_delete_record_remove
     assert_eq!(folder_of(&damaged), None);
     assert_eq!(folder_of(&newer).as_deref(), Some("E:/Projects/alpha"));
 
-    rooms.delete_record(&damaged).unwrap();
+    rooms.delete_room_record(&damaged).unwrap();
     assert!(!storage.join(&damaged).exists());
     let left: Vec<String> = rooms.unreadable_rooms().iter().map(|r| r.id.to_string()).collect();
     assert_eq!(left, vec![newer.clone()]);

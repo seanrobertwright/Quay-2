@@ -58,7 +58,7 @@ pub fn room_manager() -> RoomManager {
     let pruner = manager.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(PRUNE_EVERY);
-        pruner.prune_records();
+        pruner.prune_room_records();
     });
     manager
 }

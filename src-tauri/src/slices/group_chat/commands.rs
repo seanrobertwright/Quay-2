@@ -179,6 +179,6 @@ pub fn group_chat_unreadable_rooms(rooms: State<'_, RoomManager>) -> Vec<Unreada
 /// Deletes a room's record, or a room that couldn't be read: removes its folder in Quay's storage
 /// folder and nothing else. Refused for a live room. The tab asks the operator to confirm first.
 #[tauri::command]
-pub fn group_chat_delete_record(room_id: String, rooms: State<'_, RoomManager>) -> Result<(), String> {
-    rooms.delete_record(&room_id)
+pub fn group_chat_delete_room_record(room_id: String, rooms: State<'_, RoomManager>) -> Result<(), String> {
+    rooms.delete_room_record(&room_id)
 }

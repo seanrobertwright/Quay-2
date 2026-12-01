@@ -103,14 +103,14 @@ struct Inner {
     /// For each room whose save failed, the first transcript entry not yet written. Nothing more
     /// of the room is written until Try again. Locked only with `rooms` already held.
     unsaved: Mutex<HashMap<RoomId, usize>>,
-    /// Told of each room removed, by Delete record or a prune; `records.rs` reports to it.
-    removed_listener: Mutex<Option<records::RemovedListener>>,
+    /// Told of each room removed, by Delete record or a prune; `room_records.rs` reports to it.
+    removed_listener: Mutex<Option<room_records::RemovedListener>>,
 }
 
 impl RoomManager {
     /// A manager whose rooms are saved in folders under `storage`. It loads the rooms already
     /// there and brings each back as Quay stopping left it; `restart.rs` says how. Then it prunes
-    /// the records older than 90 days; `records.rs` says how.
+    /// the records older than 90 days; `room_records.rs` says how.
     pub fn new(
         storage: PathBuf,
         runner: Arc<dyn SeatRunner>,
@@ -137,7 +137,7 @@ impl RoomManager {
             }),
         };
         manager.inner.restore();
-        manager.prune_records();
+        manager.prune_room_records();
         manager
     }
 
@@ -623,9 +623,9 @@ mod setup_tests;
 #[path = "codex_sandbox_room_tests.rs"]
 mod codex_sandbox_room_tests;
 
-#[path = "records.rs"]
-mod records;
+#[path = "room_records.rs"]
+mod room_records;
 
 #[cfg(test)]
-#[path = "records_tests.rs"]
-mod records_tests;
+#[path = "room_records_tests.rs"]
+mod room_records_tests;

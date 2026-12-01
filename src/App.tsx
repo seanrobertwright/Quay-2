@@ -59,7 +59,7 @@ import { changeTerminalOf } from "./slices/group-chat/changeTerminal";
 import { useWaitingRooms } from "./slices/group-chat/useWaitingRooms";
 import { useUnreadableRooms } from "./slices/group-chat/useUnreadableRooms";
 import { groupChatRows } from "./slices/group-chat/groupChatRows";
-import { deleteRecord } from "./slices/group-chat/groupChatApi";
+import { deleteRoomRecord } from "./slices/group-chat/groupChatApi";
 import type { Room } from "./slices/group-chat/roomTypes";
 import type { AttentionItem } from "./slices/attention/attentionQueue";
 import type { TicketActions, TicketToStart } from "./slices/companion/TicketView";
@@ -1447,7 +1447,7 @@ export function App() {
                 },
                 onOpenFolder: revealFolder,
                 onDelete: async (roomId) => {
-                  await deleteRecord(roomId);
+                  await deleteRoomRecord(roomId);
                   unreadableRooms.forget(roomId);
                   groupChatTabs.forget(roomId);
                 },

@@ -2,7 +2,7 @@
 // top, then the records newest first, and the rooms that couldn't be read. Five rows show, then
 // the list scrolls.
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
-import { DeleteRecord } from "./DeleteRecord.tsx";
+import { DeleteRoomRecord } from "./DeleteRoomRecord.tsx";
 import { GROUP_CHAT_ROWS_SHOWN, type GroupChatRow, type RowMark } from "./groupChatRows.ts";
 
 /** A row's height, in CSS px. */
@@ -75,7 +75,7 @@ export const GroupChatsSection = ({ rows, onOpen, onOpenFolder, onDelete }: Grou
               >
                 Open folder
               </button>
-              <DeleteRecord name="a Group chat that couldn't be read" onDelete={() => onDelete(row.roomId)} />
+              <DeleteRoomRecord name="a Group chat that couldn't be read" onDelete={() => onDelete(row.roomId)} />
             </span>
           </li>
         ),

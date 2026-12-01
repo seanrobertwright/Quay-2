@@ -5,14 +5,14 @@ import { useEffect, useRef, useState } from "react";
 const BUTTON =
   "h-7 px-3 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--quay-accent)";
 
-interface DeleteRecordProps {
+interface DeleteRoomRecordProps {
   /** What the record is, for a screen reader: "the record of …". */
   name: string;
   /** Deletes the record; a rejection's message is shown. */
   onDelete: () => Promise<void>;
 }
 
-export const DeleteRecord = ({ name, onDelete }: DeleteRecordProps) => {
+export const DeleteRoomRecord = ({ name, onDelete }: DeleteRoomRecordProps) => {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

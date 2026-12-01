@@ -10,8 +10,8 @@ import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { codexSandboxLine } from "./codexSandboxLine.ts";
 import { latestReply, streamCards } from "./phaseCards.ts";
 import { isLive, roomName } from "./roomFolders.ts";
-import { DeleteRecord } from "./DeleteRecord.tsx";
-import { deleteRecord } from "./groupChatApi.ts";
+import { DeleteRoomRecord } from "./DeleteRoomRecord.tsx";
+import { deleteRoomRecord } from "./groupChatApi.ts";
 import { spendView } from "./spendView.ts";
 import type { Room } from "./roomTypes.ts";
 import { turnsLine } from "./turnsLine.ts";
@@ -121,10 +121,10 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
             </button>
           )}
           {onDeleted && (
-            <DeleteRecord
+            <DeleteRoomRecord
               name={`the record of ${roomName(room)}`}
               onDelete={async () => {
-                await deleteRecord(room.id);
+                await deleteRoomRecord(room.id);
                 onDeleted(room.id);
               }}
             />

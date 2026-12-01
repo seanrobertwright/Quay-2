@@ -1,7 +1,7 @@
 //! Room records. A room that is over is a read-only record: its transcript, its latest plan, its
 //! facts, each seat's spend and how it ended, all kept in its folder as the room left them. A record
 //! is kept for 90 days after its room ended; the manager prunes older ones when it is made and when
-//! `prune_records` is called, which Quay does once a day. A live room is never pruned, whatever
+//! `prune_room_records` is called, which Quay does once a day. A live room is never pruned, whatever
 //! its age. Pruning and Delete record remove only Quay's folder for the room, never a CLI's
 //! session files.
 
@@ -14,7 +14,7 @@ use crate::slices::group_chat::room::RoomId;
 pub(super) type RemovedListener = Arc<dyn Fn(&RoomId) + Send + Sync>;
 
 /// How long a record is kept after its room ended, in milliseconds: 90 days.
-pub const RECORD_KEEP_MS: i64 = 90 * 24 * 60 * 60 * 1_000;
+pub const ROOM_RECORD_KEEP_MS: i64 = 90 * 24 * 60 * 60 * 1_000;
 
 impl RoomManager {
     /// Reports each room removed, by Delete record or a prune, by its id.
@@ -25,7 +25,7 @@ impl RoomManager {
     /// Deletes the record `id`: removes its folder, with everything Quay kept of the room, and
     /// forgets it. A room that couldn't be read is deleted the same way. Refused for a live room,
     /// so a room is deleted only once it is over. The tab asks the operator to confirm first.
-    pub fn delete_record(&self, id: &str) -> Result<(), String> {
+    pub fn delete_room_record(&self, id: &str) -> Result<(), String> {
         let id = RoomId::parse(id)?;
         let unreadable = self.inner.unreadable.lock().iter().any(|room| room.id == id);
         if unreadable {
@@ -44,16 +44,16 @@ impl RoomManager {
         self.inner.remove_room(&id)
     }
 
-    /// Removes every record whose room ended more than `RECORD_KEEP_MS` ago by the manager's clock,
+    /// Removes every record whose room ended more than `ROOM_RECORD_KEEP_MS` ago by the manager's clock,
     /// and returns their ids. A record whose folder can't be removed is kept, for the next prune.
-    pub fn prune_records(&self) -> Vec<RoomId> {
+    pub fn prune_room_records(&self) -> Vec<RoomId> {
         let now = (self.inner.clock)();
         let old: Vec<RoomId> = self
             .inner
             .rooms
             .lock()
             .values()
-            .filter(|room| room.state.status.is_final() && now - room.state.status_since_ms > RECORD_KEEP_MS)
+            .filter(|room| room.state.status.is_final() && now - room.state.status_since_ms > ROOM_RECORD_KEEP_MS)
             .map(|room| room.state.id)
             .collect();
         old.into_iter()
