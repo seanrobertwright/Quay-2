@@ -10,6 +10,8 @@
 //! resume and stop a room and send it interjections; those commands are in `controls.rs`.
 //! After every phase the room's working tree is checked against its snapshot, and a change pauses
 //! the room; that check is in `tree_watch.rs`.
+//! A room's plan or transcript is exported as Markdown, to a file the operator confirmed in a save
+//! dialog or into the room's own storage folder; that is in `export_room.rs`.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
 //! entry is added to its transcript as it arrives.
 
@@ -80,6 +82,9 @@ struct Inner {
     /// The folders a room is being started in, by folder key. Locked only with `rooms` already
     /// held, or alone.
     starting: Mutex<Vec<String>>,
+    /// For each room, the folder its last export went to, where the next save dialog opens. Kept
+    /// for this run of Quay only, and never part of the room's state. Locked alone.
+    export_dirs: Mutex<HashMap<RoomId, PathBuf>>,
 }
 
 impl RoomManager {
@@ -102,6 +107,7 @@ impl RoomManager {
                 ties: Mutex::new(HashMap::new()),
                 held: Mutex::new(HashMap::new()),
                 starting: Mutex::new(Vec::new()),
+                export_dirs: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -473,3 +479,10 @@ mod folders_tests;
 #[cfg(test)]
 #[path = "attention_tests.rs"]
 mod attention_tests;
+
+#[path = "export_room.rs"]
+mod export_room;
+
+#[cfg(test)]
+#[path = "export_room_tests.rs"]
+mod export_room_tests;

@@ -1,0 +1,174 @@
+//! Exporting a room's plan and transcript as Markdown, through the room manager. Built over a
+//! scripted fake seat runner, a fake clock, a fake working-tree check and a temporary folder, and
+//! driven with the commands the tab sends. No test starts a real CLI, and no test opens a dialog:
+//! the path a test exports to stands for the one the operator confirmed.
+
+use std::path::Path;
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, OnceLock};
+
+use crate::slices::group_chat::room::{RoomState, RoomStatus, RoomView};
+use crate::slices::group_chat::store::STATE_FILE;
+use crate::test_support::TempDir;
+
+use crate::slices::group_chat::export::ExportKind;
+use super::test_fakes::{FakeTree, NOW};
+use super::test_support::{claude_seats, wait_for, watched_manager_over, Asked, Scripted, PROBLEM};
+use super::RoomManager;
+
+/// A draft under the six headings.
+const DRAFT: &str = "## Problem\n\np\n\n## Agreed approach\n\nDRAFT-APPROACH\n\n## Rationale\n\nr\n\n## Work breakdown\n\n\
+                     1. Do it.\n\n## Risks and open questions\n\nk\n\n## Reservations\n\nnone";
+
+/// Every seat proposes, the Synthesizer drafts and every Review agrees; before it answers, each run
+/// does what `act` does with what it was asked and its place among the runs asked the same.
+fn agreeing(act: impl Fn(Asked, usize) + Send + Sync + 'static) -> Arc<Scripted> {
+    Scripted::new(move |what, n| {
+        act(what, n);
+        match what {
+            Asked::Proposal => format!("PROPOSAL-{n}"),
+            Asked::Synthesis(_) => DRAFT.to_string(),
+            Asked::Review(_) => "Fine.\nVERDICT: AGREE".to_string(),
+            Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
+        }
+    })
+}
+
+fn manager(storage: &Path, runner: Arc<Scripted>) -> (RoomManager, Receiver<RoomView>) {
+    watched_manager_over(storage, runner, Arc::new(|| NOW), Arc::new(FakeTree::default()))
+}
+
+/// A room in `project` that reached its Consensus gate, and its id.
+fn gate_room(project: &Path, storage: &Path) -> (RoomManager, String, RoomView) {
+    let (rooms, changes) = manager(storage, agreeing(|_, _| {}));
+    let id = rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap().state.id.to_string();
+    let view = wait_for(&changes, |v| v.state.status == RoomStatus::AtTheGate);
+    (rooms, id, view)
+}
+
+fn saved_state(storage: &Path, id: &str) -> RoomState {
+    serde_json::from_slice(&std::fs::read(storage.join(id).join(STATE_FILE)).unwrap()).unwrap()
+}
+
+#[test]
+fn export_plan_writes_the_gate_plan_and_the_facts_and_leaves_the_room_as_it_was() {
+    let project = TempDir::new("gc-project");
+    let elsewhere = TempDir::new("gc-elsewhere");
+    let storage = TempDir::new("gc-storage");
+    let (rooms, id, before) = gate_room(&project, &storage);
+    let file = elsewhere.join("plan.md");
+
+    let after = rooms.export_to(&id, ExportKind::Plan, &file).unwrap();
+
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.starts_with("# Group chat plan\n"), "{written}");
+    assert!(written.contains("- **Provenance:** Consensus\n"), "{written}");
+    assert!(written.contains("## Agreed approach\n\nDRAFT-APPROACH"), "{written}");
+    assert!(written.contains("## Facts\n\n- **Result:** Consensus\n"), "{written}");
+    assert_eq!(after, before, "an export outside the room's folder changes nothing about the room");
+    assert_eq!(rooms.room(&id).unwrap(), before);
+    assert_eq!(saved_state(&storage, &id), before.state);
+}
+
+#[test]
+fn export_transcript_writes_the_whole_room_and_leaves_it_as_it_was() {
+    let project = TempDir::new("gc-project");
+    let elsewhere = TempDir::new("gc-elsewhere");
+    let storage = TempDir::new("gc-storage");
+    let (rooms, id, before) = gate_room(&project, &storage);
+    let file = elsewhere.join("transcript.md");
+
+    rooms.export_to(&id, ExportKind::Transcript, &file).unwrap();
+
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.starts_with("# Group chat transcript\n"), "{written}");
+    assert!(written.contains(&format!("## Problem\n\n{PROBLEM}\n")), "{written}");
+    // The seats run in parallel, so either proposal may be the first
+    assert!(written.contains("PROPOSAL-0") && written.contains("PROPOSAL-1"), "{written}");
+    assert!(written.contains("### Claude 1: Agree\n\nFine.\nVERDICT: AGREE"), "{written}");
+    assert!(written.contains("## Spend\n"), "{written}");
+    assert_eq!(rooms.room(&id).unwrap(), before);
+}
+
+#[test]
+fn a_path_exported_into_the_rooms_folder_is_recorded_and_saved() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let (rooms, id, before) = gate_room(&project, &storage);
+    std::fs::create_dir_all(project.join("docs")).unwrap();
+
+    let after = rooms.export_to(&id, ExportKind::Plan, &project.join("docs").join("plan.md")).unwrap();
+
+    assert_eq!(after.state.exported_paths, ["docs/plan.md"]);
+    assert_eq!(saved_state(&storage, &id).exported_paths, ["docs/plan.md"]);
+    assert_eq!((after.state.status, &after.transcript), (before.state.status, &before.transcript));
+}
+
+#[test]
+fn the_plan_of_a_room_with_no_draft_is_refused_and_nothing_is_written() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let shared: Arc<OnceLock<RoomManager>> = Arc::new(OnceLock::new());
+    let pauser = shared.clone();
+    let runner = agreeing(move |what, n| {
+        if what == Asked::Proposal && n == 0 {
+            let rooms = pauser.get().expect("the manager is set before the room starts");
+            let id = rooms.rooms()[0].state.id.to_string();
+            rooms.pause(&id).unwrap();
+        }
+    });
+    let (rooms, changes) = manager(&storage, runner);
+    assert!(shared.set(rooms.clone()).is_ok());
+    let id = rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap().state.id.to_string();
+    wait_for(&changes, |v| v.state.status == RoomStatus::Paused && v.state.turns.iter().all(|t| !t.state.is_open()));
+    let file = project.join("plan.md");
+
+    let error = rooms.export_to(&id, ExportKind::Plan, &file).unwrap_err();
+
+    assert!(error.contains("no plan to export yet"), "{error}");
+    assert!(!file.exists());
+    assert!(rooms.room(&id).unwrap().state.exported_paths.is_empty());
+    rooms.export_to(&id, ExportKind::Transcript, &file).unwrap();
+    assert!(std::fs::read_to_string(&file).unwrap().contains("PROPOSAL-"));
+}
+
+#[test]
+fn the_save_dialog_opens_in_the_rooms_folder_first_then_where_the_last_export_went() {
+    let project = TempDir::new("gc-project");
+    let elsewhere = TempDir::new("gc-elsewhere");
+    let storage = TempDir::new("gc-storage");
+    let (rooms, id, _) = gate_room(&project, &storage);
+
+    let (folder, name) = rooms.export_target(&id).unwrap();
+    assert_eq!(folder, project.to_path_buf());
+    assert_eq!(name, "2025-11-30-why-is-the-build-slow.md");
+
+    rooms.export_to(&id, ExportKind::Transcript, &elsewhere.join("t.md")).unwrap();
+    assert_eq!(rooms.export_target(&id).unwrap().0, elsewhere.to_path_buf());
+}
+
+#[test]
+fn quay_writes_the_markdown_transcript_into_the_rooms_own_storage_folder() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let (rooms, id, before) = gate_room(&project, &storage);
+
+    let path = rooms.write_transcript_file(&id).unwrap();
+
+    assert_eq!(path, storage.join(&id).join("transcript.md"));
+    assert!(std::fs::read_to_string(&path).unwrap().starts_with("# Group chat transcript\n"));
+    assert_eq!(rooms.room(&id).unwrap(), before);
+    assert!(std::fs::read_dir(&*project).unwrap().next().is_none(), "nothing is written into the project");
+}
+
+#[test]
+fn an_export_names_a_room_by_an_id_quay_made() {
+    let storage = TempDir::new("gc-storage");
+    let (rooms, _changes) = manager(&storage, agreeing(|_, _| {}));
+    for bad in ["../x", "", "0193D1F2-7A6B-4C8D-9E0F-1A2B3C4D5E6F"] {
+        assert!(rooms.export_to(bad, ExportKind::Plan, &storage.join("x.md")).is_err());
+        assert!(rooms.write_transcript_file(bad).is_err());
+        assert!(rooms.export_target(bad).is_err());
+    }
+    assert!(!storage.join("x.md").exists());
+}

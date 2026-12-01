@@ -10,6 +10,14 @@ use super::replies::Verdict;
 use super::room::{Entry, GateResult, PauseReason, Phase, RoomStatus, RoomView};
 use crate::dates::{day_to_string, format_timestamp, utc_day};
 
+/// What an export makes: the room's plan, or its whole transcript.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExportKind {
+    Plan,
+    Transcript,
+}
+
 /// How many of the problem statement's words a suggested file name takes.
 const NAME_WORDS: usize = 6;
 /// The longest the words part of a suggested file name gets, in bytes.

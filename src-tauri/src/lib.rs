@@ -133,6 +133,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(pty_manager)
@@ -412,6 +413,7 @@ pub fn run() {
             group_chat_interject,
             slices::group_chat::commands::group_chat_live_room,
             slices::group_chat::commands::group_chat_stop_rooms_in,
+            slices::group_chat::commands::group_chat_export,
             praxis_binding_suggestions,
             praxis_changes,
             praxis_check_binding,

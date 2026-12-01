@@ -1,5 +1,5 @@
 //! The room store: one folder per room under the storage folder, named by the room's id, holding
-//! the room's state file and its transcript.
+//! the room's state file and its transcript, and the transcript as Markdown once it is asked for.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -11,6 +11,9 @@ use crate::atomic_file::write_atomic;
 pub const STATE_FILE: &str = "state.json";
 /// The room's transcript, one JSON entry per line, which grows as each entry arrives.
 pub const TRANSCRIPT_FILE: &str = "transcript.jsonl";
+/// The room's transcript as Markdown, written only when asked for, for a handoff to point a
+/// fresh terminal at.
+pub const TRANSCRIPT_MARKDOWN_FILE: &str = "transcript.md";
 
 pub struct RoomStore {
     root: PathBuf,
