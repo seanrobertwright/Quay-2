@@ -80,7 +80,12 @@ fn a_room_whose_first_review_all_agrees_reaches_the_consensus_gate_with_the_draf
     let view = wait_for(&changes, at_the_gate);
 
     let gate = view.state.gate.clone().expect("the room at the gate has its gate");
-    assert_eq!(gate.plan, kept_plan(1), "the gate plan is the agreed draft, word for word");
+    // The gate plan is the agreed draft word for word, but for Reservations, which Quay fills with
+    // the final Review's Agree reasons under each seat's name, in seat order
+    let (before, reservations) = gate.plan.split_at(gate.plan.rfind("## Reservations").unwrap());
+    assert_eq!(before, &kept_plan(1)[..kept_plan(1).rfind("## Reservations").unwrap()]);
+    assert!(reservations.starts_with("## Reservations\n\n### Claude 1\n\nLooks right "), "{reservations}");
+    assert!(reservations.contains(".\n\n### Claude 2\n\nLooks right "), "{reservations}");
     assert_eq!(gate.facts.result, GateResult::Consensus);
     assert_eq!(gate.facts.rounds_run, 1);
     let verdicts: Vec<(String, Option<Verdict>)> =
@@ -98,7 +103,7 @@ fn a_room_whose_first_review_all_agrees_reaches_the_consensus_gate_with_the_draf
     )
     .unwrap();
     assert_eq!(saved["status"], "atTheGate");
-    assert_eq!(saved["gate"]["plan"], kept_plan(1).as_str());
+    assert_eq!(saved["gate"]["plan"], gate.plan.as_str());
     assert_eq!(saved["gate"]["facts"]["result"], "consensus");
     assert_eq!(saved["gate"]["facts"]["roundsRun"], 1);
 }
@@ -368,7 +373,7 @@ fn a_reply_over_its_cap_is_shown_in_full_relayed_cut_and_its_verdict_read_before
     assert!(!synthesis.contains(&long_proposal));
     // A Synthesis draft is never cut
     let review = &runs.iter().find(|r| r.0 == Asked::Review(1)).unwrap().1.prompt;
-    assert!(review.contains(&view.state.gate.unwrap().plan));
+    assert!(review.contains(&view.state.draft.unwrap().plan));
     assert!(!review.contains("[Quay cut this copy here"));
 }
 
@@ -395,7 +400,8 @@ fn discard_ends_the_room_as_discarded_and_keeps_the_transcript_and_the_plan() {
     let folder = storage.join(&id);
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("state.json")).unwrap()).unwrap();
     assert_eq!(saved["status"], "discarded");
-    assert_eq!(saved["gate"]["plan"], kept_plan(1).as_str());
+    let plan = kept_plan(1).replace("## Reservations\n\nnone", "## Reservations\n\n### Claude 1\n\nYes.\n\n### Claude 2\n\nYes.");
+    assert_eq!(saved["gate"]["plan"], plan.as_str());
     assert!(folder.join("transcript.jsonl").is_file());
 
     // Discarded is final, and no run starts

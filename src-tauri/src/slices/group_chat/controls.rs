@@ -9,7 +9,7 @@ use super::budget_controls::{budget_holds, BUDGET_HOLDS};
 use super::{Inner, RoomManager};
 use crate::slices::group_chat::interjections::{next_phase, parse_interjection, with_interjections};
 use crate::slices::group_chat::room::{
-    Entry, PauseReason, RoomId, RoomState, RoomStatus, RoomView, StrayProcess,
+    Entry, PauseReason, RoomId, RoomState, RoomStatus, RoomView, StrayProcess, TurnState,
 };
 use crate::slices::group_chat::rounds::Run;
 use crate::slices::group_chat::run_tie::RunTie;
@@ -45,7 +45,11 @@ impl RoomManager {
     }
 
     /// Resumes the paused room `id`: its held turns queue for slots again, and a room whose phase
-    /// ended while it was paused goes on to the next phase. A room paused because its phase ended
+    /// ended while it was paused goes on to the next phase. A room paused for a working-tree change
+    /// first takes a new snapshot of the tree as it is now, which later phases are checked against;
+    /// a tree that can't be read refuses the Resume. Resume can end in a new pause: a room whose
+    /// spend has reached its budget pauses for that instead, and the phase it goes on to can pause
+    /// it again, for a tree change or too few answers. A room paused because its phase ended
     /// with too few answers, or with the Synthesizer's turn failed, runs that phase's failed turns
     /// again instead. A room paused as Interrupted, Folder not found or for a failed save takes its
     /// first steps in `restart.rs`: the tree check, the folder's return, or Try again.
@@ -92,7 +96,8 @@ impl RoomManager {
     }
 
     /// Stops the running or paused room `id`: its running turns are killed at once and their
-    /// partial replies thrown away, and no new turn starts. The room shows Stopped once every
+    /// partial replies thrown away, and no new turn starts. Every turn still open, running, queued
+    /// or waiting for its retry, ends as Stopped at once. The room shows Stopped once every
     /// run's process tree has gone, or after `STOP_PATIENCE_MS` with the trees still alive named.
     /// At the gate the room ends through the gate's actions instead.
     pub fn stop(&self, id: &str) -> Result<RoomView, String> {
@@ -111,6 +116,11 @@ impl RoomManager {
             }
         }
         room.state.stopping = true;
+        // The turns still open are killed now, or never start: none is left saved as running
+        for turn in room.state.turns.iter_mut().filter(|t| t.state.is_open()) {
+            turn.state = TurnState::Stopped;
+            turn.retry_at_ms = None;
+        }
         inner.keep(room, Vec::new());
         let view = room.clone();
         inner.pool.lock().withdraw(id);
