@@ -335,9 +335,7 @@ impl Inner {
         entries.extend(self.spend_arrived(room, at_ms));
         self.keep(room, entries);
         // A paused room starts no new phase until Resume
-        if room.state.status == RoomStatus::Paused
-            || room.state.turns.iter().any(|t| matches!(t.state, TurnState::Queued | TurnState::Running))
-        {
+        if room.state.status == RoomStatus::Paused || !room.state.phase_over() {
             return;
         }
         self.go_on(&mut rooms, id, at_ms);

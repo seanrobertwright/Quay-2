@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::budget_controls::BUDGET_HOLDS;
+use super::budget_controls::{budget_holds, BUDGET_HOLDS};
 use super::{Inner, RoomManager};
 use crate::slices::group_chat::interjections::{next_phase, parse_interjection, with_interjections};
 use crate::slices::group_chat::room::{
-    Entry, PauseReason, RoomId, RoomState, RoomStatus, RoomView, StrayProcess, TurnState,
+    Entry, PauseReason, RoomId, RoomState, RoomStatus, RoomView, StrayProcess,
 };
 use crate::slices::group_chat::rounds::Run;
 use crate::slices::group_chat::run_tie::RunTie;
@@ -56,7 +56,7 @@ impl RoomManager {
         }
         let now = (inner.clock)();
         // A room whose spend has reached its budget goes on only once the budget is raised or cleared
-        if Inner::budget_holds(room) {
+        if budget_holds(room) {
             if room.state.pause_reason == Some(PauseReason::Budget) {
                 return Err(BUDGET_HOLDS.to_string());
             }
@@ -64,9 +64,7 @@ impl RoomManager {
             inner.keep(room, vec![entry]);
             return Ok(room.clone());
         }
-        room.state.status = RoomStatus::Running;
-        room.state.pause_reason = None;
-        room.state.status_since_ms = now;
+        room.state.run_again(now);
         inner.keep(room, Vec::new());
         inner.carry_on(&mut rooms, id, now);
         Ok(rooms[&id].clone())
@@ -142,7 +140,7 @@ impl Inner {
     /// on to the next phase, and its held turns queue for slots again. Called with the rooms locked.
     pub(super) fn carry_on(self: &Arc<Self>, rooms: &mut HashMap<RoomId, RoomView>, id: RoomId, now: i64) {
         let Some(room) = rooms.get(&id) else { return };
-        let phase_over = room.state.turns.iter().all(|t| !matches!(t.state, TurnState::Queued | TurnState::Running));
+        let phase_over = room.state.phase_over();
         let held = self.held.lock().remove(&id).unwrap_or_default();
         if phase_over {
             self.go_on(rooms, id, now);

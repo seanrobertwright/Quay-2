@@ -485,6 +485,18 @@ impl RoomState {
         matches!(self.status, RoomStatus::Running | RoomStatus::Paused) && !self.stopping
     }
 
+    /// Sets a paused room running again from `now`.
+    pub fn run_again(&mut self, now: i64) {
+        self.status = RoomStatus::Running;
+        self.pause_reason = None;
+        self.status_since_ms = now;
+    }
+
+    /// Whether the room's phase has ended: none of its turns is queued or running.
+    pub fn phase_over(&self) -> bool {
+        self.turns.iter().all(|t| !matches!(t.state, TurnState::Queued | TurnState::Running))
+    }
+
     /// What the room's priced seats have spent, in dollars.
     pub fn spent_usd(&self) -> f64 {
         room_dollars(self.seats.iter().chain([&self.synthesizer]).map(|s| &s.spend))

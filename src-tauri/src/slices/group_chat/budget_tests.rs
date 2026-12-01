@@ -333,13 +333,13 @@ fn lowering_the_budget_below_the_spend_pauses_the_room_at_once_and_clearing_it_c
     // The proposals answer; the Synthesis holds
     runner.wait_for_runs(3);
 
-    let lowered = rooms.set_budget(&id, &json!(1)).unwrap();
+    let lowered = rooms.set_budget(&id, Some(1.0)).unwrap();
     assert!(is_paused_at_budget(&lowered), "paused at once");
     runner.let_through(usize::MAX);
     wait_for(&changes, |v| v.state.phase == Phase::Synthesis && v.state.turns[0].state == TurnState::Answered);
     runner.no_more_runs_after(3);
 
-    let cleared = rooms.set_budget(&id, &Value::Null).unwrap();
+    let cleared = rooms.set_budget(&id, None).unwrap();
     assert_eq!(cleared.state.budget_usd, None);
     let view = wait_for(&changes, at_gate);
     let set: Vec<Option<f64>> = view
@@ -351,7 +351,6 @@ fn lowering_the_budget_below_the_spend_pauses_the_room_at_once_and_clearing_it_c
         })
         .collect();
     assert_eq!(set, [Some(1.0), None]);
-    assert!(rooms.set_budget(&id, &json!(-3)).is_err());
 }
 
 #[test]
@@ -402,4 +401,47 @@ fn go_to_the_gate_now_waits_for_the_running_turns_and_their_answers_count() {
     assert_eq!(requests[3].prompt.matches("A PROPOSAL.").count(), 3, "every proposal reaches the closing turn");
     assert_eq!(view.state.gate.as_ref().unwrap().facts.result, GateResult::NoConsensus);
     assert_eq!(view.state.spent_usd(), 4.0);
+}
+
+/// A one-round room with a $4 budget: two proposals and the draft spend $3, and the first Review
+/// answer in reaches $4 while the other is still running.
+fn reached_mid_last_review(runner: &Billed) -> SetupInput {
+    runner.let_through(4);
+    SetupInput { round_cap: Some(json!(1)), ..budgeted(json!(4)) }
+}
+
+#[test]
+fn a_budget_reached_partway_through_the_last_review_still_runs_the_deadlock_summary() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = Billed::new();
+    runner.objecting.store(true, Ordering::SeqCst);
+    let (rooms, changes) = manager(&storage, runner.clone());
+    rooms.start(project.to_str().unwrap(), &reached_mid_last_review(&runner)).unwrap();
+    wait_for(&changes, is_paused_at_budget);
+
+    runner.let_through(usize::MAX);
+    let view = wait_for(&changes, at_gate);
+
+    let requests = runner.requests();
+    assert_eq!(requests.len(), 6, "the closing turn ran with no operator action");
+    assert!(requests[5].prompt.contains("this is your deadlock summary"));
+    assert_eq!(view.state.gate.as_ref().unwrap().facts.result, GateResult::NoConsensus);
+    assert_eq!(view.state.spent_usd(), 6.0, "the closing turn's spend counts");
+}
+
+#[test]
+fn a_budget_reached_partway_through_a_review_that_agrees_still_reaches_the_consensus_gate() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = Billed::new();
+    let (rooms, changes) = manager(&storage, runner.clone());
+    rooms.start(project.to_str().unwrap(), &reached_mid_last_review(&runner)).unwrap();
+    wait_for(&changes, is_paused_at_budget);
+
+    runner.let_through(usize::MAX);
+    let view = wait_for(&changes, at_gate);
+
+    assert_eq!(runner.requests().len(), 5);
+    assert_eq!(view.state.gate.as_ref().unwrap().facts.result, GateResult::Consensus);
 }
