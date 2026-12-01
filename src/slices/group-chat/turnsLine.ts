@@ -1,0 +1,11 @@
+// The line a Group chat stage tab shows while the room has turns in the worker pool: how many of
+// its turns are working and how many are queued for a slot.
+import type { Room } from "./roomTypes.ts";
+
+/** "N turns working · M queued", or null when none of the room's turns is working or queued. */
+export function turnsLine(room: Room): string | null {
+  const working = room.turns.filter((turn) => turn.state === "running").length;
+  const queued = room.turns.filter((turn) => turn.state === "queued").length;
+  if (working === 0 && queued === 0) return null;
+  return `${working} ${working === 1 ? "turn" : "turns"} working · ${queued} queued`;
+}

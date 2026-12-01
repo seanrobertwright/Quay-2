@@ -1,6 +1,6 @@
 // What a Group chat stage tab lists, worked out from the room alone: Quay's Opening and each phase
 // prompt word for word, each reply or failed turn in the order it arrived, then the seats still
-// writing.
+// writing, then the seats queued for a worker pool slot.
 import type { Phase, Room } from "./roomTypes.ts";
 
 export interface StreamRow {
@@ -8,7 +8,7 @@ export interface StreamRow {
   key: string;
   /** Quay, as moderator, or a seat's name. */
   speaker: string;
-  kind: "problem" | "prompt" | "reply" | "failed" | "writing";
+  kind: "problem" | "prompt" | "reply" | "failed" | "writing" | "queued";
   heading: string;
   /** Drawn as plain text: a reply is untrusted. */
   text: string;
@@ -43,5 +43,8 @@ export function streamRows(room: Room): StreamRow[] {
   const writing = room.turns
     .filter((turn) => turn.state === "running")
     .map((turn): StreamRow => ({ key: `writing:${turn.seatId}`, speaker: nameOf(turn.seatId), kind: "writing", heading: PHASE_NAMES[room.phase], text: WRITING[room.phase] }));
-  return [...rows, ...writing];
+  const queued = room.turns
+    .filter((turn) => turn.state === "queued")
+    .map((turn): StreamRow => ({ key: `queued:${turn.seatId}`, speaker: nameOf(turn.seatId), kind: "queued", heading: PHASE_NAMES[room.phase], text: "Queued for a pool slot" }));
+  return [...rows, ...writing, ...queued];
 }
