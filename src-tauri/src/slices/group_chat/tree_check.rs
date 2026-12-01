@@ -8,10 +8,9 @@
 //! leaves the tree clean is a change too.
 
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -146,52 +145,19 @@ fn parse_status(printed: &str, prefix: &str) -> (Option<String>, BTreeMap<String
 /// Runs git with `args` in `folder`, with `input` on its standard input, and returns what it
 /// printed, or why it failed. It is killed after `GIT_PATIENCE`.
 fn git(folder: &Path, args: &[&str], input: Option<Vec<u8>>) -> Result<String, String> {
+    use crate::spawn::RunError;
     let mut cmd: Command = crate::slices::git::op_runner::headless_git();
-    cmd.current_dir(folder)
-        .env("GIT_LITERAL_PATHSPECS", "1")
-        .env("LC_ALL", "C")
-        .args(args)
-        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut tree = crate::spawn::spawn_tree(&mut cmd).map_err(|e| format!("git couldn't be started: {e}"))?;
-    if let (Some(input), Some(mut stdin)) = (input, tree.child().stdin.take()) {
-        std::thread::spawn(move || {
-            let _ = stdin.write_all(&input);
-        });
-    }
-    let pump = |pipe: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut buf);
-            }
-            buf
-        })
-    };
-    let stdout = pump(tree.child().stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let stderr = pump(tree.child().stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let started = Instant::now();
-    let status = loop {
-        match tree.child().try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() < GIT_PATIENCE => std::thread::sleep(Duration::from_millis(10)),
-            Ok(None) => {
-                tree.kill();
-                return Err(format!("git {} took more than {} s", args.join(" "), GIT_PATIENCE.as_secs()));
-            }
-            Err(e) => {
-                tree.kill();
-                return Err(format!("git couldn't be waited for: {e}"));
-            }
-        }
-    };
-    let stdout = String::from_utf8_lossy(&stdout.join().unwrap_or_default()).into_owned();
-    let stderr = String::from_utf8_lossy(&stderr.join().unwrap_or_default()).trim().to_string();
-    if !status.success() {
+    cmd.current_dir(folder).env("GIT_LITERAL_PATHSPECS", "1").env("LC_ALL", "C").args(args);
+    let out = crate::spawn::output_within(&mut cmd, GIT_PATIENCE, input).map_err(|e| match e {
+        RunError::Start(e) => format!("git couldn't be started: {e}"),
+        RunError::TimedOut => format!("git {} took more than {} s", args.join(" "), GIT_PATIENCE.as_secs()),
+        RunError::Wait(e) => format!("git couldn't be waited for: {e}"),
+    })?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(if stderr.is_empty() { format!("git {} failed", args.join(" ")) } else { stderr });
     }
-    Ok(stdout)
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 #[cfg(test)]
