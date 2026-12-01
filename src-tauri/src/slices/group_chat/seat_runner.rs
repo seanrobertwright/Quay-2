@@ -14,6 +14,7 @@ use parking_lot::Mutex;
 
 use super::adapters::{Cli, CliCommand, LaunchFile, ParsedReply, RunInput};
 use super::run_tie::{RunProcess, RunTie};
+use super::seat_setup::seat_command;
 use crate::atomic_file::write_atomic;
 use crate::spawn::{hidden_command, spawn_tree_tied_or_refuse, ProcessTree};
 
@@ -26,6 +27,8 @@ pub struct SeatRunRequest {
     pub prompt: String,
     /// The seat's session to resume, once it has one.
     pub resume: Option<String>,
+    /// The seat's own flags, parsed, which follow its adapter's arguments.
+    pub flags: Vec<String>,
 }
 
 /// Runs seat runs. The room manager takes one as a parameter and calls it from a thread of the
@@ -63,7 +66,7 @@ impl SeatRunner for CliSeatRunner {
             .room_dir()
             .ok_or_else(|| format!("{} has no room folder to start from.", adapter.display_name))?;
         let input = RunInput { prompt: &request.prompt, resume: request.resume.as_deref(), launch_dir };
-        let command = (adapter.command)(&input);
+        let command = seat_command(request.cli, &input, &request.flags);
         write_launch_files(&(adapter.launch_files)(launch_dir))?;
         let mut cmd = hidden_command(command.program);
         cmd.args(&command.args)

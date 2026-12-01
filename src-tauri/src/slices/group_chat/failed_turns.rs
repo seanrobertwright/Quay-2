@@ -51,16 +51,16 @@ pub(super) fn settle(
 ) -> (Vec<Entry>, Next) {
     let (phase, round) = (state.phase, state.round);
     let participant = seat_id != state.synthesizer.id;
-    let resume = state.seat(seat_id).map(|s| (s.cli, s.session_id.clone()));
+    let resume = state.seat(seat_id).map(|s| (s.cli, s.session_id.clone(), s.flags.clone()));
     let last_runs = state.going_to_gate == Some(GoingToGate::AfterRunningTurns);
     let Some(turn) = state.turns.iter_mut().find(|t| t.seat_id == seat_id) else { return (vec![entry], Next::Done) };
     turn.verdict = verdict;
     let runs_left = turn.runs < MAX_RUNS_PER_TURN && !last_runs;
-    if let (TurnState::Unreadable, false, true, Some((cli, session))) = (ended, turn.reprompted, runs_left, resume) {
+    if let (TurnState::Unreadable, false, true, Some((cli, session, flags))) = (ended, turn.reprompted, runs_left, resume) {
         turn.reprompted = true;
         turn.state = TurnState::Queued;
         let text = reprompt_prompt(phase, &reason_of(&entry));
-        let request = SeatRunRequest { cli, folder: state.folder.clone().into(), prompt: text.clone(), resume: session };
+        let request = SeatRunRequest { cli, folder: state.folder.clone().into(), prompt: text.clone(), resume: session, flags };
         let reprompt = Entry::Reprompt { at_ms, phase, round, seat_id: seat_id.to_string(), text };
         return (vec![entry, reprompt], Next::Reprompt((seat_id.to_string(), request)));
     }
@@ -163,6 +163,12 @@ pub(super) fn run_again(view: &RoomView, seat_id: &str) -> Option<Run> {
     };
     let prompt = prompt_to(Some(seat_id)).or_else(|| prompt_to(None))?;
     let seat = state.seat(seat_id)?;
-    let request = SeatRunRequest { cli: seat.cli, folder: state.folder.clone().into(), prompt, resume: seat.session_id.clone() };
+    let request = SeatRunRequest {
+        cli: seat.cli,
+        folder: state.folder.clone().into(),
+        prompt,
+        resume: seat.session_id.clone(),
+        flags: seat.flags.clone(),
+    };
     Some((seat_id.to_string(), request))
 }

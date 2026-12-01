@@ -15,7 +15,7 @@ use super::manager::kept_reply;
 use super::prompts::{review_prompt, synthesis_prompt, Labelled};
 use super::replies::{parse_draft, parse_verdict, Verdict};
 use super::room::{
-    Cli, Entry, Facts, Gate, GateResult, Phase, RoomState, RoomStatus, RoomView, SeatVerdict, Turn, TurnState,
+    Entry, Facts, Gate, GateResult, Phase, RoomState, RoomStatus, RoomView, Seat, SeatVerdict, Turn, TurnState,
     SYNTHESIZER_ID,
 };
 use super::seat_runner::SeatRunRequest;
@@ -159,7 +159,7 @@ fn start_synthesis(view: &mut RoomView, round: u32, at_ms: i64) -> (Vec<Entry>, 
     state.round = round;
     state.turns = vec![Turn::queued(SYNTHESIZER_ID)];
     let synthesizer = &state.synthesizer;
-    let run = request(state, synthesizer.cli, synthesizer.session_id.clone(), &prompt);
+    let run = request(state, synthesizer, &prompt);
     let entry = Entry::Prompt { at_ms, phase: Phase::Synthesis, round, seat_id: None, text: prompt };
     (vec![entry], vec![(SYNTHESIZER_ID.to_string(), run)])
 }
@@ -211,7 +211,7 @@ fn start_review(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
         .seats
         .iter()
         .zip(&own)
-        .map(|(s, text)| (s.id.clone(), request(state, s.cli, s.session_id.clone(), text.as_deref().unwrap_or(&shared))))
+        .map(|(s, text)| (s.id.clone(), request(state, s, text.as_deref().unwrap_or(&shared))))
         .collect();
     (entries, runs)
 }
@@ -272,7 +272,7 @@ fn start_deadlock(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     state.phase = Phase::Deadlock;
     state.turns = vec![Turn::queued(SYNTHESIZER_ID)];
     let synthesizer = &state.synthesizer;
-    let run = request(state, synthesizer.cli, synthesizer.session_id.clone(), &prompt);
+    let run = request(state, synthesizer, &prompt);
     let entry = Entry::Prompt { at_ms, phase: Phase::Deadlock, round, seat_id: None, text: prompt };
     (vec![entry], vec![(SYNTHESIZER_ID.to_string(), run)])
 }
@@ -310,8 +310,14 @@ fn go_to_no_consensus_gate(view: &mut RoomView, at_ms: i64) {
     open_gate(&mut view.state, final_verdicts, Some((options, objections)), at_ms);
 }
 
-fn request(state: &RoomState, cli: Cli, resume: Option<String>, prompt: &str) -> SeatRunRequest {
-    SeatRunRequest { cli, folder: state.folder.clone().into(), prompt: prompt.to_string(), resume }
+fn request(state: &RoomState, seat: &Seat, prompt: &str) -> SeatRunRequest {
+    SeatRunRequest {
+        cli: seat.cli,
+        folder: state.folder.clone().into(),
+        prompt: prompt.to_string(),
+        resume: seat.session_id.clone(),
+        flags: seat.flags.clone(),
+    }
 }
 
 #[path = "gate_now.rs"]

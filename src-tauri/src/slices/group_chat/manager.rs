@@ -26,14 +26,15 @@ use super::adapters::ParsedReply;
 use super::budget::setup_budget;
 use super::failed_turns;
 use super::pool::WorkerPool;
-use super::prompts::proposals_prompt;
+use super::prompts::{perspective_prompt, proposals_prompt};
 use super::room::{
-    parse_setup, seats_for, synthesizer_cli, synthesizer_seat, Entry, Phase, RoomId, RoomState, RoomStatus, RoomView,
+    parse_setup, Entry, Phase, RoomId, RoomState, RoomStatus, RoomView,
     SetupInput, Turn, TurnState,
 };
 use super::rounds;
 use super::run_tie::RunTie;
 use super::seat_runner::{SeatRunRequest, SeatRunner};
+use super::seat_setup::seats_from_setup;
 use super::store::RoomStore;
 use super::tree_check::WorkingTreeCheck;
 use turn_watch::TurnOf;
@@ -125,15 +126,17 @@ impl RoomManager {
         }
         // Held until the room is live in the manager, so a second start in the folder is refused
         let _claim = self.inner.claim_folder(folder)?;
-        let (parsed, clis) = parse_setup(setup)?;
-        let synthesizer = synthesizer_cli(setup, &clis)?;
+        let (parsed, _) = parse_setup(setup)?;
+        let (seats, synthesizer) = seats_from_setup(setup)?;
         let budget_usd = setup_budget(setup.budget.as_ref())?;
         let setup = parsed;
         let tree_snapshot = self.inner.tree_check.snapshot(folder_path)?;
         let now = (self.inner.clock)();
         let id = RoomId::new();
-        let seats = seats_for(&clis);
         let prompt = proposals_prompt(&setup.problem);
+        // A seat with a perspective gets the phase's prompt with its perspective added, as its own
+        let prompts: Vec<Option<String>> =
+            seats.iter().map(|s| s.perspective.as_deref().map(|p| perspective_prompt(&prompt, p))).collect();
         let state = RoomState {
             id,
             folder: folder.to_string(),
@@ -147,7 +150,7 @@ impl RoomManager {
                 .map(|s| Turn::queued(&s.id))
                 .collect(),
             seats,
-            synthesizer: synthesizer_seat(synthesizer),
+            synthesizer,
             draft: None,
             gate: None,
             tree_snapshot,
@@ -162,10 +165,16 @@ impl RoomManager {
             exported_paths: Vec::new(),
             tree_change: None,
         };
-        let transcript = vec![
+        let mut transcript = vec![
             Entry::Problem { at_ms: now, text: setup.problem.clone() },
             Entry::Prompt { at_ms: now, phase: Phase::Proposals, round: 0, seat_id: None, text: prompt.clone() },
         ];
+        for (seat, own) in state.seats.iter().zip(&prompts) {
+            if let Some(text) = own {
+                let seat_id = Some(seat.id.clone());
+                transcript.push(Entry::Prompt { at_ms: now, phase: Phase::Proposals, round: 0, seat_id, text: text.clone() });
+            }
+        }
         let store = &self.inner.store;
         store.create(&id)?;
         store.save_state(&state)?;
@@ -177,12 +186,14 @@ impl RoomManager {
             .state
             .seats
             .iter()
-            .map(|seat| {
+            .zip(&prompts)
+            .map(|(seat, own)| {
                 let request = SeatRunRequest {
                     cli: seat.cli,
                     folder: folder_path.to_path_buf(),
-                    prompt: prompt.clone(),
+                    prompt: own.clone().unwrap_or_else(|| prompt.clone()),
                     resume: seat.session_id.clone(),
+                    flags: seat.flags.clone(),
                 };
                 (seat.id.clone(), request)
             })
@@ -507,3 +518,7 @@ mod antigravity_seat_tests;
 #[cfg(test)]
 #[path = "attention_tests.rs"]
 mod attention_tests;
+
+#[cfg(test)]
+#[path = "setup_tests.rs"]
+mod setup_tests;

@@ -184,7 +184,7 @@ fn manager(storage: &TempDir, runner: Arc<Flaky>, clock: &Arc<AtomicI64>, tree: 
 /// `count` seats on `cli`, with `budget` as the tab sends it.
 fn seats(cli: &str, count: usize, budget: Value) -> SetupInput {
     SetupInput {
-        participants: (0..count).map(|_| SeatInput { cli: cli.into() }).collect(),
+        participants: (0..count).map(|_| SeatInput { cli: cli.into(), ..Default::default() }).collect(),
         budget: Some(budget),
         ..claude_seats(count)
     }

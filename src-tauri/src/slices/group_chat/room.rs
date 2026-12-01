@@ -66,7 +66,7 @@ pub const MAX_PROBLEM_CHARS: usize = 20_000;
 pub struct SetupInput {
     pub problem: String,
     pub participants: Vec<SeatInput>,
-    /// The Synthesizer's CLI. Without one it runs on the team CLI, the first participant's.
+    /// The Synthesizer's CLI and flags. Without one it runs on the team CLI, the first participant's, with no flags.
     #[serde(default)]
     pub synthesizer: Option<SeatInput>,
     /// The room's round cap. Left out or null, the room takes the default. Kept as the tab sent it
@@ -88,11 +88,17 @@ fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<s
     serde_json::Value::deserialize(deserializer).map(Some)
 }
 
-/// One participant seat as the tab sends it.
-#[derive(Debug, Clone, Deserialize)]
+/// One seat as the tab sends it. `seat_setup.rs` parses its perspective and flags.
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SeatInput {
     pub cli: String,
+    /// The participant's one-line point of view. Blank or left out, the seat is a generalist.
+    #[serde(default)]
+    pub perspective: Option<String>,
+    /// The seat's own flags, such as its model, as the operator typed them.
+    #[serde(default)]
+    pub flags: Option<String>,
 }
 
 /// A room's setup, parsed.
@@ -219,6 +225,8 @@ pub fn synthesizer_seat(cli: Cli) -> Seat {
         spend: SeatSpend::for_cli(cli),
         sit_outs_in_a_row: 0,
         benched: false,
+        perspective: None,
+        flags: Vec::new(),
     }
 }
 
@@ -242,6 +250,12 @@ pub struct Seat {
     /// quorum, and nothing un-benches it.
     #[serde(default)]
     pub benched: bool,
+    /// The participant's perspective, which named it. None for a generalist and the Synthesizer.
+    #[serde(default)]
+    pub perspective: Option<String>,
+    /// The seat's own flags, parsed, which every run of it gets after its adapter's arguments.
+    #[serde(default)]
+    pub flags: Vec<String>,
 }
 
 /// The seats for `clis`, named after their CLI and numbered where two share a name.
@@ -260,6 +274,8 @@ pub fn seats_for(clis: &[Cli]) -> Vec<Seat> {
                 spend: SeatSpend::for_cli(cli),
                 sit_outs_in_a_row: 0,
                 benched: false,
+                perspective: None,
+                flags: Vec::new(),
             }
         })
         .collect()

@@ -52,7 +52,7 @@ fn an_antigravity_seat_runs_tied_to_the_room_s_own_folder_and_reports_tokens_and
     let (rooms, changes) = watched_manager(&storage, runner.clone(), Arc::new(|| NOW));
     let setup = SetupInput {
         problem: "Pick a cache design.".to_string(),
-        participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "antigravity".into() }],
+        participants: vec![SeatInput { cli: "claude".into(), ..Default::default() }, SeatInput { cli: "antigravity".into(), ..Default::default() }],
         synthesizer: None,
         round_cap: None,
         budget: None,
