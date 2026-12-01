@@ -1,7 +1,13 @@
 //! The seats of a room as the New Group chat dialog sets them: perspectives, names, CLIs and flags.
 
 use super::*;
-use crate::slices::group_chat::room::{SeatInput, SetupInput};
+use crate::slices::group_chat::room::{parse_setup, SeatInput, SetupInput};
+
+/// The seats `input` sets, its CLIs parsed first as a room's start parses them.
+fn seats(input: &SetupInput) -> Result<(Vec<Seat>, Seat), String> {
+    let (_, clis) = parse_setup(input)?;
+    seats_from_setup(input, &clis)
+}
 
 fn seat(cli: &str, perspective: &str, flags: &str) -> SeatInput {
     SeatInput { cli: cli.to_string(), perspective: Some(perspective.to_string()), flags: Some(flags.to_string()) }
@@ -19,19 +25,19 @@ fn setup(participants: Vec<SeatInput>, synthesizer: Option<SeatInput>) -> SetupI
 }
 
 fn names(participants: Vec<SeatInput>) -> Vec<String> {
-    let (seats, _) = seats_from_setup(&setup(participants, None)).unwrap();
+    let (seats, _) = seats(&setup(participants, None)).unwrap();
     seats.into_iter().map(|s| s.name).collect()
 }
 
 fn refusal(participants: Vec<SeatInput>, synthesizer: Option<SeatInput>) -> String {
-    seats_from_setup(&setup(participants, synthesizer)).unwrap_err()
+    seats(&setup(participants, synthesizer)).unwrap_err()
 }
 
 #[test]
 fn a_seat_is_named_after_its_perspective_or_after_its_cli_when_it_has_none() {
     let named = names(vec![seat("claude", " Security ", ""), seat("codex", "", ""), seat("claude", "Testing", "")]);
     assert_eq!(named, ["Security", "Codex", "Testing"]);
-    let (seats, _) = seats_from_setup(&setup(vec![seat("claude", " Security ", ""), seat("codex", "  ", "")], None)).unwrap();
+    let (seats, _) = seats(&setup(vec![seat("claude", " Security ", ""), seat("codex", "  ", "")], None)).unwrap();
     assert_eq!(seats[0].perspective.as_deref(), Some("Security"));
     assert_eq!(seats[1].perspective, None);
     assert_eq!(seats.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["seat-1", "seat-2"]);
@@ -68,7 +74,7 @@ fn a_perspective_is_one_short_line() {
 #[test]
 fn a_seat_keeps_its_flags_split_as_a_terminal_s_custom_flags_are() {
     let (seats, synthesizer) =
-        seats_from_setup(&setup(vec![seat("claude", "", "  --model   opus "), seat("codex", "", "")], None)).unwrap();
+        seats(&setup(vec![seat("claude", "", "  --model   opus "), seat("codex", "", "")], None)).unwrap();
     assert_eq!(seats[0].flags, ["--model", "opus"]);
     assert!(seats[1].flags.is_empty());
     // With no Synthesizer named, it runs on the team CLI, the first participant's, with no flags
@@ -80,7 +86,7 @@ fn a_seat_keeps_its_flags_split_as_a_terminal_s_custom_flags_are() {
 #[test]
 fn the_synthesizer_can_be_overridden_like_any_seat() {
     let own = SeatInput { cli: "codex".into(), perspective: None, flags: Some("-m o3".into()) };
-    let (_, synthesizer) = seats_from_setup(&setup(vec![seat("claude", "", ""), seat("claude", "", "")], Some(own))).unwrap();
+    let (_, synthesizer) = seats(&setup(vec![seat("claude", "", ""), seat("claude", "", "")], Some(own))).unwrap();
     assert_eq!(synthesizer.cli, Cli::Codex);
     assert_eq!(synthesizer.flags, ["-m", "o3"]);
     assert_eq!(synthesizer.perspective, None);
@@ -122,7 +128,7 @@ fn a_flag_that_could_turn_a_seat_s_read_only_mode_off_is_refused_by_name() {
     }
     let allowed = [("claude", "--model opus"), ("codex", "-m o3"), ("pig", "--model sonnet:high --thinking high"), ("antigravity", "--model gemini-2.5-pro")];
     for (cli, flags) in allowed {
-        assert!(seats_from_setup(&setup(vec![seat("claude", "", ""), seat(cli, "", flags)], None)).is_ok(), "{cli} {flags}");
+        assert!(seats(&setup(vec![seat("claude", "", ""), seat(cli, "", flags)], None)).is_ok(), "{cli} {flags}");
     }
 }
 

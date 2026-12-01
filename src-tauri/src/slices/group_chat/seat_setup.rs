@@ -5,7 +5,6 @@
 
 use super::adapters::{CliCommand, RunInput};
 use super::room::{synthesizer_cli, synthesizer_seat, Cli, Seat, SetupInput, SYNTHESIZER_ID};
-use super::spend::SeatSpend;
 
 /// The longest perspective a seat takes, in characters.
 pub const MAX_PERSPECTIVE_CHARS: usize = 80;
@@ -67,26 +66,16 @@ const REFUSED_FLAGS: &[&str] = &[
 
 /// The participant seats and the Synthesizer `input` sets: each participant named after its
 /// perspective, or after its CLI when it has none, and made unique within the room; the Synthesizer
-/// on its own CLI and flags, or on the team CLI, the first participant's, with no flags. Call it
-/// after `parse_setup` succeeds, which checks the seat count and each CLI.
-pub fn seats_from_setup(input: &SetupInput) -> Result<(Vec<Seat>, Seat), String> {
-    let mut seats = Vec::with_capacity(input.participants.len());
-    for (i, seat) in input.participants.iter().enumerate() {
+/// on its own CLI and flags, or on the team CLI, the first participant's, with no flags. `clis` are
+/// the participants' CLIs as `parse_setup` returns them, which also checks the seat count.
+pub fn seats_from_setup(input: &SetupInput, clis: &[Cli]) -> Result<(Vec<Seat>, Seat), String> {
+    let mut seats = Vec::with_capacity(clis.len());
+    for (i, (seat, &cli)) in input.participants.iter().zip(clis).enumerate() {
         let who = format!("Seat {}", i + 1);
-        let cli = Cli::from_id(&seat.cli).ok_or_else(|| format!("\"{}\" can't run a seat yet.", shown(&seat.cli, 40)))?;
-        let perspective = parse_perspective(seat.perspective.as_deref(), &who)?;
-        let flags = parse_flags(cli, seat.flags.as_deref(), &who)?;
-        seats.push(Seat {
-            id: format!("seat-{}", i + 1),
-            name: String::new(),
-            cli,
-            session_id: None,
-            spend: SeatSpend::for_cli(cli),
-            sit_outs_in_a_row: 0,
-            benched: false,
-            perspective,
-            flags,
-        });
+        let mut built = Seat::new(format!("seat-{}", i + 1), String::new(), cli);
+        built.perspective = parse_perspective(seat.perspective.as_deref(), &who)?;
+        built.flags = parse_flags(cli, seat.flags.as_deref(), &who)?;
+        seats.push(built);
     }
     let bases: Vec<String> = seats
         .iter()
@@ -95,8 +84,7 @@ pub fn seats_from_setup(input: &SetupInput) -> Result<(Vec<Seat>, Seat), String>
     for (seat, name) in seats.iter_mut().zip(unique_names(&bases)) {
         seat.name = name;
     }
-    let clis: Vec<Cli> = seats.iter().map(|s| s.cli).collect();
-    let mut synthesizer = synthesizer_seat(synthesizer_cli(input, &clis)?);
+    let mut synthesizer = synthesizer_seat(synthesizer_cli(input, clis)?);
     if let Some(own) = &input.synthesizer {
         synthesizer.flags = parse_flags(synthesizer.cli, own.flags.as_deref(), "The Synthesizer")?;
     }

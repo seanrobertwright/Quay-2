@@ -217,17 +217,7 @@ pub const SYNTHESIZER_ID: &str = "synthesizer";
 
 /// A room's Synthesizer seat on `cli`.
 pub fn synthesizer_seat(cli: Cli) -> Seat {
-    Seat {
-        id: SYNTHESIZER_ID.to_string(),
-        name: "Synthesizer".to_string(),
-        cli,
-        session_id: None,
-        spend: SeatSpend::for_cli(cli),
-        sit_outs_in_a_row: 0,
-        benched: false,
-        perspective: None,
-        flags: Vec::new(),
-    }
+    Seat::new(SYNTHESIZER_ID.to_string(), "Synthesizer".to_string(), cli)
 }
 
 /// One agent's place in a room.
@@ -258,27 +248,21 @@ pub struct Seat {
     pub flags: Vec<String>,
 }
 
-/// The seats for `clis`, named after their CLI and numbered where two share a name.
-pub fn seats_for(clis: &[Cli]) -> Vec<Seat> {
-    clis.iter()
-        .enumerate()
-        .map(|(i, &cli)| {
-            let shared = clis.iter().filter(|&&other| other == cli).count() > 1;
-            let number = clis[..=i].iter().filter(|&&other| other == cli).count();
-            let display_name = cli.adapter().display_name;
-            Seat {
-                id: format!("seat-{}", i + 1),
-                name: if shared { format!("{} {number}", display_name) } else { display_name.to_string() },
-                cli,
-                session_id: None,
-                spend: SeatSpend::for_cli(cli),
-                sit_outs_in_a_row: 0,
-                benched: false,
-                perspective: None,
-                flags: Vec::new(),
-            }
-        })
-        .collect()
+impl Seat {
+    /// A seat that hasn't run yet: no session, nothing spent, no sit-outs, no perspective and no flags.
+    pub fn new(id: String, name: String, cli: Cli) -> Seat {
+        Seat {
+            id,
+            name,
+            cli,
+            session_id: None,
+            spend: SeatSpend::for_cli(cli),
+            sit_outs_in_a_row: 0,
+            benched: false,
+            perspective: None,
+            flags: Vec::new(),
+        }
+    }
 }
 
 /// A room's status.

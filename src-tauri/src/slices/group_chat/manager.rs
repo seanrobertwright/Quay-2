@@ -126,8 +126,8 @@ impl RoomManager {
         }
         // Held until the room is live in the manager, so a second start in the folder is refused
         let _claim = self.inner.claim_folder(folder)?;
-        let (parsed, _) = parse_setup(setup)?;
-        let (seats, synthesizer) = seats_from_setup(setup)?;
+        let (parsed, clis) = parse_setup(setup)?;
+        let (seats, synthesizer) = seats_from_setup(setup, &clis)?;
         let budget_usd = setup_budget(setup.budget.as_ref())?;
         let setup = parsed;
         let tree_snapshot = self.inner.tree_check.snapshot(folder_path)?;
