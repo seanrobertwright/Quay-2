@@ -89,17 +89,38 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange }: Gro
     view.scrollTop = 0;
   }, [reveal, view]);
 
+  // A tab drawn while its panel is hidden, as when its folder is selected again, can't be scrolled,
+  // and a browser forgets a hidden panel's scroll position: each time the panel is shown again, the
+  // stream goes back to where the operator left it
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    let shown = element.clientHeight > 0;
+    const observer = new ResizeObserver(() => {
+      const now = element.clientHeight > 0;
+      if (now && !shown && view.scrollTop !== null) element.scrollTop = view.scrollTop;
+      shown = now;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [view]);
+
   const onScroll = () => {
-    view.scrollTop = scroller.current?.scrollTop ?? null;
+    const element = scroller.current;
+    // A hidden panel reports no scroll position worth keeping
+    if (!element || element.clientHeight === 0) return;
+    view.scrollTop = element.scrollTop;
   };
+  const status = useRef<HTMLParagraphElement>(null);
+  const focusStatus = useCallback(() => status.current?.focus(), []);
   const onToggle = useCallback((key: string, open: boolean) => setToggled((before) => new Map(before).set(key, open)), []);
 
   return (
     <div ref={scroller} onScroll={onScroll} className="flex min-h-0 flex-1 flex-col overflow-auto p-4 select-text">
-      <p role="status" className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e]">
+      <p ref={status} role="status" tabIndex={-1} className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]">
         {gate ? `${gate.status} · ${gate.result}` : controls.status}
       </p>
-      <GroupChatControls roomId={room.id} view={controls} onViewChange={onViewChange && (() => onViewChange(room.folder))} />
+      <GroupChatControls roomId={room.id} view={controls} onViewChange={onViewChange && (() => onViewChange(room.folder))} onStopSent={focusStatus} />
       <GroupChatBudget roomId={room.id} view={spendView(room)} />
       <p aria-live="polite" className="sr-only">
         {latestReply(room) ?? ""}

@@ -2,8 +2,12 @@
 // its turns are working and how many are queued for a slot.
 import type { Room, TurnState } from "./roomTypes.ts";
 
-/** "N turns working · M queued", or null when none of the room's turns is working or queued. */
+/**
+ * "N turns working · M queued", or null when none of the room's turns is working or queued. A room
+ * that is over has no turns line, whatever its saved turns say.
+ */
 export function turnsLine(room: Room): string | null {
+  if (room.status !== "running" && room.status !== "paused") return null;
   const working = turnsIn(room, "running");
   const queued = turnsIn(room, "queued");
   if (working === 0 && queued === 0) return null;

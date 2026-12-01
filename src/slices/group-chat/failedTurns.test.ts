@@ -45,8 +45,8 @@ test("a re-prompt shows on its card word for word with a notice, and the tile sh
     { to: "Claude 1", text: "Quay couldn't read your last reply. End with a verdict line." },
   ]);
   const tile = review.tiles.find((t) => t.seatId === "seat-1")!;
-  assert.deepEqual([tile.state, tile.verdict, tile.preview], ["answered", "Agree", "Yes.\nVERDICT: AGREE"]);
-  assert.deepEqual(review.tally, { agree: 2, object: 0, satOut: 0 });
+  assert.deepEqual([tile.state, tile.verdict, tile.preview], ["answered", "Agree", "Yes."]);
+  assert.deepEqual(review.tally, { agree: 2, object: 0, satOut: 0, stopped: 0 });
   assert.deepEqual(notices(items), ["Quay couldn't read Claude 1's answer in Round 1 · Review, so it asked once more."]);
   assert.equal(new Set(items.map((item) => item.key)).size, items.length);
 });
