@@ -143,6 +143,8 @@ const room = z.object({
     }),
   ),
   transcript: z.array(entry),
+  /** The Windows sandbox mode the room's Codex seats run under, read from the operator's Codex configuration when it started; null for none. */
+  codexWindowsSandbox: z.enum(["elevated", "unelevated", "mxc"]).nullable().default(null),
 });
 
 export type Room = z.infer<typeof room>;
