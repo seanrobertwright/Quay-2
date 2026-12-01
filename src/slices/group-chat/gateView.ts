@@ -1,9 +1,10 @@
 // What a Group chat room's gate shows, worked out from the room alone: the gate plan word for word
 // and the facts panel Quay wrote, which no model touches: the result, the rounds run, each seat's
 // final verdict, when any seat was benched the benched seats, and when Quay stopping cut off turns
-// how many. At a No-consensus gate the plan is the leading draft, and the gate also shows the deadlock summary's competing options with the seats
-// that back each, and the open objections word for word. The gate's approved layout and its other
-// actions come later; a bare gate has one action, Discard.
+// how many. At a No-consensus gate the plan is the leading draft, and the gate also shows the
+// deadlock summary's competing options with the seats that back each, and the open objections word
+// for word. The gate's approved layout and its other actions come later; a bare gate has one
+// action, Discard.
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { Room } from "./roomTypes.ts";
 
