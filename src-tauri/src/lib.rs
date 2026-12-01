@@ -416,6 +416,7 @@ pub fn run() {
             group_chat_go_to_gate_now,
             slices::group_chat::commands::group_chat_live_room,
             slices::group_chat::commands::group_chat_stop_rooms_in,
+            slices::group_chat::commands::group_chat_unreadable_rooms,
             praxis_binding_suggestions,
             praxis_changes,
             praxis_check_binding,

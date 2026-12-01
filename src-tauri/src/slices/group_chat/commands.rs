@@ -6,6 +6,7 @@ use tauri::State;
 use super::budget::parse_budget;
 use super::manager::RoomManager;
 use super::room::{RoomView, SetupInput};
+use super::store::UnreadableRoom;
 
 /// The event each room change is reported on, with the room whole.
 pub const ROOM_CHANGED_EVENT: &str = "group-chat-room-changed";
@@ -108,4 +109,11 @@ pub async fn group_chat_stop_rooms_in(
     tokio::task::spawn_blocking(move || rooms.stop_rooms_in(&folders))
         .await
         .map_err(|e| format!("The folder's Group chats couldn't be stopped: {e}"))?
+}
+
+/// The rooms Quay found in its storage folder at startup but couldn't read: damaged, or saved by a
+/// newer Quay. None of them is live.
+#[tauri::command]
+pub fn group_chat_unreadable_rooms(rooms: State<'_, RoomManager>) -> Vec<UnreadableRoom> {
+    rooms.unreadable_rooms()
 }

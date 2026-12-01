@@ -254,6 +254,7 @@ fn open_gate(
             rounds_run: state.round,
             final_verdicts,
             benched: state.benched(),
+            cut_off_turns: state.cut_off_turns,
         },
         deadlock,
     });
