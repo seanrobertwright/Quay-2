@@ -1,0 +1,58 @@
+//! The parsers at the room's boundary: its id, and the setup the tab sends.
+
+use super::*;
+
+#[test]
+fn a_room_id_is_only_a_hyphenated_lower_case_uuid() {
+    let made = RoomId::new().to_string();
+    assert_eq!(RoomId::parse(&made).unwrap().to_string(), made);
+    for bad in [
+        "",
+        "..",
+        "../state.json",
+        r"C:\Windows",
+        "0193d1f2-7a6b-4c8d-9e0f-1a2b3c4d5e6f/..",
+        "0193D1F2-7A6B-4C8D-9E0F-1A2B3C4D5E6F",
+        "0193d1f27a6b4c8d9e0f1a2b3c4d5e6f",
+        "{0193d1f2-7a6b-4c8d-9e0f-1a2b3c4d5e6f}",
+        "urn:uuid:0193d1f2-7a6b-4c8d-9e0f-1a2b3c4d5e6f",
+    ] {
+        assert!(RoomId::parse(bad).is_err(), "{bad:?} was taken");
+    }
+}
+
+fn input(problem: &str, clis: &[&str]) -> SetupInput {
+    SetupInput {
+        problem: problem.to_string(),
+        participants: clis.iter().map(|cli| SeatInput { cli: cli.to_string() }).collect(),
+    }
+}
+
+#[test]
+fn a_setup_is_parsed_against_the_ranges_a_room_allows() {
+    let (setup, clis) = parse_setup(&input("  Why is it slow?\n", &["claude", "claude"])).unwrap();
+    assert_eq!(setup.problem, "Why is it slow?");
+    assert_eq!(clis, [Cli::Claude, Cli::Claude]);
+    assert_eq!(parse_setup(&input("x", &["claude"; 9])).unwrap().1.len(), 9);
+
+    let refused = [
+        (input("   ", &["claude", "claude"]), "Write the problem"),
+        (input(&"x".repeat(MAX_PROBLEM_CHARS + 1), &["claude", "claude"]), "at most 20000"),
+        (input("x", &["claude"]), "2 to 9 participant seats, not 1"),
+        (input("x", &["claude"; 10]), "not 10"),
+        (input("x", &["claude", "codex"]), "\"codex\" can't run a seat yet"),
+        (input("x", &["claude", "claude --dangerously-skip-permissions"]), "can't run a seat yet"),
+    ];
+    for (bad, says) in refused {
+        let err = parse_setup(&bad).unwrap_err();
+        assert!(err.contains(says), "{err:?} lacks {says:?}");
+    }
+}
+
+#[test]
+fn seats_are_named_after_their_cli_and_numbered_when_they_share_it() {
+    let names: Vec<String> = seats_for(&[Cli::Claude, Cli::Claude]).into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["Claude 1", "Claude 2"]);
+    let ids: Vec<String> = seats_for(&[Cli::Claude, Cli::Claude]).into_iter().map(|s| s.id).collect();
+    assert_eq!(ids, ["seat-1", "seat-2"]);
+}

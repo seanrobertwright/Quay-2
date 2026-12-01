@@ -1,0 +1,42 @@
+// The room commands the Group chat tab sends, and the stream of room changes it draws from.
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { parseRoom, type Room } from "./roomTypes.ts";
+
+/** The event each room change arrives on, with the room whole. */
+export const ROOM_CHANGED_EVENT = "group-chat-room-changed";
+
+/** The team every room has until the full New Group chat dialog: two participant seats on Claude. */
+export const TEAM = [{ cli: "claude" }, { cli: "claude" }] as const;
+
+/** Creates a room for `folder` on `problem` and starts it. */
+export async function startRoom(folder: string, problem: string): Promise<Room> {
+  return parseRoom(await invoke("group_chat_start", { folder, setup: { problem, participants: TEAM } }));
+}
+
+/** Every open room. */
+export async function listRooms(): Promise<Room[]> {
+  const rooms = await invoke<unknown>("group_chat_rooms");
+  return Array.isArray(rooms) ? rooms.map(parseRoom) : [];
+}
+
+/** Calls `onRoom` with each room as it changes, until the returned function is called. A change that doesn't parse goes to `onError`. */
+export function followRooms(onRoom: (room: Room) => void, onError: (error: unknown) => void): () => void {
+  let stopped = false;
+  let stop: (() => void) | null = null;
+  void listen<unknown>(ROOM_CHANGED_EVENT, ({ payload }) => {
+    if (stopped) return;
+    try {
+      onRoom(parseRoom(payload));
+    } catch (error) {
+      onError(error);
+    }
+  }).then((unlisten) => {
+    if (stopped) unlisten();
+    else stop = unlisten;
+  }, onError);
+  return () => {
+    stopped = true;
+    stop?.();
+  };
+}

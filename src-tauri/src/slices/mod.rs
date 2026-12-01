@@ -4,6 +4,7 @@ pub mod bridge;
 pub mod connect;
 pub mod git;
 pub mod github;
+pub mod group_chat;
 pub mod logging;
 pub mod machina;
 pub mod orchestrator;

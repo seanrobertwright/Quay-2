@@ -35,6 +35,7 @@ use slices::github::{
     edit_github_issue_assignees, edit_github_issue_labels, get_github_issue_choices, get_github_issue_status,
     reopen_github_issue, set_github_issue_type,
 };
+use slices::group_chat::{group_chat_room, group_chat_rooms, group_chat_start, RoomManager, ROOM_CHANGED_EVENT};
 use slices::logging::open_logs_folder;
 use slices::machina::{
     machina_abort, machina_accept_and_merge, machina_approve_project_config,
@@ -147,6 +148,7 @@ pub fn run() {
         .manage(PraxisCli::new())
         .manage(Connect::for_operator())
         .manage(webview_recovery::WebviewRecovery::default())
+        .manage(slices::group_chat::room_manager())
         .setup(move |app| {
             let app_handle = app.handle().clone();
             surfaces_clone.set_webview(AppWebview(app_handle.clone()));
@@ -172,6 +174,12 @@ pub fn run() {
                 },
                 machina_pty,
             );
+
+            // Each change to a Group chat room reaches its stage tab, the room whole.
+            let group_chat_events = app_handle.clone();
+            app.state::<RoomManager>().on_change(move |room| {
+                let _ = group_chat_events.emit(ROOM_CHANGED_EVENT, room);
+            });
 
             // Topos's repository watch is the only source of `git-repo-changed` (#354, #379).
             let git_events = app_handle.clone();
@@ -391,6 +399,9 @@ pub fn run() {
             machina_get_project_info,
             machina_save_project_config,
             machina_approve_project_config,
+            group_chat_start,
+            group_chat_rooms,
+            group_chat_room,
             praxis_binding_suggestions,
             praxis_changes,
             praxis_check_binding,

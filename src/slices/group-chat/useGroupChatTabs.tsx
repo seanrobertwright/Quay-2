@@ -1,0 +1,101 @@
+// The stage tabs of the open Group chat rooms, one per room the operator opened. Closing a tab only
+// closes the view: the room goes on in the backend, which owns it.
+import { useCallback, useEffect, useState } from "react";
+import { MessagesSquare } from "lucide-react";
+import { isSamePath } from "../../utils/paths.ts";
+import type { StageTool } from "../stage/stageTools.ts";
+import { followRooms, listRooms } from "./groupChatApi.ts";
+import { GroupChatTab } from "./GroupChatTab.tsx";
+import type { Room } from "./roomTypes.ts";
+
+const PREFIX = "group-chat:";
+
+/** The stage tab id of the room `roomId`. */
+export const groupChatTabId = (roomId: string) => `${PREFIX}${roomId}`;
+
+/** How many characters of the problem a tab's name carries. */
+const NAME_CHARS = 80;
+
+interface GroupChatTabsOptions {
+  /** The selected folder: only its rooms' tabs show. */
+  activeProject: string;
+  /** The stage tab in front, or null while the terminals are. */
+  frontId: string | null;
+  onFront: (id: string | null) => void;
+}
+
+export interface GroupChatTabs {
+  /** A tab for each room the operator opened whose folder is selected. */
+  tools: StageTool[];
+  /** Takes in `room`, opens its tab and brings it in front, as Start does. */
+  open: (room: Room) => void;
+  /** Brings the tab `id` in front. `false` when it is no room's tab. */
+  select: (id: string) => boolean;
+  /** Closes the tab `id`; the room goes on. `false` when it is no room's tab. */
+  close: (id: string) => boolean;
+}
+
+export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatTabsOptions): GroupChatTabs {
+  const [rooms, setRooms] = useState<ReadonlyMap<string, Room>>(new Map());
+  const [openIds, setOpenIds] = useState<readonly string[]>([]);
+
+  const keep = useCallback((room: Room) => setRooms((before) => new Map(before).set(room.id, room)), []);
+  useEffect(() => {
+    const stop = followRooms(keep, (error) => console.warn("Group chat:", error));
+    let current = true;
+    listRooms().then(
+      // A room a change has already brought is newer than the list
+      (listed) => {
+        if (!current) return;
+        setRooms((before) => {
+          const after = new Map(before);
+          for (const room of listed) if (!after.has(room.id)) after.set(room.id, room);
+          return after;
+        });
+      },
+      (error) => console.warn("Group chat:", error),
+    );
+    return () => {
+      current = false;
+      stop();
+    };
+  }, [keep]);
+
+  const shown = openIds.flatMap((id) => {
+    const room = rooms.get(id);
+    return room && isSamePath(room.folder, activeProject) ? [room] : [];
+  });
+
+  // A tab that has gone, or whose folder is no longer selected, has been left
+  const frontIsGone = frontId !== null && frontId.startsWith(PREFIX) && !shown.some((room) => groupChatTabId(room.id) === frontId);
+  useEffect(() => {
+    if (frontIsGone) onFront(null);
+  }, [frontIsGone, onFront]);
+
+  const open = (room: Room) => {
+    keep(room);
+    setOpenIds((before) => (before.includes(room.id) ? before : [...before, room.id]));
+    if (isSamePath(room.folder, activeProject)) onFront(groupChatTabId(room.id));
+  };
+  const select = (id: string): boolean => {
+    if (!shown.some((room) => groupChatTabId(room.id) === id)) return false;
+    onFront(id);
+    return true;
+  };
+  const close = (id: string): boolean => {
+    if (!id.startsWith(PREFIX)) return false;
+    setOpenIds((before) => before.filter((roomId) => groupChatTabId(roomId) !== id));
+    return true;
+  };
+
+  const tools = shown.map(
+    (room): StageTool => ({
+      id: groupChatTabId(room.id),
+      label: "Group chat",
+      name: `Group chat: ${room.setup.problem.slice(0, NAME_CHARS)}`,
+      icon: <MessagesSquare className="h-3.5 w-3.5 text-[#58a6ff]" />,
+      content: <GroupChatTab room={room} />,
+    }),
+  );
+  return { tools, open, select, close };
+}

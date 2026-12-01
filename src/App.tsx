@@ -51,6 +51,8 @@ import { messageEntryId } from "./slices/companion/activity";
 import { AgentsPanel, type SessionHistoryRequest } from "./slices/agents/AgentsPanel";
 import { useTrailMessages } from "./slices/orchestrator/trailMessages";
 import { BroadcastDialog } from "./slices/orchestrator/BroadcastDialog";
+import { NewGroupChatDialog } from "./slices/group-chat/NewGroupChatDialog";
+import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
 import type { AttentionItem } from "./slices/attention/attentionQueue";
 import type { TicketActions, TicketToStart } from "./slices/companion/TicketView";
 import { useDiffLens } from "./slices/companion/useDiffLens";
@@ -223,6 +225,7 @@ export function App() {
   // The A2A trail, newest first: the Activity view's messages and the Agents panel's reply previews.
   const trailMessages = useTrailMessages();
   const [isBroadcastOpen, setIsBroadcastOpen] = useState(false);
+  const [isNewGroupChatOpen, setIsNewGroupChatOpen] = useState(false);
 
   // One instance shared by the swarm builder and the command palette
   const { savedSwarms, saveSwarm, removeSwarm } = useSavedSwarms();
@@ -911,6 +914,7 @@ export function App() {
       if (id !== activeTerminalId || !isSamePath(project_path, activeProject)) selectTerminal(id);
     },
   });
+  const groupChatTabs = useGroupChatTabs({ activeProject, frontId: frontToolId, onFront: setFrontToolId });
   // A terminal row's chip and its pane title's button open one of the terminal's surfaces.
   const openSurface = ({ terminal_id, id, moved }: SurfaceKey & Pick<CompanionShowRequest, "moved">) => {
     if (surfaceTabs.open({ terminal_id, id })) {
@@ -1445,13 +1449,13 @@ export function App() {
             <ConnectNote terminalId={terminal.id} shown={isVisible && terminal.claude_status !== "exited"} />
           )
         }
-        tools={[...stageTools, ...surfaceTabs.tools]}
+        tools={[...stageTools, ...surfaceTabs.tools, ...groupChatTabs.tools]}
         frontToolId={frontToolId}
         onSelectTool={(id) => {
-          if (!surfaceTabs.select(id)) setFrontToolId(id);
+          if (!surfaceTabs.select(id) && !groupChatTabs.select(id)) setFrontToolId(id);
         }}
         onCloseTool={(id) => {
-          if (!surfaceTabs.close(id)) closeTool(id);
+          if (!surfaceTabs.close(id) && !groupChatTabs.close(id)) closeTool(id);
         }}
         earlierTabs={surfaceTabs.earlier}
         companion={companionToggle}
@@ -1599,6 +1603,7 @@ export function App() {
         onNewWorkOrder={() => openTool(NEW_WORK_ORDER_TOOL)}
         onOpenFactoryConfig={() => openTool(FACTORY_CONFIG_TOOL)}
         onOpenPraxisBuilder={openPraxisBuilder}
+        onNewGroupChat={() => setIsNewGroupChatOpen(true)}
         onOpenTopos={openToposView}
         onOpenLogsFolder={openLogsFolder}
         onOpenInVsCode={handleOpenInVsCode}
@@ -1644,6 +1649,12 @@ export function App() {
 
       {/* Broadcast to all agents, from the palette */}
       <BroadcastDialog isOpen={isBroadcastOpen} project={activeProject} onClose={() => setIsBroadcastOpen(false)} />
+      <NewGroupChatDialog
+        isOpen={isNewGroupChatOpen}
+        folder={activeProject}
+        onClose={() => setIsNewGroupChatOpen(false)}
+        onStarted={groupChatTabs.open}
+      />
 
       {/* Open Project Dialog */}
       <OpenProjectDialog
