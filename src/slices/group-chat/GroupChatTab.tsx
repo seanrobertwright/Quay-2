@@ -38,15 +38,20 @@ interface GroupChatTabProps {
 export const GroupChatTab = memo(({ room, views }: GroupChatTabProps) => {
   const gate = gateView(room);
   const idBase = useId();
-  const [view] = useState<TabView>(() => views?.get(room.id) ?? FRESH_VIEW);
+  // The view the tab keeps up to date as the operator folds and scrolls, held in `views` from the start
+  const [view] = useState<TabView>(() => {
+    const kept = views?.get(room.id) ?? { ...FRESH_VIEW };
+    views?.set(room.id, kept);
+    return kept;
+  });
+  const [shownAt] = useState(view.scrollTop);
   const [toggled, setToggled] = useState<Toggled>(view.toggled);
   const scroller = useRef<HTMLDivElement>(null);
-  const scrollTop = useRef(view.scrollTop);
   const items = streamCards(room);
 
   useEffect(() => {
-    views?.set(room.id, { toggled, scrollTop: scrollTop.current });
-  }, [views, room.id, toggled]);
+    view.toggled = toggled;
+  }, [view, toggled]);
 
   // Shown again, the tab opens where it was left; shown first, where the room is now
   const runningKey = items.find((item) => item.kind === "card" && item.running)?.key ?? null;
@@ -54,13 +59,12 @@ export const GroupChatTab = memo(({ room, views }: GroupChatTabProps) => {
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element) return;
-    if (view.scrollTop !== null) element.scrollTop = view.scrollTop;
+    if (shownAt !== null) element.scrollTop = shownAt;
     else if (firstRunningKey.current) document.getElementById(cardId(idBase, firstRunningKey.current))?.scrollIntoView?.({ block: "start" });
-  }, [view, idBase]);
+  }, [shownAt, idBase]);
 
   const onScroll = () => {
-    scrollTop.current = scroller.current?.scrollTop ?? null;
-    views?.set(room.id, { toggled, scrollTop: scrollTop.current });
+    view.scrollTop = scroller.current?.scrollTop ?? null;
   };
   const onToggle = useCallback((key: string, open: boolean) => setToggled((before) => new Map(before).set(key, open)), []);
 

@@ -12,8 +12,8 @@ export type TileState = "answered" | "unreadable" | "working" | "queued" | "held
 
 /** A seat's reply, opened in place at the card's full width. */
 export interface ReplyDetail {
-  /** The reply as Quay relayed it to the other agents: all of it, or the part before Quay cut the relayed copy. */
-  relayed: string;
+  /** The reply as Quay shared it with the other agents: all of it, or the part before Quay cut the shared copy. */
+  shared: string;
   /** The rest of the reply past the cut, which the other agents didn't get, or null when nothing was cut. */
   pastCut: string | null;
   /** The verdict line Quay read, for a Review answer. */
@@ -126,8 +126,8 @@ const PHASE_NAMES: Record<Phase, string> = { opening: "Opening", proposals: "Pro
 /** The draft sections shown before "Show all six sections". */
 const LEAD_SECTIONS = new Set(["Agreed approach", "Work breakdown"]);
 
-/** The most words of a reply Quay relays to the other agents is twice the phase's cap. Synthesis drafts are never cut. */
-const RELAY_LIMITS: Partial<Record<Phase, number>> = { proposals: 2 * 500, review: 2 * 200 };
+/** The most words of a reply Quay shares with the other agents is twice the phase's cap. Synthesis drafts are never cut. */
+const SHARED_WORD_LIMITS: Partial<Record<Phase, number>> = { proposals: 2 * 500, review: 2 * 200 };
 
 /** How many lines of a reply a tile shows. */
 const PREVIEW_LINES = 3;
@@ -156,21 +156,21 @@ const lastOf = <T,>(items: readonly T[]): T | undefined => items[items.length - 
 const firstLine = (text: string) => text.split("\n").find((line) => line.trim() !== "")?.trim() ?? "";
 
 /**
- * Splits `text` where Quay cut the copy it relayed: after its first `limit` words, when there are
- * more. Words are runs of non-space, as the room manager counts them.
+ * Splits `text` where Quay cut the copy it shared with the other agents: after its first `limit`
+ * words, when there are more. Words are runs of non-space, as the room manager counts them.
  */
-export function relayCut(text: string, limit: number | undefined): { relayed: string; pastCut: string | null } {
-  if (!limit) return { relayed: text, pastCut: null };
+function sharedCut(text: string, limit: number | undefined): { shared: string; pastCut: string | null } {
+  if (!limit) return { shared: text, pastCut: null };
   const words = text.matchAll(/\S+/g);
   let count = 0;
   for (const word of words) {
     count += 1;
     if (count === limit) {
       const end = word.index + word[0].length;
-      return words.next().done ? { relayed: text, pastCut: null } : { relayed: text.slice(0, end), pastCut: text.slice(end) };
+      return words.next().done ? { shared: text, pastCut: null } : { shared: text.slice(0, end), pastCut: text.slice(end) };
     }
   }
-  return { relayed: text, pastCut: null };
+  return { shared: text, pastCut: null };
 }
 
 /** A draft's plan split into its sections under their `## ` headings, in the order written. */
@@ -361,7 +361,7 @@ function seatTile(room: Room, seatId: string, phase: Phase, entries: RoomEntry[]
     const text = reply.kind === "reply" ? reply.text : reply.plan;
     const verdict = reply.kind === "reply" && reply.verdict ? VERDICT_WORDS[reply.verdict] : null;
     const unreadable = phase === "review" && verdict === null;
-    const { relayed, pastCut } = relayCut(text, RELAY_LIMITS[phase]);
+    const { shared, pastCut } = sharedCut(text, SHARED_WORD_LIMITS[phase]);
     const truncated = reply.kind === "reply" && reply.truncated;
     return {
       ...base,
@@ -370,7 +370,7 @@ function seatTile(room: Room, seatId: string, phase: Phase, entries: RoomEntry[]
       verdict,
       preview: text.split("\n").filter((line) => line.trim() !== "").slice(0, PREVIEW_LINES).join("\n"),
       reply: {
-        relayed,
+        shared,
         pastCut,
         verdictLine: phase === "review" ? (verdict ? `VERDICT: ${verdict.toUpperCase()}` : "No verdict line") : null,
         time: formatClock(reply.atMs),

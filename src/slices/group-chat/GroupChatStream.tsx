@@ -30,6 +30,20 @@ interface StreamProps {
   idBase: string;
 }
 
+/** What a part of a card shows: opened or folded by the operator, or else its default. */
+interface Toggles {
+  isOpen(key: string, fallback: boolean): boolean;
+  set(key: string, open: boolean): void;
+}
+
+/** The key each foldable part of a card is remembered by in `Toggled`. */
+const toggleKey = {
+  card: (cardKey: string) => cardKey,
+  prompt: (cardKey: string) => `prompt:${cardKey}`,
+  tile: (cardKey: string, seatId: string) => `tile:${cardKey}:${seatId}`,
+  sections: (cardKey: string) => `sections:${cardKey}`,
+};
+
 /** The id of the card `key` in a tab whose ids start with `idBase`. */
 export const cardId = (idBase: string, key: string) => `${idBase}${key}`;
 
@@ -38,6 +52,7 @@ export const cardId = (idBase: string, key: string) => `${idBase}${key}`;
  * drawn as plain text, never as markup, because a reply is untrusted.
  */
 export function GroupChatStream({ items, toggled, onToggle, idBase }: StreamProps) {
+  const toggles: Toggles = { isOpen: (key, fallback) => toggled.get(key) ?? fallback, set: onToggle };
   return (
     <ol aria-label="Group chat stream" className="mx-auto w-full max-w-3xl space-y-3">
       {items.map((item) =>
@@ -47,7 +62,7 @@ export function GroupChatStream({ items, toggled, onToggle, idBase }: StreamProp
           </li>
         ) : (
           <li key={item.key}>
-            <Card card={item} toggled={toggled} onToggle={onToggle} id={cardId(idBase, item.key)} />
+            <Card card={item} toggles={toggles} id={cardId(idBase, item.key)} />
           </li>
         ),
       )}
@@ -55,9 +70,10 @@ export function GroupChatStream({ items, toggled, onToggle, idBase }: StreamProp
   );
 }
 
-function Card({ card, toggled, onToggle, id }: { card: PhaseCard; toggled: Toggled; onToggle: StreamProps["onToggle"]; id: string }) {
+function Card({ card, toggles, id }: { card: PhaseCard; toggles: Toggles; id: string }) {
   const bodyId = useId();
-  const open = toggled.get(card.key) ?? card.open;
+  const key = toggleKey.card(card.key);
+  const open = toggles.isOpen(key, card.open);
   return (
     <section id={id} data-card="" aria-labelledby={`${bodyId}-title`} className="rounded-md border border-[#30363d] bg-[#161b22]">
       <h3 className="text-xs">
@@ -65,7 +81,7 @@ function Card({ card, toggled, onToggle, id }: { card: PhaseCard; toggled: Toggl
           type="button"
           aria-expanded={open}
           aria-controls={bodyId}
-          onClick={() => onToggle(card.key, !open)}
+          onClick={() => toggles.set(key, !open)}
           className={`flex w-full flex-wrap items-center gap-2 rounded-md px-3 py-2 text-left hover:bg-[#21262d] ${FOCUS}`}
         >
           <span aria-hidden="true" className="text-[#8b949e]">
@@ -81,7 +97,7 @@ function Card({ card, toggled, onToggle, id }: { card: PhaseCard; toggled: Toggl
         </button>
       </h3>
       <div id={bodyId} hidden={!open} className="space-y-2 px-3 pb-3">
-        {open && <CardBody card={card} toggled={toggled} onToggle={onToggle} />}
+        {open && <CardBody card={card} toggles={toggles} />}
       </div>
     </section>
   );
@@ -105,17 +121,17 @@ function TallyBar({ tally }: { tally: Tally }) {
   );
 }
 
-function CardBody({ card, toggled, onToggle }: { card: PhaseCard; toggled: Toggled; onToggle: StreamProps["onToggle"] }) {
+function CardBody({ card, toggles }: { card: PhaseCard; toggles: Toggles }) {
   return (
     <>
       {card.problem !== null && <p className="whitespace-pre-wrap break-words text-xs text-[#c9d1d9]">{card.problem}</p>}
-      {card.prompt !== null && <Prompt cardKey={card.key} text={card.prompt} seatPrompts={card.seatPrompts} toggled={toggled} onToggle={onToggle} />}
-      {card.synthesizer && card.synthesizer.state !== "answered" && <TileState tile={card.synthesizer} />}
-      {card.draft && <Draft cardKey={card.key} draft={card.draft} toggled={toggled} onToggle={onToggle} />}
+      {card.prompt !== null && <Prompt cardKey={card.key} text={card.prompt} seatPrompts={card.seatPrompts} toggles={toggles} />}
+      {card.synthesizer && card.synthesizer.state !== "answered" && <SeatStateLine tile={card.synthesizer} />}
+      {card.draft && <Draft cardKey={card.key} draft={card.draft} toggles={toggles} />}
       {card.tiles.length > 0 && (
         <ul aria-label={`${card.title} seats`} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {card.tiles.map((tile) => (
-            <Tile key={tile.key} cardKey={card.key} tile={tile} toggled={toggled} onToggle={onToggle} />
+            <Tile key={tile.key} cardKey={card.key} tile={tile} toggles={toggles} />
           ))}
         </ul>
       )}
@@ -123,13 +139,13 @@ function CardBody({ card, toggled, onToggle }: { card: PhaseCard; toggled: Toggl
   );
 }
 
-function Prompt({ cardKey, text, seatPrompts, toggled, onToggle }: { cardKey: string; text: string; seatPrompts: PhaseCard["seatPrompts"]; toggled: Toggled; onToggle: StreamProps["onToggle"] }) {
+function Prompt({ cardKey, text, seatPrompts, toggles }: { cardKey: string; text: string; seatPrompts: PhaseCard["seatPrompts"]; toggles: Toggles }) {
   const id = useId();
-  const key = `prompt:${cardKey}`;
-  const open = toggled.get(key) ?? false;
+  const key = toggleKey.prompt(cardKey);
+  const open = toggles.isOpen(key, false);
   return (
     <div>
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => onToggle(key, !open)} className={TOGGLE}>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => toggles.set(key, !open)} className={TOGGLE}>
         {open ? "Hide Quay's prompt" : "Show Quay's prompt"}
       </button>
       <div id={id} hidden={!open} className="mt-1 space-y-2">
@@ -150,7 +166,7 @@ function Prompt({ cardKey, text, seatPrompts, toggled, onToggle }: { cardKey: st
 }
 
 /** A seat that hasn't answered: its state in words, with a thinking orb while it works. */
-function TileState({ tile }: { tile: SeatTile }) {
+function SeatStateLine({ tile }: { tile: SeatTile }) {
   return (
     <p className={`flex items-center gap-1.5 text-xs ${STATE_STYLES[tile.state]}`}>
       <SeatDot colour={tile.colour} />
@@ -163,10 +179,10 @@ function TileState({ tile }: { tile: SeatTile }) {
 
 const SeatDot = ({ colour }: { colour: string }) => <span aria-hidden="true" className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: colour }} />;
 
-function Tile({ cardKey, tile, toggled, onToggle }: { cardKey: string; tile: SeatTile; toggled: Toggled; onToggle: StreamProps["onToggle"] }) {
+function Tile({ cardKey, tile, toggles }: { cardKey: string; tile: SeatTile; toggles: Toggles }) {
   const id = useId();
-  const key = `tile:${cardKey}:${tile.seatId}`;
-  const open = tile.reply !== null && (toggled.get(key) ?? false);
+  const key = toggleKey.tile(cardKey, tile.seatId);
+  const open = tile.reply !== null && toggles.isOpen(key, false);
   const head = (
     <>
       <span className="flex flex-wrap items-center gap-1.5">
@@ -184,7 +200,7 @@ function Tile({ cardKey, tile, toggled, onToggle }: { cardKey: string; tile: Sea
     <Fragment>
       <li>
         {tile.reply ? (
-          <button type="button" data-tile="" aria-expanded={open} aria-controls={id} onClick={() => onToggle(key, !open)} className={`${box} hover:bg-[#21262d] ${FOCUS}`}>
+          <button type="button" data-tile="" aria-expanded={open} aria-controls={id} onClick={() => toggles.set(key, !open)} className={`${box} hover:bg-[#21262d] ${FOCUS}`}>
             {head}
           </button>
         ) : (
@@ -202,17 +218,17 @@ function Tile({ cardKey, tile, toggled, onToggle }: { cardKey: string; tile: Sea
   );
 }
 
-/** A seat's whole reply at the card's full width, marking where Quay cut the copy it relayed. */
+/** A seat's whole reply at the card's full width, marking where Quay cut the copy it shared. */
 function Reply({ name, reply }: { name: string; reply: ReplyDetail }) {
   return (
     <div className="rounded border border-[#30363d] bg-[#0d1117] p-2 text-xs">
       <p className="mb-1 text-[11px] text-[#8b949e]">
         {name}'s reply · {reply.time} · {reply.tokens} · {reply.cost}
       </p>
-      <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{reply.relayed}</p>
+      <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{reply.shared}</p>
       {reply.pastCut !== null && (
         <>
-          <p className="my-1 border-t border-dashed border-[#d29922] pt-1 text-[11px] text-[#d29922]">Quay cut the copy it relayed to the other agents here. The rest went to no one.</p>
+          <p className="my-1 border-t border-dashed border-[#d29922] pt-1 text-[11px] text-[#d29922]">Quay cut the copy it shared with the other agents here. The rest went to no one.</p>
           <p className="whitespace-pre-wrap break-words text-[#8b949e]">{reply.pastCut}</p>
         </>
       )}
@@ -222,10 +238,10 @@ function Reply({ name, reply }: { name: string; reply: ReplyDetail }) {
   );
 }
 
-function Draft({ cardKey, draft, toggled, onToggle }: { cardKey: string; draft: DraftView; toggled: Toggled; onToggle: StreamProps["onToggle"] }) {
+function Draft({ cardKey, draft, toggles }: { cardKey: string; draft: DraftView; toggles: Toggles }) {
   const id = useId();
-  const key = `sections:${cardKey}`;
-  const all = toggled.get(key) ?? false;
+  const key = toggleKey.sections(cardKey);
+  const all = toggles.isOpen(key, false);
   return (
     <div className="space-y-2">
       {draft.changedSince !== null && <p className="text-[11px] text-[#8b949e]">Highlighted: changed since round {draft.changedSince}.</p>}
@@ -254,7 +270,7 @@ function Draft({ cardKey, draft, toggled, onToggle }: { cardKey: string; draft: 
             </div>
           ))}
       </div>
-      <button type="button" aria-expanded={all} aria-controls={id} onClick={() => onToggle(key, !all)} className={TOGGLE}>
+      <button type="button" aria-expanded={all} aria-controls={id} onClick={() => toggles.set(key, !all)} className={TOGGLE}>
         {all ? "Show the lead sections only" : "Show all six sections"}
       </button>
       <div className="rounded border border-[#30363d] p-2">

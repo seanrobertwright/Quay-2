@@ -72,7 +72,7 @@ test("an opened tile has the whole reply, its verdict line, time, tokens, and do
   const priced = card(streamCards(parseRoom(gateRoom("noConsensus"))), "Round 1 · Review").tiles.find((t) => t.name === "Claude 2")!;
   assert.deepEqual(
     { ...priced.reply, time: undefined },
-    { relayed: "No tests.\nVERDICT: OBJECT", pastCut: null, verdictLine: "VERDICT: OBJECT", time: undefined, tokens: "12 tokens", cost: "$0.01", note: null },
+    { shared: "No tests.\nVERDICT: OBJECT", pastCut: null, verdictLine: "VERDICT: OBJECT", time: undefined, tokens: "12 tokens", cost: "$0.01", note: null },
   );
   assert.ok(priced.reply?.time.length, "the reply has its time");
   const unpriced = { ...replyEntry("seat-1", "Mine."), usage: { inputTokens: 1000, outputTokens: 500, costUsd: null } };
@@ -80,10 +80,10 @@ test("an opened tile has the whole reply, its verdict line, time, tokens, and do
   assert.deepEqual([tile.reply?.tokens, tile.reply?.cost, tile.reply?.verdictLine], ["1,500 tokens", "unpriced", null]);
 });
 
-test("the full reply marks where Quay cut the copy it relayed: twice the phase's cap in words", () => {
+test("the full reply marks where Quay cut the copy it shared: twice the phase's cap in words", () => {
   const long = Array.from({ length: 1003 }, (_, i) => `w${i + 1}`).join(" ");
   const tile = card(streamCards(parseRoom(rawRoom([...OPENING, replyEntry("seat-1", long)], []))), "Proposals").tiles[0];
-  assert.ok(tile.reply?.relayed.endsWith(" w1000"));
+  assert.ok(tile.reply?.shared.endsWith(" w1000"));
   assert.equal(tile.reply?.pastCut, " w1001 w1002 w1003");
 });
 

@@ -85,13 +85,13 @@ test("opening a tile shows the whole reply in place with its verdict line, time,
   for (const part of ["No tests.", "VERDICT: OBJECT", "12 tokens", "$0.01"]) assert.ok(said.includes(part), part);
 });
 
-test("a reply over twice its cap marks where Quay cut the copy it relayed", async () => {
+test("a reply over twice its cap marks where Quay cut the copy it shared", async () => {
   const long = Array.from({ length: 1001 }, (_, i) => `w${i + 1}`).join(" ");
   await render({ room: parseRoom(rawRoom([...OPENING, replyEntry("seat-1", long)], [["seat-2", "running"]])) });
   const tile = cardOf("Proposals").querySelector<HTMLButtonElement>("[data-tile]")!;
   await act(async () => tile.click());
   const detail = document.getElementById(tile.getAttribute("aria-controls")!)!;
-  assert.ok(detail.textContent?.includes("Quay cut the copy it relayed to the other agents here"));
+  assert.ok(detail.textContent?.includes("Quay cut the copy it shared with the other agents here"));
   assert.ok(detail.textContent?.includes("w1001"), "the whole reply shows");
 });
 
