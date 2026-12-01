@@ -48,8 +48,9 @@ pub fn sat_out(seats: &[Seat], transcript: &[Entry]) -> Vec<SatOutSeat> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InterjectionFact {
-    pub phase: Phase,
-    pub round: u32,
+    /// The phase it joined, written beside `text` as `phase` and `round`, not nested.
+    #[serde(flatten)]
+    pub joined: PhaseRound,
     pub text: String,
 }
 
@@ -59,7 +60,7 @@ pub fn interjections(transcript: &[Entry]) -> Vec<InterjectionFact> {
         .iter()
         .filter_map(|entry| match entry {
             Entry::Interjection { phase, round, text, .. } => {
-                Some(InterjectionFact { phase: *phase, round: *round, text: text.clone() })
+                Some(InterjectionFact { joined: PhaseRound { phase: *phase, round: *round }, text: text.clone() })
             }
             _ => None,
         })

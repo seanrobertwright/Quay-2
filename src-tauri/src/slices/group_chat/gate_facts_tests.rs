@@ -51,7 +51,7 @@ fn the_interjections_are_each_text_word_for_word_with_the_phase_it_joined_in_the
         said(Phase::Review, 1, "Keep it small."),
         said(Phase::Synthesis, 2, "Mind the tests."),
     ];
-    let fact = |phase, round, text: &str| InterjectionFact { phase, round, text: text.to_string() };
+    let fact = |phase, round, text: &str| InterjectionFact { joined: at(phase, round), text: text.to_string() };
     assert_eq!(
         interjections(&transcript),
         vec![
@@ -60,6 +60,14 @@ fn the_interjections_are_each_text_word_for_word_with_the_phase_it_joined_in_the
             fact(Phase::Synthesis, 2, "Mind the tests."),
         ]
     );
+}
+
+#[test]
+fn an_interjection_keeps_its_phase_and_round_beside_its_text_on_the_wire() {
+    let fact = InterjectionFact { joined: at(Phase::Review, 2), text: "Keep it small.".to_string() };
+    let wire = serde_json::to_value(&fact).unwrap();
+    assert_eq!(wire, serde_json::json!({ "phase": "review", "round": 2, "text": "Keep it small." }));
+    assert_eq!(serde_json::from_value::<InterjectionFact>(wire).unwrap(), fact);
 }
 
 /// `seat` having spent `input` and `output` tokens and, when its CLI reports them, `dollars`.

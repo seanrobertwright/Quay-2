@@ -453,8 +453,8 @@ fn gate_room_with_record_facts() -> RoomView {
         phases: vec![PhaseRound { phase: Phase::Proposals, round: 0 }, PhaseRound { phase: Phase::Review, round: 1 }],
     }]);
     facts.interjections = Some(vec![
-        InterjectionFact { phase: Phase::Synthesis, round: 1, text: "Mind the tests.".into() },
-        InterjectionFact { phase: Phase::Review, round: 1, text: "Keep it small.\nNo new crates.".into() },
+        InterjectionFact { joined: PhaseRound { phase: Phase::Synthesis, round: 1 }, text: "Mind the tests.".into() },
+        InterjectionFact { joined: PhaseRound { phase: Phase::Review, round: 1 }, text: "Keep it small.\nNo new crates.".into() },
     ]);
     facts.spend = Some(SpendTotals {
         input_tokens: 1_200,

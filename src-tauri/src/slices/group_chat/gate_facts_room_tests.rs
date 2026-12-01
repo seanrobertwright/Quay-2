@@ -111,7 +111,7 @@ fn at_the_gate_the_facts_hold_the_seat_that_sat_out_the_interjection_and_the_spe
 
     assert_eq!(
         facts.interjections.as_deref(),
-        Some(&[InterjectionFact { phase: Phase::Synthesis, round: 1, text: "Mind the tests.".to_string() }][..])
+        Some(&[InterjectionFact { joined: PhaseRound { phase: Phase::Synthesis, round: 1 }, text: "Mind the tests.".to_string() }][..])
     );
 
     // The spend meter's totals: every seat's tokens, the priced seats' dollars
@@ -148,7 +148,7 @@ fn a_room_back_at_its_gate_after_another_round_counts_that_rounds_sit_out_interj
     assert_eq!(facts_sat_out, record);
 
     let texts: Vec<(Phase, u32, &str)> =
-        facts.interjections.as_ref().unwrap().iter().map(|i| (i.phase, i.round, i.text.as_str())).collect();
+        facts.interjections.as_ref().unwrap().iter().map(|i| (i.joined.phase, i.joined.round, i.text.as_str())).collect();
     assert_eq!(texts, [(Phase::Synthesis, 1, "Mind the tests."), (Phase::Synthesis, 2, "Tighten it.")]);
 
     let spend = facts.spend.as_ref().unwrap();

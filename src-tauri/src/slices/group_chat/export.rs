@@ -426,7 +426,7 @@ fn facts(view: &RoomView) -> String {
     if let Some(said) = written.filter(|said| !said.is_empty()) {
         out.push_str("\n### Interjections\n\n");
         for interjection in said {
-            let heading = format!("**For {}**", phase_label(interjection.phase, interjection.round));
+            let heading = format!("**For {}**", phase_label(interjection.joined.phase, interjection.joined.round));
             out.push_str(&quote(&format!("{heading}\n\n{}", interjection.text.trim_end())));
             out.push_str("\n\n");
         }
