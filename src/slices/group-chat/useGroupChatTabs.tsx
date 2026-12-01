@@ -94,14 +94,16 @@ export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatT
     if (frontIsGone) onFront(null);
   }, [frontIsGone, onFront]);
 
-  const open = (room: Room) => {
+  const keepOpen = (room: Room) => {
     keep(room);
     setOpenIds((before) => (before.includes(room.id) ? before : [...before, room.id]));
+  };
+  const open = (room: Room) => {
+    keepOpen(room);
     if (isSamePath(room.folder, activeProject)) onFront(groupChatTabId(room.id));
   };
   const reveal = (room: Room) => {
-    keep(room);
-    setOpenIds((before) => (before.includes(room.id) ? before : [...before, room.id]));
+    keepOpen(room);
     setReveals((before) => new Map(before).set(room.id, (before.get(room.id) ?? 0) + 1));
     onFront(groupChatTabId(room.id));
   };

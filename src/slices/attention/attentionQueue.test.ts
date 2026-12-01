@@ -11,11 +11,10 @@ import {
   latestPermission,
   pendingPermissionIds,
   type AttentionEvent,
-  type AttentionItem,
   type AttentionQueue,
   type QueuedRoom,
   type QueuedTerminal,
-  type RoomItem,
+  type TerminalAttentionItem,
   undeliveredAnswer,
   waitedLabel,
 } from "./attentionQueue.ts";
@@ -32,7 +31,7 @@ const listed = (queue: AttentionQueue, terminals: readonly QueuedTerminal[] = []
 
 /** The queue's items, all of which belong to a terminal while no room is given. */
 const terminalItems = (queue: AttentionQueue) =>
-  listed(queue).filter((item): item is Exclude<AttentionItem, RoomItem> => item.kind !== "room");
+  listed(queue).filter((item): item is TerminalAttentionItem => item.kind !== "room");
 
 /** The queue after `events`, applied in order to a new, empty queue. */
 const run = (...events: AttentionEvent[]): AttentionQueue =>

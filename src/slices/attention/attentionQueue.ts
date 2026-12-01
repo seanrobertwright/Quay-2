@@ -94,6 +94,9 @@ export interface RoomItem {
 /** One thing waiting on the user. A tagged union on `kind`, so more kinds can join later. */
 export type AttentionItem = PermissionItem | SurfaceItem | BlockedItem | ReadyItem | RoomItem;
 
+/** An item that belongs to a terminal: every kind but a room. */
+export type TerminalAttentionItem = Exclude<AttentionItem, RoomItem>;
+
 /**
  * How an item waits: `blocked` on a decision (a permission request, an asking surface, a
  * Waiting terminal or a waiting room), or `ready` for the next prompt. Blocked items come first.
