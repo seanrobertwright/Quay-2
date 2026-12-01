@@ -20,7 +20,7 @@ const room = z.object({
   statusSinceMs: z.number(),
   phase,
   setup: z.object({ problem: z.string() }),
-  seats: z.array(z.object({ id: z.string(), name: z.string(), cli: z.enum(["claude"]), sessionId: z.string().nullable() })),
+  seats: z.array(z.object({ id: z.string(), name: z.string(), cli: z.enum(["claude", "pig"]), sessionId: z.string().nullable() })),
   turns: z.array(z.object({ seatId: z.string(), state: z.enum(["running", "answered", "failed"]) })),
   transcript: z.array(entry),
 });

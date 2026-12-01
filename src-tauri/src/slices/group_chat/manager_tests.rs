@@ -10,7 +10,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use super::*;
-use crate::slices::group_chat::adapters::{ParsedReply, Usage};
+use crate::slices::group_chat::adapters::{Cli, ParsedReply, Usage};
 use crate::slices::group_chat::room::{Entry, Phase, SeatInput, SetupInput, TurnState};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
 use crate::slices::group_chat::tree_check::{TreeSnapshot, WorkingTreeCheck};
@@ -320,4 +320,39 @@ fn a_setup_or_folder_the_room_manager_refuses_starts_no_run_and_saves_nothing() 
     assert!(runner.requests().is_empty());
     assert!(files_in(&storage).is_empty());
     assert!(rooms.rooms().is_empty());
+}
+
+#[test]
+fn a_pig_seat_runs_on_pig_and_its_reply_carries_the_tokens_and_dollars_pig_reported() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = FakeRunner::new(|n, request| {
+        Ok(ParsedReply {
+            text: format!("A reply from {}.", request.cli.adapter().display_name),
+            session_id: SESSIONS[n % 2].to_string(),
+            usage: Usage { input_tokens: 22088, output_tokens: 15, cost_usd: Some(0.1384225) },
+        })
+    });
+    let (rooms, changes) = manager(&storage, runner.clone());
+    let setup = SetupInput {
+        problem: "Pick a cache design.".to_string(),
+        participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "pig".into() }],
+    };
+
+    rooms.start(project.to_str().unwrap(), &setup).unwrap();
+    let view = wait_for(&changes, proposals_in);
+
+    let names: Vec<&str> = view.state.seats.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Claude", "PiG"]);
+    let pig_seat = &view.state.seats[1];
+    assert_eq!(pig_seat.cli, Cli::Pig);
+    assert!(runner.requests().iter().any(|r| r.cli == Cli::Pig));
+    let pig_reply = view.transcript.iter().find_map(|e| match e {
+        Entry::Reply { seat_id, text, usage, .. } if *seat_id == pig_seat.id => Some((text.clone(), usage.clone())),
+        _ => None,
+    });
+    let (text, usage) = pig_reply.expect("the PiG seat answered");
+    assert_eq!(text, "A reply from PiG.");
+    assert_eq!(usage, Usage { input_tokens: 22088, output_tokens: 15, cost_usd: Some(0.1384225) });
+    assert!(pig_seat.session_id.is_some(), "the PiG seat keeps its session for its next run");
 }
