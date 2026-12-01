@@ -202,6 +202,15 @@ pub fn reprompt_prompt(phase: Phase, reason: &str) -> String {
     format!("{REPROMPT_OPENING} {reason}\n\n{READ_ONLY}\n\n{ask} Quay asks only this once.")
 }
 
+/// The Proposals prompt `shared` as a participant with `perspective` gets it: the same prompt, then
+/// the seat's one-line point of view, so blind proposals don't all say the same thing.
+pub fn perspective_prompt(shared: &str, perspective: &str) -> String {
+    format!(
+        "{shared}\n\nYour perspective: {perspective}. Propose from that point of view; the other participants \
+         each have their own."
+    )
+}
+
 #[cfg(test)]
 #[path = "prompts_tests.rs"]
 mod tests;

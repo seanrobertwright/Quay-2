@@ -1,0 +1,98 @@
+/// <reference types="node" />
+// The tab's Export menu: Export plan and Export transcript, each sent to the room manager, which
+// opens the save dialog. Only Tauri's `invoke` is faked.
+import { fakeInvoke } from "../../test-support/dom.ts";
+import { afterEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+const { GroupChatTab } = await import("./GroupChatTab.tsx");
+const { parseRoom } = await import("./roomTypes.ts");
+const { OPENING, rawRoom, gateRoom, ROOM_ID } = await import("./roomFixtures.ts");
+
+let mounted: { root: Root; container: HTMLElement } | null = null;
+afterEach(() => {
+  if (mounted) {
+    act(() => mounted?.root.unmount());
+    mounted.container.remove();
+    mounted = null;
+  }
+});
+
+async function render(raw: unknown) {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted = { root, container };
+  await act(async () => root.render(createElement(GroupChatTab, { room: parseRoom(raw) })));
+  return container;
+}
+
+const button = (container: HTMLElement, name: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === name);
+
+async function click(target: HTMLElement | undefined) {
+  assert.ok(target, "the button is there");
+  await act(async () => target.click());
+}
+
+function recordCommands(reply: unknown) {
+  const calls: [string, Record<string, unknown>][] = [];
+  fakeInvoke(async (cmd, args) => {
+    calls.push([cmd, args]);
+    return reply;
+  });
+  return calls;
+}
+
+test("the Export menu opens and closes, and says so", async () => {
+  recordCommands(null);
+  const tab = await render(gateRoom("consensus"));
+  const menu = button(tab, "Export");
+  assert.equal(menu?.getAttribute("aria-expanded"), "false");
+  assert.equal(button(tab, "Export plan"), undefined);
+  await click(menu);
+  assert.equal(menu?.getAttribute("aria-expanded"), "true");
+  const controls = menu?.getAttribute("aria-controls");
+  assert.ok(controls && tab.querySelector(`[id="${controls}"]`)?.textContent?.includes("Export transcript"));
+  await click(menu);
+  assert.equal(button(tab, "Export transcript"), undefined);
+});
+
+test("Export transcript sends the room's export, and a saved file is named", async () => {
+  const calls = recordCommands({ path: "E:/Projects/alpha/notes.md", room: gateRoom("consensus") });
+  const tab = await render(gateRoom("consensus"));
+  await click(button(tab, "Export"));
+  await click(button(tab, "Export transcript"));
+  assert.deepEqual(calls, [["group_chat_export", { roomId: ROOM_ID, kind: "transcript" }]]);
+  assert.ok(tab.textContent?.includes("Saved E:/Projects/alpha/notes.md."), tab.textContent ?? "");
+});
+
+test("Export plan sends the plan's export, and a cancelled dialog says nothing", async () => {
+  const calls = recordCommands(null);
+  const tab = await render(gateRoom("consensus"));
+  await click(button(tab, "Export"));
+  await click(button(tab, "Export plan"));
+  assert.deepEqual(calls, [["group_chat_export", { roomId: ROOM_ID, kind: "plan" }]]);
+  assert.equal(tab.textContent?.includes("Saved"), false);
+  assert.equal(tab.querySelector("[role=alert]"), null);
+});
+
+test("with no draft yet, Export plan is off and says why", async () => {
+  const calls = recordCommands(null);
+  const tab = await render(rawRoom(OPENING, [["seat-1", "running"]]));
+  await click(button(tab, "Export"));
+  assert.equal(button(tab, "Export plan")?.disabled, true);
+  assert.ok(tab.textContent?.includes("once the Synthesizer has written a draft"));
+  assert.deepEqual(calls, []);
+});
+
+test("a refused export shows why", async () => {
+  fakeInvoke(async () => {
+    throw new Error("The file couldn't be written.");
+  });
+  const tab = await render(gateRoom("consensus"));
+  await click(button(tab, "Export"));
+  await click(button(tab, "Export transcript"));
+  assert.ok(tab.querySelector("[role=alert]")?.textContent?.includes("The file couldn't be written."));
+});

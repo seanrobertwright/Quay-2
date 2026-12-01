@@ -57,6 +57,7 @@ import { removalWords } from "./slices/group-chat/roomFolders";
 import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
 import { changeTerminalOf } from "./slices/group-chat/changeTerminal";
 import { useWaitingRooms } from "./slices/group-chat/useWaitingRooms";
+import type { Room } from "./slices/group-chat/roomTypes";
 import type { AttentionItem } from "./slices/attention/attentionQueue";
 import type { TicketActions, TicketToStart } from "./slices/companion/TicketView";
 import { useDiffLens } from "./slices/companion/useDiffLens";
@@ -232,6 +233,13 @@ export function App() {
   const trailMessages = useTrailMessages();
   const [isBroadcastOpen, setIsBroadcastOpen] = useState(false);
   const [isNewGroupChatOpen, setIsNewGroupChatOpen] = useState(false);
+  // The room record New Group chat from this record fills the dialog in from, or null for a new team
+  const [groupChatFrom, setGroupChatFrom] = useState<Room | null>(null);
+  // Stable, so the memoised Group chat tabs aren't drawn again on every render
+  const openNewGroupChat = useCallback((from: Room | null = null) => {
+    setGroupChatFrom(from);
+    setIsNewGroupChatOpen(true);
+  }, []);
 
   // One instance shared by the swarm builder and the command palette
   const { savedSwarms, saveSwarm, removeSwarm } = useSavedSwarms();
@@ -943,6 +951,7 @@ export function App() {
     onFront: setFrontToolId,
     onViewChange: viewGroupChatChange,
     canViewChange: canViewGroupChatChange,
+    onNewFrom: openNewGroupChat,
   });
   // A terminal row's chip and its pane title's button open one of the terminal's surfaces.
   const openSurface = ({ terminal_id, id, moved }: SurfaceKey & Pick<CompanionShowRequest, "moved">) => {
@@ -1425,6 +1434,7 @@ export function App() {
               savedSwarms={savedSwarms}
               onLaunchSwarm={(preset) => void launchSwarm(preset)}
               onOpenSwarmBuilder={openSwarmBuilder}
+              onNewGroupChat={() => openNewGroupChat()}
               onResumeSession={(sessionId, projectPath) => void resumeSession(sessionId, projectPath)}
             />
           ),
@@ -1645,7 +1655,7 @@ export function App() {
         onNewWorkOrder={() => openTool(NEW_WORK_ORDER_TOOL)}
         onOpenFactoryConfig={() => openTool(FACTORY_CONFIG_TOOL)}
         onOpenPraxisBuilder={openPraxisBuilder}
-        onNewGroupChat={() => setIsNewGroupChatOpen(true)}
+        onNewGroupChat={() => openNewGroupChat()}
         onOpenTopos={openToposView}
         onOpenLogsFolder={openLogsFolder}
         onOpenInVsCode={handleOpenInVsCode}
@@ -1692,6 +1702,8 @@ export function App() {
       {/* Broadcast to all agents, from the palette */}
       <BroadcastDialog isOpen={isBroadcastOpen} project={activeProject} onClose={() => setIsBroadcastOpen(false)} />
       <NewGroupChatDialog
+        key={groupChatFrom?.id ?? "new"}
+        from={groupChatFrom}
         isOpen={isNewGroupChatOpen}
         folder={activeProject}
         onClose={() => setIsNewGroupChatOpen(false)}

@@ -143,7 +143,7 @@ fn manager(storage: &std::path::Path, runner: Arc<Gated>, clock: Arc<AtomicI64>)
 fn two_seats() -> SetupInput {
     SetupInput {
         problem: PROBLEM.to_string(),
-        participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "claude".into() }],
+        participants: vec![SeatInput { cli: "claude".into(), ..Default::default() }, SeatInput { cli: "claude".into(), ..Default::default() }],
         synthesizer: None,
         round_cap: None,
         budget: None,
@@ -194,7 +194,7 @@ fn pause_keeps_running_turns_replies_and_starts_no_new_turn_until_resume() {
 }
 
 fn seats(count: usize) -> SetupInput {
-    SetupInput { participants: (0..count).map(|_| SeatInput { cli: "claude".into() }).collect(), ..two_seats() }
+    SetupInput { participants: (0..count).map(|_| SeatInput { cli: "claude".into(), ..Default::default() }).collect(), ..two_seats() }
 }
 
 #[test]

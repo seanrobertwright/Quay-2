@@ -1,6 +1,6 @@
 //! The room store: one folder per room under the storage folder, named by the room's id, holding
-//! the room's state file and its transcript. Each room is loaded on its own, so a room that can't be
-//! read never stops another loading.
+//! the room's state file and its transcript, and the transcript as Markdown once it is asked for. Each
+//! room is loaded on its own, so a room that can't be read never stops another loading.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,9 @@ use crate::atomic_file::write_atomic;
 pub const STATE_FILE: &str = "state.json";
 /// The room's transcript, one JSON entry per line, which grows as each entry arrives.
 pub const TRANSCRIPT_FILE: &str = "transcript.jsonl";
+/// The room's transcript as Markdown, written only when asked for, for a handoff to point a
+/// fresh terminal at.
+pub const TRANSCRIPT_MARKDOWN_FILE: &str = "transcript.md";
 
 /// The version of the state file this Quay writes. A state file of a later version was written by
 /// a newer Quay, and this one doesn't read it.
