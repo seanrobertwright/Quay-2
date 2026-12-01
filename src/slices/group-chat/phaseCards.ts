@@ -6,7 +6,7 @@
 import { formatClock } from "../../lib/dates.ts";
 import { budgetNoticeText, isBudgetEntry, type BudgetEntry } from "./budgetNotices.ts";
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
-import type { Phase, Room, RoomEntry } from "./roomTypes.ts";
+import type { PauseReason, Phase, Room, RoomEntry } from "./roomTypes.ts";
 import { seatCliLabel } from "./seatClis.ts";
 import { treeChangeNotice } from "./treeChangeView.ts";
 import { seatColour } from "./seatColours.ts";
@@ -319,6 +319,13 @@ function roundCapNotice(rounds: number): StreamNotice {
   return { kind: "notice", key: "notice:round-cap", text: `The round cap was reached: ${rounds} ${rounds === 1 ? "round" : "rounds"} without consensus.` };
 }
 
+/** The notice for a pause Quay stopping or a failed save left the room in, whatever phase it was in. */
+const PAUSE_NOTICES: Partial<Record<PauseReason, string>> = {
+  interrupted: "The room paused: it was running when Quay stopped. Resume checks the working tree, then runs again only the turns that were cut off.",
+  folderNotFound: "The room paused: its folder wasn't there when Quay started. Resume works once the folder is back; Stop works now.",
+  saveFailed: "The room paused: Quay couldn't save it. Replies that finish are held until Try again saves them; no new turn starts.",
+};
+
 /** What Quay re-prompts a seat for in each phase, as a notice names it. */
 const REPLY_WORDS: Partial<Record<Phase, string>> = { review: "answer", synthesis: "draft", deadlock: "deadlock summary" };
 
@@ -348,7 +355,7 @@ function noticeOf(room: Room, entry: CardEntry): Omit<StreamNotice, "key"> | nul
           ? `The room paused: ${seatName(room, room.synthesizer.id)}'s turn in ${title} failed twice. Resume runs it again.`
           : entry.reason === "tooFewAnswers"
             ? `The room paused: fewer than 2 participants answered ${title}. Resume runs their failed turns again.`
-            : `The room paused after ${title}.`,
+            : (PAUSE_NOTICES[entry.reason] ?? `The room paused after ${title}.`),
       );
     default:
       return null;

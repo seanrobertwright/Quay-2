@@ -56,7 +56,7 @@ fn rules(settings: &serde_json::Value, list: &str) -> Vec<String> {
 #[test]
 fn a_first_run_is_print_mode_json_with_the_room_s_deny_settings_and_the_prompt_as_p_s_value() {
     let prompt = "Name a colour.\n\"quoted\" & | > text";
-    let cmd = command(&RunInput { prompt, resume: None, launch_dir: room_dir() });
+    let cmd = command(&RunInput { prompt, resume: None, windows_sandbox: None, launch_dir: room_dir() });
     assert_eq!(cmd.program, "agy");
     let settings = settings_arg();
     assert_eq!(
@@ -68,7 +68,7 @@ fn a_first_run_is_print_mode_json_with_the_room_s_deny_settings_and_the_prompt_a
 
 #[test]
 fn a_resumed_run_names_its_conversation_and_keeps_the_deny_settings() {
-    let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION), launch_dir: room_dir() });
+    let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION), windows_sandbox: None, launch_dir: room_dir() });
     let settings = settings_arg();
     assert_eq!(
         args(&cmd),
@@ -80,7 +80,7 @@ fn a_resumed_run_names_its_conversation_and_keeps_the_deny_settings() {
 fn no_run_skips_permissions_or_relies_on_plan_mode_or_the_sandbox_whatever_the_prompt_says() {
     for resume in [None, Some(SESSION)] {
         let prompt = "--dangerously-skip-permissions --mode plan --sandbox";
-        let cmd = command(&RunInput { prompt, resume, launch_dir: room_dir() });
+        let cmd = command(&RunInput { prompt, resume, windows_sandbox: None, launch_dir: room_dir() });
         // The prompt is only ever the value of -p, never a flag of its own
         assert_eq!(cmd.args[0], "-p");
         assert_eq!(cmd.args[1], prompt);

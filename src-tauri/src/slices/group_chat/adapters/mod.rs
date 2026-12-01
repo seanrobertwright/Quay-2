@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::codex_sandbox::WindowsSandbox;
+
 pub mod antigravity;
 pub mod claude;
 pub mod codex;
@@ -89,6 +91,9 @@ pub struct RunInput<'a> {
     pub prompt: &'a str,
     /// The seat's session id from its last run, already checked to be one.
     pub resume: Option<&'a str>,
+    /// The Windows sandbox mode the seat's room runs Codex seats under, if the operator has set
+    /// one up for Codex. Only the Codex adapter reads it.
+    pub windows_sandbox: Option<WindowsSandbox>,
     /// The room's own storage folder, where a run's launch files go. Never the project.
     pub launch_dir: &'a std::path::Path,
 }
@@ -181,7 +186,7 @@ fn canonical_session_id(raw: &str, cli_name: &str) -> Result<String, String> {
 /// A run's input in the adapter tests: `prompt`, resuming `resume`, launched from a room folder.
 #[cfg(test)]
 fn test_input<'a>(prompt: &'a str, resume: Option<&'a str>) -> RunInput<'a> {
-    RunInput { prompt, resume, launch_dir: std::path::Path::new("room") }
+    RunInput { prompt, resume, windows_sandbox: None, launch_dir: std::path::Path::new("room") }
 }
 
 #[cfg(test)]

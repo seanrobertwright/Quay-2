@@ -1,7 +1,7 @@
 // The room commands the Group chat tab sends, and the stream of room changes it draws from.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { parseRoom, type Room } from "./roomTypes.ts";
+import { parseRoom, parseWindowsSandboxMode, type Room, type WindowsSandboxMode } from "./roomTypes.ts";
 import type { SeatCli } from "./seatClis.ts";
 
 /** The event each room change arrives on, with the room whole. */
@@ -14,6 +14,11 @@ export const TEAM: readonly SeatCli[] = ["claude", "claude"];
 export async function startRoom(folder: string, problem: string, clis: readonly SeatCli[]): Promise<Room> {
   const participants = clis.map((cli) => ({ cli }));
   return parseRoom(await invoke("group_chat_start", { folder, setup: { problem, participants } }));
+}
+
+/** The Windows sandbox mode a room started now would run its Codex seats under, from the operator's Codex configuration; null for none. */
+export async function codexWindowsSandbox(): Promise<WindowsSandboxMode | null> {
+  return parseWindowsSandboxMode(await invoke("group_chat_codex_windows_sandbox"));
 }
 
 /** Every open room. */
@@ -95,4 +100,20 @@ export async function liveRoomIn(folder: string): Promise<Room | null> {
  */
 export async function stopRoomsIn(folders: readonly string[]): Promise<void> {
   await invoke("group_chat_stop_rooms_in", { folders });
+}
+
+/** What a room export makes: the room's plan, or its whole transcript. */
+export type ExportKind = "plan" | "transcript";
+
+/**
+ * Exports the room `roomId`'s plan or transcript as Markdown. The room manager opens the save
+ * dialog and writes the file the operator confirms. Resolves to the file's path and the room as it
+ * now is, or null when the operator cancelled the dialog.
+ */
+export async function exportRoom(roomId: string, kind: ExportKind): Promise<{ path: string; room: Room } | null> {
+  const saved = await invoke<unknown>("group_chat_export", { roomId, kind });
+  if (saved == null) return null;
+  const { path, room } = saved as { path?: unknown; room?: unknown };
+  if (typeof path !== "string") throw new Error("The export didn't say where it saved the file.");
+  return { path, room: parseRoom(room) };
 }

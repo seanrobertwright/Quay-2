@@ -1,6 +1,8 @@
 //! The room manager: the deep module of Group chat and its one test seam. It owns every room and
 //! runs each one's phase machine. Its interface is the room commands and a stream of room changes;
-//! the seat runner, the clock, the working-tree check and the storage folder are its parameters.
+//! the seat runner, the clock, the working-tree check, the storage folder and the Codex
+//! configuration file a room with a Codex seat reads its Windows sandbox mode from are its
+//! parameters.
 //!
 //! A room runs Opening, which posts the operator's problem, then Proposals, in which every
 //! participant answers the same prompt in parallel and blind, each turn one seat run on a thread
@@ -12,8 +14,12 @@
 //! `budget_controls.rs`.
 //! After every phase the room's working tree is checked against its snapshot, and a change pauses
 //! the room; that check is in `tree_watch.rs`.
+//! A room's plan or transcript is exported as Markdown, to a file the operator confirmed in a save
+//! dialog or into the room's own storage folder; that is in `export_room.rs`.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
-//! entry is added to its transcript as it arrives.
+//! entry is added to its transcript as it arrives. A save that fails pauses the room; that is in
+//! `saving.rs`. A manager loads the rooms already in its storage folder when it is made and brings
+//! each back as Quay stopping left it; that is in `restart.rs`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -22,8 +28,9 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
-use super::adapters::ParsedReply;
+use super::adapters::{Cli, ParsedReply};
 use super::budget::setup_budget;
+use super::codex_sandbox::{self, WindowsSandbox};
 use super::failed_turns;
 use super::pool::WorkerPool;
 use super::prompts::proposals_prompt;
@@ -34,7 +41,7 @@ use super::room::{
 use super::rounds;
 use super::run_tie::RunTie;
 use super::seat_runner::{SeatRunRequest, SeatRunner};
-use super::store::RoomStore;
+use super::store::{RoomStore, UnreadableRoom};
 use super::tree_check::WorkingTreeCheck;
 use turn_watch::TurnOf;
 
@@ -84,17 +91,29 @@ struct Inner {
     /// The folders a room is being started in, by folder key. Locked only with `rooms` already
     /// held, or alone.
     starting: Mutex<Vec<String>>,
+    /// For each room, the folder its last export went to, where the next save dialog opens. Kept
+    /// for this run of Quay only, and never part of the room's state. Locked alone.
+    export_dirs: Mutex<HashMap<RoomId, PathBuf>>,
+    /// The operator's Codex configuration, which a room with a Codex seat reads its Windows sandbox
+    /// mode from when it starts. Without one, no room has a mode.
+    codex_config: Option<PathBuf>,
+    /// The rooms in the storage folder that couldn't be read when the manager was made.
+    unreadable: Mutex<Vec<UnreadableRoom>>,
+    /// For each room whose save failed, the first transcript entry not yet written. Nothing more
+    /// of the room is written until Try again. Locked only with `rooms` already held.
+    unsaved: Mutex<HashMap<RoomId, usize>>,
 }
 
 impl RoomManager {
-    /// A manager whose rooms are saved in folders under `storage`.
+    /// A manager whose rooms are saved in folders under `storage`. It loads the rooms already
+    /// there and brings each back as Quay stopping left it; `restart.rs` says how.
     pub fn new(
         storage: PathBuf,
         runner: Arc<dyn SeatRunner>,
         clock: Clock,
         tree_check: Arc<dyn WorkingTreeCheck>,
     ) -> Self {
-        RoomManager {
+        let manager = RoomManager {
             inner: Arc::new(Inner {
                 store: RoomStore::new(storage),
                 runner,
@@ -106,8 +125,27 @@ impl RoomManager {
                 ties: Mutex::new(HashMap::new()),
                 held: Mutex::new(HashMap::new()),
                 starting: Mutex::new(Vec::new()),
+                export_dirs: Mutex::new(HashMap::new()),
+                codex_config: None,
+                unreadable: Mutex::new(Vec::new()),
+                unsaved: Mutex::new(HashMap::new()),
             }),
-        }
+        };
+        manager.inner.restore();
+        manager
+    }
+
+    /// This manager, with its rooms reading their Codex seats' Windows sandbox mode from the Codex
+    /// configuration at `path`. Called on a manager just made, before it is shared.
+    pub fn with_codex_config(mut self, path: PathBuf) -> Self {
+        Arc::get_mut(&mut self.inner).expect("a manager just made is not yet shared").codex_config = Some(path);
+        self
+    }
+
+    /// The Windows sandbox mode a room started now would run its Codex seats under, read from the
+    /// operator's Codex configuration each time it is asked. None without a configuration.
+    pub fn codex_windows_sandbox(&self) -> Option<WindowsSandbox> {
+        codex_sandbox::read_config(self.inner.codex_config.as_deref()?)
     }
 
     /// Reports every change to a room, the room whole, in the order the changes happened.
@@ -130,6 +168,9 @@ impl RoomManager {
         let budget_usd = setup_budget(setup.budget.as_ref())?;
         let setup = parsed;
         let tree_snapshot = self.inner.tree_check.snapshot(folder_path)?;
+        // Only a room with a Codex seat reads the operator's Codex configuration
+        let has_codex = clis.contains(&Cli::Codex) || synthesizer == Cli::Codex;
+        let codex_windows_sandbox = if has_codex { self.codex_windows_sandbox() } else { None };
         let now = (self.inner.clock)();
         let id = RoomId::new();
         let seats = seats_for(&clis);
@@ -156,11 +197,16 @@ impl RoomManager {
             stopping: false,
             strays: Vec::new(),
             pending_interjections: Vec::new(),
+            cut_off_turns: 0,
+            cut_off_seat_ids: Vec::new(),
+            save_error: None,
+            resume_to: None,
             budget_usd,
             budget_notice: false,
             going_to_gate: None,
             exported_paths: Vec::new(),
             tree_change: None,
+            codex_windows_sandbox,
         };
         let transcript = vec![
             Entry::Problem { at_ms: now, text: setup.problem.clone() },
@@ -177,15 +223,7 @@ impl RoomManager {
             .state
             .seats
             .iter()
-            .map(|seat| {
-                let request = SeatRunRequest {
-                    cli: seat.cli,
-                    folder: folder_path.to_path_buf(),
-                    prompt: prompt.clone(),
-                    resume: seat.session_id.clone(),
-                };
-                (seat.id.clone(), request)
-            })
+            .map(|seat| (seat.id.clone(), rounds::request(&view.state, seat.cli, seat.session_id.clone(), &prompt)))
             .collect();
         {
             let mut rooms = self.inner.rooms.lock();
@@ -203,7 +241,7 @@ impl RoomManager {
     pub fn discard(&self, id: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
         let mut rooms = self.inner.rooms.lock();
-        let room = rooms.get_mut(&id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+        let room = rooms.get_mut(&id).ok_or_else(controls::not_open)?;
         if room.state.status != RoomStatus::AtTheGate {
             return Err("A room can be discarded only at the gate.".to_string());
         }
@@ -220,7 +258,13 @@ impl RoomManager {
     /// The room `id` as it is now.
     pub fn room(&self, id: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
-        self.inner.rooms.lock().get(&id).cloned().ok_or_else(|| "That Group chat room isn't open.".to_string())
+        self.inner.rooms.lock().get(&id).cloned().ok_or_else(controls::not_open)
+    }
+
+    /// The rooms in the storage folder that couldn't be read when the manager was made: damaged,
+    /// or saved by a newer Quay. None of them is live.
+    pub fn unreadable_rooms(&self) -> Vec<UnreadableRoom> {
+        self.inner.unreadable.lock().clone()
     }
 
     /// Every open room, oldest first.
@@ -281,16 +325,31 @@ impl Inner {
                 turn.started_at_ms = Some(now);
                 turn.runs += 1;
             }
+            room.state.cut_off_seat_ids.retain(|s| *s != run.seat_id);
             if !changed.contains(id) {
                 changed.push(*id);
             }
         }
+        // A room that can't be saved pauses, and the runs it was just given don't start
+        let mut unsaved: Vec<RoomId> = Vec::new();
         for id in &changed {
-            let room = &rooms[id];
-            if let Err(e) = self.store.save_state(&room.state) {
-                tracing::warn!("Group chat room {id}: {e}");
+            let Some(room) = rooms.get_mut(id) else { continue };
+            let saved_to = room.transcript.len();
+            if !self.save(room, saved_to) {
+                unsaved.push(*id);
             }
-            self.report(room);
+        }
+        let granted = self.hold_back(rooms, granted, &unsaved);
+        for id in &changed {
+            self.report(&rooms[id]);
+        }
+        if !unsaved.is_empty() {
+            // Hand on the slots the held runs gave back
+            for id in self.dispatch(rooms) {
+                if !changed.contains(&id) {
+                    changed.push(id);
+                }
+            }
         }
         for (id, SeatRun { seat_id, phase, round, request }) in granted {
             // The tie names the room's own folder, where the run's launch files go
@@ -324,6 +383,29 @@ impl Inner {
             });
         }
         changed
+    }
+
+    /// Takes out of `granted` the runs of the rooms in `unsaved`, which paused because they couldn't
+    /// be saved: each run's turn goes back to Queued, its slot is freed and the run is held for the
+    /// room's Try again. Returns the runs left to start. Called with the rooms locked.
+    fn hold_back(
+        &self,
+        rooms: &mut HashMap<RoomId, RoomView>,
+        granted: Vec<(RoomId, SeatRun)>,
+        unsaved: &[RoomId],
+    ) -> Vec<(RoomId, SeatRun)> {
+        if unsaved.is_empty() {
+            return granted;
+        }
+        let (held, start): (Vec<_>, Vec<_>) = granted.into_iter().partition(|(id, _)| unsaved.contains(id));
+        for (id, run) in held {
+            if let Some(turn) = rooms.get_mut(&id).and_then(|r| r.state.turns.iter_mut().find(|t| t.seat_id == run.seat_id)) {
+                turn.un_start();
+            }
+            self.pool.lock().finish(id);
+            self.held.lock().entry(id).or_default().push(run);
+        }
+        start
     }
 
     /// Frees the pool slot of a run of room `id` that is over, and hands it on.
@@ -406,18 +488,12 @@ impl Inner {
         self.queue_runs(rooms, id, phase, round, runs);
     }
 
-    /// Adds `entries` to the room's transcript, saves the room and reports it.
+    /// Adds `entries` to the room's transcript, saves the room and reports it. A room that can't be
+    /// saved pauses; `saving.rs` says how.
     fn keep(&self, room: &mut RoomView, entries: Vec<Entry>) {
-        let id = room.state.id;
-        for entry in entries {
-            if let Err(e) = self.store.append(&id, &entry) {
-                tracing::warn!("Group chat room {id}: {e}");
-            }
-            room.transcript.push(entry);
-        }
-        if let Err(e) = self.store.save_state(&room.state) {
-            tracing::warn!("Group chat room {id}: {e}");
-        }
+        let first_new = room.transcript.len();
+        room.transcript.extend(entries);
+        self.save(room, first_new);
         let view = room.clone();
         self.report(&view);
     }
@@ -448,6 +524,12 @@ mod tree_watch;
 
 #[path = "turn_watch.rs"]
 mod turn_watch;
+
+#[path = "restart.rs"]
+mod restart;
+
+#[path = "saving.rs"]
+mod saving;
 
 #[cfg(test)]
 #[path = "manager_test_support.rs"]
@@ -501,9 +583,23 @@ mod folders;
 mod folders_tests;
 
 #[cfg(test)]
+#[path = "restart_tests.rs"]
+mod restart_tests;
+
+#[cfg(test)]
 #[path = "antigravity_seat_tests.rs"]
 mod antigravity_seat_tests;
 
 #[cfg(test)]
 #[path = "attention_tests.rs"]
 mod attention_tests;
+
+#[path = "export_room.rs"]
+mod export_room;
+
+#[cfg(test)]
+#[path = "export_room_tests.rs"]
+mod export_room_tests;
+#[cfg(test)]
+#[path = "codex_sandbox_room_tests.rs"]
+mod codex_sandbox_room_tests;

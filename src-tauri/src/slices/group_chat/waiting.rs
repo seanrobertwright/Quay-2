@@ -60,6 +60,9 @@ pub fn waiting_of(state: &RoomState) -> Option<Waiting> {
             PauseReason::TreeChange => WaitingReason::TreeChange,
             PauseReason::TooFewAnswers => WaitingReason::TooFewAnswered,
             PauseReason::SynthesizerFailed => WaitingReason::SynthesizerFailed,
+            PauseReason::Interrupted => WaitingReason::Interrupted,
+            PauseReason::SaveFailed => WaitingReason::SaveFailed,
+            PauseReason::FolderNotFound => WaitingReason::FolderNotFound,
         },
         RoomStatus::Running | RoomStatus::Discarded | RoomStatus::Stopped => return None,
     };
