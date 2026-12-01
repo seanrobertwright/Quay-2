@@ -5,6 +5,7 @@ import { formatRelative } from "../../lib/dates.ts";
 import { isSamePath } from "../../utils/paths.ts";
 import { cardTitle } from "./phaseCards.ts";
 import { waitingWords } from "./roomAttention.ts";
+import { STATUS_WORDS } from "./roomLabels.ts";
 import { isLive } from "./roomFolders.ts";
 import type { Room, UnreadableRoom } from "./roomTypes.ts";
 import { formatUsd } from "./spendView.ts";
@@ -37,24 +38,22 @@ export type GroupChatRow =
     }
   | { kind: "unreadable"; key: string; roomId: string; folder: string; status: "Couldn't be read"; reason: string };
 
-/** What a row says of `room`'s status, and how it marks it. */
+/** How a row marks a room in each status. */
+const MARKS: Record<Room["status"], RowMark> = {
+  running: "orb",
+  paused: "muted",
+  atTheGate: "waiting",
+  planSaved: "none",
+  discarded: "none",
+  stopped: "none",
+  handedOff: "none",
+};
+
+/** What a row says of `room`'s status, and how it marks it. A running room's row says where it is. */
 function statusOf(room: Room): { status: string; mark: RowMark } {
   if (room.stopping) return { status: "Stopping…", mark: "muted" };
   if (room.waiting) return { status: waitingWords(room.waiting.reason), mark: "waiting" };
-  switch (room.status) {
-    case "running":
-      return { status: whereItIs(room), mark: "orb" };
-    case "paused":
-      return { status: "Paused by you", mark: "muted" };
-    case "atTheGate":
-      return { status: "At the gate", mark: "waiting" };
-    case "planSaved":
-      return { status: "Plan saved", mark: "none" };
-    case "discarded":
-      return { status: "Discarded", mark: "none" };
-    case "stopped":
-      return { status: "Stopped", mark: "none" };
-  }
+  return { status: room.status === "running" ? whereItIs(room) : STATUS_WORDS[room.status], mark: MARKS[room.status] };
 }
 
 /** Where a running room is: "Proposals", or "Round 2 of 3 · Review". */
