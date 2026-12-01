@@ -44,6 +44,10 @@ export interface GateChoice {
   /** What the tab sends to pick it. */
   choice: { kind: "leadingDraft" } | { kind: "option"; number: number };
   picked: boolean;
+  /** What the choice says, drawn as plain text: an option's text, or the leading draft's agreed approach. */
+  text: string;
+  /** "Backed by <seat names>": for the leading draft, the seats that agreed with it in the final round. */
+  backers: string;
 }
 
 /** One gate action: whether it is on, and why not when it is off. */
@@ -115,6 +119,16 @@ function planOrigin(source: PlanSource | null, result: GateView["result"]): Plan
 
 const RESULTS = { consensus: "Consensus", noConsensus: "No consensus" } as const;
 
+/** "Backed by <seat names>", or `none` when no seat does. */
+function backedBy(room: Room, seatIds: string[], none: string): string {
+  return seatIds.length > 0 ? `Backed by ${seatIds.map((seatId) => seatName(room, seatId)).join(", ")}` : none;
+}
+
+/** A draft's Agreed approach section, or the whole draft when it has none. */
+function agreedApproach(draft: string): string {
+  return gatePlanParts(draft).sections.find((section) => section.heading === "Agreed approach")?.text ?? draft;
+}
+
 /** The gate of `room`, or null while it has none. */
 export function gateView(room: Room): GateView | null {
   const { gate } = room;
@@ -154,19 +168,32 @@ export function gateView(room: Room): GateView | null {
         key: `option:${option.number}`,
         title: `Option ${option.number}: ${option.title}`,
         text: option.text,
-        backers: `Backed by ${option.backers.map((seatId) => seatName(room, seatId)).join(", ")}`,
+        backers: backedBy(room, option.backers, "No seat backs it"),
       })),
       objections: gate.deadlock.objections.map(({ seatId, text }) => ({ key: `objection:${seatId}`, seat: seatName(room, seatId), text })),
     },
     pick:
       waits && gate.deadlock
         ? [
-            { key: "leadingDraft", label: "The leading draft", choice: { kind: "leadingDraft" }, picked: source?.kind === "leadingDraft" },
+            {
+              key: "leadingDraft",
+              label: "The leading draft",
+              choice: { kind: "leadingDraft" },
+              picked: source?.kind === "leadingDraft",
+              text: agreedApproach(gate.deadlock.leadingDraft),
+              backers: backedBy(
+                room,
+                gate.facts.finalVerdicts.filter(({ verdict }) => verdict === "agree").map(({ seatId }) => seatId),
+                "No seat agreed with it in the final round",
+              ),
+            },
             ...gate.deadlock.options.map((option): GateChoice => ({
               key: `option:${option.number}`,
               label: `Option ${option.number}: ${option.title}`,
               choice: { kind: "option", number: option.number },
               picked: source?.kind === "option" && source.number === option.number,
+              text: option.text,
+              backers: backedBy(room, option.backers, "No seat backs it"),
             })),
           ]
         : null,

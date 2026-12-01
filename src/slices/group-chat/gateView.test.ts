@@ -174,3 +174,15 @@ test("an unfinished edit is offered back, and a room that ended offers no action
   assert.equal(saved?.actions, null);
   assert.equal(gateView(parseRoom(gateRoom("consensus", "discarded")))?.actions, null);
 });
+
+test("each card at a No-consensus gate says what it is and who backs it: the leading draft by the seats that agreed with it in the final round", () => {
+  const raw = deadlockGateRoom();
+  const cards = gateView(parseRoom(raw))?.pick?.map(({ key, text, backers }) => [key, text, backers]);
+  assert.deepEqual(cards, [
+    ["leadingDraft", "Cache the index.", "Backed by Claude 1"],
+    ["option:1", "Rebuild once a day.", "Backed by Claude 2"],
+    ["option:2", "Split it.", "Backed by Claude 1, Claude 2"],
+  ]);
+  raw.gate.facts.finalVerdicts = raw.gate.facts.finalVerdicts.map((v) => ({ ...v, verdict: "object" }));
+  assert.equal(gateView(parseRoom(raw))?.pick?.[0].backers, "No seat agreed with it in the final round");
+});

@@ -68,30 +68,47 @@ function ActionButton({ label, action, busy, onClick }: { label: string; action:
   );
 }
 
-/** At a No-consensus gate: the leading draft and each competing option, one of which the operator picks for the actions to apply to. */
+/**
+ * At a No-consensus gate: a row of cards, the leading draft and each competing option with the seats
+ * that back it, one of which the operator picks for the actions to apply to. Each card is a radio
+ * button whose label covers the card, so the whole card picks it and the arrow keys move between them.
+ */
 export function PlanPick({ roomId, choices }: { roomId: string; choices: GateChoice[] }) {
   const name = useId();
   const { busy, error, run } = useGateCommand();
   return (
-    <fieldset className="mt-3 text-xs">
-      <legend className="mb-1 font-semibold text-[#c9d1d9]">Pick the plan the actions apply to</legend>
-      <div className="flex flex-wrap gap-3">
+    <div className="mb-3 text-xs">
+      <div role="radiogroup" aria-label="Pick the plan the actions apply to" className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {choices.map((choice) => (
-          <label key={choice.key} className="flex items-center gap-1 text-[#c9d1d9]">
-            <input
-              type="radio"
-              name={name}
-              checked={choice.picked}
-              disabled={busy}
-              onChange={() => void run(() => choosePlan(roomId, choice.choice))}
-              className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]"
-            />
-            {choice.label}
-          </label>
+          <PickCard key={choice.key} name={name} choice={choice} busy={busy} onPick={() => void run(() => choosePlan(roomId, choice.choice))} />
         ))}
       </div>
       <Alert error={error} />
-    </fieldset>
+    </div>
+  );
+}
+
+function PickCard({ name, choice, busy, onPick }: { name: string; choice: GateChoice; busy: boolean; onPick: () => void }) {
+  const inputId = useId();
+  const aboutId = useId();
+  return (
+    <div
+      className={`relative flex flex-col gap-1 rounded-md border p-2 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#58a6ff] ${
+        choice.picked ? "border-[#58a6ff] bg-[#58a6ff]/10" : "border-[#30363d] hover:border-[#8b949e]"
+      }`}
+    >
+      <span className="flex items-center gap-2">
+        <input id={inputId} type="radio" name={name} checked={choice.picked} disabled={busy} aria-describedby={aboutId} onChange={onPick} className="outline-none" />
+        <label htmlFor={inputId} className="font-semibold text-[#c9d1d9] after:absolute after:inset-0 after:content-['']">
+          {choice.label}
+        </label>
+      </span>
+      <span id={aboutId} className="flex flex-col gap-1">
+        <span className="line-clamp-4 whitespace-pre-wrap break-words text-[#c9d1d9]">{choice.text}</span>
+        <span className="text-[#8b949e]">{choice.backers}</span>
+        {choice.picked && <span className="text-[#58a6ff]">Picked</span>}
+      </span>
+    </div>
   );
 }
 

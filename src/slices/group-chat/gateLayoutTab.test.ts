@@ -133,3 +133,24 @@ test("Edit shows the Markdown editor with Approve as edited, Send to Review and 
   assert.equal(editor() === undefined, true, "the editor is closed");
   assert.deepEqual(namesIn(bar(tab)), ["Approve and start work", "Edit", "Another round", "Save plan", "Discard"]);
 });
+
+test("a No-consensus gate adds a row of option cards above the plan, each with its backers, and the open objections word for word", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render(deadlockGateRoom());
+  const row = tab.querySelector<HTMLElement>("[role='radiogroup']");
+  assert.equal(row?.getAttribute("aria-label"), "Pick the plan the actions apply to");
+  const cards = [...(row?.querySelectorAll<HTMLInputElement>("input[type=radio]") ?? [])];
+  assert.deepEqual(
+    cards.map((radio) => radio.labels?.[0]?.textContent),
+    ["The leading draft", "Option 1: Rebuild nightly", "Option 2: Shard the cache"],
+  );
+  const described = cards.map((radio) => document.getElementById(radio.getAttribute("aria-describedby") ?? "")?.textContent ?? "");
+  assert.equal(described[0].includes("Backed by Claude 1"), true, described[0]);
+  assert.equal(described[2].includes("Backed by Claude 1, Claude 2"), true, described[2]);
+  const planRegion = tab.querySelector("[aria-label='Leading draft']");
+  assert.equal(Boolean(row && planRegion && row.compareDocumentPosition(planRegion) & Node.DOCUMENT_POSITION_FOLLOWING), true, "the cards sit above the plan");
+  const objections = tab.querySelector("[aria-label='Open objections']");
+  assert.equal(objections?.textContent?.includes("No tests. <b>Really</b>."), true, "objections are drawn word for word, as text");
+  assert.equal(objections?.querySelector("b") === null, true);
+  assert.equal(button(tab, "Edit")?.disabled, true, "the actions are off until a card is picked");
+});

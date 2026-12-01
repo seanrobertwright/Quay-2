@@ -47,6 +47,8 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
       <h2 id={headingId} className="mb-2 text-sm font-semibold text-[#c9d1d9]">
         {view.planLabel}
       </h2>
+      {view.pick ? <PlanPick roomId={roomId} choices={view.pick} /> : view.deadlock && <DeadlockOptions options={view.deadlock.options} />}
+      {view.deadlock && <OpenObjections objections={view.deadlock.objections} />}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_16rem]">
         {editorOpen ? (
           <PlanEditor roomId={roomId} initial={view.planEdit ?? view.plan} actions={actions} onClose={() => setEditing(false)} />
@@ -68,8 +70,6 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
           <GateActions roomId={roomId} actions={actions} planEdit={view.planEdit} editing={editorOpen} onEdit={() => setEditing(true)} onSaved={setSavedTo} />
         )}
       </div>
-      {view.deadlock && <DeadlockSummary options={view.deadlock.options} objections={view.deadlock.objections} />}
-      {view.pick && <PlanPick roomId={roomId} choices={view.pick} />}
       {savedTo && (
         <p role="status" className="mt-2 text-xs text-[#8b949e]">
           Saved {savedTo}.
@@ -79,45 +79,40 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
   );
 }
 
-/** The deadlock summary's competing options and open objections, as plain text. */
-function DeadlockSummary({ options, objections }: { options: GateOption[]; objections: GateObjection[] }) {
+/** A record's competing options, once nothing is left to pick: each with the seats that back it, as plain text. */
+function DeadlockOptions({ options }: { options: GateOption[] }) {
+  return options.length === 0 ? (
+    <p className="mb-3 text-xs text-[#8b949e]">The Synthesizer named no competing option.</p>
+  ) : (
+    <ol aria-label="Competing options" className="mb-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+      {options.map((option) => (
+        <li key={option.key} className="rounded-md border border-[#30363d] p-2">
+          <p className="font-semibold text-[#c9d1d9]">{option.title}</p>
+          <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{option.text}</p>
+          <p className="mt-1 text-[#8b949e]">{option.backers}</p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The final round's open objections, word for word and as plain text. */
+function OpenObjections({ objections }: { objections: GateObjection[] }) {
   return (
-    <div className="mt-3 flex flex-col gap-3">
-      <div>
-        <h3 className="mb-1 text-xs font-semibold text-[#c9d1d9]">
-          Competing options
-        </h3>
-        {options.length === 0 ? (
-          <p className="text-xs text-[#8b949e]">The Synthesizer named no competing option.</p>
-        ) : (
-          <ol aria-label="Competing options" className="space-y-2">
-            {options.map((option) => (
-              <li key={option.key} className="rounded border border-[#30363d] p-2 text-xs">
-                <p className="font-semibold text-[#c9d1d9]">{option.title}</p>
-                <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{option.text}</p>
-                <p className="mt-1 text-[#8b949e]">{option.backers}</p>
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
-      <div>
-        <h3 className="mb-1 text-xs font-semibold text-[#c9d1d9]">
-          Open objections
-        </h3>
-        {objections.length === 0 ? (
-          <p className="text-xs text-[#8b949e]">No seat objected in the final round.</p>
-        ) : (
-          <ul aria-label="Open objections" className="space-y-2">
-            {objections.map((objection) => (
-              <li key={objection.key} className="rounded border border-[#30363d] p-2 text-xs">
-                <p className="font-semibold text-[#c9d1d9]">{objection.seat}</p>
-                <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{objection.text}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+    <div className="mb-3 text-xs">
+      <h3 className="mb-1 font-semibold text-[#c9d1d9]">Open objections, word for word</h3>
+      {objections.length === 0 ? (
+        <p className="text-[#8b949e]">No seat objected in the final round.</p>
+      ) : (
+        <ul aria-label="Open objections" className="space-y-2">
+          {objections.map((objection) => (
+            <li key={objection.key} className="rounded border border-[#30363d] p-2">
+              <p className="font-semibold text-[#c9d1d9]">{objection.seat}</p>
+              <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{objection.text}</p>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
