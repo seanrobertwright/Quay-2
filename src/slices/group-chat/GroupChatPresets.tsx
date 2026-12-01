@@ -1,13 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { BUTTON_FOCUS, FIELD, LABEL } from "./dialogStyles.ts";
 import { BUILTIN_PRESETS, presetDraftOf, saveBlocker, type GroupChatPreset } from "./presets.ts";
 import { listPresets, removePreset, savePreset } from "./presetsApi.ts";
 import type { SetupForm } from "./setupForm.ts";
 
-// The New Group chat dialog's field and focus styles
-const FIELD =
-  "h-8 px-2 rounded-md border border-[#30363d] bg-[#0d1117] text-xs text-white placeholder-[#8b949e] focus:border-(--quay-accent) focus:outline-hidden";
-const LABEL = "block text-xs font-medium text-[#c9d1d9]";
-const BUTTON_FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--quay-accent)";
 const HEADING = "px-1 text-[11px] font-semibold uppercase tracking-wide text-[#8b949e]";
 
 const PresetButton = ({ preset, onApply }: { preset: GroupChatPreset; onApply: (preset: GroupChatPreset) => void }) => (

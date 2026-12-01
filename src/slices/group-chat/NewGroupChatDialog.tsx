@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { isSamePath } from "../../utils/paths.ts";
 import { useOverlay } from "../overlay/useOverlay.ts";
 import { CodexSandboxChoice } from "./CodexSandboxChoice.tsx";
+import { BUTTON_FOCUS, FIELD, LABEL } from "./dialogStyles.ts";
 import { GroupChatPresets } from "./GroupChatPresets.tsx";
 import { installedSeatClis, liveRoomIn, startRoom } from "./groupChatApi.ts";
 import { formFromPreset } from "./presets.ts";
@@ -40,11 +41,6 @@ interface NewGroupChatDialogProps {
   /** Opens the tab of the folder's live room, when the operator takes the offer of it. Without it the dialog makes no offer. */
   onOpenRoom?: (room: Room) => void;
 }
-
-const FIELD =
-  "h-8 px-2 rounded-md border border-[#30363d] bg-[#0d1117] text-xs text-white placeholder-[#8b949e] focus:border-(--quay-accent) focus:outline-hidden disabled:opacity-50";
-const LABEL = "block text-xs font-medium text-[#c9d1d9]";
-const BUTTON_FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--quay-accent)";
 
 /** Every seat CLI as an option, a CLI that isn't installed listed and off. */
 const CliOptions = ({ installed }: { installed: ReadonlySet<SeatCli> | null }) =>
