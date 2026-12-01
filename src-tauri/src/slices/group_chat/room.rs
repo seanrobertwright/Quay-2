@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 pub use super::adapters::Cli;
 use super::adapters::Usage;
+use super::codex_sandbox::WindowsSandbox;
 use super::deadlock::{DeadlockOption, DeadlockSummary};
 use super::replies::{Draft, Verdict};
 use super::spend::{room_dollars, SeatSpend};
@@ -658,6 +659,11 @@ pub struct RoomState {
     /// the order they were sent.
     #[serde(default)]
     pub pending_interjections: Vec<String>,
+    /// The Windows sandbox mode the room's Codex seats run under, read from the operator's Codex
+    /// configuration when the room started: none when it sets none, or the room has no Codex seat.
+    /// A room saved before Quay read it reads back with none.
+    #[serde(default)]
+    pub codex_windows_sandbox: Option<WindowsSandbox>,
     /// How many turns Quay stopping cut off: turns whose run was in progress when Quay closed or
     /// crashed. A cut-off run never reported its usage.
     #[serde(default)]

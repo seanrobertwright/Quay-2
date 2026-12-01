@@ -183,8 +183,14 @@ fn cut_off_run(view: &RoomView, seat_id: &str) -> Option<(String, SeatRunRequest
     match reprompt.flatten() {
         Some(prompt) => {
             let seat = state.seat(seat_id)?;
-            let request =
-                SeatRunRequest { cli: seat.cli, folder: state.folder.clone().into(), prompt, resume: seat.session_id.clone() };
+            let request = SeatRunRequest {
+                cli: seat.cli,
+                folder: state.folder.clone().into(),
+                prompt,
+                resume: seat.session_id.clone(),
+                // The mode the room started with, as saved: a restart never reads the configuration again
+                windows_sandbox: state.codex_windows_sandbox,
+            };
             Some((seat_id.to_string(), request))
         }
         None => run_again(view, seat_id),

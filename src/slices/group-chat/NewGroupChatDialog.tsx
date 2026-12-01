@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { isSamePath } from "../../utils/paths.ts";
 import { useOverlay } from "../overlay/useOverlay.ts";
+import { CodexSandboxChoice } from "./CodexSandboxChoice.tsx";
 import { liveRoomIn, startRoom, TEAM } from "./groupChatApi.ts";
 import type { Room } from "./roomTypes.ts";
 import { SEAT_CLIS, teamLine, type SeatCli } from "./seatClis.ts";
@@ -18,7 +19,8 @@ interface NewGroupChatDialogProps {
 
 /**
  * New Group chat, opened from the palette: the problem, and a team of two participant seats, each
- * on the CLI chosen for it (Claude to start with). Start creates the room for the selected folder;
+ * on the CLI chosen for it (Claude to start with). Once a seat is on Codex, it says which Windows
+ * sandbox mode Codex seats would run under. Start creates the room for the selected folder;
  * Start is the confirmation. A folder has one live room: when the room manager refuses a start
  * because of it, the dialog offers to open that room.
  */
@@ -122,6 +124,7 @@ export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted, onOpenR
             })}
           </div>
           <p className="text-xs text-[#8b949e]">{teamLine(clis)}</p>
+          <CodexSandboxChoice clis={clis} />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} className="h-8 px-3 rounded-md text-xs text-[#c9d1d9] hover:bg-[#21262d]">
               Cancel
