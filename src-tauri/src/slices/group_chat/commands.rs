@@ -12,6 +12,9 @@ use super::store::UnreadableRoom;
 /// The event each room change is reported on, with the room whole.
 pub const ROOM_CHANGED_EVENT: &str = "group-chat-room-changed";
 
+/// The event a room's removal is reported on, by Delete record or a prune, with the room's id.
+pub const ROOM_REMOVED_EVENT: &str = "group-chat-room-removed";
+
 /// Creates a room for `folder` and starts it.
 #[tauri::command]
 pub async fn group_chat_start(
@@ -171,4 +174,11 @@ pub fn group_chat_codex_windows_sandbox(rooms: State<'_, RoomManager>) -> Option
 #[tauri::command]
 pub fn group_chat_unreadable_rooms(rooms: State<'_, RoomManager>) -> Vec<UnreadableRoom> {
     rooms.unreadable_rooms()
+}
+
+/// Deletes a room's record, or a room that couldn't be read: removes its folder in Quay's storage
+/// folder and nothing else. Refused for a live room. The tab asks the operator to confirm first.
+#[tauri::command]
+pub fn group_chat_delete_record(room_id: String, rooms: State<'_, RoomManager>) -> Result<(), String> {
+    rooms.delete_record(&room_id)
 }
