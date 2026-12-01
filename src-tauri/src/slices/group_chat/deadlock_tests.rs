@@ -6,7 +6,7 @@ use crate::slices::group_chat::replies::Verdict;
 use crate::slices::group_chat::room::Cli;
 
 fn seat(id: &str, name: &str) -> Seat {
-    Seat { id: id.to_string(), name: name.to_string(), cli: Cli::Claude, session_id: None }
+    Seat { id: id.to_string(), name: name.to_string(), cli: Cli::Claude, session_id: None, sit_outs_in_a_row: 0, benched: false }
 }
 
 fn seats() -> Vec<Seat> {

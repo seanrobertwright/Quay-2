@@ -15,7 +15,7 @@ pub const MAX_OPTIONS: usize = 3;
 pub const OPTIONS_HEADING: &str = "Competing options";
 
 /// What ends each option: the names of the seats that back it.
-const BACKED_BY: &str = "Backed by:";
+pub const BACKED_BY: &str = "Backed by:";
 
 /// One competing option as the Synthesizer described it, with the participant seats that back it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
