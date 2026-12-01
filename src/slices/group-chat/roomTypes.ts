@@ -180,6 +180,17 @@ export type TreeChange = z.infer<typeof treeChange>;
 export type PauseReason = z.infer<typeof pauseReason>;
 export type WindowsSandboxMode = z.infer<typeof windowsSandboxMode>;
 
+/** A room in Quay's storage folder that couldn't be read, as the room manager reports it. */
+export interface UnreadableRoom {
+  id: string;
+  /** The room's own folder in Quay's storage folder, which Open folder opens. */
+  folder: string;
+  /** The folder the room belonged to, when its state file still says; null when it can't. */
+  projectFolder: string | null;
+  /** Why it couldn't be read. */
+  reason: string;
+}
+
 /** `value` read as a room, or an error that says what in it was wrong. */
 export function parseRoom(value: unknown): Room {
   const parsed = room.safeParse(value);

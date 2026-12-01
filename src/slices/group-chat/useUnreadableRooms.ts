@@ -2,7 +2,7 @@
 // section lists them. A room deleted or pruned leaves the list.
 import { useCallback, useEffect, useState } from "react";
 import { followRemovedRooms, unreadableRooms } from "./groupChatApi.ts";
-import type { UnreadableRoom } from "./groupChatRows.ts";
+import type { UnreadableRoom } from "./roomTypes.ts";
 
 export function useUnreadableRooms(): { unreadable: readonly UnreadableRoom[]; forget: (roomId: string) => void } {
   const [unreadable, setUnreadable] = useState<readonly UnreadableRoom[]>([]);

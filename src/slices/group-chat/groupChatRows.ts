@@ -6,7 +6,7 @@ import { isSamePath } from "../../utils/paths.ts";
 import { cardTitle } from "./phaseCards.ts";
 import { waitingWords } from "./roomAttention.ts";
 import { isLive } from "./roomFolders.ts";
-import type { Room } from "./roomTypes.ts";
+import type { Room, UnreadableRoom } from "./roomTypes.ts";
 import { formatUsd } from "./spendView.ts";
 
 /** How many rows show before the section scrolls. */
@@ -14,17 +14,6 @@ export const GROUP_CHAT_ROWS_SHOWN = 5;
 
 /** The most rooms of a folder the section lists, newest first, as Session history does for sessions. */
 export const ROOMS_LOADED = 100;
-
-/** A room in Quay's storage folder that couldn't be read, as the room manager reports it. */
-export interface UnreadableRoom {
-  id: string;
-  /** The room's own folder in Quay's storage folder, which Open folder opens. */
-  folder: string;
-  /** The folder the room belonged to, when its state file still says; null when it can't. */
-  projectFolder: string | null;
-  /** Why it couldn't be read. */
-  reason: string;
-}
 
 /**
  * How a row marks its status: a thinking orb while the room is Running, the haloed amber dot while

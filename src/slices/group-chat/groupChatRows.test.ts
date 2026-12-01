@@ -3,7 +3,8 @@
 // manager reports.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { groupChatRows, ROOMS_LOADED, roomTabLabel, type GroupChatRow, type UnreadableRoom } from "./groupChatRows.ts";
+import { groupChatRows, ROOMS_LOADED, roomTabLabel, type GroupChatRow } from "./groupChatRows.ts";
+import type { UnreadableRoom } from "./roomTypes.ts";
 import { OPENING, rawRoom } from "./roomFixtures.ts";
 import { parseRoom, type Room } from "./roomTypes.ts";
 

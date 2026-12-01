@@ -1,10 +1,9 @@
 // The room commands the Group chat tab sends, and the stream of room changes it draws from.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { parseRoom, parseWindowsSandboxMode, type Room, type WindowsSandboxMode } from "./roomTypes.ts";
+import { parseRoom, parseWindowsSandboxMode, type Room, type UnreadableRoom, type WindowsSandboxMode } from "./roomTypes.ts";
 import { SEAT_CLI_IDS, type SeatCli } from "./seatClis.ts";
 import type { SetupPayload } from "./setupForm.ts";
-import type { UnreadableRoom } from "./groupChatRows.ts";
 
 /** The event each room change arrives on, with the room whole. */
 export const ROOM_CHANGED_EVENT = "group-chat-room-changed";
