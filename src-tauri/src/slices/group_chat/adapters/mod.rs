@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod claude;
 pub mod codex;
+pub mod opencode;
 pub mod pig;
 
 /// A CLI a seat can run on.
@@ -15,11 +16,13 @@ pub enum Cli {
     Claude,
     Codex,
     Pig,
+    #[serde(rename = "opencode")]
+    OpenCode,
 }
 
 impl Cli {
     /// Every CLI a seat can run on.
-    pub const ALL: [Cli; 3] = [Cli::Claude, Cli::Codex, Cli::Pig];
+    pub const ALL: [Cli; 4] = [Cli::Claude, Cli::Codex, Cli::Pig, Cli::OpenCode];
 
     /// What Quay knows about running a seat on this CLI.
     pub fn adapter(self) -> &'static CliAdapter {
@@ -27,6 +30,15 @@ impl Cli {
             Cli::Claude => &claude::ADAPTER,
             Cli::Codex => &codex::ADAPTER,
             Cli::Pig => &pig::ADAPTER,
+            Cli::OpenCode => &opencode::ADAPTER,
+        }
+    }
+
+    /// What a run on this CLI needs besides its command.
+    pub fn launch(self) -> Launch {
+        match self {
+            Cli::Claude | Cli::Codex | Cli::Pig => Launch::PLAIN,
+            Cli::OpenCode => opencode::LAUNCH,
         }
     }
 
@@ -61,6 +73,20 @@ pub struct CliCommand {
     pub program: &'static str,
     pub args: Vec<String>,
     pub stdin: String,
+}
+
+/// What a run needs besides its command: environment variables to set and to remove, and whether
+/// its process tree is killed as soon as it has answered rather than left a while to exit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Launch {
+    pub env: &'static [(&'static str, &'static str)],
+    pub env_remove: &'static [&'static str],
+    pub kill_once_answered: bool,
+}
+
+impl Launch {
+    /// A run that needs nothing besides its command.
+    pub const PLAIN: Launch = Launch { env: &[], env_remove: &[], kill_once_answered: false };
 }
 
 /// What a run that answered printed, once parsed.
@@ -144,6 +170,6 @@ mod tests {
             assert_eq!(saved, serde_json::Value::from(cli.adapter().id));
             assert_eq!(Cli::from_id(cli.adapter().id), Some(cli));
         }
-        assert_eq!(Cli::from_id("opencode"), None);
+        assert_eq!(Cli::from_id("gemini"), None);
     }
 }
