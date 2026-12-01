@@ -206,9 +206,8 @@ pub fn reprompt_prompt(phase: Phase, reason: &str) -> String {
 /// the seat's one-line point of view, so blind proposals don't all say the same thing.
 pub fn perspective_prompt(shared: &str, perspective: &str) -> String {
     format!(
-        "{shared}
-
-Your perspective: {perspective}. Propose from that point of view; the other          participants each have their own."
+        "{shared}\n\nYour perspective: {perspective}. Propose from that point of view; the other participants \
+         each have their own."
     )
 }
 
