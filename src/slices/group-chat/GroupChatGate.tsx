@@ -3,7 +3,7 @@ import { GateActions, PlanEditor, PlanPick } from "./GateActions.tsx";
 import type { TerminalHandoff } from "./handoffApi.ts";
 import { HandoffPicker } from "./HandoffPicker.tsx";
 import type { Room } from "./roomTypes.ts";
-import { gatePlanParts, type GateObjection, type GateOption, type GateView } from "./gateView.ts";
+import { gatePlanParts, type GateInterjection, type GateObjection, type GateOption, type GateView } from "./gateView.ts";
 
 /** What the tab shows once the room has a gate: the gate itself, or the stream behind it. */
 export type GateShows = "plan" | "transcript";
@@ -98,6 +98,7 @@ export function GroupChatGate({
               </div>
             ))}
           </dl>
+          {view.interjections.length > 0 && <InterjectionList interjections={view.interjections} />}
         </div>
         {actions && !editorOpen && (
           <GateActions
@@ -120,6 +121,24 @@ export function GroupChatGate({
         </p>
       )}
     </section>
+  );
+}
+
+/** The operator's interjections in the facts panel, word for word as plain text and numbered in the order sent. A long list scrolls, so it takes focus for keyboard scrolling. */
+function InterjectionList({ interjections }: { interjections: GateInterjection[] }) {
+  return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be reachable by keyboard
+    <ol tabIndex={0}
+      aria-label={`Interjections, ${interjections.length}`}
+      className="mt-2 max-h-48 space-y-2 overflow-y-auto pr-1 text-xs outline-none focus-visible:ring-1 focus-visible:ring-(--quay-accent)"
+    >
+      {interjections.map((interjection) => (
+        <li key={interjection.key}>
+          <div className="text-[#8b949e]">{interjection.label}</div>
+          <div className="whitespace-pre-wrap break-words text-[#c9d1d9]">{interjection.text}</div>
+        </li>
+      ))}
+    </ol>
   );
 }
 

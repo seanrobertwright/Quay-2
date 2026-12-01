@@ -133,6 +133,9 @@ fn gate_room(second: Verdict) -> RoomView {
             benched: Vec::new(),
             cut_off_turns: 0,
             plan: None,
+            sat_out: None,
+            interjections: None,
+            spend: None,
         },
         deadlock: (second == Verdict::Object).then(|| DeadlockSummary {
             leading_draft: plan("Cache the index."),
@@ -444,4 +447,83 @@ fn an_extra_round_shows_as_a_notice_and_the_plan_says_where_it_came_from() {
     view.state.gate.as_mut().unwrap().facts.plan = Some(PlanSource::Option { number: 1 });
     let markdown = plan_markdown(&view, DEC_1).unwrap();
     assert!(markdown.contains("## Agreed approach\n\n**Option 1: Shard it**\n\nSplit the build.\n\n## Rationale"), "{markdown}");
+}
+
+/// `gate_room(Verdict::Agree)` whose gate holds the facts Quay writes from the room's record: Claude
+/// 2 sat out Proposals and Review 1, the operator sent two interjections, and Claude 2 is unpriced.
+fn gate_room_with_record_facts() -> RoomView {
+    use crate::slices::group_chat::gate_facts::{InterjectionFact, PhaseRound, SatOutSeat, SpendTotals, UnpricedSeat};
+    let mut view = gate_room(Verdict::Agree);
+    let facts = &mut view.state.gate.as_mut().unwrap().facts;
+    facts.sat_out = Some(vec![SatOutSeat {
+        seat_id: "seat-2".into(),
+        phases: vec![PhaseRound { phase: Phase::Proposals, round: 0 }, PhaseRound { phase: Phase::Review, round: 1 }],
+    }]);
+    facts.interjections = Some(vec![
+        InterjectionFact { joined: PhaseRound { phase: Phase::Synthesis, round: 1 }, text: "Mind the tests.".into() },
+        InterjectionFact { joined: PhaseRound { phase: Phase::Review, round: 1 }, text: "Keep it small.\nNo new crates.".into() },
+    ]);
+    facts.spend = Some(SpendTotals {
+        input_tokens: 1_200,
+        output_tokens: 300,
+        cost_usd: 0.75,
+        unpriced: vec![UnpricedSeat { seat_id: "seat-2".into(), input_tokens: 3_000, output_tokens: 400 }],
+    });
+    view
+}
+
+#[test]
+fn the_facts_at_a_gate_hold_the_seats_that_sat_out_the_interjections_word_for_word_and_the_spend_totals() {
+    let expected = [
+        "## Facts",
+        "",
+        "- **Result:** Consensus",
+        "- **Rounds run:** 1",
+        "- **Plan:** As agreed",
+        "- **Claude 1:** Agree",
+        "- **Claude 2:** Agree",
+        "- **Sat out:** Claude 2, in Proposals and Round 1: Review",
+        "- **Interjections:** 2",
+        "- **Tokens:** 1200 in, 300 out",
+        "- **Dollars:** $0.75",
+        "- **Unpriced, not counted in the dollars:** Claude 2, 3000 in, 400 out",
+        "",
+        "### Interjections",
+        "",
+        "> **For Round 1: Synthesis**",
+        ">",
+        "> Mind the tests.",
+        "",
+        "> **For Round 1: Review**",
+        ">",
+        "> Keep it small.",
+        "> No new crates.",
+        "",
+    ]
+    .join("\n");
+    let view = gate_room_with_record_facts();
+    let plan = plan_markdown(&view, DEC_1).unwrap();
+    assert!(plan.ends_with(&expected), "{plan}");
+    let transcript = transcript_markdown(&view, DEC_1);
+    assert!(transcript.ends_with(&expected), "{transcript}");
+}
+
+#[test]
+fn a_gate_where_no_seat_sat_out_and_the_operator_sent_nothing_says_so() {
+    use crate::slices::group_chat::gate_facts::SpendTotals;
+    let mut view = gate_room(Verdict::Agree);
+    let facts = &mut view.state.gate.as_mut().unwrap().facts;
+    facts.sat_out = Some(Vec::new());
+    facts.interjections = Some(Vec::new());
+    facts.spend = Some(SpendTotals { input_tokens: 10, output_tokens: 2, cost_usd: 0.0, unpriced: Vec::new() });
+    let plan = plan_markdown(&view, DEC_1).unwrap();
+    assert!(
+        plan.ends_with("- **Sat out:** No seat\n- **Interjections:** None\n- **Tokens:** 10 in, 2 out\n- **Dollars:** $0.00\n"),
+        "{plan}"
+    );
+    // A seat that sat out and was benched is named on the Benched line only
+    view.state.seats[1].benched = true;
+    view.state.gate.as_mut().unwrap().facts.benched = vec!["seat-2".into()];
+    let plan = plan_markdown(&view, DEC_1).unwrap();
+    assert!(plan.contains("- **Benched:** Claude 2\n- **Sat out:** No other seat\n"), "{plan}");
 }

@@ -164,7 +164,7 @@ function Prompt({ cardKey, text, seatPrompts, toggles }: { cardKey: string; text
             <p className="whitespace-pre-wrap break-words rounded border border-[#30363d] bg-[#0d1117] p-2 text-xs text-[#c9d1d9]">{text}</p>
             {seatPrompts.map((prompt) => (
               <div key={prompt.key} className="rounded border border-[#30363d] bg-[#0d1117] p-2 text-xs">
-                <p className="mb-1 text-[11px] text-[#8b949e]">Sent to {prompt.to} only, without its own objection.</p>
+                <p className="mb-1 text-[11px] text-[#8b949e]">{prompt.caption}</p>
                 <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{prompt.text}</p>
               </div>
             ))}

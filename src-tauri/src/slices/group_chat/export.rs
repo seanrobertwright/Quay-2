@@ -7,6 +7,7 @@
 
 use super::adapters::Usage;
 use super::replies::Verdict;
+use super::gate_facts::{SatOutSeat, SpendTotals};
 use super::gate_plan::{chosen_plan, PlanSource};
 use super::rounds::extra_round::OPERATOR_ID;
 use super::room::{Entry, ExtraRoundAction, Gate, GateResult, PauseReason, Phase, RoomStatus, RoomView};
@@ -376,7 +377,9 @@ pub(crate) fn objections(view: &RoomView) -> String {
 }
 
 /// The facts panel as a list: the result, the rounds run, where the plan came from at the gate,
-/// each participant's latest verdict, the benched seats, the interjections and the room's spend. Quay writes it; no model does.
+/// each participant's latest verdict, the benched seats, the seats that sat out, the interjections
+/// and the room's spend, then each interjection word for word under the phase it joined. Quay
+/// writes it; no model does.
 fn facts(view: &RoomView) -> String {
     let state = &view.state;
     let mut lines: Vec<String> = Vec::new();
@@ -397,16 +400,77 @@ fn facts(view: &RoomView) -> String {
         let names: Vec<String> = benched.iter().map(|id| inline(&seat_name(view, id))).collect();
         lines.push(format!("**Benched:** {}", names.join(", ")));
     }
-    let interjections = view.transcript.iter().filter(|e| matches!(e, Entry::Interjection { .. })).count();
-    lines.push(format!("**Interjections:** {interjections}"));
+    // A gate holds the facts Quay wrote from the room's record when it got there; a room before its
+    // gate, or a gate saved before Quay wrote them, gets the counts the transcript gives
+    let facts = state.gate.as_ref().map(|gate| &gate.facts);
+    if let Some(sat_out) = facts.and_then(|f| f.sat_out.as_ref()) {
+        lines.extend(sat_out_lines(view, sat_out, !benched.is_empty()));
+    }
+    let written = facts.and_then(|f| f.interjections.as_ref());
+    match written {
+        Some(said) if said.is_empty() => lines.push("**Interjections:** None".to_string()),
+        Some(said) => lines.push(format!("**Interjections:** {}", said.len())),
+        None => {
+            let interjections = view.transcript.iter().filter(|e| matches!(e, Entry::Interjection { .. })).count();
+            lines.push(format!("**Interjections:** {interjections}"));
+        }
+    }
     // A cut-off run never reported its usage, so the totals below can be short by these turns
     if state.cut_off_turns > 0 {
         lines.push(format!("**Turns cut off when Quay stopped:** {}", state.cut_off_turns));
     }
-    let spend = Spend::of_room(view);
-    lines.push(format!("**Tokens:** {} in, {} out", spend.input_tokens, spend.output_tokens));
-    lines.push(format!("**Dollars:** {}", spend.dollars()));
-    lines.iter().map(|line| format!("- {line}\n")).collect()
+    match facts.and_then(|f| f.spend.as_ref()) {
+        Some(totals) => lines.extend(spend_lines(view, totals)),
+        None => {
+            let spend = Spend::of_room(view);
+            lines.push(format!("**Tokens:** {} in, {} out", spend.input_tokens, spend.output_tokens));
+            lines.push(format!("**Dollars:** {}", spend.dollars()));
+        }
+    }
+    let mut out: String = lines.iter().map(|line| format!("- {line}\n")).collect();
+    if let Some(said) = written.filter(|said| !said.is_empty()) {
+        out.push_str("\n### Interjections\n\n");
+        for interjection in said {
+            let heading = format!("**For {}**", phase_label(interjection.joined.phase, interjection.joined.round));
+            out.push_str(&quote(&format!("{heading}\n\n{}", interjection.text.trim_end())));
+            out.push_str("\n\n");
+        }
+        out.pop();
+    }
+    out
+}
+
+/// The facts' lines for the seats that sat out, one per seat with the phases it sat out, or one that
+/// says no seat did: no other seat, when `any_benched`, since a benched seat has its own line.
+fn sat_out_lines(view: &RoomView, sat_out: &[SatOutSeat], any_benched: bool) -> Vec<String> {
+    if sat_out.is_empty() {
+        let none = if any_benched { "No other seat" } else { "No seat" };
+        return vec![format!("**Sat out:** {none}")];
+    }
+    sat_out
+        .iter()
+        .map(|seat| {
+            let phases: Vec<String> = seat.phases.iter().map(|at| phase_label(at.phase, at.round)).collect();
+            format!("**Sat out:** {}, in {}", inline(&seat_name(view, &seat.seat_id)), phases.join(" and "))
+        })
+        .collect()
+}
+
+/// The facts' lines for the room's token and dollar totals, and the unpriced seats' tokens.
+fn spend_lines(view: &RoomView, totals: &SpendTotals) -> Vec<String> {
+    let mut lines = vec![
+        format!("**Tokens:** {} in, {} out", totals.input_tokens, totals.output_tokens),
+        format!("**Dollars:** {}", dollars(totals.cost_usd)),
+    ];
+    if !totals.unpriced.is_empty() {
+        let seats: Vec<String> = totals
+            .unpriced
+            .iter()
+            .map(|seat| format!("{}, {} in, {} out", inline(&seat_name(view, &seat.seat_id)), seat.input_tokens, seat.output_tokens))
+            .collect();
+        lines.push(format!("**Unpriced, not counted in the dollars:** {}", seats.join("; ")));
+    }
+    lines
 }
 
 /// Each participant's verdict in the latest Review, in seat order: the gate's final verdicts, or

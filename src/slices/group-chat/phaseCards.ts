@@ -90,9 +90,11 @@ export const tallyText = (tally: Tally) =>
 
 export interface SeatPrompt {
   key: string;
-  /** The seat the prompt went to alone: a Review prompt to a seat that objected, or Quay's re-prompt. */
+  /** The seat the prompt went to alone: its perspective's Proposals prompt, a Review prompt to a seat that objected, or Quay's re-prompt. */
   to: string;
   text: string;
+  /** "Sent to Claude 2 only.", and for a Review prompt, which leaves the seat's own objection out, "…only, without its own objection." */
+  caption: string;
 }
 
 export interface PhaseCard {
@@ -440,11 +442,11 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     if (entry.kind === "problem") card.problem = entry.text;
     if (entry.kind === "prompt") {
       if (entry.seatId === null) card.prompt = entry.text;
-      else card.seatPrompts.push({ key: `prompt:${entry.seatId}`, to: seatName(room, entry.seatId), text: entry.text });
+      else card.seatPrompts.push(seatPrompt(`prompt:${entry.seatId}`, seatName(room, entry.seatId), entry.text, entry.phase === "review"));
     }
     if (entry.kind === "reprompt") {
       const earlier = card.seatPrompts.filter((p) => p.key.startsWith(`reprompt:${entry.seatId}:`)).length;
-      card.seatPrompts.push({ key: `reprompt:${entry.seatId}:${earlier + 1}`, to: seatName(room, entry.seatId), text: entry.text });
+      card.seatPrompts.push(seatPrompt(`reprompt:${entry.seatId}:${earlier + 1}`, seatName(room, entry.seatId), entry.text, false));
     }
   }
   if (phase === "opening") {
@@ -627,6 +629,12 @@ function liveTile(room: Room, base: Omit<SeatTile, "state" | "stateText">, turn:
         ? { ...base, state: "queued", stateText: "Queued for a pool slot" }
         : { ...base, state: "held", stateText: "Held while the room is paused" };
   }
+}
+
+/** A prompt sent to the seat `to` alone, captioned with whether it leaves out that seat's own objection. */
+function seatPrompt(key: string, to: string, text: string, withoutOwnObjection: boolean): SeatPrompt {
+  const caption = withoutOwnObjection ? `Sent to ${to} only, without its own objection.` : `Sent to ${to} only.`;
+  return { key, to, text, caption };
 }
 
 /** What the newest reply in `room` says to a screen reader: who gave it, in which phase, and its verdict. Null before the first reply. */
