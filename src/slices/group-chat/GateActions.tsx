@@ -10,6 +10,9 @@ const BUTTON =
 const DANGER =
   "rounded border border-[#f85149]/60 px-2 py-1 text-[#ff7b72] hover:bg-[#f85149]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
 
+/** The gate's action bar, pinned along the bottom of the tab while the plan above it scrolls. */
+const PINNED = "sticky bottom-0 z-10 -mx-3 -mb-3 mt-3 flex flex-col gap-2 border-t border-[#30363d] bg-[#161b22] px-3 py-2 text-xs";
+
 /**
  * Runs the room commands of one part of the gate: one at a time, keeping only the latest one's
  * outcome while the part is drawn. The room manager reports the room as it changes.
@@ -189,7 +192,7 @@ export function GateActions({
   const { busy, error, run } = useGateCommand();
 
   return (
-    <div className="mt-3 flex flex-col gap-2 text-xs">
+    <div data-gate-bar="" className={PINNED}>
       {planEdit !== null && !editing && (
         <div role="group" aria-label="Unfinished edit" className="flex flex-wrap items-center gap-2">
           <span className="text-[#c9d1d9]">You have an unfinished edit of the plan. The plan above is as it was.</span>
@@ -199,86 +202,88 @@ export function GateActions({
           </button>
         </div>
       )}
+      {/* Another round, Save plan and Discard ask in the bar itself, in the place of the actions */}
       <div role="group" aria-label="Gate actions" className="flex flex-wrap items-center gap-2">
-        <ActionButton label="Approve and start work" action={actions.approve} onClick={() => undefined} />
-        {planEdit === null && !editing && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} />}
-        <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => setAsking("anotherRound")} />
-        <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => setAsking("savePlan")} />
-        <ActionButton label="Discard" action={actions.discard} busy={busy} onClick={() => setAsking("discard")} />
-      </div>
-      {asking === "anotherRound" && actions.anotherRound.enabled && (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={answerId} className="text-[#c9d1d9]">
-            What should change?
-          </label>
-          <textarea
-            id={answerId}
-            value={answer}
-            onChange={(e) => setAnswer(e.target.value)}
-            rows={3}
-            className="w-full rounded border border-[#30363d] bg-[#0d1117] p-2 text-xs text-[#c9d1d9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]"
-          />
-          <div className="flex flex-wrap items-center gap-2">
+        {asking === "anotherRound" && actions.anotherRound.enabled ? (
+          <div className="flex w-full flex-col gap-1">
+            <label htmlFor={answerId} className="text-[#c9d1d9]">
+              What should change?
+            </label>
+            <textarea
+              id={answerId}
+              value={answer}
+              onChange={(e) => setAnswer(e.target.value)}
+              rows={3}
+              className="w-full rounded border border-[#30363d] bg-[#0d1117] p-2 text-xs text-[#c9d1d9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy || answer.trim() === ""}
+                onClick={() =>
+                  void run(
+                    () => anotherRound(roomId, answer),
+                    () => {
+                      setAnswer("");
+                      setAsking(null);
+                    },
+                  )
+                }
+                className={BUTTON}
+              >
+                Start another round
+              </button>
+              <button type="button" onClick={() => setAsking(null)} className={BUTTON}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : asking === "savePlan" && actions.savePlan.enabled ? (
+          <div role="group" aria-label="Confirm save plan" className="flex flex-wrap items-center gap-2">
+            <span className="text-[#c9d1d9]">Save the plan to a file? The room then ends as Plan saved. The transcript and the plan are kept.</span>
             <button
               type="button"
-              disabled={busy || answer.trim() === ""}
-              onClick={() =>
+              disabled={busy}
+              onClick={() => {
+                let path: string | null = null;
                 void run(
-                  () => anotherRound(roomId, answer),
-                  () => {
-                    setAnswer("");
-                    setAsking(null);
+                  async () => {
+                    path = (await savePlan(roomId))?.path ?? null;
                   },
-                )
-              }
+                  () => {
+                    setAsking(null);
+                    if (path !== null) onSaved(path);
+                  },
+                );
+              }}
               className={BUTTON}
             >
-              Start another round
+              Save plan…
             </button>
             <button type="button" onClick={() => setAsking(null)} className={BUTTON}>
               Cancel
             </button>
           </div>
-        </div>
-      )}
-      {asking === "savePlan" && actions.savePlan.enabled && (
-        <div role="group" aria-label="Confirm save plan" className="flex flex-wrap items-center gap-2">
-          <span className="text-[#c9d1d9]">Save the plan to a file? The room then ends as Plan saved. The transcript and the plan are kept.</span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              let path: string | null = null;
-              void run(
-                async () => {
-                  path = (await savePlan(roomId))?.path ?? null;
-                },
-                () => {
-                  setAsking(null);
-                  if (path !== null) onSaved(path);
-                },
-              );
-            }}
-            className={BUTTON}
-          >
-            Save plan…
-          </button>
-          <button type="button" onClick={() => setAsking(null)} className={BUTTON}>
-            Cancel
-          </button>
-        </div>
-      )}
-      {asking === "discard" && actions.discard.enabled && (
-        <div role="group" aria-label="Confirm discard" className="flex flex-wrap items-center gap-2">
-          <span className="text-[#c9d1d9]">Discard this room? It ends as Discarded. The transcript and the plan are kept.</span>
-          <button type="button" disabled={busy} onClick={() => void run(() => discardRoom(roomId), () => setAsking(null))} className={DANGER}>
-            Discard room
-          </button>
-          <button type="button" onClick={() => setAsking(null)} className={BUTTON}>
-            Cancel
-          </button>
-        </div>
-      )}
+        ) : asking === "discard" && actions.discard.enabled ? (
+          <div role="group" aria-label="Confirm discard" className="flex flex-wrap items-center gap-2">
+            <span className="text-[#c9d1d9]">Discard this room? It ends as Discarded. The transcript and the plan are kept.</span>
+            <button type="button" disabled={busy} onClick={() => void run(() => discardRoom(roomId), () => setAsking(null))} className={DANGER}>
+              Discard room
+            </button>
+            <button type="button" onClick={() => setAsking(null)} className={BUTTON}>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <>
+            <ActionButton label="Approve and start work" action={actions.approve} onClick={() => undefined} />
+            {planEdit === null && !editing && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} />}
+            <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => setAsking("anotherRound")} />
+            <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => setAsking("savePlan")} />
+            <ActionButton label="Discard" action={actions.discard} busy={busy} onClick={() => setAsking("discard")} />
+          </>
+        )}
+      </div>
       <Alert error={error} />
     </div>
   );

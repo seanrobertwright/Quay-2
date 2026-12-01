@@ -83,3 +83,38 @@ test("the gate plan fills the left with all six sections, and the facts panel si
   assert.equal(facts?.textContent?.includes("Rounds run"), true);
   assert.equal(Boolean(planRegion && facts && planRegion.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING), true, "the plan comes first, on the left");
 });
+
+const bar = (container: HTMLElement) => container.querySelector<HTMLElement>("[aria-label='Gate actions']");
+const namesIn = (scope: HTMLElement | null) => [...(scope?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
+
+test("the five actions are pinned along the bottom, under the plan and the facts", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render(gateRoom("consensus"));
+  assert.deepEqual(namesIn(bar(tab)), ["Approve and start work", "Edit", "Another round", "Save plan", "Discard"]);
+  const facts = tab.querySelector("[aria-label='Facts']");
+  assert.equal(Boolean(facts && bar(tab) && facts.compareDocumentPosition(bar(tab)!) & Node.DOCUMENT_POSITION_FOLLOWING), true, "the bar comes after the facts");
+  assert.equal(bar(tab)?.closest("[data-gate-bar]")?.className.includes("sticky"), true, "the bar stays pinned while the plan scrolls");
+});
+
+test("Save plan and Discard confirm in the action bar itself, and Cancel brings the actions back", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render(gateRoom("consensus"));
+  await click(button(tab, "Discard"));
+  assert.deepEqual(namesIn(bar(tab)), ["Discard room", "Cancel"]);
+  assert.equal(bar(tab)?.textContent?.includes("It ends as Discarded"), true);
+  await click(button(tab, "Cancel"));
+  await click(button(tab, "Save plan"));
+  assert.deepEqual(namesIn(bar(tab)), ["Save plan…", "Cancel"]);
+  await click(button(tab, "Cancel"));
+  assert.deepEqual(namesIn(bar(tab)), ["Approve and start work", "Edit", "Another round", "Save plan", "Discard"]);
+});
+
+test("an action that is off shows its reason beside it", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render({ ...gateRoom("consensus"), budgetReached: true });
+  const another = button(tab, "Another round");
+  assert.equal(another?.disabled, true);
+  const reason = document.getElementById(another?.getAttribute("aria-describedby") ?? "");
+  assert.equal(reason?.textContent?.includes("reached its budget"), true, "the reason is tied to the button");
+  assert.equal(reason?.parentElement === another?.parentElement, true, "and sits beside it");
+});
