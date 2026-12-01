@@ -1,7 +1,8 @@
 // What a Group chat stage tab lists, worked out from the room alone: Quay's Opening and each phase
 // prompt word for word, each reply, draft or failed turn in the order it arrived, then the seats
 // still writing.
-import type { Phase, Room, Verdict } from "./roomTypes.ts";
+import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
+import type { Phase, Room } from "./roomTypes.ts";
 
 export interface StreamRow {
   /** Unique within the room. */
@@ -27,15 +28,13 @@ const WRITING: Record<Phase, string> = {
   synthesis: "Writing the draft…",
   review: "Writing a Review answer…",
 };
-const VERDICTS: Record<Verdict, "Agree" | "Object"> = { agree: "Agree", object: "Object" };
 const UNREADABLE = "Unreadable: it doesn't end in a verdict line, so it counts as no answer.";
 
 /** A phase's name, with its round once rounds have begun: "Proposals", "Round 2 · Review". */
 const phaseHeading = (phase: Phase, round: number, names = PHASE_NAMES) => (round > 0 ? `Round ${round} · ${names[phase]}` : names[phase]);
 
 export function streamRows(room: Room): StreamRow[] {
-  const nameOf = (seatId: string) =>
-    seatId === room.synthesizer.id ? room.synthesizer.name : (room.seats.find((seat) => seat.id === seatId)?.name ?? seatId);
+  const nameOf = (seatId: string) => seatName(room, seatId);
   const rows = room.transcript.map((entry): StreamRow => {
     switch (entry.kind) {
       case "problem":
@@ -60,7 +59,7 @@ export function streamRows(room: Room): StreamRow[] {
           heading: phaseHeading(entry.phase, entry.round, REPLY_NAMES),
           text: entry.text,
           ...(note ? { note } : {}),
-          ...(entry.verdict ? { verdict: VERDICTS[entry.verdict] } : {}),
+          ...(entry.verdict ? { verdict: VERDICT_WORDS[entry.verdict] } : {}),
         };
       }
       case "draft":

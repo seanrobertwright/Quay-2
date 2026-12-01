@@ -1,7 +1,8 @@
 // What a Group chat room's gate shows, worked out from the room alone: the gate plan word for word
 // and the facts panel Quay wrote, which no model touches. The gate's approved layout and its other
 // actions come later; a bare gate has one action, Discard.
-import type { Room, Verdict } from "./roomTypes.ts";
+import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
+import type { Room } from "./roomTypes.ts";
 
 export interface GateFact {
   /** Unique within the facts. */
@@ -22,14 +23,12 @@ export interface GateView {
 }
 
 const RESULTS = { consensus: "Consensus", noConsensus: "No consensus" } as const;
-const VERDICTS: Record<Verdict, string> = { agree: "Agree", object: "Object" };
 
 /** The gate of `room`, or null while it has none. */
 export function gateView(room: Room): GateView | null {
   const { gate } = room;
   if (!gate) return null;
   const result = RESULTS[gate.facts.result];
-  const nameOf = (seatId: string) => room.seats.find((seat) => seat.id === seatId)?.name ?? seatId;
   return {
     status: room.status === "discarded" ? "Discarded" : "At the gate",
     result,
@@ -39,8 +38,8 @@ export function gateView(room: Room): GateView | null {
       { key: "rounds", label: "Rounds run", value: String(gate.facts.roundsRun) },
       ...gate.facts.finalVerdicts.map(({ seatId, verdict }) => ({
         key: `verdict:${seatId}`,
-        label: nameOf(seatId),
-        value: verdict ? VERDICTS[verdict] : "No answer",
+        label: seatName(room, seatId),
+        value: verdict ? VERDICT_WORDS[verdict] : "No answer",
       })),
     ],
     canDiscard: room.status === "atTheGate",
