@@ -22,20 +22,7 @@ pub(in crate::slices::group_chat) fn another_round(
 ) -> (Vec<Entry>, Vec<Run>) {
     let round = view.state.round + 1;
     grant(&mut view.state, round, at_ms);
-    let (mut entries, mut runs) = start_synthesis(view, round, at_ms);
-    if let Some(pick) = pick {
-        for entry in entries.iter_mut() {
-            if let Entry::Prompt { text, .. } = entry {
-                text.push_str("\n\n");
-                text.push_str(&pick);
-            }
-        }
-        for (_, request) in runs.iter_mut() {
-            request.prompt.push_str("\n\n");
-            request.prompt.push_str(&pick);
-        }
-    }
-    (entries, runs)
+    start_synthesis(view, round, pick.as_deref(), at_ms)
 }
 
 /// Leaves the gate for one extra round whose draft is the operator's `draft`, which goes straight

@@ -46,7 +46,7 @@ fn start_closing_turn(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
         _ => None,
     });
     let Some(round) = latest.filter(|_| view.state.draft.is_some()) else {
-        let first_draft = start_synthesis(view, 1, at_ms);
+        let first_draft = start_synthesis(view, 1, None, at_ms);
         view.state.going_to_gate = Some(GoingToGate::ClosingTurn);
         return first_draft;
     };

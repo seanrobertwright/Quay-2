@@ -97,7 +97,7 @@ pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
     let state = &view.state;
     let answered = state.turns.iter().filter(|t| t.state == TurnState::Answered).count();
     match state.phase {
-        Phase::Proposals if answered >= FEWEST_ANSWERS => start_synthesis(view, 1, at_ms),
+        Phase::Proposals if answered >= FEWEST_ANSWERS => start_synthesis(view, 1, None, at_ms),
         Phase::Synthesis if answered == 1 && state.draft.is_some() => start_review(view, at_ms),
         Phase::Review if answered >= FEWEST_ANSWERS => {
             let answers: Vec<Option<Verdict>> = state.turns.iter().map(|t| t.verdict).collect();
@@ -107,7 +107,7 @@ pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
                 return start_deadlock(view, at_ms);
             } else {
                 let next = state.round + 1;
-                return start_synthesis(view, next, at_ms);
+                return start_synthesis(view, next, None, at_ms);
             }
             (Vec::new(), Vec::new())
         }
@@ -148,14 +148,19 @@ fn replies_of<'a>(view: &'a RoomView, phase: Phase, round: u32) -> Vec<(&'a str,
 }
 
 /// Round `round`'s Synthesis: the Synthesizer gets every proposal, or every answer of the last
-/// Review that gave a verdict, word for word.
-fn start_synthesis(view: &mut RoomView, round: u32, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
+/// Review that gave a verdict, word for word. `note`, when there is one, ends the prompt: the
+/// prompt the stream shows and the one the Synthesizer is sent are the same text.
+fn start_synthesis(view: &mut RoomView, round: u32, note: Option<&str>, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     let answers: Vec<Labelled> = if round <= 1 {
         replies_of(view, Phase::Proposals, 0).into_iter().map(|(_, a)| a).collect()
     } else {
         replies_of(view, Phase::Review, round - 1).into_iter().map(|(_, a)| a).filter(|a| a.verdict.is_some()).collect()
     };
-    let prompt = synthesis_prompt(&view.state.setup.problem, round, &answers);
+    let mut prompt = synthesis_prompt(&view.state.setup.problem, round, &answers);
+    if let Some(note) = note {
+        prompt.push_str("\n\n");
+        prompt.push_str(note);
+    }
     let state = &mut view.state;
     state.phase = Phase::Synthesis;
     state.round = round;

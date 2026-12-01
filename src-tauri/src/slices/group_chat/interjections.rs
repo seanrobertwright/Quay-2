@@ -20,16 +20,15 @@ pub fn parse_interjection(text: &str) -> Result<String, String> {
 }
 
 /// The phase, and its round, that follows `phase` in `round` in a room whose last round is
-/// `round_cap`, its round cap or the extra round the operator granted at the gate: the one an
-/// interjection sent now joins, unless the room goes to its gate instead. After the Review of the
-/// last round that is the deadlock summary. None during the deadlock
-/// summary, which only the gate follows.
-pub fn next_phase(phase: Phase, round: u32, round_cap: u32) -> Option<(Phase, u32)> {
+/// `last_round` (`RoomState::last_round`): the one an interjection sent now joins, unless the room
+/// goes to its gate instead. After the Review of the last round that is the deadlock summary. None
+/// during the deadlock summary, which only the gate follows.
+pub fn next_phase(phase: Phase, round: u32, last_round: u32) -> Option<(Phase, u32)> {
     match phase {
         Phase::Opening => Some((Phase::Proposals, 0)),
         Phase::Proposals => Some((Phase::Synthesis, 1)),
         Phase::Synthesis => Some((Phase::Review, round)),
-        Phase::Review if round >= round_cap => Some((Phase::Deadlock, round)),
+        Phase::Review if round >= last_round => Some((Phase::Deadlock, round)),
         Phase::Review => Some((Phase::Synthesis, round + 1)),
         Phase::Deadlock => None,
     }

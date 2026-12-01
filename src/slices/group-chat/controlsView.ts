@@ -56,10 +56,10 @@ const PAUSED: Record<PauseReason, ControlsView["status"]> = {
 
 /**
  * The phase, and its round, that follows `phase` in `round` in a room whose last round is
- * `roundCap`, its round cap or the extra round the operator granted at the gate: the one a message
+ * `lastRound`, its round cap or the extra round the operator granted at the gate: the one a message
  * sent now joins. After the Review of the last round that is the deadlock summary. Null during the deadlock summary, which only the gate follows.
  */
-function nextPhase(phase: Phase, round: number, roundCap: number): [Phase, number] | null {
+function nextPhase(phase: Phase, round: number, lastRound: number): [Phase, number] | null {
   switch (phase) {
     case "opening":
       return ["proposals", 0];
@@ -68,7 +68,7 @@ function nextPhase(phase: Phase, round: number, roundCap: number): [Phase, numbe
     case "synthesis":
       return ["review", round];
     case "review":
-      return round >= roundCap ? ["deadlock", round] : ["synthesis", round + 1];
+      return round >= lastRound ? ["deadlock", round] : ["synthesis", round + 1];
     case "deadlock":
       return null;
   }
