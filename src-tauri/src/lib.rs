@@ -154,6 +154,7 @@ pub fn run() {
         .manage(Connect::for_operator())
         .manage(webview_recovery::WebviewRecovery::default())
         .manage(slices::group_chat::room_manager())
+        .manage(slices::group_chat::presets::PresetStore::new())
         .setup(move |app| {
             let app_handle = app.handle().clone();
             surfaces_clone.set_webview(AppWebview(app_handle.clone()));
@@ -421,6 +422,9 @@ pub fn run() {
             slices::group_chat::commands::group_chat_stop_rooms_in,
             slices::group_chat::commands::group_chat_export,
             slices::group_chat::commands::group_chat_unreadable_rooms,
+            slices::group_chat::presets::group_chat_presets,
+            slices::group_chat::presets::group_chat_save_preset,
+            slices::group_chat::presets::group_chat_remove_preset,
             slices::group_chat::commands::group_chat_choose_plan,
             slices::group_chat::commands::group_chat_save_plan_edit,
             slices::group_chat::commands::group_chat_throw_away_plan_edit,

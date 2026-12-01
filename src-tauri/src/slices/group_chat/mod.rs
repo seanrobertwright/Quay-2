@@ -16,6 +16,7 @@ pub mod installed;
 pub mod interjections;
 pub mod manager;
 pub mod pool;
+pub mod presets;
 pub mod prompts;
 pub mod replies;
 pub mod reservations;
