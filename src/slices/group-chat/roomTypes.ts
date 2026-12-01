@@ -113,6 +113,10 @@ const room = z.object({
   stopping: z.boolean().default(false),
   /** The process trees still alive when the room was Stopped. */
   strays: z.array(z.object({ seatId: z.string(), pid: z.number() })).default([]),
+  /** The seats whose turns Quay stopping cut off in the current phase, until each runs again. */
+  cutOffSeatIds: z.array(z.string()).default([]),
+  /** Why the room's last save failed, while it is paused for that. */
+  saveError: z.string().nullable().default(null),
   statusSinceMs: z.number(),
   phase,
   round: z.number(),

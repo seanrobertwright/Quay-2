@@ -37,7 +37,7 @@ impl Inner {
         rooms: &mut HashMap<RoomId, RoomView>,
         id: RoomId,
     ) -> Result<Option<RoomView>, String> {
-        let room = rooms.get_mut(&id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+        let room = rooms.get_mut(&id).ok_or_else(super::controls::not_open)?;
         let now = (self.clock)();
         if room.state.pause_reason == Some(PauseReason::SaveFailed) {
             self.save_again(room).map_err(|e| format!("The room still can't be saved: {e}"))?;
@@ -127,10 +127,9 @@ fn come_back(view: &mut RoomView, now: i64) -> (Vec<Entry>, bool, Back) {
         match turn.state {
             TurnState::Running => {
                 // Cut off: its re-run doesn't count against the turn's runs
-                turn.state = TurnState::Queued;
-                turn.started_at_ms = None;
-                turn.runs = turn.runs.saturating_sub(1);
+                turn.un_start();
                 state.cut_off_turns += 1;
+                state.cut_off_seat_ids.push(turn.seat_id.clone());
                 changed = true;
                 open.push(turn.seat_id.clone());
             }
@@ -148,11 +147,7 @@ fn come_back(view: &mut RoomView, now: i64) -> (Vec<Entry>, bool, Back) {
         changed = true;
     }
     if !Path::new(&state.folder).is_dir() {
-        state.resume_to = Some(match (state.status, state.pause_reason) {
-            (RoomStatus::Paused, Some(reason)) => ResumeTo::Paused { reason },
-            (RoomStatus::Paused, None) => ResumeTo::Paused { reason: PauseReason::Operator },
-            _ => ResumeTo::AtTheGate,
-        });
+        state.resume_to = ResumeTo::from_state(state);
         state.status = RoomStatus::Paused;
         state.pause_reason = Some(PauseReason::FolderNotFound);
         state.status_since_ms = now;

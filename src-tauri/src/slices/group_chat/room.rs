@@ -311,6 +311,18 @@ pub enum ResumeTo {
     Paused { reason: PauseReason },
 }
 
+impl ResumeTo {
+    /// What a room in `state` goes back to once a pause on top of it clears: none for a Running
+    /// room, which goes back to Running.
+    pub fn from_state(state: &RoomState) -> Option<ResumeTo> {
+        match state.status {
+            RoomStatus::Running => None,
+            RoomStatus::Paused => Some(ResumeTo::Paused { reason: state.pause_reason.unwrap_or(PauseReason::Operator) }),
+            _ => Some(ResumeTo::AtTheGate),
+        }
+    }
+}
+
 /// The most changed paths a tree change lists. It counts the rest.
 pub const MAX_LISTED_CHANGES: usize = 200;
 
@@ -416,6 +428,14 @@ pub struct Turn {
 }
 
 impl Turn {
+    /// Undoes the start of the turn's run, which never ran: the turn is queued again, and the run
+    /// doesn't count against its run budget.
+    pub fn un_start(&mut self) {
+        self.state = TurnState::Queued;
+        self.started_at_ms = None;
+        self.runs = self.runs.saturating_sub(1);
+    }
+
     /// `seat_id`'s turn in a phase that is starting: queued for a slot, with its whole run budget.
     pub fn queued(seat_id: &str) -> Self {
         Turn {
@@ -605,6 +625,13 @@ pub struct RoomState {
     /// crashed. A cut-off run never reported its usage.
     #[serde(default)]
     pub cut_off_turns: u32,
+    /// The seats whose turns Quay stopping cut off in the current phase, in seat order. A seat
+    /// leaves the list when its turn's run starts again.
+    #[serde(default)]
+    pub cut_off_seat_ids: Vec<String>,
+    /// Why the room's last save failed: set while it is paused for a failed save, and only then.
+    #[serde(default)]
+    pub save_error: Option<String>,
     /// What the room goes back to once what paused it is cleared: set while it is paused as Folder
     /// not found or for a failed save, and only then. None, for a failed save, is back to Running.
     #[serde(default)]

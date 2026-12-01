@@ -202,7 +202,8 @@ pub(super) fn join_interjections(state: &mut RoomState, entries: &mut [Entry], r
     }
 }
 
-fn not_open() -> String {
+/// The refusal for a room id the room manager doesn't hold.
+pub(super) fn not_open() -> String {
     "That Group chat room isn't open.".to_string()
 }
 

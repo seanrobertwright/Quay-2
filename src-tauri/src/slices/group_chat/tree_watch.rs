@@ -15,7 +15,7 @@ impl RoomManager {
     pub fn note_export(&self, id: &str, path: &Path) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
         let mut rooms = self.inner.rooms.lock();
-        let room = rooms.get_mut(&id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+        let room = rooms.get_mut(&id).ok_or_else(super::controls::not_open)?;
         if let Some(relative) = path_in(Path::new(&room.state.folder), path) {
             if !room.state.exported_paths.contains(&relative) {
                 room.state.exported_paths.push(relative);

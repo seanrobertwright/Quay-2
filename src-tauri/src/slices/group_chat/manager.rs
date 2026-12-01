@@ -164,6 +164,8 @@ impl RoomManager {
             strays: Vec::new(),
             pending_interjections: Vec::new(),
             cut_off_turns: 0,
+            cut_off_seat_ids: Vec::new(),
+            save_error: None,
             resume_to: None,
             exported_paths: Vec::new(),
             tree_change: None,
@@ -209,7 +211,7 @@ impl RoomManager {
     pub fn discard(&self, id: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
         let mut rooms = self.inner.rooms.lock();
-        let room = rooms.get_mut(&id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+        let room = rooms.get_mut(&id).ok_or_else(controls::not_open)?;
         if room.state.status != RoomStatus::AtTheGate {
             return Err("A room can be discarded only at the gate.".to_string());
         }
@@ -226,7 +228,7 @@ impl RoomManager {
     /// The room `id` as it is now.
     pub fn room(&self, id: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
-        self.inner.rooms.lock().get(&id).cloned().ok_or_else(|| "That Group chat room isn't open.".to_string())
+        self.inner.rooms.lock().get(&id).cloned().ok_or_else(controls::not_open)
     }
 
     /// The rooms in the storage folder that couldn't be read when the manager was made: damaged,
@@ -293,6 +295,7 @@ impl Inner {
                 turn.started_at_ms = Some(now);
                 turn.runs += 1;
             }
+            room.state.cut_off_seat_ids.retain(|s| *s != run.seat_id);
             if !changed.contains(id) {
                 changed.push(*id);
             }
@@ -366,9 +369,7 @@ impl Inner {
         let (held, start): (Vec<_>, Vec<_>) = granted.into_iter().partition(|(id, _)| unsaved.contains(id));
         for (id, run) in held {
             if let Some(turn) = rooms.get_mut(&id).and_then(|r| r.state.turns.iter_mut().find(|t| t.seat_id == run.seat_id)) {
-                turn.state = TurnState::Queued;
-                turn.started_at_ms = None;
-                turn.runs = turn.runs.saturating_sub(1);
+                turn.un_start();
             }
             self.pool.lock().finish(id);
             self.held.lock().entry(id).or_default().push(run);

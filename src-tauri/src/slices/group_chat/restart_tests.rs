@@ -200,6 +200,10 @@ fn a_rebuilt_manager_brings_a_running_room_back_interrupted_and_a_gate_room_back
     assert_eq!(back.state.pause_reason, Some(PauseReason::Interrupted));
     assert_eq!(back.state.status_since_ms, NOW + 60 * SECOND, "the room entered its status when it came back");
     assert_eq!(replies(&back, Phase::Proposals), ["PROPOSAL-0"], "the reply that had arrived is kept");
+    let cut_off = &back.state.cut_off_seat_ids;
+    assert_eq!(cut_off.len(), 1, "the room names the turn Quay stopping cut off");
+    let answered: Vec<&str> = back.state.turns.iter().filter(|t| t.state == TurnState::Answered).map(|t| t.seat_id.as_str()).collect();
+    assert!(!answered.contains(&cut_off[0].as_str()), "the answered turn wasn't cut off");
     let gate = rooms.room(&gate_id).expect("the gate room comes back");
     assert_eq!(gate.state.status, RoomStatus::AtTheGate);
     assert!(gate.state.gate.is_some());
@@ -222,6 +226,7 @@ fn resume_reruns_only_the_cut_off_turns_and_the_facts_count_them() {
     assert_eq!(runner.count(&project, Asked::Proposal), 1, "only the cut-off proposal runs again");
     assert_eq!(replies(&view, Phase::Proposals).len(), 2);
     assert_eq!(view.state.gate.unwrap().facts.cut_off_turns, 1);
+    assert!(view.state.cut_off_seat_ids.is_empty(), "a cut-off turn that ran again is no longer named");
 }
 
 /// A Review turn cut off on its first run, whose re-run is unreadable and whose re-prompt fails,
@@ -363,10 +368,7 @@ fn a_room_a_newer_quay_saved_is_listed_as_couldnt_be_read() {
     let (first, changes) = manager(&storage, Fake::new(good), clock.clone(), Arc::new(FakeTree::default()));
     let id = first.start(project.to_str().unwrap(), &claude_seats(2)).unwrap().state.id.to_string();
     wait_for(&changes, |v| v.state.status == RoomStatus::AtTheGate);
-    let path = storage.join(&id).join(STATE_FILE);
-    let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    state["version"] = 99.into();
-    std::fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+    edit_saved(&storage, &id, |state| state["version"] = 99.into());
 
     let (rooms, _) = manager(&storage, Fake::new(good), clock, Arc::new(FakeTree::default()));
 
@@ -406,7 +408,7 @@ fn a_transcript_cut_short_by_a_crash_loses_only_its_last_line_and_a_damaged_one_
     assert_eq!(rooms.unreadable_rooms().len(), 1);
 }
 
-/// Changes the saved state of room `id` with `edit`, as an older Quay could have left it.
+/// Changes the saved state of room `id` with `edit`, as another Quay could have left it.
 fn edit_saved(storage: &Path, id: &str, edit: impl FnOnce(&mut serde_json::Value)) {
     let path = storage.join(id).join(STATE_FILE);
     let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -599,4 +601,30 @@ fn a_save_that_fails_as_a_turn_gets_its_slot_holds_the_turn_back() {
     assert_eq!(runner.count(&project, Asked::Proposal), 3, "the turn that got the free slot doesn't start");
     let turns = rooms.room(&id).unwrap().state.turns;
     assert_eq!(turns.iter().filter(|t| t.state == TurnState::Queued).count(), 1);
+}
+
+/// Stop on a room paused for a failed save tries the save once more, so the room comes back
+/// Stopped after a restart instead of live. While it is paused, the room holds the save's error.
+#[test]
+fn stopping_a_room_whose_save_failed_saves_it_as_stopped() {
+    let storage = TempDir::new("gc-storage");
+    let project = TempDir::new("gc-project");
+    let clock = Arc::new(AtomicI64::new(NOW));
+    let runner = Fake::new(|call| if call.asked == Asked::Proposal { Act::Hang } else { good(call) });
+    let (rooms, changes) = manager(&storage, runner.clone(), clock.clone(), Arc::new(FakeTree::default()));
+    let id = rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap().state.id.to_string();
+    runner.wait_for_runs(&project, Asked::Proposal, 2);
+    block_saves(&storage, &id);
+
+    let paused = rooms.pause(&id).unwrap();
+    assert_eq!(paused.state.pause_reason, Some(PauseReason::SaveFailed));
+    assert!(paused.state.save_error.as_deref().is_some_and(|e| !e.is_empty()), "the room holds why the save failed");
+
+    unblock_saves(&storage, &id);
+    rooms.stop(&id).unwrap();
+    wait_for(&changes, |v| v.state.status == RoomStatus::Stopped);
+    let (reloaded, _) = manager(&storage, Fake::new(good), clock, Arc::new(FakeTree::default()));
+    let back = reloaded.room(&id).unwrap();
+    assert_eq!(back.state.status, RoomStatus::Stopped);
+    assert_eq!(back.state.save_error, None);
 }

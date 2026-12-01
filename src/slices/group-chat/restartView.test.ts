@@ -56,3 +56,12 @@ test("the facts count the turns Quay stopping cut off, and say nothing when none
   (raw.gate.facts as Record<string, unknown>).cutOffTurns = 1;
   assert.equal(gateView(parseRoom(raw))?.facts.find((f) => f.key === "cutOff")?.value, "1 turn");
 });
+
+test("a paused room carries the seats Quay stopping cut off and why its save failed, and older rooms parse without them", () => {
+  const older = pausedFor("interrupted");
+  assert.deepEqual([older.cutOffSeatIds, older.saveError], [[], null]);
+  const interrupted = parseRoom({ ...rawRoom(OPENING, [["seat-1", "queued"]]), status: "paused", pauseReason: "interrupted", cutOffSeatIds: ["seat-1"] });
+  assert.deepEqual(interrupted.cutOffSeatIds, ["seat-1"]);
+  const failed = parseRoom({ ...rawRoom(OPENING, [["seat-1", "queued"]]), status: "paused", pauseReason: "saveFailed", saveError: "The disk is full." });
+  assert.equal(failed.saveError, "The disk is full.");
+});
