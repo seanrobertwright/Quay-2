@@ -4,4 +4,28 @@
 //! the storage folder) is one of its parameters.
 
 pub mod adapters;
+pub mod commands;
+pub mod manager;
 pub mod prompts;
+pub mod room;
+pub mod seat_runner;
+pub mod store;
+pub mod tree_check;
+
+pub use commands::{group_chat_room, group_chat_rooms, group_chat_start, ROOM_CHANGED_EVENT};
+pub use manager::RoomManager;
+
+/// The folder Quay keeps its rooms in: `group-chat` in its storage folder.
+pub fn rooms_folder() -> std::path::PathBuf {
+    crate::slices::workspace::manager::storage_dir().join("group-chat")
+}
+
+/// The room manager Quay runs: real CLIs, the system clock, and its storage folder.
+pub fn room_manager() -> RoomManager {
+    RoomManager::new(
+        rooms_folder(),
+        std::sync::Arc::new(seat_runner::CliSeatRunner),
+        std::sync::Arc::new(crate::dates::now_ms),
+        std::sync::Arc::new(tree_check::Unchecked),
+    )
+}
