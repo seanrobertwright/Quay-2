@@ -4,21 +4,14 @@
 
 use serde::Deserialize;
 
-use super::{canonical_session_id, quote_error, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
+use super::{canonical_session_id, quote_error, run_args, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
 
 /// Claude Code as a seat runs it.
 pub const ADAPTER: CliAdapter = CliAdapter { id: "claude", display_name: "Claude", command, parse };
 
 /// The command for one run of a Claude seat.
 pub fn command(input: &RunInput) -> CliCommand {
-    let mut args: Vec<String> = ["-p", "--output-format", "json", "--permission-mode", "plan"]
-        .iter()
-        .map(|a| a.to_string())
-        .collect();
-    if let Some(session) = input.resume {
-        args.push("--resume".to_string());
-        args.push(session.to_string());
-    }
+    let args = run_args(&["-p", "--output-format", "json", "--permission-mode", "plan"], "--resume", input.resume);
     CliCommand { program: "claude", args, stdin: input.prompt.to_string() }
 }
 
@@ -60,8 +53,7 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
     if envelope.is_error {
         return Err(format!("Claude reported an error: {}", quote_error(&result)));
     }
-    let session_id = canonical_session_id(&envelope.session_id)
-        .ok_or_else(|| "Claude's reply carried a session id that isn't one.".to_string())?;
+    let session_id = canonical_session_id(&envelope.session_id, "Claude")?;
     if result.trim().is_empty() {
         return Err("Claude returned an empty reply.".to_string());
     }

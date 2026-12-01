@@ -64,3 +64,11 @@ fn a_seat_can_run_on_codex() {
     let names: Vec<String> = seats_for(&clis).into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["Codex 1", "Claude", "Codex 2"]);
 }
+
+#[test]
+fn a_seat_can_run_on_pig() {
+    let (_, clis) = parse_setup(&input("x", &["pig", "claude"])).unwrap();
+    assert_eq!(clis, [Cli::Pig, Cli::Claude]);
+    let names: Vec<String> = seats_for(&[Cli::Pig, Cli::Pig, Cli::Claude]).into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["PiG 1", "PiG 2", "Claude"]);
+}

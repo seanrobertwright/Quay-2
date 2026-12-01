@@ -110,10 +110,10 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
             None => "Codex's turn didn't complete.".to_string(),
         });
     };
-    let session_id = session
-        .as_deref()
-        .and_then(canonical_session_id)
-        .ok_or_else(|| "Codex's reply carried no session id, or one that isn't one.".to_string())?;
+    let session_id = canonical_session_id(
+        session.as_deref().ok_or_else(|| "Codex's reply carried no session id.".to_string())?,
+        "Codex",
+    )?;
     let reply = reply.unwrap_or_default();
     if reply.trim().is_empty() {
         return Err("Codex returned an empty reply.".to_string());

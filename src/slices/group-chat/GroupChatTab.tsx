@@ -1,18 +1,31 @@
 import { memo } from "react";
 import type { Room } from "./roomTypes.ts";
 import { streamRows, type StreamRow } from "./streamView.ts";
+import { turnsLine } from "./turnsLine.ts";
+
+/** A turn not yet in: still writing, or queued for a slot. */
+const PENDING_STYLE = "border-dashed border-[#30363d] bg-transparent text-[#8b949e]";
 
 const SPEAKER_STYLES: Record<StreamRow["kind"], string> = {
   problem: "border-[#30363d] bg-[#161b22]",
   prompt: "border-[#30363d] bg-[#161b22]",
   reply: "border-[#30363d] bg-[#0d1117]",
   failed: "border-[#f85149]/40 bg-[#f85149]/10",
-  writing: "border-dashed border-[#30363d] bg-transparent text-[#8b949e]",
+  writing: PENDING_STYLE,
+  queued: PENDING_STYLE,
 };
 
-/** A Group chat room's stage tab: the stream of what Quay and each seat said, drawn as plain text. */
+/** How many of the room's turns are working and queued, while any are. */
+const TurnsLine = ({ room }: { room: Room }) => {
+  const line = turnsLine(room);
+  return line && <p className="mx-auto mb-3 w-full max-w-3xl text-xs text-[#8b949e]">{line}</p>;
+};
+
+/** A Group chat room's stage tab: how many turns are working and queued, then the stream of what
+ * Quay and each seat said, drawn as plain text. */
 export const GroupChatTab = memo(({ room }: { room: Room }) => (
   <div className="flex min-h-0 flex-1 flex-col overflow-auto p-4 select-text">
+    <TurnsLine room={room} />
     <ol aria-label="Group chat stream" className="mx-auto w-full max-w-3xl space-y-3">
       {streamRows(room).map((row) => (
         <li key={row.key} className={`rounded-md border p-3 ${SPEAKER_STYLES[row.kind]}`}>

@@ -1,14 +1,14 @@
 // What a Group chat stage tab lists, worked out from the room alone: Quay's Opening and each phase
 // prompt word for word, each reply or failed turn in the order it arrived, then the seats still
-// writing.
-import type { Phase, Room } from "./roomTypes.ts";
+// writing, then the seats queued for a worker pool slot.
+import type { Phase, Room, TurnState } from "./roomTypes.ts";
 
 export interface StreamRow {
   /** Unique within the room. */
   key: string;
   /** Quay, as moderator, or a seat's name. */
   speaker: string;
-  kind: "problem" | "prompt" | "reply" | "failed" | "writing";
+  kind: "problem" | "prompt" | "reply" | "failed" | "writing" | "queued";
   heading: string;
   /** Drawn as plain text: a reply is untrusted. */
   text: string;
@@ -40,8 +40,9 @@ export function streamRows(room: Room): StreamRow[] {
         return { key: `failed:${entry.phase}:${entry.seatId}`, speaker: nameOf(entry.seatId), kind: "failed", heading: "Turn failed", text: entry.reason };
     }
   });
-  const writing = room.turns
-    .filter((turn) => turn.state === "running")
-    .map((turn): StreamRow => ({ key: `writing:${turn.seatId}`, speaker: nameOf(turn.seatId), kind: "writing", heading: PHASE_NAMES[room.phase], text: WRITING[room.phase] }));
-  return [...rows, ...writing];
+  const pending = (state: TurnState, kind: "writing" | "queued", text: string) =>
+    room.turns
+      .filter((turn) => turn.state === state)
+      .map((turn): StreamRow => ({ key: `${kind}:${turn.seatId}`, speaker: nameOf(turn.seatId), kind, heading: PHASE_NAMES[room.phase], text }));
+  return [...rows, ...pending("running", "writing", WRITING[room.phase]), ...pending("queued", "queued", "Queued for a pool slot")];
 }

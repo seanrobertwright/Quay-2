@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod claude;
 pub mod codex;
+pub mod pig;
 
 /// A CLI a seat can run on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,17 +14,19 @@ pub mod codex;
 pub enum Cli {
     Claude,
     Codex,
+    Pig,
 }
 
 impl Cli {
     /// Every CLI a seat can run on.
-    pub const ALL: [Cli; 2] = [Cli::Claude, Cli::Codex];
+    pub const ALL: [Cli; 3] = [Cli::Claude, Cli::Codex, Cli::Pig];
 
     /// What Quay knows about running a seat on this CLI.
     pub fn adapter(self) -> &'static CliAdapter {
         match self {
             Cli::Claude => &claude::ADAPTER,
             Cli::Codex => &codex::ADAPTER,
+            Cli::Pig => &pig::ADAPTER,
         }
     }
 
@@ -81,20 +84,58 @@ pub struct Usage {
 /// The longest part of an error a CLI reports that a failed turn quotes.
 const MAX_ERROR_CHARS: usize = 300;
 
-/// The start of an error a CLI reported, trimmed and cut to `MAX_ERROR_CHARS`.
+/// The arguments for a run: `fixed`, then `resume_flag <session>` when the seat resumes a session.
+fn run_args(fixed: &[&str], resume_flag: &str, resume: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = fixed.iter().map(|a| a.to_string()).collect();
+    if let Some(session) = resume {
+        args.push(resume_flag.to_string());
+        args.push(session.to_string());
+    }
+    args
+}
+
+/// The error a CLI reported, trimmed and cut to the part a failed turn quotes.
 fn quote_error(said: &str) -> String {
     said.trim().chars().take(MAX_ERROR_CHARS).collect()
 }
 
-/// A CLI session id, if `id` is one: a hyphenated, lower-case UUID, the one form a seat resumes
-/// with. Anything else is not one, so it never reaches a command line.
-fn canonical_session_id(id: &str) -> Option<String> {
-    uuid::Uuid::parse_str(id).ok().map(|uuid| uuid.hyphenated().to_string()).filter(|canonical| canonical == id)
+/// `raw` when it is a UUID in canonical hyphenated lower-case form, or the reason `cli_name`'s
+/// reply is refused. The id becomes an argument on the seat's next run, so nothing else passes.
+fn canonical_session_id(raw: &str, cli_name: &str) -> Result<String, String> {
+    uuid::Uuid::parse_str(raw)
+        .ok()
+        .map(|id| id.hyphenated().to_string())
+        .filter(|id| id == raw)
+        .ok_or_else(|| format!("{cli_name}'s reply carried a session id that isn't one."))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_id_must_be_a_canonical_uuid() {
+        let id = "0b9d4a52-6a1e-4c1f-9d55-3f0b8d7e2a10";
+        assert_eq!(canonical_session_id(id, "PiG"), Ok(id.to_string()));
+        let refused = Err("PiG's reply carried a session id that isn't one.".to_string());
+        let upper = id.to_uppercase();
+        let simple = id.replace('-', "");
+        for bad in ["", "not-a-uuid", upper.as_str(), simple.as_str(), "--help"] {
+            assert_eq!(canonical_session_id(bad, "PiG"), refused);
+        }
+    }
+
+    #[test]
+    fn a_quoted_error_is_trimmed_and_cut_short() {
+        assert_eq!(quote_error("  boom \n"), "boom");
+        assert_eq!(quote_error(&"x".repeat(1000)).chars().count(), MAX_ERROR_CHARS);
+    }
+
+    #[test]
+    fn the_resume_flag_follows_the_fixed_arguments_only_on_a_resumed_run() {
+        assert_eq!(run_args(&["-p"], "--resume", None), vec!["-p"]);
+        assert_eq!(run_args(&["-p"], "--resume", Some("abc")), vec!["-p", "--resume", "abc"]);
+    }
 
     #[test]
     fn each_cli_has_one_adapter_named_as_the_cli_is_saved() {
