@@ -36,7 +36,6 @@ export function GroupChatBand({ room, band, onViewChange, onStop, onNewFrom, onD
     switch (action.kind) {
       case "resume":
       case "resumeRoom":
-      case "tryAgain":
         return commandButton(action, action.off ? () => {} : command(() => resumeRoom(room.id)), true);
       case "raiseBudget":
         return commandButton(action, command(() => raiseBudget(room.id)), true);

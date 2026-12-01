@@ -13,7 +13,6 @@ import { formatUsd } from "./spendView.ts";
 export type BandActionKind =
   | "resume"
   | "resumeRoom"
-  | "tryAgain"
   | "viewChange"
   | "raiseBudget"
   | "goToGate"
@@ -43,7 +42,6 @@ export interface PauseBand {
 const LABELS: Record<BandActionKind, string> = {
   resume: "Resume",
   resumeRoom: "Resume the room",
-  tryAgain: "Try again",
   viewChange: "View the change",
   raiseBudget: "Raise the budget by 50%",
   goToGate: "Go to the gate now",
@@ -145,8 +143,8 @@ function pausedBand(room: Room, reason: PauseReason, folderFound: boolean | null
       return band(
         "red",
         "Paused: Quay couldn't save the room.",
-        `${room.saveError ?? "The save failed."} Replies that finish are held until Try again saves them; no new turn starts.`,
-        [action("tryAgain"), action("stop")],
+        `${room.saveError ?? "The save failed."} Replies that finish are held until Resume saves them; no new turn starts.`,
+        [action("resume"), action("stop")],
       );
     case "folderNotFound":
       return band(

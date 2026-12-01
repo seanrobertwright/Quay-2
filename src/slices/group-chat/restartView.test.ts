@@ -36,7 +36,7 @@ test("each pause Quay stopping or a failed save leaves shows a notice, and the s
     [
       "saveFailed",
       "Paused: a save failed",
-      "The room paused: Quay couldn't save it. Replies that finish are held until Try again saves them; no new turn starts.",
+      "The room paused: Quay couldn't save it. Replies that finish are held until Resume saves them; no new turn starts.",
     ],
   ];
   for (const [reason, status, notice] of table) {

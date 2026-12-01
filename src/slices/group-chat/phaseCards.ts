@@ -366,7 +366,7 @@ function roundCapNotice(rounds: number, extra: boolean): StreamNotice {
 const PAUSE_NOTICES: Partial<Record<PauseReason, (title: string) => string>> = {
   interrupted: () => "The room paused: it was running when Quay stopped. Resume checks the working tree, then runs again only the turns that were cut off.",
   folderNotFound: () => "The room paused: its folder wasn't there when Quay started. Resume works once the folder is back; Stop works now.",
-  saveFailed: () => "The room paused: Quay couldn't save it. Replies that finish are held until Try again saves them; no new turn starts.",
+  saveFailed: () => "The room paused: Quay couldn't save it. Replies that finish are held until Resume saves them; no new turn starts.",
   treeChange: (title) => `The room paused: the working tree changed during ${title}. Resume takes the tree as it is now.`,
   budget: (title) => `The room paused: its spend reached the room budget after ${title}.`,
 };

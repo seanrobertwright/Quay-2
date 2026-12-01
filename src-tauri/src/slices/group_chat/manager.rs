@@ -105,7 +105,7 @@ struct Inner {
     /// The rooms in the storage folder that couldn't be read when the manager was made.
     unreadable: Mutex<Vec<UnreadableRoom>>,
     /// For each room whose save failed, the first transcript entry not yet written. Nothing more
-    /// of the room is written until Try again. Locked only with `rooms` already held.
+    /// of the room is written until Resume. Locked only with `rooms` already held.
     unsaved: Mutex<HashMap<RoomId, usize>>,
     /// The rooms whose handoff is launching its terminal, so a second handoff of one is refused.
     /// Locked only with `rooms` already held.
@@ -420,7 +420,8 @@ impl Inner {
 
     /// Takes out of `granted` the runs of the rooms in `unsaved`, which paused because they couldn't
     /// be saved: each run's turn goes back to Queued, its slot is freed and the run is held for the
-    /// room's Try again. Returns the runs left to start. Called with the rooms locked.
+    /// room's Resume after a failed save. Returns the runs left to start. Called with the rooms
+    /// locked.
     fn hold_back(
         &self,
         rooms: &mut HashMap<RoomId, RoomView>,

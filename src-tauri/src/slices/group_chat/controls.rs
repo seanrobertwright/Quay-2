@@ -52,7 +52,8 @@ impl RoomManager {
     /// it again, for a tree change or too few answers. A room paused because its phase ended
     /// with too few answers, or with the Synthesizer's turn failed, runs that phase's failed turns
     /// again instead. A room paused as Interrupted, Folder not found or for a failed save takes its
-    /// first steps in `restart.rs`: the tree check, the folder's return, or Try again.
+    /// first steps in `restart.rs`: the tree check, the folder's return, or saving what
+    /// a failed save held.
     pub fn resume(&self, id: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
         let inner = &self.inner;
