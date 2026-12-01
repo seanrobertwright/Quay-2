@@ -110,3 +110,19 @@ export async function liveRoomIn(folder: string): Promise<Room | null> {
 export async function stopRoomsIn(folders: readonly string[]): Promise<void> {
   await invoke("group_chat_stop_rooms_in", { folders });
 }
+
+/** What a room export makes: the room's plan, or its whole transcript. */
+export type ExportKind = "plan" | "transcript";
+
+/**
+ * Exports the room `roomId`'s plan or transcript as Markdown. The room manager opens the save
+ * dialog and writes the file the operator confirms. Resolves to the file's path and the room as it
+ * now is, or null when the operator cancelled the dialog.
+ */
+export async function exportRoom(roomId: string, kind: ExportKind): Promise<{ path: string; room: Room } | null> {
+  const saved = await invoke<unknown>("group_chat_export", { roomId, kind });
+  if (saved == null) return null;
+  const { path, room } = saved as { path?: unknown; room?: unknown };
+  if (typeof path !== "string") throw new Error("The export didn't say where it saved the file.");
+  return { path, room: parseRoom(room) };
+}

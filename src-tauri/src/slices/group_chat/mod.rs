@@ -9,6 +9,7 @@ pub mod commands;
 pub mod codex_sandbox;
 pub mod consensus;
 pub mod deadlock;
+pub mod export;
 mod failed_turns;
 pub mod installed;
 pub mod interjections;

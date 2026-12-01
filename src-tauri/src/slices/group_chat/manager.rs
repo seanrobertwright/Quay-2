@@ -14,6 +14,8 @@
 //! `budget_controls.rs`.
 //! After every phase the room's working tree is checked against its snapshot, and a change pauses
 //! the room; that check is in `tree_watch.rs`.
+//! A room's plan or transcript is exported as Markdown, to a file the operator confirmed in a save
+//! dialog or into the room's own storage folder; that is in `export_room.rs`.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
 //! entry is added to its transcript as it arrives. A save that fails pauses the room; that is in
 //! `saving.rs`. A manager loads the rooms already in its storage folder when it is made and brings
@@ -90,6 +92,9 @@ struct Inner {
     /// The folders a room is being started in, by folder key. Locked only with `rooms` already
     /// held, or alone.
     starting: Mutex<Vec<String>>,
+    /// For each room, the folder its last export went to, where the next save dialog opens. Kept
+    /// for this run of Quay only, and never part of the room's state. Locked alone.
+    export_dirs: Mutex<HashMap<RoomId, PathBuf>>,
     /// The operator's Codex configuration, which a room with a Codex seat reads its Windows sandbox
     /// mode from when it starts. Without one, no room has a mode.
     codex_config: Option<PathBuf>,
@@ -121,6 +126,7 @@ impl RoomManager {
                 ties: Mutex::new(HashMap::new()),
                 held: Mutex::new(HashMap::new()),
                 starting: Mutex::new(Vec::new()),
+                export_dirs: Mutex::new(HashMap::new()),
                 codex_config: None,
                 unreadable: Mutex::new(Vec::new()),
                 unsaved: Mutex::new(HashMap::new()),
@@ -598,6 +604,12 @@ mod antigravity_seat_tests;
 #[path = "attention_tests.rs"]
 mod attention_tests;
 
+#[path = "export_room.rs"]
+mod export_room;
+
+#[cfg(test)]
+#[path = "export_room_tests.rs"]
+mod export_room_tests;
 #[cfg(test)]
 #[path = "setup_tests.rs"]
 mod setup_tests;
