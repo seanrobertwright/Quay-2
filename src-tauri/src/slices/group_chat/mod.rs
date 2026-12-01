@@ -4,6 +4,7 @@
 //! the storage folder) is one of its parameters.
 
 pub mod adapters;
+pub mod budget;
 pub mod commands;
 pub mod consensus;
 pub mod deadlock;
@@ -17,13 +18,16 @@ pub mod room;
 pub mod run_tie;
 mod rounds;
 pub mod seat_runner;
+pub mod spend;
 pub mod store;
 pub mod tree_check;
+pub mod waiting;
 
 pub use commands::{
     group_chat_discard, group_chat_interject, group_chat_pause, group_chat_resume, group_chat_room, group_chat_rooms,
     group_chat_start, group_chat_stop, ROOM_CHANGED_EVENT,
 };
+pub use commands::{group_chat_go_to_gate_now, group_chat_raise_budget, group_chat_set_budget};
 pub use manager::RoomManager;
 
 /// The folder Quay keeps its rooms in: `group-chat` in its storage folder.

@@ -2,7 +2,7 @@
 //! plan` (Claude Code 2.1.333). The empty reply and the broken JSON are the captured first run with
 //! its `result` emptied and cut short.
 
-use super::super::{CliCommand, RunInput};
+use super::super::{test_input, CliCommand};
 use super::{command, parse};
 
 const FIRST: &str = include_str!("../fixtures/claude/first.json");
@@ -17,7 +17,7 @@ fn args(cmd: &CliCommand) -> Vec<&str> {
 
 #[test]
 fn a_first_run_is_headless_json_in_plan_mode_with_the_prompt_on_stdin() {
-    let cmd = command(&RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None });
+    let cmd = command(&test_input("Name a colour.\n\"quoted\" & | > text", None));
     assert_eq!(cmd.program, "claude");
     assert_eq!(args(&cmd), ["-p", "--output-format", "json", "--permission-mode", "plan"]);
     assert_eq!(cmd.stdin, "Name a colour.\n\"quoted\" & | > text");
@@ -25,7 +25,7 @@ fn a_first_run_is_headless_json_in_plan_mode_with_the_prompt_on_stdin() {
 
 #[test]
 fn a_resumed_run_adds_resume_and_its_session_id() {
-    let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION) });
+    let cmd = command(&test_input("Again.", Some(SESSION)));
     assert_eq!(
         args(&cmd),
         ["-p", "--output-format", "json", "--permission-mode", "plan", "--resume", SESSION]
@@ -36,7 +36,7 @@ fn a_resumed_run_adds_resume_and_its_session_id() {
 #[test]
 fn no_run_ever_skips_permissions_or_carries_the_prompt_as_an_argument() {
     for resume in [None, Some(SESSION)] {
-        let cmd = command(&RunInput { prompt: "--dangerously-skip-permissions", resume });
+        let cmd = command(&test_input("--dangerously-skip-permissions", resume));
         assert!(cmd.args.iter().all(|a| !a.contains("dangerously") && !a.contains("bypass")));
         assert!(!cmd.args.iter().any(|a| a == "--dangerously-skip-permissions"));
     }

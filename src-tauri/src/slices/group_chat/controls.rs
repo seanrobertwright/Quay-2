@@ -1,9 +1,11 @@
 //! The operator's controls on a room: Pause, Resume, Stop and interjections. Each is a room
 //! command the tab sends; the room manager alone changes the room.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::budget_controls::{budget_holds, BUDGET_HOLDS};
 use super::{Inner, RoomManager};
 use crate::slices::group_chat::interjections::{next_phase, parse_interjection, with_interjections};
 use crate::slices::group_chat::room::{
@@ -68,28 +70,24 @@ impl RoomManager {
             room.state.tree_change = None;
         }
         let now = (inner.clock)();
+        // A room whose spend has reached its budget goes on only once the budget is raised or
+        // cleared, whatever else paused it: the budget becomes the pause's one reason
+        if budget_holds(room) {
+            if room.state.pause_reason == Some(PauseReason::Budget) {
+                return Err(BUDGET_HOLDS.to_string());
+            }
+            let entry = inner.pause_for_budget(room, now);
+            inner.keep(room, vec![entry]);
+            return Ok(room.clone());
+        }
         let failed_turns = matches!(room.state.pause_reason, Some(PauseReason::TooFewAnswers | PauseReason::SynthesizerFailed));
-        room.state.status = RoomStatus::Running;
-        room.state.pause_reason = None;
-        room.state.status_since_ms = now;
+        room.state.run_again(now);
         inner.keep(room, Vec::new());
         if failed_turns {
             inner.run_failed_turns_again(&mut rooms, id, now);
             return Ok(rooms[&id].clone());
         }
-        let phase_over = room.state.turns.iter().all(|t| !t.state.is_open());
-        let held = inner.held.lock().remove(&id).unwrap_or_default();
-        if phase_over {
-            inner.go_on(&mut rooms, id, now);
-        } else if !held.is_empty() {
-            {
-                let mut pool = inner.pool.lock();
-                for run in held {
-                    pool.queue(id, run);
-                }
-            }
-            inner.dispatch(&mut rooms);
-        }
+        inner.carry_on(&mut rooms, id, now);
         Ok(rooms[&id].clone())
     }
 
@@ -145,6 +143,9 @@ impl RoomManager {
                 status_words(&room.state)
             ));
         }
+        if room.state.going_to_gate.is_some() {
+            return Err("A message can't be sent while the room goes to its gate.".to_string());
+        }
         let Some((phase, round)) = next_phase(room.state.phase, room.state.round, room.state.setup.round_cap) else {
             return Err("A message can't be sent during the deadlock summary: the room goes to its gate next.".to_string());
         };
@@ -156,6 +157,25 @@ impl RoomManager {
 }
 
 impl Inner {
+    /// Carries on a room that was paused and runs again: a room whose phase ended meanwhile goes
+    /// on to the next phase, and its held turns queue for slots again. Called with the rooms locked.
+    pub(super) fn carry_on(self: &Arc<Self>, rooms: &mut HashMap<RoomId, RoomView>, id: RoomId, now: i64) {
+        let Some(room) = rooms.get(&id) else { return };
+        let phase_over = room.state.phase_over();
+        let held = self.held.lock().remove(&id).unwrap_or_default();
+        if phase_over {
+            self.go_on(rooms, id, now);
+        } else if !held.is_empty() {
+            {
+                let mut pool = self.pool.lock();
+                for run in held {
+                    pool.queue(id, run);
+                }
+            }
+            self.dispatch(rooms);
+        }
+    }
+
     /// Waits for the process trees of stopping room `id` to go, or for `STOP_PATIENCE_MS` since
     /// `since` on the room manager's clock, then ends the room as Stopped, naming the trees still
     /// alive.

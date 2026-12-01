@@ -80,6 +80,13 @@ test("an opened tile has the whole reply, its verdict line, time, tokens, and do
   assert.deepEqual([tile.reply?.tokens, tile.reply?.cost, tile.reply?.verdictLine], ["1,500 tokens", "unpriced", null]);
 });
 
+test("an Antigravity seat's tile names its CLI and shows its tokens, unpriced", () => {
+  const raw = rawRoom([...OPENING, { ...replyEntry("seat-1", "Mine."), usage: { inputTokens: 28718, outputTokens: 66, costUsd: null } }], []);
+  raw.seats[0] = { id: "seat-1", name: "Antigravity", cli: "antigravity", sessionId: null };
+  const tile = card(streamCards(parseRoom(raw)), "Proposals").tiles[0];
+  assert.deepEqual([tile.cli, tile.reply?.tokens, tile.reply?.cost], ["Antigravity", "28,784 tokens", "unpriced"]);
+});
+
 test("the full reply marks where Quay cut the copy it shared: twice the phase's cap in words", () => {
   const long = Array.from({ length: 1003 }, (_, i) => `w${i + 1}`).join(" ");
   const tile = card(streamCards(parseRoom(rawRoom([...OPENING, replyEntry("seat-1", long)], []))), "Proposals").tiles[0];

@@ -125,7 +125,7 @@ test("Start creates a room for the selected folder, with two Claude seats, and o
   assert.ok(stream.includes("Working"));
 });
 
-test("each seat's CLI is chosen in the dialog, Codex and PiG among them, and Start sends it", async () => {
+test("each seat's CLI is chosen in the dialog, Codex, PiG and Antigravity among them, and Start sends it", async () => {
   const sent: Record<string, unknown>[] = [];
   fakeInvoke(async (cmd, args) => {
     if (cmd === "group_chat_rooms") return [];
@@ -145,7 +145,7 @@ test("each seat's CLI is chosen in the dialog, Codex and PiG among them, and Sta
   assert.equal(choices.length, 2);
   for (const choice of choices) {
     assert.ok(choice.labels?.[0]?.textContent?.includes("CLI"), "each choice has a label");
-    assert.deepEqual([...choice.options].map((o) => o.textContent), ["Claude", "Codex", "PiG"]);
+    assert.deepEqual([...choice.options].map((o) => o.textContent), ["Claude", "Codex", "PiG", "Antigravity"]);
     assert.equal(choice.value, "claude");
   }
 

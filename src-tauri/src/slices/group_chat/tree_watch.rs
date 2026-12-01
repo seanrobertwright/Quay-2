@@ -29,17 +29,18 @@ impl RoomManager {
 impl Inner {
     /// Checks the working tree of `room`, whose phase is over, against its snapshot. A change other
     /// than a path Quay exported, or a tree that can't be checked, pauses the room, which then
-    /// names the phase, the seats whose turns ran in it and the changed paths, and the stream shows
-    /// it. Returns whether the room paused. Called with the rooms locked.
-    pub(super) fn tree_changed(&self, room: &mut RoomView, at_ms: i64) -> bool {
+    /// names the phase, the seats whose turns ran in it and the changed paths. Returns the entry
+    /// that shows it in the stream, for the caller to keep, when the room paused. Called with the
+    /// rooms locked.
+    pub(super) fn tree_changed(&self, room: &mut RoomView, at_ms: i64) -> Option<Entry> {
         let seat_ids = room.state.turns.iter().filter(|t| t.started_at_ms.is_some()).map(|t| t.seat_id.clone()).collect();
         self.pause_on_tree_change(room, at_ms, seat_ids)
     }
 
     /// Checks the working tree of `room` against its snapshot, as `tree_changed` does, and a change
-    /// pauses the room naming `seat_ids` as the seats whose turns ran. Returns whether the room
-    /// paused. Called with the rooms locked.
-    pub(super) fn pause_on_tree_change(&self, room: &mut RoomView, at_ms: i64, seat_ids: Vec<String>) -> bool {
+    /// pauses the room naming `seat_ids` as the seats whose turns ran. Returns the entry that shows
+    /// it in the stream, for the caller to keep, when the room paused. Called with the rooms locked.
+    pub(super) fn pause_on_tree_change(&self, room: &mut RoomView, at_ms: i64, seat_ids: Vec<String>) -> Option<Entry> {
         let state = &room.state;
         let (head_moved, mut files, error) = match self.tree_check.snapshot(Path::new(&state.folder)) {
             Ok(now) => {
@@ -50,7 +51,7 @@ impl Inner {
             Err(e) => (false, Vec::new(), Some(e)),
         };
         if !head_moved && files.is_empty() && error.is_none() {
-            return false;
+            return None;
         }
         let more_files = files.len().saturating_sub(MAX_LISTED_CHANGES);
         files.truncate(MAX_LISTED_CHANGES);
@@ -60,8 +61,7 @@ impl Inner {
         state.pause_reason = Some(PauseReason::TreeChange);
         state.status_since_ms = at_ms;
         state.tree_change = Some(change.clone());
-        self.keep(room, vec![Entry::TreeChange { at_ms, change }]);
-        true
+        Some(Entry::TreeChange { at_ms, change })
     }
 }
 
