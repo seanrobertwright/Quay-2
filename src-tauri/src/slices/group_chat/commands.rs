@@ -89,3 +89,23 @@ pub fn group_chat_raise_budget(room_id: String, rooms: State<'_, RoomManager>) -
 pub fn group_chat_go_to_gate_now(room_id: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
     rooms.go_to_gate_now(&room_id)
 }
+
+/// The live room of `folder`, if it has one: the room the New Group chat dialog offers to open
+/// when a start there is refused.
+#[tauri::command]
+pub fn group_chat_live_room(folder: String, rooms: State<'_, RoomManager>) -> Option<RoomView> {
+    rooms.live_room_in(&folder)
+}
+
+/// Stops every live room in `folders` or inside one, because the folders are being removed, and
+/// answers once each shows Stopped, or after a bounded wait. Each room's record is kept.
+#[tauri::command]
+pub async fn group_chat_stop_rooms_in(
+    folders: Vec<String>,
+    rooms: State<'_, RoomManager>,
+) -> Result<Vec<RoomView>, String> {
+    let rooms = rooms.inner().clone();
+    tokio::task::spawn_blocking(move || rooms.stop_rooms_in(&folders))
+        .await
+        .map_err(|e| format!("The folder's Group chats couldn't be stopped: {e}"))?
+}

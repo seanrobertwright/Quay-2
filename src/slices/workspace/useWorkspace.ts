@@ -22,6 +22,8 @@ import { getGlobalTerminalDimensions, getTerminalDimensions } from "../terminal/
 import { reportTerminalRelaunched } from "../terminal/terminalRelaunched";
 import { focusTerminal } from "../terminal/terminalRequests";
 import { removeWorktreeSafely, WorktreeRemovalResult } from "./worktreeRemoval";
+import { stopRoomsIn } from "../group-chat/groupChatApi";
+import { projectFolders, removeProjectSafely } from "./projectRemoval";
 import { createCtrlBKeyHandler, type CtrlBActions } from "./ctrlBPrefix";
 import { useCtrlBPrefix } from "./useCtrlBPrefix";
 import { messageTitle, promptTitle } from "./taskTitle";
@@ -441,13 +443,18 @@ export function useWorkspace() {
   };
 
   /**
-   * Removes a project and closes its terminals. Resolves to whether the project was removed.
-   * The terminals close only once the removal is saved, so one that fails closes nothing (#854).
+   * Removes a project, stopping the live Group chats of it and its worktrees first, and closes its
+   * terminals. Resolves to whether the project was removed. When the rooms can't be stopped the
+   * removal is not saved, and the terminals close only once the removal is saved, so a removal
+   * that fails leaves the project and its terminals as they were (#854).
    */
   const removeProject = async (path: string): Promise<boolean> => {
     let updated: Project[];
     try {
-      updated = await invoke<Project[]>("remove_project", { path });
+      updated = await removeProjectSafely({
+        stopRooms: () => stopRoomsIn(projectFolders(path, projectWorktrees[path] ?? [])),
+        save: () => invoke<Project[]>("remove_project", { path }),
+      });
     } catch (err) {
       console.error("Failed to remove project:", err);
       return false;
@@ -718,6 +725,7 @@ export function useWorkspace() {
       const result = await removeWorktreeSafely(
         {
           checkClean: () => invoke<string | null>("check_git_worktree_clean", { worktreePath }),
+          stopRooms: () => stopRoomsIn([worktreePath]),
           closeTerminals: async () => {
             const matchingTerms = terminals.filter((t) => isSamePath(t.project_path, worktreePath));
             for (const term of matchingTerms) {
