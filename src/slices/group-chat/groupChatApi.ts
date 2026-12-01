@@ -31,7 +31,7 @@ export async function codexWindowsSandbox(): Promise<WindowsSandboxMode | null> 
   return parseWindowsSandboxMode(await invoke("group_chat_codex_windows_sandbox"));
 }
 
-/** Every open room. */
+/** Every live room, and each folder's newest room records, oldest first: the room manager caps the records it sends. */
 export async function listRooms(): Promise<Room[]> {
   const rooms = await invoke<unknown>("group_chat_rooms");
   return Array.isArray(rooms) ? rooms.map(parseRoom) : [];

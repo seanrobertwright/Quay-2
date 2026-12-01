@@ -5,10 +5,12 @@
 //! its age. Pruning and Delete record remove only Quay's folder for the room, never a CLI's
 //! session files.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::folders::folder_key;
 use super::{Inner, RoomManager};
-use crate::slices::group_chat::room::RoomId;
+use crate::slices::group_chat::room::{RoomId, RoomView};
 
 /// What is told of each room removed.
 pub(super) type RemovedListener = Arc<dyn Fn(&RoomId) + Send + Sync>;
@@ -16,7 +18,34 @@ pub(super) type RemovedListener = Arc<dyn Fn(&RoomId) + Send + Sync>;
 /// How long a record is kept after its room ended, in milliseconds: 90 days.
 pub const ROOM_RECORD_KEEP_MS: i64 = 90 * 24 * 60 * 60 * 1_000;
 
+/// How many room records of each folder the Group chats section loads, newest first.
+pub const ROOM_RECORDS_LISTED: usize = 100;
+
 impl RoomManager {
+    /// The rooms the Group chats section loads, oldest first: every live room, and each folder's
+    /// newest `ROOM_RECORDS_LISTED` room records. The manager keeps the older ones until they are
+    /// pruned or deleted.
+    pub fn listed_rooms(&self) -> Vec<RoomView> {
+        let rooms = self.inner.rooms.lock();
+        let mut newest_first: Vec<&RoomView> = rooms.values().collect();
+        newest_first.sort_by_key(|room| std::cmp::Reverse(room.state.created_at_ms));
+        let mut records_of: HashMap<String, usize> = HashMap::new();
+        let mut listed: Vec<RoomView> = newest_first
+            .into_iter()
+            .filter(|room| {
+                if !room.state.status.is_final() || room.state.stopping {
+                    return true;
+                }
+                let records = records_of.entry(folder_key(&room.state.folder)).or_default();
+                *records += 1;
+                *records <= ROOM_RECORDS_LISTED
+            })
+            .cloned()
+            .collect();
+        listed.reverse();
+        listed
+    }
+
     /// Reports each room removed, by Delete record or a prune, by its id.
     pub fn on_removed(&self, listener: impl Fn(&RoomId) + Send + Sync + 'static) {
         *self.inner.removed_listener.lock() = Some(Arc::new(listener));

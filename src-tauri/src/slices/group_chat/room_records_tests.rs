@@ -13,6 +13,7 @@ use crate::test_support::TempDir;
 
 use super::test_fakes::NOW;
 use super::test_support::{claude_seats, wait_for, watched_manager, Asked, Scripted};
+use super::room_records::ROOM_RECORDS_LISTED;
 use super::RoomManager;
 
 const DAY: i64 = 24 * 60 * 60 * 1_000;
@@ -237,4 +238,50 @@ fn a_new_room_from_a_record_starts_new_cli_sessions_with_nothing_carried_over() 
         assert_eq!(request.resume, None, "a first run resumes no session");
         assert!(!sessions.contains(&session), "a new session");
     }
+}
+
+/// Copies the room `from`'s folder in `storage` as a new room started at `created_at_ms`, and
+/// returns the copy's id.
+fn copy_room(storage: &Path, from: &str, created_at_ms: i64) -> String {
+    let id = RoomId::new().to_string();
+    let (source, copy) = (storage.join(from), storage.join(&id));
+    std::fs::create_dir_all(&copy).unwrap();
+    for file in std::fs::read_dir(&source).unwrap() {
+        let file = file.unwrap();
+        std::fs::copy(file.path(), copy.join(file.file_name())).unwrap();
+    }
+    let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(copy.join("state.json")).unwrap()).unwrap();
+    state["id"] = serde_json::json!(id);
+    state["createdAtMs"] = serde_json::json!(created_at_ms);
+    std::fs::write(copy.join("state.json"), serde_json::to_vec(&state).unwrap()).unwrap();
+    id
+}
+
+#[test]
+fn the_section_loads_each_folders_newest_room_records_up_to_the_cap_and_every_live_room() {
+    let (alpha, beta) = (TempDir::new("gc-project"), TempDir::new("gc-project"));
+    let storage = TempDir::new("gc-storage");
+    let clock = Arc::new(AtomicI64::new(NOW));
+    let (oldest, beta_record) = {
+        let (rooms, changes) = manager(&storage, clock.clone());
+        let oldest = room_at_the_gate(&rooms, &changes, &alpha);
+        let beta_record = room_at_the_gate(&rooms, &changes, &beta);
+        rooms.discard(&oldest).unwrap();
+        rooms.discard(&beta_record).unwrap();
+        (oldest, beta_record)
+    };
+    // One room record more in alpha than the section loads, all newer than `oldest`
+    let copies: Vec<String> =
+        (1..=ROOM_RECORDS_LISTED as i64).map(|n| copy_room(&storage, &oldest, NOW + n)).collect();
+
+    let (rooms, changes) = manager(&storage, clock.clone());
+    let live = room_at_the_gate(&rooms, &changes, &alpha);
+    assert_eq!(rooms.rooms().len(), ROOM_RECORDS_LISTED + 3, "the manager keeps every room");
+
+    let listed: Vec<String> = rooms.listed_rooms().iter().map(|r| r.state.id.to_string()).collect();
+    assert_eq!(listed.len(), ROOM_RECORDS_LISTED + 2);
+    assert!(!listed.contains(&oldest), "alpha's oldest room record is past the cap");
+    assert!(copies.iter().all(|id| listed.contains(id)), "alpha's newest room records are loaded");
+    assert!(listed.contains(&live), "a live room is always loaded");
+    assert!(listed.contains(&beta_record), "each folder has its own cap");
 }

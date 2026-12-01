@@ -28,10 +28,10 @@ pub async fn group_chat_start(
         .map_err(|e| format!("The room couldn't be started: {e}"))?
 }
 
-/// Every open room.
+/// Every live room, and each folder's newest room records, oldest first.
 #[tauri::command]
 pub fn group_chat_rooms(rooms: State<'_, RoomManager>) -> Vec<RoomView> {
-    rooms.rooms()
+    rooms.listed_rooms()
 }
 
 /// One room, by its id.
