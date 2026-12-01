@@ -657,3 +657,7 @@ mod room_records_tests;
 #[cfg(test)]
 #[path = "live_check_tests.rs"]
 mod live_check_tests;
+
+#[cfg(test)]
+#[path = "codex_stall_tests.rs"]
+mod codex_stall_tests;
