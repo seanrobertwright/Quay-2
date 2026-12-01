@@ -25,3 +25,8 @@ export function seatName(room: Room, seatId: string): string {
   if (seatId === OPERATOR_ID) return "The operator";
   return room.seats.find((seat) => seat.id === seatId)?.name ?? seatId;
 }
+
+/** "A", "A and B", "A, B and C"; empty for no names. */
+export function listed(names: readonly string[]): string {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}

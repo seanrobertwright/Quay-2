@@ -21,3 +21,10 @@ test("the turns line says how many turns are working and how many are queued", (
     assert.equal(turnsLine(room(turns)), line, JSON.stringify(turns));
   }
 });
+
+test("while the room is paused the pool line counts the turns finishing and the turns held", () => {
+  const paused = (turns: [string, string][]) => parseRoom({ ...rawRoom(OPENING, turns), status: "paused", pauseReason: "operator" });
+  assert.equal(turnsLine(paused([["seat-1", "running"], ["seat-2", "queued"]])), "1 turn finishing · 1 held");
+  assert.equal(turnsLine(paused([["seat-1", "queued"], ["seat-2", "queued"]])), "0 turns finishing · 2 held");
+  assert.equal(turnsLine(paused([["seat-1", "answered"], ["seat-2", "answered"]])), null);
+});

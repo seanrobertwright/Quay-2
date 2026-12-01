@@ -161,6 +161,19 @@ const waitingReason = z.enum([
   "folderNotFound",
 ]);
 
+/** Where an approved plan went: Run in one terminal, the terminal it opened, whose session it resumed, or the transcript a fresh one was pointed at. */
+const handoff = z.object({
+  atMs: z.number(),
+  target: z.object({
+    kind: z.literal("terminal"),
+    terminalId: z.string(),
+    seatId: z.string(),
+    sessionId: z.string().nullable().default(null),
+    resumed: z.boolean(),
+    transcriptPath: z.string().nullable().default(null),
+  }),
+});
+
 const room = z.object({
   id: z.string().uuid(),
   folder: z.string(),
@@ -213,6 +226,8 @@ const room = z.object({
   transcript: z.array(entry),
   /** The Windows sandbox mode the room's Codex seats run under, read from the operator's Codex configuration when it started; null for none. */
   codexWindowsSandbox: windowsSandboxMode.nullable().default(null),
+  /** Where the approved plan went, once the room is Handed off. */
+  handoff: handoff.nullable().default(null),
 });
 
 export type Room = z.infer<typeof room>;
@@ -225,6 +240,7 @@ export type TreeChange = z.infer<typeof treeChange>;
 export type PauseReason = z.infer<typeof pauseReason>;
 export type WindowsSandboxMode = z.infer<typeof windowsSandboxMode>;
 export type PlanSource = z.infer<typeof planSource>;
+export type Handoff = z.infer<typeof handoff>;
 
 /** A room in Quay's storage folder that couldn't be read, as the room manager reports it. */
 export interface UnreadableRoom {

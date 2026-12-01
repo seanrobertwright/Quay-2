@@ -5,7 +5,7 @@ use super::pricing::{aggregate_cost_usd, TokenUsage};
 use super::usage::{refresh_usage, DayModelUsage, UsageSnapshot};
 use crate::dates;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -33,19 +33,48 @@ pub(crate) fn get_ledger_path() -> Result<PathBuf, String> {
     Ok(crate::slices::workspace::manager::storage_dir().join("token-ledger.json"))
 }
 
+/// The session ids Session history leaves out, asked for on each listing. The app wires it to
+/// Group chat's seat sessions, so this slice needs no knowledge of Group chat.
+pub struct HiddenSessions(Box<dyn Fn() -> HashSet<String> + Send + Sync>);
+
+impl HiddenSessions {
+    pub fn new(ids: impl Fn() -> HashSet<String> + Send + Sync + 'static) -> Self {
+        Self(Box::new(ids))
+    }
+}
+
+/// Session history: the project's Claude sessions, newest first, leaving out every session
+/// `hidden` names (Group chat seats' sessions; a session a handoff resumed in a terminal is an
+/// ordinary terminal session and shows).
 #[tauri::command]
 pub async fn list_claude_sessions(
     project_path: Option<String>,
     limit: Option<usize>,
+    hidden: tauri::State<'_, HiddenSessions>,
 ) -> Result<Vec<ClaudeSessionSummary>, String> {
-    tokio::task::spawn_blocking(move || list_claude_sessions_sync(project_path, limit))
+    let hidden = (hidden.0)();
+    tokio::task::spawn_blocking(move || list_claude_sessions_sync(project_path, limit, &hidden))
         .await
         .map_err(|e| format!("Session scan task panicked: {}", e))?
+}
+
+/// The newest `limit` of `found`, leaving out every session in `hidden`.
+fn shown_sessions(
+    found: Vec<ClaudeSessionSummary>,
+    hidden: &HashSet<String>,
+    limit: usize,
+) -> Vec<ClaudeSessionSummary> {
+    let mut list: Vec<ClaudeSessionSummary> =
+        found.into_iter().filter(|s| !hidden.contains(&s.session_id)).collect();
+    list.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
+    list.truncate(limit);
+    list
 }
 
 fn list_claude_sessions_sync(
     project_path: Option<String>,
     limit: Option<usize>,
+    hidden: &HashSet<String>,
 ) -> Result<Vec<ClaudeSessionSummary>, String> {
     let claude_dir = get_claude_dir()?;
     let history_file = claude_dir.join("history.jsonl");
@@ -107,11 +136,7 @@ fn list_claude_sessions_sync(
     }
 
     let max_items = limit.unwrap_or(50);
-    let mut list: Vec<ClaudeSessionSummary> = session_map.into_values().collect();
-    list.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
-    list.truncate(max_items);
-
-    Ok(list)
+    Ok(shown_sessions(session_map.into_values().collect(), hidden, max_items))
 }
 
 #[tauri::command]
@@ -313,6 +338,28 @@ fn normalize_path(p: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn session(id: &str, timestamp_ms: u64) -> ClaudeSessionSummary {
+        ClaudeSessionSummary {
+            session_id: id.to_string(),
+            project_path: "E:/p".to_string(),
+            last_prompt: String::new(),
+            timestamp_ms,
+            file_size_bytes: 0,
+            message_count: 1,
+        }
+    }
+
+    #[test]
+    fn session_history_leaves_out_the_hidden_sessions_before_it_takes_the_newest() {
+        let found = vec![session("seat", 30), session("own", 20), session("older", 10)];
+        let hidden: std::collections::HashSet<String> = ["seat".to_string()].into();
+
+        let shown = shown_sessions(found, &hidden, 2);
+
+        let ids: Vec<&str> = shown.iter().map(|s| s.session_id.as_str()).collect();
+        assert_eq!(ids, ["own", "older"], "a hidden session neither shows nor takes a place");
+    }
 
     /// Live check against this machine's transcripts with a throwaway ledger:
     /// `cargo test --lib live_claude_stats -- --ignored --nocapture`

@@ -13,6 +13,7 @@ pub mod export;
 pub mod gate_facts;
 pub mod gate_plan;
 mod failed_turns;
+pub mod handoff_commands;
 pub mod installed;
 pub mod interjections;
 pub mod manager;

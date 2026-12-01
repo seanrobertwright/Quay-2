@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ExportView } from "./exportView.ts";
 import { exportRoom, type ExportKind } from "./groupChatApi.ts";
+import { POPOVER } from "./GroupChatControls.tsx";
 
 const BUTTON =
   "rounded border border-[#30363d] px-2 py-1 text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
 
 /**
- * The room's Export menu: Export plan and Export transcript. Each asks the room manager, which
+ * The room's Export menu, in the control bar: Export plan and Export transcript. Each asks the room manager, which
  * opens the save dialog and writes the file the operator confirms; the menu then names the file.
  * Only the latest export, while the menu is drawn, may set anything.
  */
@@ -41,12 +42,12 @@ export function GroupChatExport({ roomId, view }: { roomId: string; view: Export
     }
   };
   return (
-    <div className="mx-auto mb-2 w-full max-w-3xl text-xs">
+    <div data-bar-part="export" className="relative">
       <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)} className={BUTTON}>
         Export
       </button>
       {open && (
-        <ul id={listId} aria-label="Export" className="mt-1 flex flex-wrap items-center gap-2">
+        <ul id={listId} aria-label="Export" className={`${POPOVER} flex w-max flex-col items-start gap-2 rounded border border-[#30363d] bg-[#161b22] p-2`}>
           <li>
             <button
               type="button"
@@ -70,11 +71,11 @@ export function GroupChatExport({ roomId, view }: { roomId: string; view: Export
           )}
         </ul>
       )}
-      <p role="status" className="mt-1 text-[#8b949e]">
+      <p role="status" className={`${POPOVER} w-max max-w-xs rounded bg-[#161b22] text-[#8b949e]`}>
         {saved ? `Saved ${saved}.` : ""}
       </p>
       {error && (
-        <p role="alert" className="mt-1 text-[#ff7b72]">
+        <p role="alert" className={`${POPOVER} w-max max-w-xs rounded bg-[#161b22] p-1 text-[#ff7b72]`}>
           {error}
         </p>
       )}

@@ -86,7 +86,7 @@ test("at the gate there is no Pause or Stop, and the interject box is off", asyn
   assert.equal(button(tab, "Pause"), undefined);
   assert.equal(button(tab, "Stop"), undefined);
   assert.equal(box(tab)?.disabled, true);
-  assert.ok(tab.textContent?.includes("Off at the gate."));
+  assert.ok(tab.textContent?.includes("Off at the gate. To send the room feedback, use Another round."));
 });
 
 test("a room that is over has its interject box off and names a process Stop left alive", async () => {

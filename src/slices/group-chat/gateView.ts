@@ -6,8 +6,9 @@
 // The room manager computes those from the room's record; for a gate saved before it did, they are
 // worked out here from the same record, by the same rules. At a No-consensus gate the plan is the leading draft, and the gate also shows the
 // deadlock summary's competing options with the seats that back each, and the open objections word
-// for word. Both gates offer the same actions; at a No-consensus gate the operator first picks the
-// leading draft or an option, and the actions apply to that pick.
+// for word. Both gates offer the same actions; Approve and start work opens the handoff picker. At a
+// No-consensus gate the operator first picks the leading draft or an option, and the actions apply
+// to that pick.
 import { seatName, STATUS_WORDS, VERDICT_WORDS } from "./roomLabels.ts";
 import type { PlanSource, Room } from "./roomTypes.ts";
 import { cardTitle } from "./phaseCards.ts";
@@ -106,8 +107,6 @@ export interface GateView {
 
 /** Why an action is off at a No-consensus gate before the operator picks. */
 export const PICK_FIRST = "Pick the leading draft or one of the competing options first.";
-/** Why Approve and start work and Approve as edited are off. */
-export const HANDOFF_LATER = "Off until handoff is built: starting work comes with Run in one terminal.";
 /** Why Another round and Send to Review are off while the budget is reached. */
 export const BUDGET_REACHED = "Off: the room has reached its budget. Raise or clear the budget first.";
 
@@ -298,13 +297,13 @@ export function gateView(room: Room): GateView | null {
         : null,
     actions: waits
       ? {
-          approve: off(HANDOFF_LATER),
+          approve: gated,
           edit: gated,
           anotherRound: spending,
           savePlan: gated,
           discard: gated,
           sendToReview: spending,
-          approveEdited: off(HANDOFF_LATER),
+          approveEdited: gated,
         }
       : null,
     planEdit: room.planEdit,

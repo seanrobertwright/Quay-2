@@ -111,7 +111,7 @@ impl RoomManager {
             RoomStatus::AtTheGate => {
                 return Err("A room at the gate can't be stopped: it ends through the gate's actions.".to_string())
             }
-            RoomStatus::PlanSaved | RoomStatus::Discarded | RoomStatus::Stopped => {
+            RoomStatus::PlanSaved | RoomStatus::Discarded | RoomStatus::Stopped | RoomStatus::HandedOff => {
                 return Err(format!("This room has already ended as {}.", status_words(&room.state)))
             }
         }

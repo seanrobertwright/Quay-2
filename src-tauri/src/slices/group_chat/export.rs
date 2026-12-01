@@ -246,7 +246,7 @@ fn spend_table(view: &RoomView) -> String {
 }
 
 /// Where the plan came from.
-fn provenance(view: &RoomView) -> String {
+pub(crate) fn provenance(view: &RoomView) -> String {
     match view.state.gate.as_ref() {
         Some(gate) => plan_origin(gate).provenance,
         None => format!("The draft of round {}, before the gate", view.state.round),
@@ -357,7 +357,7 @@ fn header(view: &RoomView, now_ms: i64) -> String {
 }
 
 /// The open objections at a No-consensus gate, word for word under each seat's name, or nothing.
-fn objections(view: &RoomView) -> String {
+pub(crate) fn objections(view: &RoomView) -> String {
     let Some(deadlock) = view.state.gate.as_ref().and_then(|gate| gate.deadlock.as_ref()) else {
         return String::new();
     };

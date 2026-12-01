@@ -288,12 +288,15 @@ pub enum RoomStatus {
     /// The operator stopped the room: its running turns were killed and their partial replies
     /// thrown away. Final: its record keeps the transcript and whatever draft existed.
     Stopped,
+    /// The operator approved the plan at the gate and handed it to a target, the room's `handoff`.
+    /// Final: no seat runs again, and its record keeps the transcript and the plan.
+    HandedOff,
 }
 
 impl RoomStatus {
     /// Whether the room has ended. A room ends once: a final status can't be left.
     pub fn is_final(self) -> bool {
-        matches!(self, RoomStatus::PlanSaved | RoomStatus::Discarded | RoomStatus::Stopped)
+        matches!(self, RoomStatus::PlanSaved | RoomStatus::Discarded | RoomStatus::Stopped | RoomStatus::HandedOff)
     }
 
     /// The status in lowercase words, for use mid-sentence: "at the gate".
@@ -305,6 +308,7 @@ impl RoomStatus {
             RoomStatus::PlanSaved => "plan saved",
             RoomStatus::Discarded => "discarded",
             RoomStatus::Stopped => "stopped",
+            RoomStatus::HandedOff => "handed off",
         }
     }
 }
@@ -655,6 +659,31 @@ pub struct Gate {
     pub deadlock: Option<DeadlockSummary>,
 }
 
+/// Where an approved plan went, and when: the record a Handed off room keeps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Handoff {
+    pub at_ms: i64,
+    pub target: HandoffTarget,
+}
+
+/// The target a plan was handed to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum HandoffTarget {
+    /// Run in one terminal: the Quay terminal `terminal_id`, launched on seat `seat_id`'s CLI in the
+    /// room's folder. `resumed` says it resumed the seat's session `session_id`; when it didn't, it
+    /// launched fresh and was pointed at the transcript Quay wrote to `transcript_path`, in the
+    /// room's own storage folder.
+    Terminal {
+        terminal_id: String,
+        seat_id: String,
+        session_id: Option<String>,
+        resumed: bool,
+        transcript_path: Option<String>,
+    },
+}
+
 /// What the room manager saves of a room after every change, in the room's state file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -748,6 +777,9 @@ pub struct RoomState {
     /// round cap.
     #[serde(default)]
     pub round_limit: Option<u32>,
+    /// Where the approved plan went: set once the room is Handed off, and only then.
+    #[serde(default)]
+    pub handoff: Option<Handoff>,
 }
 
 fn default_budget() -> Option<f64> {
