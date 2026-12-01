@@ -8,7 +8,7 @@
 
 use serde::Deserialize;
 
-use super::{CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
+use super::{canonical_session_id, quote_error, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
 
 /// Codex as a seat runs it.
 pub const ADAPTER: CliAdapter = CliAdapter { id: "codex", display_name: "Codex", command, parse };
@@ -53,9 +53,6 @@ struct Event {
 struct EventError {
     message: String,
 }
-
-/// The longest part of an error Codex reports that a failed turn quotes.
-const MAX_ERROR_CHARS: usize = 300;
 
 #[derive(Deserialize)]
 struct Item {
@@ -109,13 +106,13 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
     }
     let Some(usage) = usage else {
         return Err(match failure {
-            Some(said) => format!("Codex reported an error: {}", said.trim().chars().take(MAX_ERROR_CHARS).collect::<String>()),
+            Some(said) => format!("Codex reported an error: {}", quote_error(&said)),
             None => "Codex's turn didn't complete.".to_string(),
         });
     };
-    let session = session
+    let session_id = session
         .as_deref()
-        .and_then(|id| uuid::Uuid::parse_str(id).ok().filter(|uuid| uuid.hyphenated().to_string() == id))
+        .and_then(canonical_session_id)
         .ok_or_else(|| "Codex's reply carried no session id, or one that isn't one.".to_string())?;
     let reply = reply.unwrap_or_default();
     if reply.trim().is_empty() {
@@ -123,7 +120,7 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
     }
     Ok(ParsedReply {
         text: reply,
-        session_id: session.hyphenated().to_string(),
+        session_id,
         usage: Usage { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cost_usd: None },
     })
 }

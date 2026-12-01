@@ -78,6 +78,20 @@ pub struct Usage {
     pub cost_usd: Option<f64>,
 }
 
+/// The longest part of an error a CLI reports that a failed turn quotes.
+const MAX_ERROR_CHARS: usize = 300;
+
+/// The start of an error a CLI reported, trimmed and cut to `MAX_ERROR_CHARS`.
+fn quote_error(said: &str) -> String {
+    said.trim().chars().take(MAX_ERROR_CHARS).collect()
+}
+
+/// A CLI session id, if `id` is one: a hyphenated, lower-case UUID, the one form a seat resumes
+/// with. Anything else is not one, so it never reaches a command line.
+fn canonical_session_id(id: &str) -> Option<String> {
+    uuid::Uuid::parse_str(id).ok().map(|uuid| uuid.hyphenated().to_string()).filter(|canonical| canonical == id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

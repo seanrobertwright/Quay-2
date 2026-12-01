@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 
-use super::{CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
+use super::{canonical_session_id, quote_error, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
 
 /// Claude Code as a seat runs it.
 pub const ADAPTER: CliAdapter = CliAdapter { id: "claude", display_name: "Claude", command, parse };
@@ -46,9 +46,6 @@ struct EnvelopeUsage {
     output_tokens: u64,
 }
 
-/// The longest part of an error Claude reports that a failed turn quotes.
-const MAX_ERROR_CHARS: usize = 300;
-
 /// Reads what a Claude run printed. A run that printed nothing, broken JSON, an error, an empty
 /// reply or a session id that isn't a UUID fails, with the reason.
 pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
@@ -61,12 +58,9 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
         serde_json::from_str(text).map_err(|e| format!("Claude's output couldn't be read as its JSON reply: {e}"))?;
     let result = envelope.result.unwrap_or_default();
     if envelope.is_error {
-        let said: String = result.trim().chars().take(MAX_ERROR_CHARS).collect();
-        return Err(format!("Claude reported an error: {said}"));
+        return Err(format!("Claude reported an error: {}", quote_error(&result)));
     }
-    let session = uuid::Uuid::parse_str(&envelope.session_id)
-        .ok()
-        .filter(|id| id.hyphenated().to_string() == envelope.session_id)
+    let session_id = canonical_session_id(&envelope.session_id)
         .ok_or_else(|| "Claude's reply carried a session id that isn't one.".to_string())?;
     if result.trim().is_empty() {
         return Err("Claude returned an empty reply.".to_string());
@@ -74,7 +68,7 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
     let usage = envelope.usage;
     Ok(ParsedReply {
         text: result,
-        session_id: session.hyphenated().to_string(),
+        session_id,
         usage: Usage {
             input_tokens: usage.input_tokens + usage.cache_creation_input_tokens + usage.cache_read_input_tokens,
             output_tokens: usage.output_tokens,
