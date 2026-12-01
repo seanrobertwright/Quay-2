@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::slices::group_chat::adapters::{ParsedReply, Usage};
-use crate::slices::group_chat::room::{SeatInput, SetupInput, TurnState};
+use crate::slices::group_chat::room::{Entry, Phase, SeatInput, SetupInput, TurnState};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
 use super::test_fakes::{CleanTree, NOW};
 use crate::test_support::TempDir;
@@ -88,7 +88,17 @@ fn manager(storage: &Path, runner: Arc<GatedRunner>, clock: Arc<AtomicI64>) -> R
 }
 
 fn claude_seats(problem: &str, count: usize) -> SetupInput {
-    SetupInput { problem: problem.to_string(), participants: (0..count).map(|_| SeatInput { cli: "claude".into() }).collect() }
+    SetupInput {
+        problem: problem.to_string(),
+        participants: (0..count).map(|_| SeatInput { cli: "claude".into() }).collect(),
+        synthesizer: None,
+    }
+}
+
+/// The room's Proposals answered. Once the last is in, the room moves on to Synthesis, so the
+/// count is read from the transcript rather than the turns.
+fn proposals_answered(view: &RoomView) -> usize {
+    view.transcript.iter().filter(|e| matches!(e, Entry::Reply { phase: Phase::Proposals, .. })).count()
 }
 
 fn count(view: &RoomView, state: TurnState) -> usize {
@@ -121,9 +131,9 @@ fn a_nine_seat_room_runs_five_turns_at_once_and_the_rest_wait_queued() {
             std::thread::sleep(Duration::from_millis(20));
             rooms.room(&id).unwrap()
         })
-        .find(|v| count(v, TurnState::Answered) == 9)
+        .find(|v| proposals_answered(v) == 9)
         .expect("every turn answered");
-    assert_eq!(count(&view, TurnState::Answered), 9);
+    assert_eq!(proposals_answered(&view), 9);
     assert_eq!(runner.most(), 5);
 }
 
@@ -168,13 +178,15 @@ fn two_rooms_never_run_more_than_five_at_once_and_take_the_free_slots_in_turn() 
     runner.release(2);
     assert_eq!(folders(7, 8), [other.path().to_path_buf()]);
 
-    for n in 3..11 {
+    // 11 Proposals turns, and each room's Synthesizer once its Proposals are in
+    for n in 3..13 {
         runner.wait_started(n + 1);
         runner.release(n);
     }
-    room_when(&rooms, &a, |v| count(v, TurnState::Answered) == 9);
-    room_when(&rooms, &b_id, |v| count(v, TurnState::Answered) == 2);
-    assert_eq!(runner.started(), 11);
+    room_when(&rooms, &a, |v| proposals_answered(v) == 9);
+    room_when(&rooms, &b_id, |v| proposals_answered(v) == 2);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(runner.started(), 13);
     assert_eq!(runner.most(), 5, "more than 5 runs were in progress at once");
 }
 
@@ -205,5 +217,5 @@ fn time_a_turn_spends_queued_for_a_slot_never_counts_as_its_time() {
     for n in 1..6 {
         runner.release(n);
     }
-    room_when(&rooms, &id, |v| count(v, TurnState::Answered) == 6);
+    room_when(&rooms, &id, |v| proposals_answered(v) == 6);
 }

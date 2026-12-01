@@ -1,0 +1,211 @@
+//! The phase machine after Proposals: rounds of Synthesis and Review until a Review reaches
+//! consensus or the room has run its rounds, then the gate. Quay alone moves the room on; the
+//! Synthesizer only drafts, and each participant only answers.
+//!
+//! Where a phase ends with too little to go on (fewer than 2 participants answered, or the
+//! Synthesizer's turn failed) the room rests: it stays Running and starts no turn.
+
+use super::adapters::ParsedReply;
+use super::consensus::reaches_consensus;
+use super::manager::kept_reply;
+use super::prompts::{review_prompt, synthesis_prompt, Labelled};
+use super::replies::{parse_draft, parse_verdict, Verdict};
+use super::room::{
+    Cli, Entry, Facts, Gate, GateResult, Phase, RoomState, RoomStatus, RoomView, SeatVerdict, Turn, TurnState,
+    SYNTHESIZER_ID,
+};
+use super::seat_runner::SeatRunRequest;
+
+/// The most rounds a room runs before it goes to the gate without consensus. Fixed until the
+/// round cap becomes a setting of the room.
+pub(super) const ROUND_CAP: u32 = 3;
+
+/// The fewest participants who must answer a phase for the room to go on from it.
+const FEWEST_ANSWERS: usize = 2;
+
+/// A seat run to start: the seat's id and its request.
+pub(super) type Run = (String, SeatRunRequest);
+
+/// Records how `seat_id`'s turn in the room's current phase ended: the entry the stream shows,
+/// the turn's new state and its verdict. A Synthesis reply must parse as a draft and a Review
+/// reply ends in a verdict line; the parse reads the whole reply, before Quay keeps only part of a
+/// reply over 1 MB.
+pub(super) fn record_turn(
+    state: &mut RoomState,
+    at_ms: i64,
+    seat_id: &str,
+    result: Result<ParsedReply, String>,
+) -> (Entry, TurnState, Option<Verdict>) {
+    let (phase, round) = (state.phase, state.round);
+    let failed = |reason: String| Entry::Failed { at_ms, phase, round, seat_id: seat_id.to_string(), reason };
+    let reply = match result {
+        Ok(reply) => reply,
+        Err(reason) => return (failed(reason), TurnState::Failed, None),
+    };
+    if let Some(seat) = state.seat_mut(seat_id) {
+        seat.session_id = Some(reply.session_id.clone());
+    }
+    if phase == Phase::Synthesis {
+        return match parse_draft(&reply.text, &state.setup.problem) {
+            Ok(draft) => {
+                let entry = Entry::Draft {
+                    at_ms,
+                    round,
+                    seat_id: seat_id.to_string(),
+                    plan: draft.plan.clone(),
+                    disagreements: draft.disagreements.clone(),
+                    usage: reply.usage,
+                };
+                state.draft = Some(draft);
+                (entry, TurnState::Answered, None)
+            }
+            Err(reason) => (failed(reason), TurnState::Failed, None),
+        };
+    }
+    let verdict = if phase == Phase::Review { parse_verdict(&reply.text) } else { None };
+    let turn_state = if phase == Phase::Review && verdict.is_none() { TurnState::Unreadable } else { TurnState::Answered };
+    let (text, truncated) = kept_reply(reply.text);
+    let entry = Entry::Reply { at_ms, phase, round, seat_id: seat_id.to_string(), text, truncated, usage: reply.usage, verdict };
+    (entry, turn_state, verdict)
+}
+
+/// Moves a room whose phase has ended on to what follows, and returns the new transcript entries
+/// and the runs to queue for the worker pool, each new turn Queued. A room that can't go on, or is
+/// at the gate, gets neither.
+pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
+    let state = &view.state;
+    let answered = state.turns.iter().filter(|t| t.state == TurnState::Answered).count();
+    match state.phase {
+        Phase::Proposals if answered >= FEWEST_ANSWERS => start_synthesis(view, 1, at_ms),
+        Phase::Synthesis if answered == 1 && state.draft.is_some() => start_review(view, at_ms),
+        Phase::Review if answered >= FEWEST_ANSWERS => {
+            let answers: Vec<Option<Verdict>> = state.turns.iter().map(|t| t.verdict).collect();
+            if reaches_consensus(&answers, state.seats.len()) {
+                go_to_gate(&mut view.state, GateResult::Consensus, at_ms);
+            } else if state.round >= ROUND_CAP {
+                go_to_gate(&mut view.state, GateResult::NoConsensus, at_ms);
+            } else {
+                let next = state.round + 1;
+                return start_synthesis(view, next, at_ms);
+            }
+            (Vec::new(), Vec::new())
+        }
+        _ => (Vec::new(), Vec::new()),
+    }
+}
+
+/// The replies of `phase` in `round`, in seat order, each with its seat's id and under its seat's
+/// name.
+fn replies_of<'a>(view: &'a RoomView, phase: Phase, round: u32) -> Vec<(&'a str, Labelled<'a>)> {
+    view.state
+        .seats
+        .iter()
+        .filter_map(|seat| {
+            view.transcript.iter().find_map(|entry| match entry {
+                Entry::Reply { phase: p, round: r, seat_id, text, verdict, .. }
+                    if *p == phase && *r == round && *seat_id == seat.id =>
+                {
+                    Some((seat.id.as_str(), Labelled { seat: &seat.name, text, verdict: *verdict }))
+                }
+                _ => None,
+            })
+        })
+        .collect()
+}
+
+/// Round `round`'s Synthesis: the Synthesizer gets every proposal, or every answer of the last
+/// Review that gave a verdict, word for word.
+fn start_synthesis(view: &mut RoomView, round: u32, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
+    let answers: Vec<Labelled> = if round <= 1 {
+        replies_of(view, Phase::Proposals, 0).into_iter().map(|(_, a)| a).collect()
+    } else {
+        replies_of(view, Phase::Review, round - 1).into_iter().map(|(_, a)| a).filter(|a| a.verdict.is_some()).collect()
+    };
+    let prompt = synthesis_prompt(&view.state.setup.problem, round, &answers);
+    let state = &mut view.state;
+    state.phase = Phase::Synthesis;
+    state.round = round;
+    state.turns = vec![Turn {
+        seat_id: SYNTHESIZER_ID.to_string(),
+        state: TurnState::Queued,
+        verdict: None,
+        started_at_ms: None,
+    }];
+    let synthesizer = &state.synthesizer;
+    let run = request(state, synthesizer.cli, synthesizer.session_id.clone(), &prompt);
+    let entry = Entry::Prompt { at_ms, phase: Phase::Synthesis, round, seat_id: None, text: prompt };
+    (vec![entry], vec![(SYNTHESIZER_ID.to_string(), run)])
+}
+
+/// The current round's Review: every participant gets the draft, its open disagreements, and the
+/// last Review's objections word for word, with its agreements as a count. A seat that objected
+/// is not sent its own objection again, so it gets a prompt of its own, which the stream shows
+/// under its seat; the phase's prompt to the rest is shown once.
+fn start_review(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
+    let round = view.state.round;
+    let last = if round > 1 { replies_of(view, Phase::Review, round - 1) } else { Vec::new() };
+    let objections: Vec<(&str, Labelled)> =
+        last.iter().copied().filter(|(_, a)| a.verdict == Some(Verdict::Object)).collect();
+    let agreements = last.iter().filter(|(_, a)| a.verdict == Some(Verdict::Agree)).count();
+    let Some(draft) = view.state.draft.as_ref() else { return (Vec::new(), Vec::new()) };
+    let all: Vec<Labelled> = objections.iter().map(|(_, a)| *a).collect();
+    let shared = review_prompt(round, draft, &all, agreements, false);
+    // The prompt of each seat that objected: the other seats' objections only
+    let own: Vec<Option<String>> = view
+        .state
+        .seats
+        .iter()
+        .map(|seat| {
+            objections.iter().any(|(id, _)| *id == seat.id).then(|| {
+                let others: Vec<Labelled> =
+                    objections.iter().filter(|(id, _)| *id != seat.id).map(|(_, a)| *a).collect();
+                review_prompt(round, draft, &others, agreements, true)
+            })
+        })
+        .collect();
+    let mut entries = Vec::new();
+    if own.iter().any(Option::is_none) {
+        entries.push(Entry::Prompt { at_ms, phase: Phase::Review, round, seat_id: None, text: shared.clone() });
+    }
+    for (seat, text) in view.state.seats.iter().zip(&own) {
+        if let Some(text) = text {
+            let seat_id = Some(seat.id.clone());
+            entries.push(Entry::Prompt { at_ms, phase: Phase::Review, round, seat_id, text: text.clone() });
+        }
+    }
+    let state = &mut view.state;
+    state.phase = Phase::Review;
+    state.turns = state
+        .seats
+        .iter()
+        .map(|s| Turn { seat_id: s.id.clone(), state: TurnState::Queued, verdict: None, started_at_ms: None })
+        .collect();
+    let runs = state
+        .seats
+        .iter()
+        .zip(&own)
+        .map(|(s, text)| (s.id.clone(), request(state, s.cli, s.session_id.clone(), text.as_deref().unwrap_or(&shared))))
+        .collect();
+    (entries, runs)
+}
+
+/// Takes the room to its gate with the latest draft as the gate plan, word for word, and the facts
+/// Quay writes from the room's own record. No turn runs at the gate.
+fn go_to_gate(state: &mut RoomState, result: GateResult, at_ms: i64) {
+    let Some(draft) = state.draft.as_ref() else { return };
+    let final_verdicts = state
+        .seats
+        .iter()
+        .map(|seat| SeatVerdict {
+            seat_id: seat.id.clone(),
+            verdict: state.turns.iter().find(|t| t.seat_id == seat.id).and_then(|t| t.verdict),
+        })
+        .collect();
+    state.gate = Some(Gate { plan: draft.plan.clone(), facts: Facts { result, rounds_run: state.round, final_verdicts } });
+    state.status = RoomStatus::AtTheGate;
+    state.status_since_ms = at_ms;
+}
+
+fn request(state: &RoomState, cli: Cli, resume: Option<String>, prompt: &str) -> SeatRunRequest {
+    SeatRunRequest { cli, folder: state.folder.clone().into(), prompt: prompt.to_string(), resume }
+}

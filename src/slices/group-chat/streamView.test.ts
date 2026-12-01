@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseRoom, type Room } from "./roomTypes.ts";
 import { streamRows } from "./streamView.ts";
-import { OPENING, PROBLEM, PROMPT, rawRoom, replyEntry } from "./roomFixtures.ts";
+import { gateRoom, OPENING, plan, PROBLEM, PROMPT, rawRoom, replyEntry, reviewEntry } from "./roomFixtures.ts";
 
 function room(transcript: unknown[], turns: [string, string][]): Room {
   return parseRoom(rawRoom(transcript, turns));
@@ -16,7 +16,7 @@ test("the stream lists each entry in order, with who said it", () => {
       [
         ...OPENING,
         replyEntry("seat-2", "Cache the index."),
-        { kind: "failed", atMs: 3, phase: "proposals", seatId: "seat-1", reason: "Claude returned an empty reply." },
+        { kind: "failed", atMs: 3, phase: "proposals", round: 0, seatId: "seat-1", reason: "Claude returned an empty reply." },
       ],
       [
         ["seat-1", "failed"],
@@ -73,6 +73,61 @@ test("every row has a key of its own", () => {
     ),
   );
   assert.equal(new Set(rows.map((r) => r.key)).size, rows.length);
+});
+
+test("rounds show Quay's prompts, the Synthesizer's draft with its open disagreements, and each Review answer with its verdict", () => {
+  const rows = streamRows(parseRoom(gateRoom("noConsensus")));
+  assert.deepEqual(
+    rows.slice(4).map(({ speaker, kind, heading, text, verdict, disagreements, note }) => ({ speaker, kind, heading, text, verdict, disagreements, note })),
+    [
+      { speaker: "Quay", kind: "prompt", heading: "Round 1 · Synthesis", text: "You are the Synthesizer.", verdict: undefined, disagreements: undefined, note: undefined },
+      { speaker: "Synthesizer", kind: "draft", heading: "Round 1 · Draft", text: plan(), verdict: undefined, disagreements: "- Hash or normalise?", note: undefined },
+      { speaker: "Quay", kind: "prompt", heading: "Round 1 · Review", text: "Review the draft.", verdict: undefined, disagreements: undefined, note: undefined },
+      { speaker: "Claude 1", kind: "reply", heading: "Round 1 · Review answer", text: "Fine.\nVERDICT: AGREE", verdict: "Agree", disagreements: undefined, note: undefined },
+      { speaker: "Claude 2", kind: "reply", heading: "Round 1 · Review answer", text: "No tests.\nVERDICT: OBJECT", verdict: "Object", disagreements: undefined, note: undefined },
+    ],
+  );
+  assert.equal(new Set(rows.map((r) => r.key)).size, rows.length);
+});
+
+test("a Review answer without a verdict line shows as unreadable, and keys stay unique across rounds", () => {
+  const raw = gateRoom("consensus", "atTheGate", 2);
+  (raw.transcript as unknown[]).push(
+    { kind: "prompt", atMs: 5, phase: "review", round: 1, seatId: null, text: "Round one's Review." },
+    reviewEntry("seat-1", "I think so.", 1, null),
+    { kind: "failed", atMs: 5, phase: "synthesis", round: 1, seatId: "synthesizer", reason: "The draft has no Rationale heading." },
+  );
+  const rows = streamRows(parseRoom(raw));
+  const unreadable = rows.find((r) => r.text === "I think so.");
+  assert.equal(unreadable?.note, "Unreadable: it doesn't end in a verdict line, so it counts as no answer.");
+  const failed = rows.find((r) => r.kind === "failed");
+  assert.deepEqual([failed?.speaker, failed?.heading], ["Synthesizer", "Turn failed"]);
+  assert.equal(new Set(rows.map((r) => r.key)).size, rows.length);
+});
+
+test("a Review prompt sent to one seat only shows word for word and says which seat it went to", () => {
+  const raw = gateRoom("consensus", "atTheGate", 2);
+  // The fixture already holds round 2's Review prompt to the room, "Review the draft."
+  (raw.transcript as unknown[]).push({ kind: "prompt", atMs: 5, phase: "review", round: 2, seatId: "seat-2", text: "Claude 2's Review." });
+  const rows = streamRows(parseRoom(raw));
+  const own = rows.find((r) => r.text === "Claude 2's Review.");
+  assert.deepEqual([own?.speaker, own?.heading, own?.note], ["Quay", "Round 2 · Review", "Sent to Claude 2 only, without its own objection."]);
+  const shared = rows.find((r) => r.text === "Review the draft.");
+  assert.deepEqual([shared?.heading, shared?.note], ["Round 2 · Review", undefined]);
+  assert.equal(new Set(rows.map((r) => r.key)).size, rows.length);
+});
+
+test("the Synthesizer and the Review seats show as writing in their phase", () => {
+  const synthesis = { ...rawRoom(OPENING, [["synthesizer", "running"]]), phase: "synthesis", round: 1 };
+  assert.deepEqual(
+    streamRows(parseRoom(synthesis)).slice(-1).map(({ speaker, text }) => ({ speaker, text })),
+    [{ speaker: "Synthesizer", text: "Writing the draft…" }],
+  );
+  const review = { ...rawRoom(OPENING, [["seat-1", "running"]]), phase: "review", round: 2 };
+  assert.deepEqual(
+    streamRows(parseRoom(review)).slice(-1).map(({ speaker, heading, text }) => ({ speaker, heading, text })),
+    [{ speaker: "Claude 1", heading: "Round 2 · Review", text: "Writing a Review answer…" }],
+  );
 });
 
 test("a room that doesn't parse is refused with what was wrong", () => {

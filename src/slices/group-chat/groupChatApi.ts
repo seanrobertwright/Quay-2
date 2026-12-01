@@ -42,3 +42,8 @@ export function followRooms(onRoom: (room: Room) => void, onError: (error: unkno
     stop?.();
   };
 }
+
+/** Discards the room `roomId` at its gate. The room manager reports the room as it changes. */
+export async function discardRoom(roomId: string): Promise<Room> {
+  return parseRoom(await invoke("group_chat_discard", { roomId }));
+}

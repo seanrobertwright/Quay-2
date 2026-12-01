@@ -1,6 +1,8 @@
 //! The prompt builder: pure functions from a room's state to the prompt of each phase. Quay shows
 //! each prompt in the stream word for word, as its moderator.
 
+use super::replies::{Draft, Verdict, DISAGREEMENTS_HEADING, DRAFT_HEADINGS};
+
 /// The most words a Proposal should have, which the Proposals prompt states.
 pub const PROPOSAL_WORDS: usize = 500;
 
@@ -15,6 +17,156 @@ pub fn proposals_prompt(problem: &str) -> String {
          Write your proposal: how you would solve the problem, and why. Use at most \
          {PROPOSAL_WORDS} words. You write it without seeing the other participants' proposals.\n\n\
          The problem:\n\n{problem}"
+    )
+}
+
+/// The most words a Review answer should have, which the Review prompt states.
+pub const REVIEW_WORDS: usize = 200;
+/// The most words a Synthesis draft should have, which the Synthesis prompt states. The Problem and
+/// Reservations sections are copies and don't count.
+pub const SYNTHESIS_WORDS: usize = 1_000;
+
+/// A participant's reply as another seat's prompt carries it: word for word, under the seat's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Labelled<'a> {
+    pub seat: &'a str,
+    pub text: &'a str,
+    /// The verdict Quay read from the reply before any cut, for a Review answer.
+    pub verdict: Option<Verdict>,
+}
+
+/// The copy of a reply that Quay relays to other agents: the reply whole when it is within twice
+/// `cap` words, and otherwise its first twice-`cap` words and a marker that says Quay cut it.
+pub fn relayed_copy(text: &str, cap: usize) -> String {
+    let limit = cap * 2;
+    let mut words = text.split_whitespace();
+    let Some(last_kept) = words.nth(limit.saturating_sub(1)) else { return text.to_string() };
+    if limit == 0 || words.next().is_none() {
+        return text.to_string();
+    }
+    let end = last_kept.as_ptr() as usize - text.as_ptr() as usize + last_kept.len();
+    format!(
+        "{}\n\n[Quay cut this copy here: the reply ran over {} words, twice its cap of {}. The room's \
+         stream shows it in full.]",
+        &text[..end],
+        in_words(limit),
+        in_words(cap)
+    )
+}
+
+/// `n` as a prompt states it, with a comma between thousands: 1,000.
+fn in_words(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+/// What every phase prompt says about writing.
+const READ_ONLY: &str = "This deliberation is read-only. Do not create, change or delete any file. Reading and \
+                         analysis commands, such as tests, builds and grep, are allowed.";
+
+/// `answers` under their seats' names, each cut as Quay relays it at twice `cap` words, with its
+/// verdict beside the name when `with_verdicts` is set.
+fn labelled(answers: &[Labelled], cap: usize, with_verdicts: bool) -> String {
+    if answers.is_empty() {
+        return "(none)".to_string();
+    }
+    answers
+        .iter()
+        .map(|answer| {
+            let verdict = match answer.verdict {
+                Some(Verdict::Agree) if with_verdicts => " (AGREE)",
+                Some(Verdict::Object) if with_verdicts => " (OBJECT)",
+                _ => "",
+            };
+            format!("### {}{verdict}\n\n{}", answer.seat, relayed_copy(answer.text, cap))
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// What the Synthesizer is asked in round `round`. In round 1 `answers` are the proposals, and the
+/// prompt carries the problem, since the Synthesizer's session starts there; in a later round they
+/// are the last Review's answers, and the Synthesizer's own session already holds the rest.
+pub fn synthesis_prompt(problem: &str, round: u32, answers: &[Labelled]) -> String {
+    let headings: Vec<String> = DRAFT_HEADINGS.iter().map(|h| format!("## {h}")).collect();
+    let (task, material) = if round <= 1 {
+        (
+            "This is round 1. Merge the participants' proposals below into one draft plan.".to_string(),
+            format!(
+                "The problem:\n\n{problem}\n\nThe proposals, word for word:\n\n{}",
+                labelled(answers, PROPOSAL_WORDS, false)
+            ),
+        )
+    } else {
+        (
+            format!("This is round {round}. Revise your draft plan from the participants' answers to it below."),
+            format!(
+                "The answers to your draft in round {}'s Review, word for word:\n\n{}",
+                round - 1,
+                labelled(answers, REVIEW_WORDS, true)
+            ),
+        )
+    };
+    format!(
+        "You are the Synthesizer in a Group chat: the participants propose and review, Quay moderates, \
+         and you merge their work into one draft plan. You make no proposal of your own and give no \
+         verdict.\n\n\
+         {READ_ONLY}\n\n\
+         {task}\n\n\
+         Write the draft in Markdown under exactly these six headings, in this order:\n\n{}\n\n\
+         Quay fills in Problem with the operator's problem statement word for word. Under Work \
+         breakdown, write a numbered list of tasks. Under Reservations, copy word for word, with the \
+         seat's name, each reason a seat gave alongside an AGREE. Use at most {} words; the Problem \
+         and Reservations sections don't count.\n\n\
+         After the six sections, add the heading `## {DISAGREEMENTS_HEADING}` and list the points the \
+         participants still disagree on, or write None.\n\n\
+         {material}",
+        headings.join("\n"),
+        in_words(SYNTHESIS_WORDS),
+    )
+}
+
+/// What a participant is asked in round `round`'s Review: the current draft, its open
+/// disagreements and, after round 1, the last Review's objections word for word with the number
+/// of seats that agreed. A seat that objected in that Review (`objected`) is given only the other
+/// seats' objections, since its resumed session already holds its own, and the prompt says so.
+pub fn review_prompt(round: u32, draft: &Draft, objections: &[Labelled], agreements: usize, objected: bool) -> String {
+    let disagreements = if draft.disagreements.trim().is_empty() { "None listed." } else { &draft.disagreements };
+    let last_round = if round <= 1 {
+        String::new()
+    } else {
+        let seats = if agreements == 1 { "seat" } else { "seats" };
+        let (own, none, these) = if objected {
+            (" Your own objection is in your session.", "No other seat objected.", "The other seats' objections")
+        } else {
+            ("", "No seat objected.", "The objections")
+        };
+        let listed = if objections.is_empty() {
+            none.to_string()
+        } else {
+            format!("{these}, word for word:\n\n{}", labelled(objections, REVIEW_WORDS, false))
+        };
+        format!("\n\nIn round {}'s Review, {agreements} {seats} agreed.{own} {listed}", round - 1)
+    };
+    format!(
+        "You are a participant in a Group chat. This is round {round}'s Review: answer the \
+         Synthesizer's draft plan below.\n\n\
+         {READ_ONLY}\n\n\
+         Say whether you agree with the draft, and why, in at most {} words. If you agree with a \
+         reservation, give it as your reason. End your reply with one last line that is exactly \
+         `VERDICT: AGREE` or `VERDICT: OBJECT`, with nothing after it. Quay reads only that line, and \
+         a reply that ends any other way counts as no answer.\n\n\
+         The draft plan:\n\n{}\n\n\
+         The open disagreements:\n\n{disagreements}{last_round}",
+        in_words(REVIEW_WORDS),
+        draft.plan,
     )
 }
 

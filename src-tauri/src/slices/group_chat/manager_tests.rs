@@ -5,15 +5,16 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use super::test_support::{wait_for, watched_manager};
 use super::*;
 use crate::slices::group_chat::adapters::{Cli, ParsedReply, Usage};
 use crate::slices::group_chat::room::{Entry, Phase, SeatInput, SetupInput, TurnState};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
-use super::test_fakes::{CleanTree, NOW};
+use super::test_fakes::NOW;
 use crate::test_support::TempDir;
 
 const SESSIONS: [&str; 2] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
@@ -79,35 +80,27 @@ fn reply(n: usize, text: &str) -> Result<ParsedReply, String> {
     })
 }
 
-/// A manager over `storage`, and the room changes it reports.
+/// A manager over `storage` whose clock reads `NOW`, and the room changes it reports.
 fn manager(storage: &Path, runner: Arc<FakeRunner>) -> (RoomManager, Receiver<RoomView>) {
-    let manager = RoomManager::new(storage.to_path_buf(), runner, Arc::new(|| NOW), Arc::new(CleanTree));
-    let (tx, rx) = channel();
-    manager.on_change(move |view: &RoomView| {
-        let _ = tx.send(view.clone());
-    });
-    (manager, rx)
+    watched_manager(storage, runner, Arc::new(|| NOW))
 }
 
 fn two_claude_seats(problem: &str) -> SetupInput {
     SetupInput {
         problem: problem.to_string(),
         participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "claude".into() }],
-    }
-}
-
-/// The first room change that `done` holds for.
-fn wait_for(changes: &Receiver<RoomView>, done: impl Fn(&RoomView) -> bool) -> RoomView {
-    loop {
-        let view = changes.recv_timeout(Duration::from_secs(10)).expect("the room never got there");
-        if done(&view) {
-            return view;
-        }
+        synthesizer: None,
     }
 }
 
 fn proposals_in(view: &RoomView) -> bool {
-    view.state.turns.iter().all(|t| matches!(t.state, TurnState::Answered | TurnState::Failed))
+    view.state.phase == Phase::Proposals
+        && view.state.turns.iter().all(|t| matches!(t.state, TurnState::Answered | TurnState::Failed))
+}
+
+/// The room has come to rest after its Synthesis: these fakes answer the Synthesizer with no draft.
+fn synthesis_failed(view: &RoomView) -> bool {
+    view.state.phase == Phase::Synthesis && view.state.turns.iter().all(|t| t.state == TurnState::Failed)
 }
 
 fn replies(view: &RoomView) -> Vec<String> {
@@ -121,7 +114,7 @@ fn replies(view: &RoomView) -> Vec<String> {
 }
 
 #[test]
-fn a_two_seat_room_runs_opening_and_proposals_and_rests_with_both_replies() {
+fn a_two_seat_room_runs_opening_and_proposals_then_hands_both_replies_to_the_synthesizer() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");
     let runner = FakeRunner::new(|n, _| reply(n, &format!("Proposal number {n}.")));
@@ -147,10 +140,13 @@ fn a_two_seat_room_runs_opening_and_proposals_and_rests_with_both_replies() {
     // Each seat keeps the session its run used, for its next run
     let sessions: HashSet<_> = view.state.seats.iter().filter_map(|s| s.session_id.clone()).collect();
     assert_eq!(sessions, HashSet::from(SESSIONS.map(String::from)));
-    // The room rests: it asks for no further run
+    // The room goes on to Synthesis by itself; a reply that isn't a draft leaves it resting there
+    let rested = wait_for(&changes, synthesis_failed);
     std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(runner.requests().len(), 2);
-    assert_eq!(rooms.room(&view.state.id.to_string()).unwrap(), view);
+    let requests = runner.requests();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[2].prompt.starts_with("You are the Synthesizer"));
+    assert_eq!(rooms.room(&view.state.id.to_string()).unwrap(), rested);
 }
 
 #[test]
@@ -217,7 +213,7 @@ fn the_room_is_saved_in_its_own_folder_as_it_runs_and_nothing_goes_into_the_proj
 
     let started = rooms.start(project.to_str().unwrap(), &two_claude_seats("Save me.")).unwrap();
     let id = started.state.id.to_string();
-    let view = wait_for(&changes, proposals_in);
+    let view = wait_for(&changes, synthesis_failed);
 
     assert_eq!(files_in(&storage), [id.clone()]);
     let folder = storage.join(&id);
@@ -229,14 +225,14 @@ fn the_room_is_saved_in_its_own_folder_as_it_runs_and_nothing_goes_into_the_proj
     assert_eq!(saved["id"], id.as_str());
     assert_eq!(saved["createdAtMs"], NOW, "times are epoch milliseconds from the clock");
     assert_eq!(saved["statusSinceMs"], NOW);
-    assert_eq!(saved["phase"], "proposals");
+    assert_eq!(saved["phase"], "synthesis");
     assert_eq!(saved["setup"]["problem"], "Save me.");
-    assert!(saved["turns"].as_array().unwrap().iter().all(|t| t["state"] == "answered"));
+    assert!(saved["turns"].as_array().unwrap().iter().all(|t| t["state"] == "failed"));
 
     let transcript = std::fs::read_to_string(folder.join("transcript.jsonl")).unwrap();
     let lines: Vec<serde_json::Value> = transcript.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     let kinds: Vec<&str> = lines.iter().map(|l| l["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["problem", "prompt", "reply", "reply"]);
+    assert_eq!(kinds, ["problem", "prompt", "reply", "reply", "prompt", "failed"]);
     assert!(lines.iter().all(|l| l["atMs"] == NOW));
     assert_eq!(lines.len(), view.transcript.len());
 }
@@ -302,7 +298,7 @@ fn a_setup_or_folder_the_room_manager_refuses_starts_no_run_and_saves_nothing() 
 
     let missing = project.join("not-here");
     assert!(rooms.start(missing.to_str().unwrap(), &two_claude_seats("A problem.")).unwrap_err().contains("couldn't be found"));
-    let one_seat = SetupInput { problem: "A problem.".into(), participants: vec![SeatInput { cli: "claude".into() }] };
+    let one_seat = SetupInput { problem: "A problem.".into(), participants: vec![SeatInput { cli: "claude".into() }], synthesizer: None };
     assert!(rooms.start(project.to_str().unwrap(), &one_seat).is_err());
     assert!(rooms.start(project.to_str().unwrap(), &two_claude_seats("  ")).is_err());
 
@@ -327,6 +323,7 @@ fn a_pig_seat_runs_on_pig_and_its_reply_carries_the_tokens_and_dollars_pig_repor
     let setup = SetupInput {
         problem: "Pick a cache design.".to_string(),
         participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "pig".into() }],
+        synthesizer: None,
     };
 
     rooms.start(project.to_str().unwrap(), &setup).unwrap();
