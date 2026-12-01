@@ -62,12 +62,15 @@ export function controlsView(room: Room): ControlsView {
       : room.status === "atTheGate"
         ? "Off at the gate."
         : "Off: the room is over.";
+  const treeChangePause = room.status === "paused" && room.pauseReason === "treeChange";
+  // What the working-tree check found, while the room is paused for it
+  const treeChange = treeChangePause ? room.treeChange : null;
   return {
-    status: room.stopping ? "Stopping…" : room.status === "paused" && room.pauseReason === "treeChange" ? "Paused: the working tree changed" : STATUS[room.status],
+    status: room.stopping ? "Stopping…" : treeChangePause ? "Paused: the working tree changed" : STATUS[room.status],
     pause: !controllable ? null : room.status === "paused" ? "resume" : "pause",
     canStop: controllable,
     interject: { enabled: controllable && joins !== null, hint },
     strays: room.strays.map(({ seatId, pid }) => `${seatName(room, seatId)}'s run, process id ${pid}, was still alive when the room stopped waiting for it after Stop.`),
-    treeChange: room.stopping ? null : treeChangeView(room),
+    treeChange: room.stopping || treeChange === null ? null : treeChangeView(treeChange, cardTitle(treeChange.phase, treeChange.round), treeChange.seatIds.map((id) => seatName(room, id))),
   };
 }

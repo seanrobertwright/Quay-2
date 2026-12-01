@@ -59,5 +59,16 @@ test("a room that isn't paused for a tree change shows none", () => {
 
 test("the stream shows a tree change as a notice after the card of its phase", () => {
   const shown = streamCards(changedRoom()).map((item) => (item.kind === "card" ? item.title : item.kind === "notice" ? item.text : item.heading));
-  assert.deepEqual(shown, ["Opening", "Proposals", "The working tree changed during Proposals: src/lib.rs. The room paused."]);
+  assert.deepEqual(shown, ["Opening", "Proposals", "The working tree changed during Proposals: src/lib.rs. Deliberation is read-only, so the room paused."]);
+});
+
+test("the notice names the first five files and counts the rest, and says when the tree couldn't be checked", () => {
+  const notice = (treeChange: ReturnType<typeof change>) =>
+    streamCards(changedRoom(treeChange)).flatMap((item) => (item.kind === "notice" ? [item.text] : []));
+  assert.deepEqual(notice(change({ files: ["a", "b", "c", "d", "e", "f"], moreFiles: 2 })), [
+    "The working tree changed during Proposals: a, b, c, d, e and 3 more. Deliberation is read-only, so the room paused.",
+  ]);
+  assert.deepEqual(notice(change({ files: [], error: "git is gone" })), [
+    "Quay couldn't check the working tree after Proposals: git is gone. The room paused.",
+  ]);
 });

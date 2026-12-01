@@ -75,5 +75,5 @@ test("a tree change also shows in the stream, between the cards", async () => {
   fakeInvoke(async () => CHANGED());
   const tab = await render(CHANGED());
   const notices = [...tab.querySelectorAll("[data-notice]")].map((n) => n.textContent);
-  assert.deepEqual(notices, ["The working tree changed during Proposals: src/lib.rs, notes/plan.md. The room paused."]);
+  assert.deepEqual(notices, ["The working tree changed during Proposals: src/lib.rs, notes/plan.md. Deliberation is read-only, so the room paused."]);
 });

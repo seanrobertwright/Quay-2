@@ -5,8 +5,9 @@
 // was sent in, labelled with the phase it joins.
 import { formatClock } from "../../lib/dates.ts";
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
-import type { Phase, Room, RoomEntry, TreeChange } from "./roomTypes.ts";
+import type { Phase, Room, RoomEntry } from "./roomTypes.ts";
 import { seatCliLabel } from "./seatClis.ts";
+import { treeChangeNotice } from "./treeChangeView.ts";
 import { seatColour } from "./seatColours.ts";
 
 /** What a seat's turn in a phase came to, or where it stands while it hasn't answered. */
@@ -157,8 +158,11 @@ const cardKey = (phase: Phase, round: number) => `card:${phase}:${round}`;
 /** A phase's name, with its round once rounds have begun: "Proposals", "Round 2 · Review". */
 export const cardTitle = (phase: Phase, round: number) => (round > 0 ? `Round ${round} · ${PHASE_NAMES[phase]}` : PHASE_NAMES[phase]);
 
+/** A transcript entry that belongs to a card. Interjections and tree changes show between the cards instead. */
+type CardEntry = Exclude<RoomEntry, { kind: "interjection" | "treeChange" }>;
+
 /** The phase and round an entry belongs to. An interjection belongs to the phase it was sent in, not this one. */
-function phaseOf(entry: Exclude<RoomEntry, { kind: "interjection" | "treeChange" }>): { phase: Phase; round: number } {
+function phaseOf(entry: CardEntry): { phase: Phase; round: number } {
   switch (entry.kind) {
     case "problem":
       return { phase: "opening", round: 0 };
@@ -257,7 +261,7 @@ export function streamCards(room: Room): StreamItem[] {
     if (entry.kind === "treeChange") {
       // After the card of the phase it was found in
       const key = add(entry.change.phase, entry.change.round);
-      after.set(key, [...(after.get(key) ?? []), { kind: "notice", key: `notice:tree-change:${entry.atMs}`, text: treeChangeNotice(entry.change) }]);
+      after.set(key, [...(after.get(key) ?? []), { kind: "notice", key: `notice:tree-change:${entry.atMs}`, text: treeChangeNotice(entry.change, cardTitle(entry.change.phase, entry.change.round)) }]);
       continue;
     }
     if (entry.kind === "interjection") {
@@ -295,18 +299,6 @@ export function streamCards(room: Room): StreamItem[] {
   return items;
 }
 
-/** How many changed paths a tree change's notice names. */
-const NOTICE_FILES = 5;
-
-/** The notice of a change the working-tree check found after a phase, or of a check that failed. */
-export function treeChangeNotice(change: TreeChange): string {
-  const title = cardTitle(change.phase, change.round);
-  if (change.error !== null) return `Quay couldn't check the working tree after ${title}: ${change.error}. The room paused.`;
-  const more = change.files.length - NOTICE_FILES + change.moreFiles;
-  const files = change.files.slice(0, NOTICE_FILES).join(", ") + (more > 0 ? ` and ${more} more` : "");
-  return `The working tree changed during ${title}: ${files}. The room paused.`;
-}
-
 /** The notice that the room ran `rounds` rounds, its round cap, without consensus. */
 function roundCapNotice(rounds: number): StreamNotice {
   return { kind: "notice", key: "notice:round-cap", text: `The round cap was reached: ${rounds} ${rounds === 1 ? "round" : "rounds"} without consensus.` };
@@ -316,7 +308,7 @@ function roundCapNotice(rounds: number): StreamNotice {
  * The notice an entry puts after its card, or null: a failed turn, or a Review answer with no
  * verdict line, which the room counts as no answer and does not ask for again.
  */
-function noticeOf(room: Room, entry: Exclude<RoomEntry, { kind: "interjection" | "treeChange" }>): StreamNotice | null {
+function noticeOf(room: Room, entry: CardEntry): StreamNotice | null {
   if (entry.kind !== "failed" && !(entry.kind === "reply" && entry.phase === "review" && entry.verdict === null)) return null;
   const who = seatName(room, entry.seatId);
   const title = cardTitle(entry.phase, entry.round);
