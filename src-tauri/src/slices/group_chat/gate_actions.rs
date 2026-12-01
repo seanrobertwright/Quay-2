@@ -85,7 +85,11 @@ impl RoomManager {
             let draft = parse_draft(&edit, &room.state.setup.problem)
                 .map_err(|e| format!("The edited plan can't go to Review: {e}"))?;
             room.state.plan_edit = None;
-            Ok(extra_round::send_to_review(room, draft, now))
+            let round = room.state.round + 1;
+            let (entries, runs) = extra_round::send_to_review(room, draft, now);
+            let mut all = vec![Entry::ExtraRound { at_ms: now, round, edited: true }];
+            all.extend(entries);
+            Ok((all, runs))
         })
     }
 
@@ -100,7 +104,10 @@ impl RoomManager {
             let round = room.state.round + 1;
             let (entries, runs) = extra_round::another_round(room, pick, now);
             room.state.pending_interjections.push(text.clone());
-            let mut all = vec![Entry::Interjection { at_ms: now, phase: Phase::Synthesis, round, text }];
+            let mut all = vec![
+                Entry::ExtraRound { at_ms: now, round, edited: false },
+                Entry::Interjection { at_ms: now, phase: Phase::Synthesis, round, text },
+            ];
             all.extend(entries);
             Ok((all, runs))
         })

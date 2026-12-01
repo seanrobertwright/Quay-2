@@ -399,3 +399,30 @@ fn the_transcript_of_a_no_consensus_gate_has_the_deadlock_summary_and_the_open_o
     assert!(markdown.contains("| Synthesizer | Claude | 310 | 55 | $0.50, with 1 run that reported no cost |"), "{markdown}");
     assert!(markdown.contains("## Open objections\n\n### Claude 2\n\nNo tests.\nVERDICT: OBJECT\n\n## Facts"), "{markdown}");
 }
+
+#[test]
+fn an_extra_round_shows_as_a_notice_and_the_plan_says_where_it_came_from() {
+    let mut view = gate_room(Verdict::Object);
+    view.transcript.push(Entry::ExtraRound { at_ms: 5, round: 2, edited: true });
+    view.transcript.push(Entry::ExtraRound { at_ms: 6, round: 3, edited: false });
+    let markdown = transcript_markdown(&view, DEC_1);
+    assert!(markdown.contains("> **Notice:** At the gate, the operator sent an edited plan to Review: round 2.\n"), "{markdown}");
+    assert!(markdown.contains("> **Notice:** At the gate, the operator asked for another round: round 3.\n"), "{markdown}");
+
+    let table = [
+        (None, "No consensus: the leading draft", "Not chosen yet"),
+        (Some(PlanSource::LeadingDraft), "Chosen at a No-consensus gate: the leading draft", "Chosen: the leading draft"),
+        (Some(PlanSource::Option { number: 1 }), "Chosen at a No-consensus gate: option 1", "Chosen from option 1"),
+        (Some(PlanSource::EditedByOperator), "Approved as edited by the operator", "Edited by the operator"),
+    ];
+    for (source, provenance, plan_line) in table {
+        view.state.gate.as_mut().unwrap().facts.plan = source;
+        let markdown = plan_markdown(&view, DEC_1).unwrap();
+        assert!(markdown.contains(&format!("- **Provenance:** {provenance}\n")), "{markdown}");
+        assert!(markdown.contains(&format!("- **Plan:** {plan_line}\n")), "{markdown}");
+    }
+    // The plan written is the operator's pick
+    view.state.gate.as_mut().unwrap().facts.plan = Some(PlanSource::Option { number: 1 });
+    let markdown = plan_markdown(&view, DEC_1).unwrap();
+    assert!(markdown.contains("## Agreed approach\n\n**Option 1: Shard it**\n\nSplit the build.\n\n## Rationale"), "{markdown}");
+}

@@ -577,6 +577,9 @@ pub enum Entry {
     Benched { at_ms: i64, phase: Phase, round: u32, seat_id: String },
     /// Quay paused the room after `phase` in `round` ended, for `reason`.
     Paused { at_ms: i64, phase: Phase, round: u32, reason: PauseReason },
+    /// The operator granted one extra round, `round`, at the gate: Another round, or Send to Review
+    /// with the operator's edited plan when `edited`.
+    ExtraRound { at_ms: i64, round: u32, edited: bool },
 }
 
 /// How a room reached its gate.

@@ -196,6 +196,12 @@ fn entry_block(view: &RoomView, entry: &Entry) -> Option<String> {
         Entry::BudgetSet { budget_usd: Some(budget), .. } => notice(&format!("The operator set the budget to {}.", dollars(*budget))),
         Entry::BudgetSet { budget_usd: None, .. } => notice("The operator cleared the budget."),
         Entry::GoingToGate { .. } => notice("The operator chose Go to the gate now."),
+        Entry::ExtraRound { round, edited: false, .. } => {
+            notice(&format!("At the gate, the operator asked for another round: round {round}."))
+        }
+        Entry::ExtraRound { round, edited: true, .. } => {
+            notice(&format!("At the gate, the operator sent an edited plan to Review: round {round}."))
+        }
         Entry::TreeChange { change, .. } => {
             let mut lines = vec![format!(
                 "**Notice:** The working tree changed during {}, and Quay paused the room.",

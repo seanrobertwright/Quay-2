@@ -110,6 +110,7 @@ fn another_round_turns_the_answer_into_an_interjection_and_runs_one_synthesis_an
         e,
         Entry::Interjection { phase: Phase::Synthesis, round: 2, text, .. } if text == "Mind the tests."
     )));
+    assert!(view.transcript.iter().any(|e| matches!(e, Entry::ExtraRound { round: 2, edited: false, .. })));
     let gate = view.state.gate.clone().unwrap();
     assert_eq!(gate.facts.result, GateResult::Consensus);
     assert_eq!(gate.facts.rounds_run, 2);
@@ -251,6 +252,7 @@ fn send_to_review_puts_the_edit_straight_into_a_review_as_the_draft_and_runs_at_
         Entry::Draft { round: 2, seat_id, plan, .. } if seat_id == "operator" && *plan == kept("OPERATOR-EDIT")
     )));
     assert_eq!(view.state.plan_edit, None, "the edit was sent");
+    assert!(view.transcript.iter().any(|e| matches!(e, Entry::ExtraRound { round: 2, edited: true, .. })));
     assert_eq!(view.state.extra_rounds, 1);
     assert_eq!(view.state.gate.unwrap().deadlock.unwrap().leading_draft, kept("OPERATOR-EDIT"));
 }
