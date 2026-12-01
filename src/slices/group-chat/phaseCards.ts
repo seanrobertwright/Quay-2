@@ -80,9 +80,12 @@ export interface Tally {
   stopped: number;
 }
 
+/** "N stopped" as a part of a summary when `stopped` is above zero, and no part otherwise. */
+const stoppedPart = (stopped: number) => (stopped > 0 ? [`${stopped} stopped`] : []);
+
 /** A Review's tally in words: "2 agree · 0 object · 0 sat out", and its stopped turns when it has any. */
 export const tallyText = (tally: Tally) =>
-  [`${tally.agree} agree · ${tally.object} object · ${tally.satOut} sat out`, ...(tally.stopped > 0 ? [`${tally.stopped} stopped`] : [])].join(" · ");
+  [`${tally.agree} agree · ${tally.object} object · ${tally.satOut} sat out`, ...stoppedPart(tally.stopped)].join(" · ");
 
 export interface SeatPrompt {
   key: string;
@@ -327,11 +330,17 @@ function roundCapNotice(rounds: number): StreamNotice {
   return { kind: "notice", key: "notice:round-cap", text: `The round cap was reached: ${rounds} ${rounds === 1 ? "round" : "rounds"} without consensus.` };
 }
 
-/** The notice for a pause Quay stopping or a failed save left the room in, whatever phase it was in. */
-const PAUSE_NOTICES: Partial<Record<PauseReason, string>> = {
-  interrupted: "The room paused: it was running when Quay stopped. Resume checks the working tree, then runs again only the turns that were cut off.",
-  folderNotFound: "The room paused: its folder wasn't there when Quay started. Resume works once the folder is back; Stop works now.",
-  saveFailed: "The room paused: Quay couldn't save it. Replies that finish are held until Try again saves them; no new turn starts.",
+/**
+ * The notice for a pause with no seat to name, given the title of the card it follows. Quay
+ * records a tree-change or budget pause with an entry of its own, which shows as its own notice;
+ * a paused entry for either reads the same way.
+ */
+const PAUSE_NOTICES: Partial<Record<PauseReason, (title: string) => string>> = {
+  interrupted: () => "The room paused: it was running when Quay stopped. Resume checks the working tree, then runs again only the turns that were cut off.",
+  folderNotFound: () => "The room paused: its folder wasn't there when Quay started. Resume works once the folder is back; Stop works now.",
+  saveFailed: () => "The room paused: Quay couldn't save it. Replies that finish are held until Try again saves them; no new turn starts.",
+  treeChange: (title) => `The room paused: the working tree changed during ${title}. Resume takes the tree as it is now.`,
+  budget: (title) => `The room paused: its spend reached the room budget after ${title}.`,
 };
 
 /** What Quay re-prompts a seat for in each phase, as a notice names it. */
@@ -363,13 +372,7 @@ function noticeOf(room: Room, entry: CardEntry): Omit<StreamNotice, "key"> | nul
           ? `The room paused: ${seatName(room, room.synthesizer.id)}'s turn in ${title} failed twice. Resume runs it again.`
           : entry.reason === "tooFewAnswers"
             ? `The room paused: fewer than 2 participants answered ${title}. Resume runs their failed turns again.`
-            : // Quay records these two pauses with entries of their own, which show as their own notices;
-              // a paused entry for either reads the same way
-              entry.reason === "treeChange"
-              ? `The room paused: the working tree changed during ${title}. Resume takes the tree as it is now.`
-              : entry.reason === "budget"
-                ? `The room paused: its spend reached the room budget after ${title}.`
-                : (PAUSE_NOTICES[entry.reason] ?? `The room paused after ${title}.`),
+            : (PAUSE_NOTICES[entry.reason]?.(title) ?? `The room paused after ${title}.`),
       );
     default:
       return null;
@@ -457,7 +460,7 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     card.summary = [
       `${answered} ${answered === 1 ? "proposal" : "proposals"}`,
       ...(satOut > 0 ? [`${satOut} sat out`] : []),
-      ...(stopped > 0 ? [`${stopped} stopped`] : []),
+      ...stoppedPart(stopped),
     ].join(" · ");
     return card;
   }
@@ -486,9 +489,12 @@ function failedWord(room: Room, seatId: string): "Failed" | "Sat out" {
 /** What a turn that Stop ended says. */
 const STOPPED_TEXT = "Stopped: the room was stopped before this turn answered";
 
+/** Whether `turn` hasn't ended yet: it waits for a slot, runs, or waits for its retry. */
+const isOpen = (turn: Room["turns"][number]) => turn.state === "queued" || turn.state === "running" || turn.state === "retrying";
+
 /** Whether Stop ended `turn`: the room marks it stopped, or a room saved by an earlier Quay left it open. */
 const stoppedTurn = (room: Room, turn: Room["turns"][number] | undefined) =>
-  turn !== undefined && (turn.state === "stopped" || (room.status === "stopped" && (turn.state === "queued" || turn.state === "running" || turn.state === "retrying")));
+  turn !== undefined && (turn.state === "stopped" || (room.status === "stopped" && isOpen(turn)));
 
 /** A reply's first `PREVIEW_LINES` lines that aren't blank: what its tile shows while it is folded. */
 const previewOf = (text: string) =>
@@ -524,7 +530,7 @@ function seatTile(room: Room, seatId: string, phase: Phase, round: number, entri
   };
   const turn = room.turns.find((t) => t.seatId === seatId);
   // A turn still under way, as after a re-prompt or while it waits for its retry, shows where it stands
-  if (running && turn && (turn.state === "queued" || turn.state === "running" || turn.state === "retrying")) return liveTile(room, base, turn, entries);
+  if (running && turn && isOpen(turn)) return liveTile(room, base, turn, entries);
   // A turn Stop ended in the room's last phase says so, whatever the phase held of it before
   if (room.phase === phase && room.round === round && stoppedTurn(room, turn)) return { ...base, state: "stopped", stateText: STOPPED_TEXT };
   // The seat's latest outcome in the phase: a reply, or that it sat out
