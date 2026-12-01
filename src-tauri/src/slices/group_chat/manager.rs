@@ -668,6 +668,10 @@ mod live_check_tests;
 #[path = "gate_facts_room_tests.rs"]
 mod gate_facts_room_tests;
 
+#[cfg(test)]
+#[path = "failure_notice_tests.rs"]
+mod failure_notice_tests;
+
 #[path = "handoff.rs"]
 pub mod handoff;
 

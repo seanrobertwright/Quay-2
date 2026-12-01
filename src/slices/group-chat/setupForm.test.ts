@@ -108,7 +108,7 @@ test("Start waits for a problem, limits in their ranges and installed CLIs, and 
     [{ ...ready, roundCap: "0" }, "The round cap is a whole number of rounds from 1 to 5."],
     [{ ...ready, turnTimeout: "31" }, "The turn timeout is a whole number of minutes from 2 to 30."],
     [{ ...ready, budget: "0" }, "The room budget is more than $0 and at most $10,000, or empty for No budget."],
-    [{ ...ready, budget: "abc" }, "The room budget is more than $0 and at most $10,000, or empty for No budget."],
+    [{ ...ready, budget: "abc" }, "Write the budget in dollars, such as 15 or 12.50."],
   ];
   for (const [f, why] of cases) assert.equal(startBlocker(f, all), why);
   const noCodex = new Set(["claude", "pig", "antigravity"] as const);

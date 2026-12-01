@@ -2,11 +2,11 @@
 //! CLI adapter, writes the run's launch files into the room's own folder, starts it as a process
 //! tree tied to Quay, hands the tree to the run's tie so Stop can kill it, writes the prompt to its
 //! standard input when its CLI reads it there, reads what it prints, and returns the parsed reply
-//! or why the run failed.
+//! or why the run failed, with what it printed on its error stream when it exited with an error.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{ChildStdin, ChildStdout, ExitStatus, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,6 +14,7 @@ use parking_lot::Mutex;
 
 use super::adapters::{pig, Cli, CliCommand, LaunchFile, ParsedReply, RunInput, Usage};
 use super::codex_sandbox::WindowsSandbox;
+use super::run_failure::{exit_failure, MAX_ERROR_STREAM_BYTES};
 use super::run_tie::{RunProcess, RunTie};
 use super::seat_setup::seat_command;
 use crate::atomic_file::write_atomic;
@@ -61,6 +62,10 @@ const MAX_OUTPUT_BYTES: usize = 8 << 20;
 /// How long a run that has already answered is left to finish by itself, such as Claude's session
 /// end hooks, before its tree is killed.
 const AFTER_REPLY_PATIENCE: Duration = Duration::from_secs(60);
+
+/// How long a run that exited is given for the rest of its error stream to arrive, which a process
+/// it started may hold open.
+const ERROR_STREAM_PATIENCE: Duration = Duration::from_millis(500);
 
 /// The seat runner that starts the real CLIs.
 pub struct CliSeatRunner;
@@ -114,17 +119,16 @@ fn start_and_answer(request: SeatRunRequest, tie: &RunTie, out: &mut Vec<u8>) ->
         .envs(launch.env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     // A run that can't be tied to Quay never runs: it is a failed turn
     let mut tree = spawn_tree_tied_or_refuse(&mut cmd)
         .map_err(|e| format!("{} couldn't be started: {e}", command.program))?;
-    let stdin = tree.child().stdin.take();
-    let stdout = tree.child().stdout.take();
+    let pipes = RunPipes::take(tree.child());
     let tree = Arc::new(TiedTree { pid: tree.child().id(), tree: Mutex::new(tree) });
     if !tie.hold(tree.clone()) {
         return Err(format!("The room was stopped before {} could answer.", command.program));
     }
-    let result = answer(stdin, stdout, &tree, &command, adapter.parse, launch.read_to_the_end, out);
+    let result = answer(pipes, &tree, &command, adapter.parse, launch.read_to_the_end, out);
     // A tree that answered is left a while to finish by itself, unless its CLI never exits by
     // itself; one that didn't answer, or that Stop killed, is killed now
     match result {
@@ -186,12 +190,64 @@ impl RunProcess for TiedTree {
     }
 }
 
-/// Writes the prompt and reads the reply into `out`, which counts as soon as what was printed
-/// parses. Once `read_to_the_end` says what was printed is all Quay reads, a failed parse is final
-/// too.
-fn answer(
+/// What a run prints on its error stream, read on a thread of its own so that a full pipe never
+/// stalls the run. It keeps the first `MAX_ERROR_STREAM_BYTES` and drops the rest.
+struct ErrorStream {
+    kept: Arc<Mutex<Vec<u8>>>,
+    closed: std::sync::mpsc::Receiver<()>,
+}
+
+impl ErrorStream {
+    fn read(stderr: Option<ChildStderr>) -> Self {
+        let kept = Arc::new(Mutex::new(Vec::new()));
+        let (tx, closed) = std::sync::mpsc::channel();
+        if let Some(mut stderr) = stderr {
+            let kept = kept.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                while let Ok(n @ 1..) = stderr.read(&mut buf) {
+                    let mut kept = kept.lock();
+                    let room = MAX_ERROR_STREAM_BYTES.saturating_sub(kept.len());
+                    kept.extend_from_slice(&buf[..n.min(room)]);
+                }
+                let _ = tx.send(());
+            });
+        }
+        ErrorStream { kept, closed }
+    }
+
+    /// What the run printed there, once the stream has closed or `ERROR_STREAM_PATIENCE` has
+    /// passed.
+    fn printed(&self) -> Vec<u8> {
+        let _ = self.closed.recv_timeout(ERROR_STREAM_PATIENCE);
+        self.kept.lock().clone()
+    }
+}
+
+/// A run's three pipes, taken from its root process once it has started.
+struct RunPipes {
     stdin: Option<ChildStdin>,
     stdout: Option<ChildStdout>,
+    error_stream: ErrorStream,
+}
+
+impl RunPipes {
+    /// Takes `child`'s pipes, and starts reading its error stream on a thread of its own.
+    fn take(child: &mut Child) -> Self {
+        RunPipes {
+            stdin: child.stdin.take(),
+            stdout: child.stdout.take(),
+            error_stream: ErrorStream::read(child.stderr.take()),
+        }
+    }
+}
+
+/// Writes the prompt and reads the reply into `out`, which counts as soon as what was printed
+/// parses. Once `read_to_the_end` says what was printed is all Quay reads, a failed parse is final
+/// too. A run that exited with an error and gave no reply fails with what it printed on
+/// its error stream.
+fn answer(
+    pipes: RunPipes,
     tree: &TiedTree,
     command: &CliCommand,
     parse: fn(&[u8]) -> Result<ParsedReply, String>,
@@ -199,6 +255,7 @@ fn answer(
     out: &mut Vec<u8>,
 ) -> Result<ParsedReply, String> {
     let program = command.program;
+    let RunPipes { stdin, stdout, error_stream } = pipes;
     if let Some(mut stdin) = stdin {
         stdin
             .write_all(command.stdin.as_bytes())
@@ -228,7 +285,7 @@ fn answer(
     match parse(out) {
         Ok(reply) => Ok(reply),
         Err(e) if status.success() => Err(e),
-        Err(e) => Err(format!("{program} exited with {status}. {e}")),
+        Err(e) => Err(exit_failure(program, &status.to_string(), &e, &error_stream.printed())),
     }
 }
 

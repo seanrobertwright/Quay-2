@@ -18,6 +18,7 @@ use super::manager::kept_reply;
 use super::prompts::{review_prompt, synthesis_prompt, Labelled};
 use super::replies::{parse_draft, parse_verdict, Verdict};
 use super::reservations::{agree_reason, with_reservations, Reservation};
+use super::run_failure::failure_notice;
 use super::room::{
     Entry, Facts, Gate, GateResult, Phase, RoomState, RoomStatus, RoomView, Seat, SeatVerdict, Turn, TurnState,
     SYNTHESIZER_ID,
@@ -45,7 +46,8 @@ pub(super) fn record_turn(
     let failed = |reason: String| Entry::Failed { at_ms, phase, round, seat_id: seat_id.to_string(), reason, retry_at_ms: None };
     let reply = match result {
         Ok(reply) => reply,
-        Err(reason) => return (failed(reason), TurnState::Failed, None),
+        // What a CLI printed is untrusted and unbounded: the notice keeps plain text, cut
+        Err(reason) => return (failed(failure_notice(&reason)), TurnState::Failed, None),
     };
     // The turn's own spend: a running total becomes its difference from the seat's last report
     let mut usage = reply.usage.clone();
