@@ -77,6 +77,13 @@ fn is_live_in(room: &RoomView, key: &str) -> bool {
 }
 
 impl RoomManager {
+    /// Whether room `id`'s folder is there now. The tab of a room paused as Folder not found keeps
+    /// Resume off until this says the folder is back; Resume itself checks again.
+    pub fn folder_found(&self, id: &str) -> Result<bool, String> {
+        let folder = self.room(id)?.state.folder;
+        Ok(std::path::Path::new(&folder).is_dir())
+    }
+
     /// The live room of `folder`, if it has one: the room a second start there is refused for.
     pub fn live_room_in(&self, folder: &str) -> Option<RoomView> {
         let key = folder_key(folder);

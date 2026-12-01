@@ -425,6 +425,7 @@ pub fn run() {
             group_chat_raise_budget,
             group_chat_go_to_gate_now,
             slices::group_chat::commands::group_chat_live_room,
+            slices::group_chat::commands::group_chat_folder_found,
             slices::group_chat::installed::group_chat_seat_clis,
             slices::group_chat::commands::group_chat_codex_windows_sandbox,
             slices::group_chat::commands::group_chat_stop_rooms_in,
