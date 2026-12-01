@@ -73,3 +73,15 @@ test("a Consensus gate is headed Gate plan and has no deadlock summary", () => {
   assert.equal(view?.planLabel, "Gate plan");
   assert.equal(view?.deadlock, null);
 });
+
+test("the facts list the benched seats by name, and say nothing of benching when no seat was benched", () => {
+  const raw = gateRoom("consensus");
+  const none = gateView(parseRoom(raw));
+  assert.equal(none?.facts.some((f) => f.key === "benched"), false);
+  (raw.gate.facts as { benched?: string[] }).benched = ["seat-1", "seat-2"];
+  const view = gateView(parseRoom(raw));
+  assert.deepEqual(
+    view?.facts.find((f) => f.key === "benched"),
+    { key: "benched", label: "Benched", value: "Claude 1, Claude 2" },
+  );
+});
