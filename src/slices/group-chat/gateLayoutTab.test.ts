@@ -69,3 +69,17 @@ test("a room with no gate has no Plan and Transcript switch", async () => {
   assert.equal(stream(tab) !== null, true);
   assert.equal(button(tab, "Transcript") === undefined, true);
 });
+
+test("the gate plan fills the left with all six sections, and the facts panel sits on the right, headed as written by Quay", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render(gateRoom("consensus"));
+  const planRegion = tab.querySelector("[aria-label='Gate plan']");
+  assert.equal(planRegion !== null, true);
+  const headings = [...(planRegion?.querySelectorAll("h3") ?? [])].map((h) => h.textContent);
+  assert.deepEqual(headings, ["Problem", "Agreed approach", "Rationale", "Work breakdown", "Risks and open questions", "Reservations"]);
+  assert.equal(planRegion?.textContent?.includes("Cache the index."), true, "the plan is drawn word for word");
+  const facts = tab.querySelector("[aria-label='Facts']");
+  assert.equal(facts?.querySelector("h3")?.textContent, "Facts · written by Quay, not by a model");
+  assert.equal(facts?.textContent?.includes("Rounds run"), true);
+  assert.equal(Boolean(planRegion && facts && planRegion.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING), true, "the plan comes first, on the left");
+});

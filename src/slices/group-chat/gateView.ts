@@ -184,3 +184,31 @@ export function gateView(room: Room): GateView | null {
     planEdit: room.planEdit,
   };
 }
+
+/** One section of the gate plan as drawn: its `## ` heading and the text under it, word for word. */
+export interface GatePlanSection {
+  /** Unique within the plan: where the section comes in it, and its heading. */
+  key: string;
+  heading: string;
+  text: string;
+}
+
+/**
+ * The gate plan split for drawing: the text written before its first `## ` heading, and each
+ * section under its heading in the order written. Blank lines around a part are dropped and nothing
+ * else, so a plan that doesn't follow the six headings still shows in full.
+ */
+export function gatePlanParts(plan: string): { preamble: string; sections: GatePlanSection[] } {
+  const preamble: string[] = [];
+  const sections: { heading: string; lines: string[] }[] = [];
+  for (const line of plan.split(/\r?\n/)) {
+    const heading = /^## (.+)$/.exec(line);
+    if (heading) sections.push({ heading: heading[1].trim(), lines: [] });
+    else (sections.at(-1)?.lines ?? preamble).push(line);
+  }
+  const trimmed = (lines: string[]) => lines.join("\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  return {
+    preamble: trimmed(preamble),
+    sections: sections.map(({ heading, lines }, index) => ({ key: `${index}:${heading}`, heading, text: trimmed(lines) })),
+  };
+}

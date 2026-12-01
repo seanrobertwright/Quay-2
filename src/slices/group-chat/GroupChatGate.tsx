@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { GateActions, PlanEditor, PlanPick } from "./GateActions.tsx";
-import type { GateObjection, GateOption, GateView } from "./gateView.ts";
+import { gatePlanParts, type GateObjection, type GateOption, type GateView } from "./gateView.ts";
 
 /** What the tab shows once the room has a gate: the gate itself, or the stream behind it. */
 export type GateShows = "plan" | "transcript";
@@ -43,7 +43,7 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
   const editorOpen = editing && actions !== null;
 
   return (
-    <section aria-labelledby={headingId} className="mx-auto mb-4 w-full max-w-3xl rounded-md border border-[#30363d] bg-[#161b22] p-3">
+    <section aria-labelledby={headingId} className="mx-auto mb-4 w-full max-w-5xl rounded-md border border-[#30363d] bg-[#161b22] p-3">
       <h2 id={headingId} className="mb-2 text-sm font-semibold text-[#c9d1d9]">
         {view.planLabel}
       </h2>
@@ -51,12 +51,10 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
         {editorOpen ? (
           <PlanEditor roomId={roomId} initial={view.planEdit ?? view.plan} actions={actions} onClose={() => setEditing(false)} />
         ) : (
-          <pre aria-label={view.planLabel} className="min-w-0 flex-1 whitespace-pre-wrap break-words font-sans text-xs text-[#c9d1d9]">
-            {view.plan}
-          </pre>
+          <GatePlan label={view.planLabel} plan={view.plan} />
         )}
-        <div aria-label="Facts" role="group" className="w-full shrink-0 md:w-56">
-          <p className="mb-1 text-[11px] text-[#8b949e]">Written by Quay</p>
+        <div aria-label="Facts" role="group" className="w-full shrink-0 border-[#30363d] md:w-64 md:border-l md:pl-3">
+          <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#8b949e]">Facts · written by Quay, not by a model</h3>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
             {view.facts.map((fact) => (
               <div key={fact.key} className="contents">
@@ -121,5 +119,21 @@ function DeadlockSummary({ options, objections }: { options: GateOption[]; objec
         )}
       </div>
     </div>
+  );
+}
+
+/** The plan the actions apply to, word for word: each of its sections under its heading, drawn as plain text. */
+function GatePlan({ label, plan }: { label: string; plan: string }) {
+  const { preamble, sections } = gatePlanParts(plan);
+  return (
+    <section aria-label={label} className="min-w-0 flex-1 space-y-3 text-xs text-[#c9d1d9]">
+      {preamble && <p className="whitespace-pre-wrap break-words">{preamble}</p>}
+      {sections.map((section) => (
+        <div key={section.key}>
+          <h3 className="mb-1 text-sm font-semibold text-[#c9d1d9]">{section.heading}</h3>
+          <p className="whitespace-pre-wrap break-words">{section.text}</p>
+        </div>
+      ))}
+    </section>
   );
 }
