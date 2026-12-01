@@ -148,7 +148,7 @@ fn unique_names(bases: &[String]) -> Vec<String> {
 }
 
 /// A seat's perspective: none when blank, or one trimmed line of at most `MAX_PERSPECTIVE_CHARS`.
-fn parse_perspective(text: Option<&str>, who: &str) -> Result<Option<String>, String> {
+pub(super) fn parse_perspective(text: Option<&str>, who: &str) -> Result<Option<String>, String> {
     let text = text.unwrap_or("").trim();
     if text.is_empty() {
         return Ok(None);
@@ -166,7 +166,7 @@ fn parse_perspective(text: Option<&str>, who: &str) -> Result<Option<String>, St
 /// A seat's flags on `cli`, split as a terminal's custom flags are, at whitespace, and kept as typed.
 /// Each must be one `seat_flags` lists for `cli`, with its value after it or, for a long flag,
 /// attached with `=`. Anything else is refused, with the flag named.
-fn parse_flags(cli: Cli, text: Option<&str>, who: &str) -> Result<Vec<String>, String> {
+pub(super) fn parse_flags(cli: Cli, text: Option<&str>, who: &str) -> Result<Vec<String>, String> {
     let text = text.unwrap_or("");
     let chars = text.chars().count();
     if chars > MAX_FLAGS_CHARS {
