@@ -2,7 +2,7 @@
 // The operator's controls on a room's stage tab: Pause and Resume, Stop after a confirmation, and
 // the interject box. The tab sends the room commands and draws what the room manager reports.
 // Only Tauri's `invoke` is faked.
-import { fakeInvoke } from "../../test-support/dom.ts";
+import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -48,12 +48,6 @@ function recordCommands(reply: unknown = RUNNING()) {
 async function click(target: HTMLElement | undefined) {
   assert.ok(target, "the button is there");
   await act(async () => target.click());
-}
-
-function typeInto(field: HTMLTextAreaElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!;
-  setter.call(field, value);
-  field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 test("Pause sends the room's pause, and a paused room offers Resume", async () => {

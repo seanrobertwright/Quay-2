@@ -2,7 +2,7 @@
 // Rooms and folders in the shell: a refused start offers the folder's live room, closing a tab only
 // closes the view, and a room's tab shows only while its folder is selected. Only Tauri's `invoke`
 // and its events are faked.
-import { fakeInvoke } from "../../test-support/dom.ts";
+import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement, Fragment, useState } from "react";
@@ -63,14 +63,8 @@ async function select(folder: string) {
 const text = (selector: string) => document.querySelector(selector)?.textContent ?? "";
 const button = (title: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(title));
 
-function typeInto(field: HTMLTextAreaElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!;
-  setter.call(field, value);
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-/** The room commands among `sent`: all but the dialog's look for the installed seat CLIs. */
-const roomCommands = (sent: string[]) => sent.filter((cmd) => cmd !== "group_chat_seat_clis");
+/** The room commands among `sent`: all but the dialog's looks for the installed seat CLIs and the operator's presets. */
+const roomCommands = (sent: string[]) => sent.filter((cmd) => cmd !== "group_chat_seat_clis" && cmd !== "group_chat_presets");
 
 async function startRoom() {
   await act(async () => typeInto(document.querySelector("textarea")!, PROBLEM));
@@ -82,6 +76,7 @@ test("a start the room manager refuses for the folder's live room offers to open
   fakeInvoke(async (cmd, args) => {
     sent.push([cmd, args]);
     if (cmd === "group_chat_rooms") return [];
+    if (cmd === "group_chat_presets") return [];
     if (cmd === "group_chat_start") throw REFUSAL;
     if (cmd === "group_chat_live_room") return rawRoom(OPENING, RUNNING, FOLDER);
     throw new Error(`unexpected ${cmd}`);
@@ -99,6 +94,7 @@ test("a start the room manager refuses for the folder's live room offers to open
 test("a start refused for another reason offers no room", async () => {
   fakeInvoke(async (cmd) => {
     if (cmd === "group_chat_rooms") return [];
+    if (cmd === "group_chat_presets") return [];
     if (cmd === "group_chat_start") throw "The folder E:/gone couldn't be found.";
     if (cmd === "group_chat_live_room") return null;
     throw new Error(`unexpected ${cmd}`);

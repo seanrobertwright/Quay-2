@@ -2,7 +2,7 @@
 // New Group chat from the command palette: the dialog starts a room for the selected folder and
 // opens its stage tab, which draws what the room manager reports. Only Tauri's `invoke` and its
 // events are faked.
-import { emitEvent, fakeInvoke } from "../../test-support/dom.ts";
+import { emitEvent, fakeInvoke, typeInto } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement, Fragment, useState } from "react";
@@ -61,12 +61,6 @@ function Harness({ folder }: { folder: string }) {
 
 const text = (selector: string) => document.querySelector(selector)?.textContent ?? "";
 const button = (title: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(title));
-
-function typeInto(field: HTMLTextAreaElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!;
-  setter.call(field, value);
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-}
 
 test("New Group chat in the command palette opens the dialog", async () => {
   const calls: string[] = [];
