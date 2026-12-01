@@ -10,6 +10,7 @@ pub mod codex_sandbox;
 pub mod consensus;
 pub mod deadlock;
 pub mod export;
+pub mod gate_facts;
 pub mod gate_plan;
 mod failed_turns;
 pub mod installed;

@@ -7,6 +7,7 @@ pub use super::adapters::Cli;
 use super::adapters::Usage;
 use super::codex_sandbox::WindowsSandbox;
 use super::deadlock::{DeadlockOption, DeadlockSummary};
+use super::gate_facts::{InterjectionFact, SatOutSeat, SpendTotals};
 use super::gate_plan::PlanSource;
 use super::replies::{Draft, Verdict};
 use super::spend::{room_dollars, SeatSpend};
@@ -612,7 +613,7 @@ pub struct SeatVerdict {
 }
 
 /// The facts panel: what Quay writes from the room's own record. No model writes it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Facts {
     pub result: GateResult,
@@ -630,10 +631,21 @@ pub struct Facts {
     /// operator picks the leading draft or an option.
     #[serde(default)]
     pub plan: Option<PlanSource>,
+    /// The participants that sat out a phase, apart from the benched ones, each with the phases it
+    /// sat out. None for a gate saved before Quay wrote it.
+    #[serde(default)]
+    pub sat_out: Option<Vec<SatOutSeat>>,
+    /// The operator's interjections, word for word, with the phase each joined, in the order sent.
+    /// None for a gate saved before Quay wrote them.
+    #[serde(default)]
+    pub interjections: Option<Vec<InterjectionFact>>,
+    /// The room's token and dollar totals. None for a gate saved before Quay wrote them.
+    #[serde(default)]
+    pub spend: Option<SpendTotals>,
 }
 
 /// What a room at its gate shows: the gate plan, word for word, and the facts panel.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Gate {
     pub plan: String,

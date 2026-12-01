@@ -132,6 +132,9 @@ fn gate_room(second: Verdict) -> RoomView {
             benched: Vec::new(),
             cut_off_turns: 0,
             plan: None,
+            sat_out: None,
+            interjections: None,
+            spend: None,
         },
         deadlock: (second == Verdict::Object).then(|| DeadlockSummary {
             leading_draft: plan("Cache the index."),
