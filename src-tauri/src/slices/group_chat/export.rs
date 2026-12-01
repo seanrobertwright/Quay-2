@@ -182,6 +182,19 @@ fn entry_block(view: &RoomView, entry: &Entry) -> Option<String> {
             phase_label(*phase, *round),
             pause_words(*reason)
         )),
+        Entry::BudgetNotice { spent_usd, budget_usd, .. } => notice(&format!(
+            "Spend reached 80% of the budget: {} of {}.",
+            dollars(*spent_usd),
+            dollars(*budget_usd)
+        )),
+        Entry::BudgetReached { spent_usd, budget_usd, .. } => notice(&format!(
+            "The budget was reached, and Quay paused the room: {} of {}.",
+            dollars(*spent_usd),
+            dollars(*budget_usd)
+        )),
+        Entry::BudgetSet { budget_usd: Some(budget), .. } => notice(&format!("The operator set the budget to {}.", dollars(*budget))),
+        Entry::BudgetSet { budget_usd: None, .. } => notice("The operator cleared the budget."),
+        Entry::GoingToGate { .. } => notice("The operator chose Go to the gate now."),
         Entry::TreeChange { change, .. } => {
             let mut lines = vec![format!(
                 "**Notice:** The working tree changed during {}, and Quay paused the room.",
@@ -248,9 +261,15 @@ fn pause_words(reason: PauseReason) -> &'static str {
     match reason {
         PauseReason::Operator => "the operator paused it.",
         PauseReason::TreeChange => "the working tree changed.",
+        PauseReason::Budget => "the room's spend reached its budget.",
         PauseReason::TooFewAnswers => "fewer than 2 participants answered.",
         PauseReason::SynthesizerFailed => "the Synthesizer's turn failed twice.",
     }
+}
+
+/// A dollar amount as the export writes it, to the cent.
+fn dollars(amount: f64) -> String {
+    format!("${amount:.2}")
 }
 
 /// A notice from Quay, as a quoted line.

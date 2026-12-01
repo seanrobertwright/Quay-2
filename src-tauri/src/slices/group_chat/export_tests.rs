@@ -68,6 +68,9 @@ fn room(transcript: Vec<Entry>) -> RoomView {
             stopping: false,
             strays: Vec::new(),
             pending_interjections: Vec::new(),
+            budget_usd: None,
+            budget_notice: false,
+            going_to_gate: None,
         },
         transcript,
     }
@@ -329,6 +332,11 @@ fn the_transcript_shows_quays_notices_in_order_and_a_room_with_no_draft_says_so(
                 error: None,
             },
         },
+        Entry::BudgetNotice { at_ms: 6, spent_usd: 8.0, budget_usd: 10.0 },
+        Entry::BudgetReached { at_ms: 7, spent_usd: 10.126, budget_usd: 10.0 },
+        Entry::BudgetSet { at_ms: 8, budget_usd: Some(15.0) },
+        Entry::BudgetSet { at_ms: 9, budget_usd: None },
+        Entry::GoingToGate { at_ms: 10 },
     ];
     let markdown = transcript_markdown(&room(transcript), DEC_1);
     let expected_in_order = [
@@ -339,6 +347,11 @@ fn the_transcript_shows_quays_notices_in_order_and_a_room_with_no_draft_says_so(
         "> **Notice:** Claude 2 is benched after sitting out two phases in a row, the second Round 1: Review.\n\n",
         "> **Notice:** Quay paused the room after Round 1: Review: fewer than 2 participants answered.\n\n",
         "> **Notice:** The working tree changed during Round 1: Review, and Quay paused the room.\n> - HEAD names another commit.\n> - `src/main.rs`\n> - and 2 more\n\n",
+        "> **Notice:** Spend reached 80% of the budget: $8.00 of $10.00.\n\n",
+        "> **Notice:** The budget was reached, and Quay paused the room: $10.13 of $10.00.\n\n",
+        "> **Notice:** The operator set the budget to $15.00.\n\n",
+        "> **Notice:** The operator cleared the budget.\n\n",
+        "> **Notice:** The operator chose Go to the gate now.\n\n",
         "## Plan\n\nThe Synthesizer wrote no draft.\n\n## Facts\n\n- **Result:** Not at the gate yet\n",
     ];
     let mut from = 0;
