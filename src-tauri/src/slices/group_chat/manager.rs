@@ -414,8 +414,8 @@ impl Inner {
     }
 
     /// Ends a seat's turn in `phase` and `round` with its reply, or with why it failed and, when its
-    /// CLI still reported it, what the failed run spent, and saves and reports the room. Once the phase's last turn is in, the room moves on, and is saved and
-    /// reported again. A result for a turn the room is no longer waiting on is dropped.
+    /// CLI still reported it, what the failed run spent, and saves and reports the room. Once the
+    /// phase's last turn is in, the room moves on, and is saved and reported again. A result for a turn the room is no longer waiting on is dropped.
     fn end_turn(
         self: &Arc<Self>,
         id: RoomId,

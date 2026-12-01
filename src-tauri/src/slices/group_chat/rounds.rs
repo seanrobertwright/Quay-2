@@ -14,7 +14,7 @@ use super::failed_turns::pause_stuck;
 use super::manager::kept_reply;
 use super::prompts::{review_prompt, synthesis_prompt, Labelled};
 use super::replies::{parse_draft, parse_verdict, Verdict};
-use super::reservations::{agree_reason, with_reservations};
+use super::reservations::{agree_reason, with_reservations, Reservation};
 use super::room::{
     Cli, Entry, Facts, Gate, GateResult, Phase, RoomState, RoomStatus, RoomView, SeatVerdict, Turn, TurnState,
     SYNTHESIZER_ID,
@@ -245,10 +245,10 @@ fn start_review(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
 /// Review's turns. The gate plan's Reservations section is Quay's: the reasons seats gave with
 /// their Agree in that Review, word for word under each seat's name, in seat order.
 fn go_to_consensus_gate(view: &mut RoomView, at_ms: i64) {
-    let reasons: Vec<(String, String)> = replies_of(view, Phase::Review, view.state.round)
+    let reasons: Vec<Reservation> = replies_of(view, Phase::Review, view.state.round)
         .into_iter()
         .filter(|(_, answer)| answer.verdict == Some(Verdict::Agree))
-        .filter_map(|(_, answer)| agree_reason(answer.text).map(|reason| (answer.seat.to_string(), reason)))
+        .filter_map(|(_, answer)| agree_reason(answer.text).map(|reason| Reservation { seat: answer.seat.to_string(), reason }))
         .collect();
     let state = &mut view.state;
     let final_verdicts = state
@@ -266,10 +266,10 @@ fn go_to_consensus_gate(view: &mut RoomView, at_ms: i64) {
 }
 
 /// Takes the room to its gate with the latest draft as the gate plan, word for word (a Consensus
-/// gate then has Quay fill its Reservations section), and the facts
-/// Quay writes from the room's own record. A room that brings its competing options and open
-/// objections gets a No-consensus gate whose deadlock summary leads with that same draft; any
-/// other gets a Consensus gate. No turn runs at the gate.
+/// gate then has Quay fill its Reservations section), and the facts Quay writes from the room's
+/// own record. A room that brings its competing options and open objections gets a No-consensus
+/// gate whose deadlock summary leads with that same draft; any other gets a Consensus gate. No
+/// turn runs at the gate.
 fn open_gate(
     state: &mut RoomState,
     final_verdicts: Vec<SeatVerdict>,

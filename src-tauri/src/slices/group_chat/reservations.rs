@@ -9,6 +9,13 @@ use super::replies::parse_verdict;
 /// What Reservations says when no seat gave a reason with its Agree in the final Review.
 pub const NO_RESERVATIONS: &str = "No seat gave a reason with its Agree in the final Review.";
 
+/// One seat's reason given with its Agree, labelled with the seat's name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reservation {
+    pub seat: String,
+    pub reason: String,
+}
+
 /// The heading of the section Quay fills.
 const RESERVATIONS_HEADING: &str = "## Reservations";
 
@@ -24,16 +31,20 @@ pub fn agree_reason(reply: &str) -> Option<String> {
     (!reason.trim().is_empty()).then(|| reason.to_string())
 }
 
-/// `plan`, an agreed draft, with its Reservations section holding `reasons` instead: each seat's
+/// `plan`, an agreed draft, with its Reservations section holding `reservations` instead: each seat's
 /// reason under its seat's name, in the order given, or `NO_RESERVATIONS` when there are none.
 /// Everything before the section is kept word for word. Reservations is a draft's last section, and
 /// no line of a section the Synthesizer wrote can be its heading, so the section is found from the
 /// end; a plan without it gets the section added.
-pub fn with_reservations(plan: &str, reasons: &[(String, String)]) -> String {
-    let body = if reasons.is_empty() {
+pub fn with_reservations(plan: &str, reservations: &[Reservation]) -> String {
+    let body = if reservations.is_empty() {
         NO_RESERVATIONS.to_string()
     } else {
-        reasons.iter().map(|(seat, reason)| format!("### {seat}\n\n{reason}")).collect::<Vec<_>>().join("\n\n")
+        reservations
+            .iter()
+            .map(|Reservation { seat, reason }| format!("### {seat}\n\n{reason}"))
+            .collect::<Vec<_>>()
+            .join("\n\n")
     };
     let kept = match plan.rfind(&format!("\n{RESERVATIONS_HEADING}")) {
         Some(at) => &plan[..=at],
@@ -71,8 +82,8 @@ mod tests {
     #[test]
     fn reservations_hold_each_reason_under_its_seat_s_name_and_the_rest_of_the_plan_is_kept() {
         let reasons = vec![
-            ("Claude 1".to_string(), "Watch memory.".to_string()),
-            ("Codex".to_string(), "Two\n\nparagraphs.".to_string()),
+            Reservation { seat: "Claude 1".to_string(), reason: "Watch memory.".to_string() },
+            Reservation { seat: "Codex".to_string(), reason: "Two\n\nparagraphs.".to_string() },
         ];
         assert_eq!(
             with_reservations(PLAN, &reasons),
