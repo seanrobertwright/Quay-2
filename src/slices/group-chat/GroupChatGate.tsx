@@ -1,13 +1,40 @@
 import { useId, useState } from "react";
 import { GateActions, PlanEditor, PlanPick } from "./GateActions.tsx";
-import type { GateObjection, GateOption, GateView } from "./gateView.ts";
+import { gatePlanParts, type GateObjection, type GateOption, type GateView } from "./gateView.ts";
+
+/** What the tab shows once the room has a gate: the gate itself, or the stream behind it. */
+export type GateShows = "plan" | "transcript";
+
+const SWITCH =
+  "rounded-full border px-3 py-0.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--quay-accent) aria-pressed:border-(--quay-accent) aria-pressed:text-[#c9d1d9]";
+
+/** The Plan and Transcript switch: the gate takes the stream's place, and Transcript brings the stream back. */
+export function GateSwitch({ shows, onShow }: { shows: GateShows; onShow: (shows: GateShows) => void }) {
+  return (
+    <div role="group" aria-label="Show" className="mx-auto mb-3 flex w-full max-w-5xl items-center gap-2 text-xs text-[#8b949e]">
+      <span aria-hidden="true">Show</span>
+      {(["plan", "transcript"] as const).map((which) => (
+        <button
+          key={which}
+          type="button"
+          aria-pressed={shows === which}
+          onClick={() => onShow(which)}
+          className={`${SWITCH} ${shows === which ? "" : "border-[#30363d] text-[#8b949e] hover:bg-[#21262d]"}`}
+        >
+          {which === "plan" ? "Plan" : "Transcript"}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /**
- * A room's bare gate: the plan the actions apply to, word for word, and the facts Quay wrote. At a
- * No-consensus gate the plan is the leading draft, and the competing options with the seats that
- * back each and the open objections follow it, all drawn as plain text; the operator picks the
- * leading draft or an option before any action is on. The actions are plain buttons until the
- * gate's approved layout lands. Edit turns the plan into a Markdown editor in place.
+ * A room's gate, in the tab in the stream's place: the plan the actions apply to on the left, each
+ * of its sections under its heading and word for word, the facts Quay wrote on the right, and the
+ * actions in a bar pinned along the bottom. At a No-consensus gate a row of cards above the plan
+ * offers the leading draft and each competing option with the seats that back it, followed by the
+ * open objections word for word, all drawn as plain text; the operator picks a card before any
+ * action is on. Edit turns the plan into a Markdown editor in place, with its own actions in the bar.
  */
 export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView }) {
   const headingId = useId();
@@ -17,20 +44,20 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
   const editorOpen = editing && actions !== null;
 
   return (
-    <section aria-labelledby={headingId} className="mx-auto mb-4 w-full max-w-3xl rounded-md border border-[#30363d] bg-[#161b22] p-3">
+    <section aria-labelledby={headingId} className="mx-auto mb-4 w-full max-w-5xl rounded-md border border-[#30363d] bg-[#161b22] p-3">
       <h2 id={headingId} className="mb-2 text-sm font-semibold text-[#c9d1d9]">
-        {view.planLabel}
+        {view.heading}
       </h2>
-      <div className="flex flex-col gap-3 md:flex-row">
+      {view.pick ? <PlanPick roomId={roomId} choices={view.pick} /> : view.deadlock && <DeadlockOptions options={view.deadlock.options} />}
+      {view.deadlock && <OpenObjections objections={view.deadlock.objections} />}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_16rem]">
         {editorOpen ? (
           <PlanEditor roomId={roomId} initial={view.planEdit ?? view.plan} actions={actions} onClose={() => setEditing(false)} />
         ) : (
-          <pre aria-label={view.planLabel} className="min-w-0 flex-1 whitespace-pre-wrap break-words font-sans text-xs text-[#c9d1d9]">
-            {view.plan}
-          </pre>
+          <GatePlan label={view.planLabel} plan={view.plan} />
         )}
-        <div aria-label="Facts" role="group" className="w-full shrink-0 md:w-56">
-          <p className="mb-1 text-[11px] text-[#8b949e]">Written by Quay</p>
+        <div aria-label="Facts" role="group" className="border-[#30363d] md:col-start-2 md:row-start-1 md:border-l md:pl-3">
+          <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#8b949e]">Facts · written by Quay, not by a model</h3>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
             {view.facts.map((fact) => (
               <div key={fact.key} className="contents">
@@ -40,12 +67,10 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
             ))}
           </dl>
         </div>
+        {actions && !editorOpen && (
+          <GateActions roomId={roomId} actions={actions} planEdit={view.planEdit} editing={editorOpen} onEdit={() => setEditing(true)} onSaved={setSavedTo} />
+        )}
       </div>
-      {view.deadlock && <DeadlockSummary options={view.deadlock.options} objections={view.deadlock.objections} />}
-      {view.pick && <PlanPick roomId={roomId} choices={view.pick} />}
-      {actions && (
-        <GateActions roomId={roomId} actions={actions} planEdit={view.planEdit} editing={editorOpen} onEdit={() => setEditing(true)} onSaved={setSavedTo} />
-      )}
       {savedTo && (
         <p role="status" className="mt-2 text-xs text-[#8b949e]">
           Saved {savedTo}.
@@ -55,45 +80,56 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
   );
 }
 
-/** The deadlock summary's competing options and open objections, as plain text. */
-function DeadlockSummary({ options, objections }: { options: GateOption[]; objections: GateObjection[] }) {
+/** A record's competing options, once nothing is left to pick: each with the seats that back it, as plain text. */
+function DeadlockOptions({ options }: { options: GateOption[] }) {
+  return options.length === 0 ? (
+    <p className="mb-3 text-xs text-[#8b949e]">The Synthesizer named no competing option.</p>
+  ) : (
+    <ol aria-label="Competing options" className="mb-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+      {options.map((option) => (
+        <li key={option.key} className="rounded-md border border-[#30363d] p-2">
+          <p className="font-semibold text-[#c9d1d9]">{option.title}</p>
+          <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{option.text}</p>
+          <p className="mt-1 text-[#8b949e]">{option.backers}</p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The final round's open objections, word for word and as plain text. */
+function OpenObjections({ objections }: { objections: GateObjection[] }) {
   return (
-    <div className="mt-3 flex flex-col gap-3">
-      <div>
-        <h3 className="mb-1 text-xs font-semibold text-[#c9d1d9]">
-          Competing options
-        </h3>
-        {options.length === 0 ? (
-          <p className="text-xs text-[#8b949e]">The Synthesizer named no competing option.</p>
-        ) : (
-          <ol aria-label="Competing options" className="space-y-2">
-            {options.map((option) => (
-              <li key={option.key} className="rounded border border-[#30363d] p-2 text-xs">
-                <p className="font-semibold text-[#c9d1d9]">{option.title}</p>
-                <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{option.text}</p>
-                <p className="mt-1 text-[#8b949e]">{option.backers}</p>
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
-      <div>
-        <h3 className="mb-1 text-xs font-semibold text-[#c9d1d9]">
-          Open objections
-        </h3>
-        {objections.length === 0 ? (
-          <p className="text-xs text-[#8b949e]">No seat objected in the final round.</p>
-        ) : (
-          <ul aria-label="Open objections" className="space-y-2">
-            {objections.map((objection) => (
-              <li key={objection.key} className="rounded border border-[#30363d] p-2 text-xs">
-                <p className="font-semibold text-[#c9d1d9]">{objection.seat}</p>
-                <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{objection.text}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+    <div className="mb-3 text-xs">
+      <h3 className="mb-1 font-semibold text-[#c9d1d9]">Open objections, word for word</h3>
+      {objections.length === 0 ? (
+        <p className="text-[#8b949e]">No seat objected in the final round.</p>
+      ) : (
+        <ul aria-label="Open objections" className="space-y-2">
+          {objections.map((objection) => (
+            <li key={objection.key} className="rounded border border-[#30363d] p-2">
+              <p className="font-semibold text-[#c9d1d9]">{objection.seat}</p>
+              <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{objection.text}</p>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
+  );
+}
+
+/** The plan the actions apply to, word for word: each of its sections under its heading, drawn as plain text. */
+function GatePlan({ label, plan }: { label: string; plan: string }) {
+  const { preamble, sections } = gatePlanParts(plan);
+  return (
+    <section aria-label={label} className="min-w-0 space-y-3 text-xs text-[#c9d1d9] md:col-start-1 md:row-start-1">
+      {preamble && <p className="whitespace-pre-wrap break-words">{preamble}</p>}
+      {sections.map((section) => (
+        <div key={section.key}>
+          <h3 className="mb-1 text-sm font-semibold text-[#c9d1d9]">{section.heading}</h3>
+          <p className="whitespace-pre-wrap break-words">{section.text}</p>
+        </div>
+      ))}
+    </section>
   );
 }
