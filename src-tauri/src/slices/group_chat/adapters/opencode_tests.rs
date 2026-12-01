@@ -42,12 +42,128 @@ fn a_resumed_run_adds_the_seat_s_session_id() {
 }
 
 #[test]
-fn every_run_is_launched_with_a_config_override_that_denies_the_shell_and_file_edits() {
+fn every_run_is_launched_with_the_override_and_without_the_project_folder_s_own_configuration() {
     let launch = Cli::OpenCode.launch();
-    assert_eq!(launch.env, [("OPENCODE_CONFIG_CONTENT", CONFIG)]);
+    assert_eq!(launch.env, [("OPENCODE_CONFIG_CONTENT", CONFIG), ("OPENCODE_DISABLE_PROJECT_CONFIG", "1")]);
+}
+
+/// One tool an OpenCode headless run can offer the model.
+struct Tool {
+    /// What the tool is, for a failing assertion's message.
+    name: &'static str,
+    /// The permission key the tool asks under.
+    key: &'static str,
+    /// Whether the tool can change a file, run a command or reach the network.
+    mutates: bool,
+    /// Whether OpenCode itself provides the tool, so the override can name its key.
+    built_in: bool,
+}
+
+/// Every tool an OpenCode 1.19.4 headless run can offer the model, from its tool registry.
+/// `edit`, `write` and `apply_patch` all ask under `edit`. An MCP server's or a plugin's tool asks
+/// under its own name, so one made-up name stands for them.
+const OPENCODE_TOOLS: [Tool; 19] = [
+    Tool { name: "read", key: "read", mutates: false, built_in: true },
+    Tool { name: "grep", key: "grep", mutates: false, built_in: true },
+    Tool { name: "glob", key: "glob", mutates: false, built_in: true },
+    Tool { name: "bash", key: "bash", mutates: true, built_in: true },
+    Tool { name: "edit", key: "edit", mutates: true, built_in: true },
+    Tool { name: "write", key: "edit", mutates: true, built_in: true },
+    Tool { name: "apply_patch", key: "edit", mutates: true, built_in: true },
+    Tool { name: "task", key: "task", mutates: true, built_in: true },
+    Tool { name: "webfetch", key: "webfetch", mutates: true, built_in: true },
+    Tool { name: "websearch", key: "websearch", mutates: true, built_in: true },
+    Tool { name: "todowrite", key: "todowrite", mutates: true, built_in: true },
+    Tool { name: "skill", key: "skill", mutates: true, built_in: true },
+    Tool { name: "question", key: "question", mutates: true, built_in: true },
+    Tool { name: "lsp", key: "lsp", mutates: true, built_in: true },
+    Tool { name: "plan_exit", key: "plan_exit", mutates: true, built_in: true },
+    Tool { name: "execute", key: "execute", mutates: true, built_in: true },
+    Tool { name: "an MCP server's tool", key: "github_create_pull_request", mutates: true, built_in: false },
+    Tool { name: "a reach outside the project folder", key: "external_directory", mutates: true, built_in: true },
+    Tool { name: "a repeated identical call", key: "doom_loop", mutates: true, built_in: true },
+];
+
+/// Whether `text` matches an OpenCode permission pattern, where `*` stands for any run of characters.
+fn wildcard(text: &str, pattern: &str) -> bool {
+    match pattern.split_once('*') {
+        None => text == pattern,
+        Some((head, rest)) => {
+            text.starts_with(head) && (0..=text.len() - head.len()).any(|i| wildcard(&text[head.len() + i..], rest))
+        }
+    }
+}
+
+/// What one level of the override decides for a permission key and a pattern, the way OpenCode
+/// does: the rules in the order written, the last one that matches wins, and none is "ask".
+fn decide(level: &serde_json::Value, key: &str, pattern: &str) -> String {
+    let mut action = "ask".to_string();
+    for (rule_key, value) in level.as_object().expect("a level is an object") {
+        if !wildcard(key, rule_key) {
+            continue;
+        }
+        match value {
+            serde_json::Value::String(a) => action = a.clone(),
+            serde_json::Value::Object(patterns) => {
+                for (rule_pattern, a) in patterns {
+                    if wildcard(pattern, rule_pattern) {
+                        action = a.as_str().expect("an action is text").to_string();
+                    }
+                }
+            }
+            other => panic!("{rule_key}: {other}"),
+        }
+    }
+    action
+}
+
+/// The override's levels: the top level, the plan agent, and the plan agent's legacy `mode` entry,
+/// which OpenCode merges into the agent after every configuration file.
+fn levels() -> Vec<(&'static str, serde_json::Value)> {
     let config: serde_json::Value = serde_json::from_str(CONFIG).expect("the override is JSON");
-    assert_eq!(config["permission"]["bash"], "deny");
-    assert_eq!(config["permission"]["edit"], "deny");
+    vec![
+        ("top level", config["permission"].clone()),
+        ("plan agent", config["agent"]["plan"]["permission"].clone()),
+        ("plan mode", config["mode"]["plan"]["permission"].clone()),
+    ]
+}
+
+#[test]
+fn the_override_denies_every_tool_that_can_change_a_file_run_a_command_or_reach_the_network() {
+    for (level, rules) in levels() {
+        for tool in &OPENCODE_TOOLS {
+            let action = decide(&rules, tool.key, "*");
+            let expected = if tool.mutates { "deny" } else { "allow" };
+            assert_eq!(action, expected, "{level}: {}", tool.name);
+        }
+    }
+}
+
+#[test]
+fn the_override_names_each_built_in_tool_it_denies_so_a_rule_written_after_its_wildcard_can_t_allow_it() {
+    // OpenCode merges files key by key, keeping an earlier file's key order, so a key the override
+    // doesn't name could land after its "*" rule and win
+    for (level, rules) in levels() {
+        for tool in OPENCODE_TOOLS.iter().filter(|tool| tool.built_in && tool.mutates) {
+            assert_eq!(rules[tool.key], "deny", "{level}: {}", tool.name);
+        }
+    }
+}
+
+#[test]
+fn a_seat_reads_files_in_the_project_but_not_secrets_or_an_mcp_server_s_resources() {
+    for (level, rules) in levels() {
+        for (pattern, expected) in [
+            ("src/main.rs", "allow"),
+            ("notes.txt", "allow"),
+            (".env", "deny"),
+            ("config/.env.local", "deny"),
+            (".env.example", "allow"),
+            ("mcp:github:*", "deny"),
+        ] {
+            assert_eq!(decide(&rules, "read", pattern), expected, "{level}: {pattern}");
+        }
+    }
 }
 
 #[test]
