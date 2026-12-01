@@ -2,16 +2,17 @@
 //! the launch it asks for opens an ordinary Quay terminal, the same way the New terminal dialog
 //! does. After launch the terminal is no different from any other.
 
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use super::adapters::Cli;
-use super::manager::handoff::{TerminalChoice, TerminalLaunch};
+use super::manager::handoff::{run_kind, TerminalChoice, TerminalLaunch};
 use super::manager::RoomManager;
 use super::room::RoomView;
 use crate::slices::bridge::state::BridgeState;
 use crate::slices::pty::manager::PtyManager;
-use crate::slices::pty::models::{RunKind, SpawnTerminalRequest, TerminalInfo};
+use crate::slices::pty::models::{SpawnTerminalRequest, TerminalInfo};
 use crate::slices::workspace::manager::WorkspaceManager;
 
 /// What a handoff to a terminal answers: the room, now Handed off, and the terminal it opened.
@@ -22,22 +23,34 @@ pub struct HandedOffToTerminal {
     pub terminal: TerminalInfo,
 }
 
-/// The terminal run kind of a seat's CLI.
-fn run_kind(cli: Cli) -> RunKind {
-    match cli {
-        Cli::Claude => RunKind::Claude,
-        Cli::Codex => RunKind::Codex,
-        Cli::Pig => RunKind::Pig,
-        Cli::OpenCode => RunKind::OpenCode,
-        Cli::Antigravity => RunKind::Antigravity,
-    }
-}
-
 /// The custom flags a handoff terminal launches with: the project's own, as a new terminal of the
 /// project gets them, then the resume arguments.
 fn launch_flags(project_flags: Option<String>, resume_args: &[String]) -> Option<String> {
     let flags: Vec<String> = project_flags.into_iter().chain(resume_args.iter().cloned()).filter(|f| !f.trim().is_empty()).collect();
     (!flags.is_empty()).then(|| flags.join(" "))
+}
+
+/// How long a terminal that resumes a session must keep running before the resume counts. A CLI
+/// that rejects its resume argument (its session file is gone, say) prints why and exits; that
+/// launch counts as failed, and the room manager launches the terminal once more, fresh.
+const RESUME_GRACE: Duration = Duration::from_secs(4);
+
+/// How often the resume grace asks whether the terminal exited.
+const RESUME_POLL: Duration = Duration::from_millis(100);
+
+/// Whether a terminal is still running at the end of `grace`, asking `exited` every `poll` and
+/// answering false as soon as it says yes. It asks at least once.
+fn stayed_up(grace: Duration, poll: Duration, mut exited: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + grace;
+    loop {
+        if exited() {
+            return false;
+        }
+        if Instant::now() >= deadline {
+            return true;
+        }
+        std::thread::sleep(poll);
+    }
 }
 
 /// Approve and start work, Run in one terminal: opens one terminal in the room's folder that
@@ -86,6 +99,13 @@ pub async fn group_chat_hand_off_to_terminal(
             let token = bridge.token_for(&terminal_id);
             let terminal = pty_manager.spawn(request, workspace_env, bridge.port(), token, app_handle.clone())?;
             let id = terminal.id.clone();
+            let resuming = !launch.resume_args.is_empty();
+            let exited = || pty_manager.get_info(&id).is_none_or(|info| info.exit_code.is_some());
+            if resuming && !stayed_up(RESUME_GRACE, RESUME_POLL, exited) {
+                // Never shown on the stage, so it goes from the terminal list
+                let _ = pty_manager.kill(&id);
+                return Err("The CLI ended right after it started, so it didn't take the session.".to_string());
+            }
             opened = Some(terminal);
             Ok(id)
         };
@@ -100,6 +120,25 @@ pub async fn group_chat_hand_off_to_terminal(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::slices::group_chat::adapters::Cli;
+    use crate::slices::pty::models::RunKind;
+
+    #[test]
+    fn a_terminal_that_exits_within_the_grace_did_not_stay_up() {
+        let mut polls = 0;
+        let up = stayed_up(Duration::from_secs(5), Duration::ZERO, || {
+            polls += 1;
+            polls >= 3
+        });
+        assert!(!up, "the CLI ended right after it started");
+        assert_eq!(polls, 3, "it stops asking once the terminal exited");
+    }
+
+    #[test]
+    fn a_terminal_still_running_after_the_grace_stayed_up() {
+        assert!(stayed_up(Duration::from_millis(30), Duration::from_millis(5), || false));
+        assert!(stayed_up(Duration::ZERO, Duration::ZERO, || false), "a zero grace asks once");
+    }
 
     #[test]
     fn a_handoff_terminal_keeps_the_projects_flags_and_adds_only_the_resume_arguments() {

@@ -24,7 +24,7 @@ use crate::slices::group_chat::adapters::Cli;
 use crate::slices::group_chat::export::{objections, provenance};
 use crate::slices::group_chat::gate_plan::{chosen_plan, PICK_FIRST};
 use crate::slices::group_chat::room::{Handoff, HandoffTarget, RoomId, RoomStatus, RoomView, SYNTHESIZER_ID};
-use crate::slices::pty::models::PermissionMode;
+use crate::slices::pty::models::{PermissionMode, RunKind};
 
 /// What the tab sends with Run in one terminal: whose session the terminal resumes, and the
 /// permission mode it launches in.
@@ -87,9 +87,21 @@ pub fn interactive_resume_args(cli: Cli, session: &str) -> Option<Vec<String>> {
     Some(args.iter().map(|a| a.to_string()).collect())
 }
 
-/// Whether a terminal on `cli` can be handed the brief as its first message.
+/// The terminal run kind of a seat's CLI.
+pub fn run_kind(cli: Cli) -> RunKind {
+    match cli {
+        Cli::Claude => RunKind::Claude,
+        Cli::Codex => RunKind::Codex,
+        Cli::Pig => RunKind::Pig,
+        Cli::OpenCode => RunKind::OpenCode,
+        Cli::Antigravity => RunKind::Antigravity,
+    }
+}
+
+/// Whether a terminal on `cli` can be handed the brief as its first message: whether its run kind
+/// takes a launch prompt.
 pub fn takes_brief(cli: Cli) -> bool {
-    cli != Cli::Antigravity
+    run_kind(cli).launch_prompt_form().is_some()
 }
 
 /// The brief for the plan at `view`'s gate: a header Quay writes (where the plan came from, the
@@ -134,7 +146,8 @@ impl RoomManager {
     /// Approve and start work, Run in one terminal: hands the plan at room `id`'s gate to one
     /// terminal that `launch` opens and returns the id of. The terminal resumes the session of the
     /// seat `choice` names, the Synthesizer by default, in the mode it names, Interactive Approvals
-    /// by default. When the seat has no session, or the launch that resumes it fails, it is launched
+    /// by default. When the seat has no session, or the launch that resumes it fails (the command's
+    /// launch also fails when the CLI exits right after it started, rejecting the resume), it is launched
     /// once more, fresh, pointed at the room's transcript. Once a terminal is open the room is Handed
     /// off: no seat runs again. Refused, with no launch, for a room that isn't at its gate, at a
     /// No-consensus gate until the operator picks, for a seat whose CLI can't take the brief, and
