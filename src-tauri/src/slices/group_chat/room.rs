@@ -7,6 +7,7 @@ pub use super::adapters::Cli;
 use super::adapters::Usage;
 use super::deadlock::{DeadlockOption, DeadlockSummary};
 use super::replies::{Draft, Verdict};
+use super::spend::{room_dollars, SeatSpend};
 use super::tree_check::TreeSnapshot;
 
 /// A room's id. Quay makes it, and it is checked to be one before it names a folder.
@@ -72,10 +73,19 @@ pub struct SetupInput {
     /// so the parse can say what was wrong with it.
     #[serde(default)]
     pub round_cap: Option<serde_json::Value>,
+    /// The room budget in dollars, kept as the tab sent it. Left out, the room takes the default;
+    /// null means No budget.
+    #[serde(default, deserialize_with = "present")]
+    pub budget: Option<serde_json::Value>,
     /// The room's turn timeout, in minutes. Left out or null, the room takes the default. Kept as
     /// the tab sent it so the parse can say what was wrong with it.
     #[serde(default)]
     pub turn_timeout_minutes: Option<serde_json::Value>,
+}
+
+/// A field that is present, null included, as `Some`. A field left out stays `None` by its default.
+fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(deserializer).map(Some)
 }
 
 /// One participant seat as the tab sends it.
@@ -206,6 +216,7 @@ pub fn synthesizer_seat(cli: Cli) -> Seat {
         name: "Synthesizer".to_string(),
         cli,
         session_id: None,
+        spend: SeatSpend::for_cli(cli),
         sit_outs_in_a_row: 0,
         benched: false,
     }
@@ -221,6 +232,9 @@ pub struct Seat {
     pub cli: Cli,
     /// The CLI session the seat's next run resumes, once it has run.
     pub session_id: Option<String>,
+    /// What the seat's turns have spent, and the running total its CLI last reported.
+    #[serde(default)]
+    pub spend: SeatSpend,
     /// How many of the phases the seat had a turn in, up to the latest, it sat out in a row.
     #[serde(default)]
     pub sit_outs_in_a_row: u32,
@@ -243,6 +257,7 @@ pub fn seats_for(clis: &[Cli]) -> Vec<Seat> {
                 name: if shared { format!("{} {number}", display_name) } else { display_name.to_string() },
                 cli,
                 session_id: None,
+                spend: SeatSpend::for_cli(cli),
                 sit_outs_in_a_row: 0,
                 benched: false,
             }
@@ -293,6 +308,9 @@ impl RoomStatus {
 pub enum PauseReason {
     /// Paused by the operator. The room isn't waiting on anything but the operator's Resume.
     Operator,
+    /// The room's spend reached its budget. The room waits for the operator to raise or clear the
+    /// budget, go to the gate now, or stop.
+    Budget,
     /// The folder's working tree changed during a phase, or couldn't be checked after it. The
     /// room's `tree_change` says which phase, whose turns ran in it and what changed.
     TreeChange,
@@ -300,6 +318,17 @@ pub enum PauseReason {
     TooFewAnswers,
     /// The Synthesizer's turn failed twice. Resume runs it again.
     SynthesizerFailed,
+}
+
+/// Where a room the operator sent to the gate early, from the budget pause, is on its way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GoingToGate {
+    /// Waiting for the turns that were running to finish. No other turn starts.
+    AfterRunningTurns,
+    /// The Synthesizer's closing turn is under way: the deadlock summary, or a first draft when the
+    /// room had none. The room goes to its No-consensus gate once it is in.
+    ClosingTurn,
 }
 
 /// The most changed paths a tree change lists. It counts the rest.
@@ -343,8 +372,8 @@ pub enum Phase {
     Proposals,
     Synthesis,
     Review,
-    /// The Synthesizer's one closing turn after the room reached its round cap without consensus:
-    /// the deadlock summary.
+    /// The Synthesizer's one closing turn after the room reached its round cap without consensus,
+    /// or after the operator chose Go to the gate now: the deadlock summary.
     Deadlock,
 }
 
@@ -470,6 +499,14 @@ pub enum Entry {
         usage: Usage,
         options: Vec<DeadlockOption>,
     },
+    /// The room's spend reached 80% of its budget. Nothing stops.
+    BudgetNotice { at_ms: i64, spent_usd: f64, budget_usd: f64 },
+    /// The room's spend reached its budget, and the room paused.
+    BudgetReached { at_ms: i64, spent_usd: f64, budget_usd: f64 },
+    /// The operator changed the room budget, or cleared it: none is No budget.
+    BudgetSet { at_ms: i64, budget_usd: Option<f64> },
+    /// The operator chose Go to the gate now from the budget pause.
+    GoingToGate { at_ms: i64 },
     /// The working tree changed during a phase, or couldn't be checked after it, and the room
     /// paused.
     TreeChange { at_ms: i64, change: TreeChange },
@@ -587,6 +624,20 @@ pub struct RoomState {
     /// the order they were sent.
     #[serde(default)]
     pub pending_interjections: Vec<String>,
+    /// The room budget in dollars, counted from its priced seats, or none for No budget. It is the
+    /// one setting that can change after the room starts.
+    #[serde(default = "default_budget")]
+    pub budget_usd: Option<f64>,
+    /// The stream has posted the 80% notice for the budget as it now stands.
+    #[serde(default)]
+    pub budget_notice: bool,
+    /// Set once the operator chose Go to the gate now, until the room is at its gate.
+    #[serde(default)]
+    pub going_to_gate: Option<GoingToGate>,
+}
+
+fn default_budget() -> Option<f64> {
+    Some(super::budget::DEFAULT_BUDGET_USD)
 }
 
 impl RoomState {
@@ -594,6 +645,24 @@ impl RoomState {
     /// then can it be paused, resumed or stopped, take an interjection, or keep a reply.
     pub fn takes_controls(&self) -> bool {
         matches!(self.status, RoomStatus::Running | RoomStatus::Paused) && !self.stopping
+    }
+
+    /// Sets a paused room running again from `now`.
+    pub fn run_again(&mut self, now: i64) {
+        self.status = RoomStatus::Running;
+        self.pause_reason = None;
+        self.status_since_ms = now;
+    }
+
+    /// Whether the room's phase has ended: none of its turns is queued, running or waiting for its
+    /// retry.
+    pub fn phase_over(&self) -> bool {
+        self.turns.iter().all(|t| !t.state.is_open())
+    }
+
+    /// What the room's priced seats have spent, in dollars.
+    pub fn spent_usd(&self) -> f64 {
+        room_dollars(self.seats.iter().chain([&self.synthesizer]).map(|s| &s.spend))
     }
 
     /// The seat `seat_id` names: a participant, or the Synthesizer.

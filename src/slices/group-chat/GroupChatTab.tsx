@@ -2,11 +2,13 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState 
 import { controlsView } from "./controlsView.ts";
 import { exportView } from "./exportView.ts";
 import { gateView } from "./gateView.ts";
+import { GroupChatBudget } from "./GroupChatBudget.tsx";
 import { GroupChatControls, GroupChatInterject } from "./GroupChatControls.tsx";
 import { GroupChatExport } from "./GroupChatExport.tsx";
 import { GroupChatGate } from "./GroupChatGate.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { latestReply, streamCards } from "./phaseCards.ts";
+import { spendView } from "./spendView.ts";
 import type { Room } from "./roomTypes.ts";
 import { turnsLine } from "./turnsLine.ts";
 
@@ -39,8 +41,9 @@ interface GroupChatTabProps {
 }
 
 /**
- * A Group chat room's stage tab: the room's status, Pause or Resume and Stop, the Export menu, how many turns are
- * working and queued, the gate once the room has reached it, then the stream: one card per phase,
+ * A Group chat room's stage tab: the room's status, Pause or Resume and Stop, the Export menu, the
+ * spend against the room budget with a control to change it, how many turns are working and queued,
+ * the gate once the room has reached it, then the stream: one card per phase,
  * with a tile per seat in Proposals and Review and the draft in Synthesis, and the operator's
  * interjections between the cards. The interject box is under it. A new reply is announced without
  * moving focus.
@@ -92,6 +95,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange }: Gro
       </p>
       <GroupChatControls roomId={room.id} view={controls} onViewChange={onViewChange && (() => onViewChange(room.folder))} />
       <GroupChatExport roomId={room.id} view={exportView(room)} />
+      <GroupChatBudget roomId={room.id} view={spendView(room)} />
       <p aria-live="polite" className="sr-only">
         {latestReply(room) ?? ""}
       </p>

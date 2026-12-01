@@ -68,6 +68,21 @@ export async function interject(roomId: string, text: string): Promise<Room> {
   return parseRoom(await invoke("group_chat_interject", { roomId, text }));
 }
 
+/** Sets the budget of the room `roomId` in dollars, or clears it to No budget when `budgetUsd` is null. The room manager checks its range. */
+export async function setBudget(roomId: string, budgetUsd: number | null): Promise<Room> {
+  return parseRoom(await invoke("group_chat_set_budget", { roomId, budget: budgetUsd }));
+}
+
+/** Raises the budget of the room `roomId` by 50%, as its budget pause offers. */
+export async function raiseBudget(roomId: string): Promise<Room> {
+  return parseRoom(await invoke("group_chat_raise_budget", { roomId }));
+}
+
+/** Takes the room `roomId`, paused at its budget, to a No-consensus gate through one closing Synthesizer turn. */
+export async function goToGateNow(roomId: string): Promise<Room> {
+  return parseRoom(await invoke("group_chat_go_to_gate_now", { roomId }));
+}
+
 /** The live room of `folder`, or null when it has none. */
 export async function liveRoomIn(folder: string): Promise<Room | null> {
   const room = await invoke<unknown>("group_chat_live_room", { folder });

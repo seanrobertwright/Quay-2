@@ -20,10 +20,22 @@
 
 use serde::Deserialize;
 
-use super::{canonical_session_id, quote_error, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
+use super::{
+    canonical_session_id, no_launch_files, quote_error, CliAdapter, CliCommand, Counted, ParsedReply, RunInput, Usage,
+    UsageCounting,
+};
 
-/// Codex as a seat runs it.
-pub const ADAPTER: CliAdapter = CliAdapter { id: "codex", display_name: "Codex", command, parse };
+/// Codex as a seat runs it. Its `turn.completed` usage on a resumed run is the session's running
+/// total: the captured first run reports 27,952 input tokens and its resumed run 55,936. It reports
+/// no dollars.
+pub const ADAPTER: CliAdapter = CliAdapter {
+    id: "codex",
+    display_name: "Codex",
+    launch_files: no_launch_files,
+    command,
+    parse,
+    usage: UsageCounting { tokens: Counted::SessionTotal, dollars: None },
+};
 
 /// The Windows sandbox a seat runs commands in; see the module comment for why it is set.
 const WINDOWS_SANDBOX: &str = "windows.sandbox=\"unelevated\"";

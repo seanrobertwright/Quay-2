@@ -3,7 +3,7 @@
 //! Windows sandbox set that ran `git log --oneline -3`. The empty reply and the broken JSON are the
 //! captured first run with its message emptied and cut short.
 
-use super::super::{CliCommand, RunInput};
+use super::super::{test_input, CliCommand};
 use super::{command, parse};
 
 const FIRST: &str = include_str!("../fixtures/codex/first.jsonl");
@@ -23,7 +23,7 @@ fn args(cmd: &CliCommand) -> Vec<&str> {
 
 #[test]
 fn a_first_run_is_headless_json_in_the_read_only_sandbox_with_the_prompt_on_stdin() {
-    let cmd = command(&RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None });
+    let cmd = command(&test_input("Name a colour.\n\"quoted\" & | > text", None));
     assert_eq!(cmd.program, "codex");
     assert_eq!(
         args(&cmd),
@@ -34,7 +34,7 @@ fn a_first_run_is_headless_json_in_the_read_only_sandbox_with_the_prompt_on_stdi
 
 #[test]
 fn a_resumed_run_is_exec_resume_with_its_session_and_the_sandbox_still_read_only() {
-    let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION) });
+    let cmd = command(&test_input("Again.", Some(SESSION)));
     assert_eq!(
         args(&cmd),
         [
@@ -56,7 +56,7 @@ fn a_resumed_run_is_exec_resume_with_its_session_and_the_sandbox_still_read_only
 #[test]
 fn no_run_ever_bypasses_the_sandbox_or_carries_the_prompt_as_an_argument() {
     for resume in [None, Some(SESSION)] {
-        let cmd = command(&RunInput { prompt: "--dangerously-bypass-approvals-and-sandbox", resume });
+        let cmd = command(&test_input("--dangerously-bypass-approvals-and-sandbox", resume));
         assert!(cmd.args.iter().all(|a| !a.contains("dangerously") && !a.contains("bypass")));
         assert!(!cmd.args.iter().any(|a| a.contains("workspace-write") || a.contains("danger-full-access")));
     }
