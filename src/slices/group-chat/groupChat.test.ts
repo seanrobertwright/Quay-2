@@ -166,7 +166,7 @@ test("each seat takes a perspective and its CLI, the team default or an override
   fakeInvoke(async (cmd, args) => {
     if (cmd === "group_chat_rooms") return [];
     if (cmd === "group_chat_seat_clis")
-      return ["claude", "codex", "pig"].map((id) => ({ id, installed: true })).concat({ id: "antigravity", installed: false });
+      return ["claude", "codex", "pig", "opencode"].map((id) => ({ id, installed: true })).concat({ id: "antigravity", installed: false });
     if (cmd === "group_chat_start") {
       sent.push(args);
       return room(OPENING, RUNNING);
@@ -188,6 +188,7 @@ test("each seat takes a perspective and its CLI, the team default or an override
       ["Claude", false],
       ["Codex", false],
       ["PiG", false],
+      ["OpenCode", false],
       ["Antigravity (Not installed)", true],
     ],
   );

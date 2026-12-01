@@ -3,9 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SEAT_CLIS } from "./seatClis.ts";
 
-test("Codex, PiG and Antigravity are offered beside Claude", () => {
+test("Codex, PiG, OpenCode and Antigravity are offered beside Claude", () => {
   assert.deepEqual(
     SEAT_CLIS.map((cli) => cli.label),
-    ["Claude", "Codex", "PiG", "Antigravity"],
+    ["Claude", "Codex", "PiG", "OpenCode", "Antigravity"],
   );
 });

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isSamePath } from "../../utils/paths.ts";
 import { useOverlay } from "../overlay/useOverlay.ts";
+import { CodexSandboxChoice } from "./CodexSandboxChoice.tsx";
 import { installedSeatClis, liveRoomIn, startRoom } from "./groupChatApi.ts";
 import type { Room } from "./roomTypes.ts";
 import { SEAT_CLIS, seatCliLabel, type SeatCli } from "./seatClis.ts";
@@ -101,7 +102,8 @@ const Field = ({ id, label, children, className = "" }: { id: string; label: str
  * cap, the turn timeout and the room budget. The footer's limits line shows the worst case as the
  * form changes. Start is the confirmation, for a room of any size. A folder has one live room: when
  * the room manager refuses a start because of it, the dialog offers to open that room. A CLI that
- * isn't installed is listed and off.
+ * isn't installed is listed and off. Once a seat, the Synthesizer included, is on Codex, it says
+ * which Windows sandbox mode Codex seats would run under.
  */
 export const NewGroupChatDialog = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom }: NewGroupChatDialogProps) => {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
@@ -349,6 +351,7 @@ export const NewGroupChatDialog = ({ isOpen, folder, from, onClose, onStarted, o
             </Field>
           </div>
           <p className="text-[11px] text-[#8b949e]">Every seat is read-only while the room deliberates.</p>
+          <CodexSandboxChoice clis={[...form.seats.map((seat) => cliOf(form, seat.cli)), cliOf(form, form.synthesizer.cli)]} />
           <div className="flex flex-wrap items-center gap-2 border-t border-[#30363d] pt-3">
             <p id={ids.limits} aria-live="polite" className="min-w-0 flex-1 font-mono text-[11px] text-[#c9d1d9]">
               {limitsLine(form)}

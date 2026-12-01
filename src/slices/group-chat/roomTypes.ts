@@ -7,7 +7,10 @@ const phase = z.enum(["opening", "proposals", "synthesis", "review", "deadlock"]
 const verdict = z.enum(["agree", "object"]);
 const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().nullable() });
 
-const pauseReason = z.enum(["operator", "budget", "treeChange", "tooFewAnswers", "synthesizerFailed"]);
+/** A Windows sandbox mode Codex documents. */
+const windowsSandboxMode = z.enum(["elevated", "unelevated", "mxc"]);
+
+const pauseReason = z.enum(["operator", "budget", "treeChange", "tooFewAnswers", "synthesizerFailed", "interrupted", "folderNotFound", "saveFailed"]);
 
 const deadlockOption = z.object({ number: z.number(), title: z.string(), text: z.string(), backers: z.array(z.string()) });
 
@@ -96,6 +99,8 @@ const gate = z.object({
     finalVerdicts: z.array(z.object({ seatId: z.string(), verdict: verdict.nullable() })),
     /** The benched participant seats. */
     benched: z.array(z.string()).default([]),
+    /** How many turns Quay stopping cut off: their runs never reported their usage. */
+    cutOffTurns: z.number().default(0),
   }),
   // At a No-consensus gate: the leading draft, the competing options and the open objections
   deadlock: z
@@ -138,6 +143,10 @@ const room = z.object({
   stopping: z.boolean().default(false),
   /** The process trees still alive when the room was Stopped. */
   strays: z.array(z.object({ seatId: z.string(), pid: z.number() })).default([]),
+  /** The seats whose turns Quay stopping cut off in the current phase, until each runs again. */
+  cutOffSeatIds: z.array(z.string()).default([]),
+  /** Why the room's last save failed, while it is paused for that. */
+  saveError: z.string().nullable().default(null),
   statusSinceMs: z.number(),
   /** Set while the room waits on the operator, and only then: why, and since when. */
   waiting: z.object({ reason: waitingReason, sinceMs: z.number() }).nullable().default(null),
@@ -157,6 +166,8 @@ const room = z.object({
     }),
   ),
   transcript: z.array(entry),
+  /** The Windows sandbox mode the room's Codex seats run under, read from the operator's Codex configuration when it started; null for none. */
+  codexWindowsSandbox: windowsSandboxMode.nullable().default(null),
 });
 
 export type Room = z.infer<typeof room>;
@@ -167,6 +178,7 @@ export type RoomWaitingReason = z.infer<typeof waitingReason>;
 export type TurnState = Room["turns"][number]["state"];
 export type TreeChange = z.infer<typeof treeChange>;
 export type PauseReason = z.infer<typeof pauseReason>;
+export type WindowsSandboxMode = z.infer<typeof windowsSandboxMode>;
 
 /** `value` read as a room, or an error that says what in it was wrong. */
 export function parseRoom(value: unknown): Room {
@@ -174,4 +186,11 @@ export function parseRoom(value: unknown): Room {
   if (parsed.success) return parsed.data;
   const issue = parsed.error.issues[0];
   throw new Error(`A Group chat room couldn't be read: ${issue.path.join(".") || "the room"}: ${issue.message}`);
+}
+
+/** `value` read as the Windows sandbox mode Codex seats would run under, null for none, or an error. */
+export function parseWindowsSandboxMode(value: unknown): WindowsSandboxMode | null {
+  const parsed = windowsSandboxMode.nullable().safeParse(value);
+  if (parsed.success) return parsed.data;
+  throw new Error(`The Codex Windows sandbox mode couldn't be read: ${parsed.error.issues[0].message}`);
 }

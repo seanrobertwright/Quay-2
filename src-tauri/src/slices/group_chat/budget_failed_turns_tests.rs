@@ -159,7 +159,9 @@ impl SeatRunner for Flaky {
                 output_tokens: RUN_OUTPUT_TOKENS * u64::from(spent),
                 cost_usd: None,
             },
-            Cli::Pig => Usage { input_tokens: RUN_INPUT_TOKENS, output_tokens: RUN_OUTPUT_TOKENS, cost_usd: Some(RUN_USD) },
+            Cli::Pig | Cli::OpenCode => {
+                Usage { input_tokens: RUN_INPUT_TOKENS, output_tokens: RUN_OUTPUT_TOKENS, cost_usd: Some(RUN_USD) }
+            }
             Cli::Antigravity => Usage { input_tokens: RUN_INPUT_TOKENS, output_tokens: RUN_OUTPUT_TOKENS, cost_usd: None },
         };
         let text = match (act, what) {

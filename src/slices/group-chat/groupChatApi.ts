@@ -1,7 +1,7 @@
 // The room commands the Group chat tab sends, and the stream of room changes it draws from.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { parseRoom, type Room } from "./roomTypes.ts";
+import { parseRoom, parseWindowsSandboxMode, type Room, type WindowsSandboxMode } from "./roomTypes.ts";
 import { SEAT_CLI_IDS, type SeatCli } from "./seatClis.ts";
 import type { SetupPayload } from "./setupForm.ts";
 
@@ -23,6 +23,11 @@ export async function installedSeatClis(): Promise<ReadonlySet<SeatCli>> {
     if (id && (cli as { installed?: unknown }).installed === true) found.add(id);
   }
   return found;
+}
+
+/** The Windows sandbox mode a room started now would run its Codex seats under, from the operator's Codex configuration; null for none. */
+export async function codexWindowsSandbox(): Promise<WindowsSandboxMode | null> {
+  return parseWindowsSandboxMode(await invoke("group_chat_codex_windows_sandbox"));
 }
 
 /** Every open room. */

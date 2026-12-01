@@ -4,9 +4,12 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::codex_sandbox::WindowsSandbox;
+
 pub mod antigravity;
 pub mod claude;
 pub mod codex;
+pub mod opencode;
 pub mod pig;
 
 /// A CLI a seat can run on.
@@ -16,12 +19,14 @@ pub enum Cli {
     Claude,
     Codex,
     Pig,
+    #[serde(rename = "opencode")]
+    OpenCode,
     Antigravity,
 }
 
 impl Cli {
     /// Every CLI a seat can run on.
-    pub const ALL: [Cli; 4] = [Cli::Claude, Cli::Codex, Cli::Pig, Cli::Antigravity];
+    pub const ALL: [Cli; 5] = [Cli::Claude, Cli::Codex, Cli::Pig, Cli::OpenCode, Cli::Antigravity];
 
     /// What Quay knows about running a seat on this CLI.
     pub fn adapter(self) -> &'static CliAdapter {
@@ -29,7 +34,16 @@ impl Cli {
             Cli::Claude => &claude::ADAPTER,
             Cli::Codex => &codex::ADAPTER,
             Cli::Pig => &pig::ADAPTER,
+            Cli::OpenCode => &opencode::ADAPTER,
             Cli::Antigravity => &antigravity::ADAPTER,
+        }
+    }
+
+    /// What a run on this CLI needs besides its command.
+    pub fn launch(self) -> Launch {
+        match self {
+            Cli::Claude | Cli::Codex | Cli::Pig | Cli::Antigravity => Launch::PLAIN,
+            Cli::OpenCode => opencode::LAUNCH,
         }
     }
 
@@ -77,6 +91,9 @@ pub struct RunInput<'a> {
     pub prompt: &'a str,
     /// The seat's session id from its last run, already checked to be one.
     pub resume: Option<&'a str>,
+    /// The Windows sandbox mode the seat's room runs Codex seats under, if the operator has set
+    /// one up for Codex. Only the Codex adapter reads it.
+    pub windows_sandbox: Option<WindowsSandbox>,
     /// The room's own storage folder, where a run's launch files go. Never the project.
     pub launch_dir: &'a std::path::Path,
 }
@@ -100,6 +117,24 @@ pub struct CliCommand {
     pub program: &'static str,
     pub args: Vec<String>,
     pub stdin: String,
+}
+
+/// What a run needs besides its command: environment variables to set and to remove, and, for a
+/// CLI that never exits by itself, how to tell that what it has printed is all Quay reads.
+#[derive(Debug, Clone, Copy)]
+pub struct Launch {
+    pub env: &'static [(&'static str, &'static str)],
+    pub env_remove: &'static [&'static str],
+    /// Whether what the run has printed so far is all Quay reads. Once it is, the parse is final,
+    /// a reply or a failure, and the process tree is killed then and there. `None` for a CLI that
+    /// exits by itself: Quay reads it until a parse succeeds or it exits, and a tree that answered
+    /// is left a while to finish.
+    pub read_to_the_end: Option<fn(&[u8]) -> bool>,
+}
+
+impl Launch {
+    /// A run that needs nothing besides its command.
+    pub const PLAIN: Launch = Launch { env: &[], env_remove: &[], read_to_the_end: None };
 }
 
 /// What a run that answered printed, once parsed.
@@ -151,7 +186,7 @@ fn canonical_session_id(raw: &str, cli_name: &str) -> Result<String, String> {
 /// A run's input in the adapter tests: `prompt`, resuming `resume`, launched from a room folder.
 #[cfg(test)]
 fn test_input<'a>(prompt: &'a str, resume: Option<&'a str>) -> RunInput<'a> {
-    RunInput { prompt, resume, launch_dir: std::path::Path::new("room") }
+    RunInput { prompt, resume, windows_sandbox: None, launch_dir: std::path::Path::new("room") }
 }
 
 #[cfg(test)]
@@ -189,6 +224,6 @@ mod tests {
             assert_eq!(saved, serde_json::Value::from(cli.adapter().id));
             assert_eq!(Cli::from_id(cli.adapter().id), Some(cli));
         }
-        assert_eq!(Cli::from_id("opencode"), None);
+        assert_eq!(Cli::from_id("gemini"), None);
     }
 }
