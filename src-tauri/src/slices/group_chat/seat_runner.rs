@@ -1,7 +1,8 @@
 //! The seat runner: one headless run for a seat. It builds the run's argument list with the seat's
-//! CLI adapter, starts it as a process tree tied to Quay, hands the tree to the run's tie so Stop
-//! can kill it, writes the prompt to its standard input, reads what it prints, and returns the
-//! parsed reply or why the run failed.
+//! CLI adapter, writes the run's launch files into the room's own folder, starts it as a process
+//! tree tied to Quay, hands the tree to the run's tie so Stop can kill it, writes the prompt to its
+//! standard input when its CLI reads it there, reads what it prints, and returns the parsed reply
+//! or why the run failed.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;

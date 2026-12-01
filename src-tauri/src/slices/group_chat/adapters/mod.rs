@@ -68,8 +68,8 @@ pub struct RunInput<'a> {
     pub launch_dir: &'a std::path::Path,
 }
 
-/// How to start a run: a program and its argument list, never a shell string, and the prompt,
-/// which goes to its standard input.
+/// How to start a run: a program and its argument list, never a shell string, and what goes to its
+/// standard input: the prompt, for a CLI that reads it there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliCommand {
     pub program: &'static str,
