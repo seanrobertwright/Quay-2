@@ -546,6 +546,19 @@ impl RoomState {
     }
 
     /// The seat `seat_id` names: a participant, or the Synthesizer.
+    pub fn seat(&self, seat_id: &str) -> Option<&Seat> {
+        if seat_id == SYNTHESIZER_ID {
+            return Some(&self.synthesizer);
+        }
+        self.seats.iter().find(|s| s.id == seat_id)
+    }
+
+    /// The ids of the benched participant seats, in seat order.
+    pub fn benched(&self) -> Vec<String> {
+        self.seats.iter().filter(|s| s.benched).map(|s| s.id.clone()).collect()
+    }
+
+    /// The seat `seat_id` names, to change: a participant, or the Synthesizer.
     pub fn seat_mut(&mut self, seat_id: &str) -> Option<&mut Seat> {
         if seat_id == SYNTHESIZER_ID {
             return Some(&mut self.synthesizer);

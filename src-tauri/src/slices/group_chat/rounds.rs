@@ -10,6 +10,7 @@
 use super::adapters::ParsedReply;
 use super::consensus::reaches_consensus;
 use super::deadlock::{deadlock_prompt, parse_options, DeadlockOption, DeadlockSummary, Objection};
+use super::failed_turns::pause_stuck;
 use super::manager::kept_reply;
 use super::prompts::{review_prompt, synthesis_prompt, Labelled};
 use super::replies::{parse_draft, parse_verdict, Verdict};
@@ -105,7 +106,7 @@ pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
             go_to_no_consensus_gate(view, at_ms);
             (Vec::new(), Vec::new())
         }
-        _ => (vec![super::manager::failed_turns::pause_stuck(&mut view.state, at_ms)], Vec::new()),
+        _ => (vec![pause_stuck(&mut view.state, at_ms)], Vec::new()),
     }
 }
 
@@ -236,7 +237,7 @@ fn open_gate(
             result,
             rounds_run: state.round,
             final_verdicts,
-            benched: state.seats.iter().filter(|s| s.benched).map(|s| s.id.clone()).collect(),
+            benched: state.benched(),
         },
         deadlock,
     });

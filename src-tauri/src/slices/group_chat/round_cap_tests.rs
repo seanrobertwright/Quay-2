@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::Duration;
@@ -206,17 +207,23 @@ fn a_round_cap_out_of_its_range_is_refused_and_starts_no_room() {
 }
 
 #[test]
-fn a_deadlock_summary_without_its_shape_gets_one_reprompt_then_pauses_the_room_short_of_the_gate() {
+fn a_deadlock_summary_without_its_shape_gets_one_reprompt_and_one_retry_then_pauses_the_room_short_of_the_gate() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");
     let runner = split_room("Everyone disagrees.");
-    let (rooms, changes) = manager(&storage, runner.clone());
+    let clock = Arc::new(AtomicI64::new(NOW));
+    let read = clock.clone();
+    let (rooms, changes) = watched_manager(&storage, runner.clone(), Arc::new(move || read.load(Ordering::SeqCst)));
     rooms.start(project.to_str().unwrap(), &capped_seats(2, Some(serde_json::json!(1)))).unwrap();
+    // The summary gets one re-prompt, which this script answers with no summary either: the
+    // Synthesizer's turn has failed once, and waits for its retry
+    wait_for(&changes, |v| v.state.phase == Phase::Deadlock && v.state.turns.iter().any(|t| t.state == TurnState::Retrying));
+    clock.store(NOW + 30_000, Ordering::SeqCst);
     let view = wait_for(&changes, |v| {
         v.state.phase == Phase::Deadlock && v.state.status == RoomStatus::Paused
     });
 
-    // The summary gets one re-prompt, which this script answers with no summary either
+    // The retry brings no summary either, so the turn has failed twice
     assert_eq!(view.state.status, RoomStatus::Paused);
     assert_eq!(view.state.pause_reason, Some(crate::slices::group_chat::room::PauseReason::SynthesizerFailed));
     assert!(view.state.gate.is_none());
@@ -228,10 +235,10 @@ fn a_deadlock_summary_without_its_shape_gets_one_reprompt_then_pauses_the_room_s
             _ => None,
         })
         .collect();
-    assert_eq!(reasons.len(), 2);
+    assert_eq!(reasons.len(), 3);
     assert!(reasons[0].contains("no Competing options heading"), "{}", reasons[0]);
     std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(runner.asked_in(&project).iter().filter(|a| **a == Asked::Deadlock).count(), 1);
+    assert_eq!(runner.asked_in(&project).iter().filter(|a| **a == Asked::Deadlock).count(), 2);
 }
 
 /// Spec criterion 1, word for word: A room of `p` participants and round cap `r` never runs more

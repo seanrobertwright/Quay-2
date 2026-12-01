@@ -102,10 +102,10 @@ fn proposals_in(view: &RoomView) -> bool {
 
 /// The room has paused after its Synthesis: these fakes answer the Synthesizer, and its one
 /// re-prompt, with no draft.
-fn synthesis_failed(view: &RoomView) -> bool {
-    view.state.phase == Phase::Synthesis
-        && view.state.status == RoomStatus::Paused
-        && view.state.turns.iter().all(|t| t.state == TurnState::Failed)
+/// The Synthesizer's first draft and its re-prompt were both unreadable: its turn has failed once,
+/// and waits for its retry on a clock that doesn't move.
+fn synthesis_retrying(view: &RoomView) -> bool {
+    view.state.phase == Phase::Synthesis && view.state.turns.iter().all(|t| t.state == TurnState::Retrying)
 }
 
 fn replies(view: &RoomView) -> Vec<String> {
@@ -146,8 +146,8 @@ fn a_two_seat_room_runs_opening_and_proposals_then_hands_both_replies_to_the_syn
     let sessions: HashSet<_> = view.state.seats.iter().filter_map(|s| s.session_id.clone()).collect();
     assert_eq!(sessions, HashSet::from(SESSIONS.map(String::from)));
     // The room goes on to Synthesis by itself; a reply that isn't a draft gets one re-prompt, and
-    // a second pauses the room there
-    let rested = wait_for(&changes, synthesis_failed);
+    // a second waits for the turn's retry
+    let rested = wait_for(&changes, synthesis_retrying);
     std::thread::sleep(Duration::from_millis(100));
     let requests = runner.requests();
     assert_eq!(requests.len(), 4);
@@ -220,7 +220,7 @@ fn the_room_is_saved_in_its_own_folder_as_it_runs_and_nothing_goes_into_the_proj
 
     let started = rooms.start(project.to_str().unwrap(), &two_claude_seats("Save me.")).unwrap();
     let id = started.state.id.to_string();
-    let view = wait_for(&changes, synthesis_failed);
+    let view = wait_for(&changes, synthesis_retrying);
 
     assert_eq!(files_in(&storage), [id.clone()]);
     let folder = storage.join(&id);
@@ -234,13 +234,13 @@ fn the_room_is_saved_in_its_own_folder_as_it_runs_and_nothing_goes_into_the_proj
     assert_eq!(saved["statusSinceMs"], NOW);
     assert_eq!(saved["phase"], "synthesis");
     assert_eq!(saved["setup"]["problem"], "Save me.");
-    assert!(saved["turns"].as_array().unwrap().iter().all(|t| t["state"] == "failed"));
-    assert_eq!(saved["pauseReason"], "synthesizerFailed");
+    assert!(saved["turns"].as_array().unwrap().iter().all(|t| t["state"] == "retrying"));
+    assert_eq!(saved["status"], "running");
 
     let transcript = std::fs::read_to_string(folder.join("transcript.jsonl")).unwrap();
     let lines: Vec<serde_json::Value> = transcript.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     let kinds: Vec<&str> = lines.iter().map(|l| l["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["problem", "prompt", "reply", "reply", "prompt", "failed", "reprompt", "failed", "paused"]);
+    assert_eq!(kinds, ["problem", "prompt", "reply", "reply", "prompt", "failed", "reprompt", "failed"]);
     assert!(lines.iter().all(|l| l["atMs"] == NOW));
     assert_eq!(lines.len(), view.transcript.len());
 }

@@ -653,3 +653,30 @@ fn a_synthesizer_turn_that_fails_twice_pauses_the_room_and_resume_runs_it_again(
     assert_eq!(runner.count(Asked::Synthesis(1)), 3);
     assert_eq!(view.state.pause_reason, None);
 }
+
+/// A draft still unreadable after its re-prompt counts as one failed Synthesizer turn: it gets its
+/// retry 30 seconds later, and the room doesn't pause, because the turn failed only once.
+#[test]
+fn a_synthesizer_draft_unreadable_after_its_reprompt_is_one_failure_and_gets_its_retry() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = Fake::new(|call| match (call.asked, call.n) {
+        (Asked::Synthesis(1), 0) => Act::Answer("Here is my plan, without headings.".to_string()),
+        (Asked::Reprompt, _) => Act::Answer("Still no headings.".to_string()),
+        _ => good(call),
+    });
+    let clock = Arc::new(AtomicI64::new(NOW));
+    let (rooms, changes) = manager(&storage, runner.clone(), clock.clone());
+    rooms.start(project.to_str().unwrap(), &seats(2)).unwrap();
+    let view = wait_for(&changes, |v| v.state.turns.iter().any(|t| t.state == TurnState::Retrying));
+    assert_eq!(view.state.status, RoomStatus::Running);
+    assert!(paused_entries(&view).is_empty(), "one failed Synthesizer turn paused the room");
+    assert_eq!(runner.count(Asked::Reprompt), 1);
+    sleep(150);
+    assert_eq!(runner.count(Asked::Synthesis(1)), 1, "the retry started before 30 seconds");
+
+    clock.store(NOW + 30 * SECOND, Ordering::SeqCst);
+    let view = wait_for(&changes, |v| v.state.status == RoomStatus::AtTheGate);
+    assert_eq!(runner.count(Asked::Synthesis(1)), 2);
+    assert!(paused_entries(&view).is_empty());
+}

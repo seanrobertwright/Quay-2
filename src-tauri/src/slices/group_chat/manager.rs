@@ -19,6 +19,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use super::adapters::ParsedReply;
+use super::failed_turns;
 use super::pool::WorkerPool;
 use super::prompts::proposals_prompt;
 use super::room::{
@@ -30,6 +31,7 @@ use super::run_tie::RunTie;
 use super::seat_runner::{SeatRunRequest, SeatRunner};
 use super::store::RoomStore;
 use super::tree_check::WorkingTreeCheck;
+use turn_watch::TurnOf;
 
 /// Milliseconds since the Unix epoch, now. Quay passes `crate::dates::now_ms`.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -277,7 +279,8 @@ impl Inner {
             let over = Arc::new(AtomicBool::new(false));
             if let Some(room) = rooms.get(&id) {
                 let minutes = room.state.setup.turn_timeout_minutes;
-                self.watch_timeout(id, seat_id.clone(), phase, round, now, minutes, tie.clone(), over.clone());
+                let turn = TurnOf { id, seat_id: seat_id.clone(), phase, round };
+                self.watch_timeout(turn, now, minutes, tie.clone(), over.clone());
             }
             let inner = self.clone();
             std::thread::spawn(move || {
@@ -340,7 +343,7 @@ impl Inner {
         self.keep(room, entries);
         match next {
             failed_turns::Next::Done => {}
-            failed_turns::Next::Retry => self.wait_to_retry(id, seat_id.to_string(), phase, round),
+            failed_turns::Next::Retry => self.wait_to_retry(TurnOf { id, seat_id: seat_id.to_string(), phase, round }),
             failed_turns::Next::Reprompt(run) => {
                 self.queue_runs(&mut rooms, id, phase, round, vec![run]);
                 return;
@@ -402,8 +405,8 @@ pub(super) fn kept_reply(mut text: String) -> (String, bool) {
 #[path = "controls.rs"]
 mod controls;
 
-#[path = "failed_turns.rs"]
-pub mod failed_turns;
+#[path = "turn_watch.rs"]
+mod turn_watch;
 
 #[cfg(test)]
 #[path = "manager_test_support.rs"]
