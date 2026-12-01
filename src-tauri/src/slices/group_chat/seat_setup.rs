@@ -1,10 +1,9 @@
 //! The seats of a room as the New Group chat dialog sets them, parsed at the boundary: each
 //! participant's perspective, CLI and flags, the Synthesizer's CLI and flags, and the seat names
 //! made from them. A seat's flags join every run's argument list after its adapter's own, so the
-//! parse refuses any flag that could turn the seat's read-only launch off.
+//! parse takes only the flags `seat_flags` lists for the seat's CLI and refuses every other.
 
 use super::adapters::{CliCommand, RunInput};
-use super::codex_sandbox::WindowsSandbox;
 use super::room::{synthesizer_cli, synthesizer_seat, Cli, Seat, SetupInput, SYNTHESIZER_ID};
 
 /// The longest perspective a seat takes, in characters.
@@ -12,58 +11,84 @@ pub const MAX_PERSPECTIVE_CHARS: usize = 80;
 /// The longest flags text a seat takes, in characters.
 pub const MAX_FLAGS_CHARS: usize = 500;
 
-/// Flags no seat may be given on any CLI: they change the permission mode, the sandbox, the tool
-/// list, the agent, the settings, or the session Quay keeps for the seat. A long flag is refused
-/// alone or with `=value`; a short one also with its value attached, as `-sworkspace-write`.
-const REFUSED_FLAGS: &[&str] = &[
-    // The permission mode
-    "--permission-mode",
-    "--allow-dangerously-skip-permissions",
-    "--approval-mode",
-    "--ask-for-approval",
-    "-a",
-    "--full-auto",
-    "--yolo",
-    "--mode",
-    // The sandbox, and the folders it lets a run write
-    "--sandbox",
-    "-s",
-    "--sandbox-mode",
-    "--no-sandbox",
-    "--add-dir",
-    // The tool list
-    "--tools",
-    "--no-tools",
-    "--allowedTools",
-    "--allowed-tools",
-    "--disallowedTools",
-    "--disallowed-tools",
-    "--mcp-config",
-    "--strict-mcp-config",
-    "--no-mcp",
-    "--extension",
-    "-e",
-    "--enable",
-    "--disable",
-    // The agent
-    "--agent",
-    "--agents",
-    // The settings
-    "--settings",
-    "--setting-sources",
-    "--config",
-    "-c",
-    "--profile",
-    "-p",
-    "--ignore-user-config",
-    // The session Quay keeps for the seat
-    "--resume",
-    "-r",
-    "--continue",
-    "--session-id",
-    "--conversation",
-    "--fork-session",
+/// The longest value a seat's flag takes, in characters.
+const MAX_FLAG_VALUE_CHARS: usize = 100;
+
+/// One flag a seat may be given. Every one takes a value.
+#[derive(Debug)]
+pub struct SeatFlag {
+    /// The flag's spellings, such as `-m` and `--model`.
+    pub names: &'static [&'static str],
+    value: FlagValue,
+}
+
+/// What may follow a seat's flag.
+#[derive(Debug)]
+enum FlagValue {
+    /// The name of a model, a provider or a level: letters, digits and `. _ : / @ [ ] + -`, starting
+    /// with a letter or digit, so it can never be read as another flag.
+    Name,
+    /// One `key=value` setting whose key is listed and whose value is a plain word.
+    Setting(&'static [&'static str]),
+}
+
+const fn named(names: &'static [&'static str]) -> SeatFlag {
+    SeatFlag { names, value: FlagValue::Name }
+}
+
+const CLAUDE_FLAGS: &[SeatFlag] = &[named(&["--model"]), named(&["--effort"]), named(&["--fallback-model"])];
+const CODEX_FLAGS: &[SeatFlag] = &[
+    named(&["-m", "--model"]),
+    SeatFlag {
+        names: &["-c", "--config"],
+        value: FlagValue::Setting(&["model_reasoning_effort", "model_reasoning_summary", "model_verbosity"]),
+    },
 ];
+const PIG_FLAGS: &[SeatFlag] = &[named(&["--model"]), named(&["--provider"]), named(&["--thinking"])];
+const OPENCODE_FLAGS: &[SeatFlag] = &[named(&["-m", "--model"]), named(&["--variant"])];
+const ANTIGRAVITY_FLAGS: &[SeatFlag] = &[named(&["--model"]), named(&["--effort"])];
+
+/// The only flags a seat on `cli` may be given: the ones that pick its model and how hard it
+/// thinks. Every other flag is refused, whatever it does. A flag outside this list could change the
+/// permission mode, the sandbox, the tool list, the settings, the folder the run works in or the
+/// session Quay keeps, or have the CLI write a file itself, and each CLI gains flags with new
+/// versions, so the list names what is allowed rather than what is refused.
+pub fn seat_flags(cli: Cli) -> &'static [SeatFlag] {
+    match cli {
+        Cli::Claude => CLAUDE_FLAGS,
+        Cli::Codex => CODEX_FLAGS,
+        Cli::Pig => PIG_FLAGS,
+        Cli::OpenCode => OPENCODE_FLAGS,
+        Cli::Antigravity => ANTIGRAVITY_FLAGS,
+    }
+}
+
+impl FlagValue {
+    /// Whether `value` may follow the flag.
+    fn takes(&self, value: &str) -> bool {
+        match self {
+            FlagValue::Name => is_name(value),
+            FlagValue::Setting(keys) => value.split_once('=').is_some_and(|(key, word)| {
+                keys.contains(&key) && !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            }),
+        }
+    }
+
+    /// What the flag takes, for a refusal.
+    fn wants(&self) -> String {
+        match self {
+            FlagValue::Name => "it takes a name made of letters, digits and . _ : / @ [ ] + -, starting with a letter or digit".to_string(),
+            FlagValue::Setting(keys) => format!("it takes one of {} as key=value, with a plain word for the value", keys.join(", ")),
+        }
+    }
+}
+
+/// Whether `value` is a model, provider or level name.
+fn is_name(value: &str) -> bool {
+    value.chars().count() <= MAX_FLAG_VALUE_CHARS
+        && value.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || "._:/@[]+-".contains(c))
+}
 
 /// The participant seats and the Synthesizer `input` sets: each participant named after its
 /// perspective, or after its CLI when it has none, and made unique within the room; the Synthesizer
@@ -138,9 +163,9 @@ fn parse_perspective(text: Option<&str>, who: &str) -> Result<Option<String>, St
     Ok(Some(text.to_string()))
 }
 
-/// A seat's flags on `cli`, split as a terminal's custom flags are, at whitespace. Refused, with the
-/// flag named: any flag the seat's adapter sets itself, any starting `--dangerously`, and any in
-/// `REFUSED_FLAGS`.
+/// A seat's flags on `cli`, split as a terminal's custom flags are, at whitespace, and kept as typed.
+/// Each must be one `seat_flags` lists for `cli`, with its value after it or, for a long flag,
+/// attached with `=`. Anything else is refused, with the flag named.
 fn parse_flags(cli: Cli, text: Option<&str>, who: &str) -> Result<Vec<String>, String> {
     let text = text.unwrap_or("");
     let chars = text.chars().count();
@@ -150,49 +175,36 @@ fn parse_flags(cli: Cli, text: Option<&str>, who: &str) -> Result<Vec<String>, S
     if text.chars().any(|c| c.is_control() && !c.is_whitespace()) {
         return Err(format!("{who}'s flags hold a character that can't be typed."));
     }
-    let own = adapter_flags(cli);
+    let allowed = seat_flags(cli);
     let mut flags = Vec::new();
-    for flag in text.split_whitespace() {
-        if flag.starts_with("--dangerously") || REFUSED_FLAGS.iter().any(|refused| names(flag, refused)) {
+    let mut tokens = text.split_whitespace();
+    while let Some(token) = tokens.next() {
+        let (flag, attached) = match token.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => (flag, Some(value)),
+            _ => (token, None),
+        };
+        let Some(known) = allowed.iter().find(|allowed| allowed.names.contains(&flag)) else {
+            let takes: Vec<&str> = allowed.iter().flat_map(|allowed| allowed.names.iter().copied()).collect();
             return Err(format!(
-                "{who}'s flag \"{}\" is refused: Quay sets a seat's permission mode, sandbox, tools, agent, settings and session itself, so the seat stays read-only.",
-                shown(flag, 60)
+                "{who}'s flag \"{}\" is refused: a seat on {} takes only {}. Quay sets everything else on a seat's run itself, so the seat stays read-only.",
+                shown(token, 60),
+                cli.adapter().display_name,
+                takes.join(", ")
             ));
+        };
+        let value = match attached {
+            Some(value) => value,
+            None => tokens.next().ok_or_else(|| format!("{who}'s flag \"{flag}\" needs a value after it."))?,
+        };
+        if !known.value.takes(value) {
+            return Err(format!("{who}'s flag \"{flag}\" can't take \"{}\": {}.", shown(value, 60), known.value.wants()));
         }
-        if own.iter().any(|set| names(flag, set)) {
-            return Err(format!(
-                "{who}'s flag \"{}\" is refused: Quay sets it on every {} run.",
-                shown(flag, 60),
-                cli.adapter().display_name
-            ));
+        flags.push(token.to_string());
+        if attached.is_none() {
+            flags.push(value.to_string());
         }
-        flags.push(flag.to_string());
     }
     Ok(flags)
-}
-
-/// Whether `token` gives the flag `flag`: alone, with `=value`, or for a short flag with its value
-/// attached.
-fn names(token: &str, flag: &str) -> bool {
-    let short = flag.len() == 2 && !flag.starts_with("--");
-    token == flag
-        || token.strip_prefix(flag).is_some_and(|rest| rest.starts_with('='))
-        || (short && token.starts_with(flag))
-}
-
-/// The flags `cli`'s adapter puts on a first run and on a resumed one.
-fn adapter_flags(cli: Cli) -> Vec<String> {
-    let launch_dir = std::path::Path::new("room");
-    // With a Windows sandbox mode set, so a flag the adapter adds only for one is the adapter's too
-    let windows_sandbox = Some(WindowsSandbox::Elevated);
-    let first = RunInput { prompt: "prompt", resume: None, windows_sandbox, launch_dir };
-    let resumed = RunInput { prompt: "prompt", resume: Some("session"), windows_sandbox, launch_dir };
-    let adapter = cli.adapter();
-    [(adapter.command)(&first), (adapter.command)(&resumed)]
-        .into_iter()
-        .flat_map(|command| command.args)
-        .filter(|arg| arg.len() > 1 && arg.starts_with('-'))
-        .collect()
 }
 
 /// At most `max` characters of `text`, for a message.

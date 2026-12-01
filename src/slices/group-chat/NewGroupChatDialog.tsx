@@ -30,7 +30,7 @@ interface NewGroupChatDialogProps {
   isOpen: boolean;
   /** The selected folder, which the room belongs to and its seats run in. */
   folder: string;
-  /** A room's record to fill the dialog in from, for New Group chat from this record. Read when the dialog is first drawn. */
+  /** A room's record to fill the dialog in from, for New Group chat from this record. Read each time the dialog opens. */
   from?: Room | null;
   onClose: () => void;
   /** Called with the room once it has started. */
@@ -105,7 +105,20 @@ const Field = ({ id, label, children, className = "" }: { id: string; label: str
  * isn't installed is listed and off. Once a seat, the Synthesizer included, is on Codex, it says
  * which Windows sandbox mode Codex seats would run under.
  */
-export const NewGroupChatDialog = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom }: NewGroupChatDialogProps) => {
+export const NewGroupChatDialog = (props: NewGroupChatDialogProps) => {
+  // Each opening from a record fills a new form in from it. A new team's form is kept between
+  // openings, so a Cancel by mistake loses nothing.
+  const [opening, setOpening] = useState(0);
+  const [wasOpen, setWasOpen] = useState(props.isOpen);
+  if (props.isOpen !== wasOpen) {
+    setWasOpen(props.isOpen);
+    if (props.isOpen && props.from) setOpening((before) => before + 1);
+  }
+  return <NewGroupChatForm key={props.from ? `${props.from.id} ${opening}` : "new"} {...props} />;
+};
+
+/** The dialog's form, which lives as long as its key: one opening from a record, or every opening for a new team. */
+const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom }: NewGroupChatDialogProps) => {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const { backdropProps, panelProps } = useOverlay({ isOpen, onClose, initialFocusRef: fieldRef });
   const idBase = useId();

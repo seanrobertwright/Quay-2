@@ -96,39 +96,110 @@ fn the_synthesizer_can_be_overridden_like_any_seat() {
 }
 
 #[test]
-fn a_flag_that_could_turn_a_seat_s_read_only_mode_off_is_refused_by_name() {
-    let refused: [(&str, &str, &str); 20] = [
+fn a_seat_takes_only_the_flags_listed_for_its_cli_and_every_other_is_refused_by_name() {
+    let refused: [(&str, &str, &str); 34] = [
         // Flags the seat's own adapter sets
         ("claude", "--permission-mode default", "--permission-mode"),
         ("claude", "--output-format=text", "--output-format=text"),
         ("claude", "-p", "-p"),
         ("codex", "--json", "--json"),
-        ("codex", "-c sandbox_mode=\"danger-full-access\"", "-c"),
         ("pig", "--tools read,write,bash", "--tools"),
         ("pig", "--no-mcp", "--no-mcp"),
         ("antigravity", "--settings other.json", "--settings"),
-        // Anything starting --dangerously, on any CLI
+        // The permission mode, sandbox, tool list, agent or settings
         ("claude", "--dangerously-skip-permissions", "--dangerously-skip-permissions"),
         ("codex", "--model o3 --dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-approvals-and-sandbox"),
         ("antigravity", "--dangerously-skip-permissions", "--dangerously-skip-permissions"),
-        // The permission mode, sandbox, tool list, agent or settings
         ("codex", "--full-auto", "--full-auto"),
         ("codex", "-s workspace-write", "-s"),
         ("codex", "-sworkspace-write", "-sworkspace-write"),
+        ("codex", "--approve-for-me", "--approve-for-me"),
+        ("codex", "--profile=unsafe", "--profile=unsafe"),
         ("claude", "--allowedTools Bash", "--allowedTools"),
         ("claude", "--agent writer", "--agent"),
         ("claude", "--add-dir ..", "--add-dir"),
-        ("antigravity", "--yolo", "--yolo"),
-        ("codex", "--profile=unsafe", "--profile=unsafe"),
         ("claude", "--allow-dangerously-skip-permissions", "--allow-dangerously-skip-permissions"),
+        ("claude", "--plugin-dir plugins", "--plugin-dir"),
+        ("opencode", "--auto", "--auto"),
+        ("opencode", "--agent build", "--agent"),
+        ("pig", "--approve", "--approve"),
+        ("antigravity", "--yolo", "--yolo"),
+        // A flag that has the CLI write a file itself, or run somewhere else
+        ("codex", "-o last.txt", "-o"),
+        ("codex", "-C ..", "-C"),
+        ("claude", "--debug-file debug.log", "--debug-file"),
+        ("claude", "--worktree", "--worktree"),
+        ("pig", "--export room.html", "--export"),
+        ("opencode", "--dir ..", "--dir"),
+        ("antigravity", "--log-file agy.log", "--log-file"),
+        // A flag another CLI takes, a word that follows no flag, and a short flag with its value attached
+        ("claude", "--thinking high", "--thinking"),
+        ("claude", "--model opus extra", "extra"),
+        ("codex", "-mo3", "-mo3"),
     ];
     for (cli, flags, named) in refused {
         let err = refusal(vec![seat("claude", "", ""), seat(cli, "", flags)], None);
-        assert!(err.contains(&format!("Seat 2's flag \"{named}\"")), "{cli} {flags}: {err}");
+        assert!(err.contains(&format!("Seat 2's flag \"{named}\" is refused: a ")), "{cli} {flags}: {err}");
     }
-    let allowed = [("claude", "--model opus"), ("codex", "-m o3"), ("pig", "--model sonnet:high --thinking high"), ("antigravity", "--model gemini-2.5-pro")];
-    for (cli, flags) in allowed {
-        assert!(seats(&setup(vec![seat("claude", "", ""), seat(cli, "", flags)], None)).is_ok(), "{cli} {flags}");
+    let err = refusal(vec![seat("claude", "", ""), seat("opencode", "", "--share")], None);
+    assert!(err.ends_with("a seat on OpenCode takes only -m, --model, --variant. Quay sets everything else on a seat's run itself, so the seat stays read-only."), "{err}");
+    let allowed: [(&str, &str, &[&str]); 9] = [
+        ("claude", "--model opus --effort high", &["--model", "opus", "--effort", "high"]),
+        ("claude", "--model=claude-opus-4-5[1m] --fallback-model sonnet", &["--model=claude-opus-4-5[1m]", "--fallback-model", "sonnet"]),
+        ("codex", "-m o3", &["-m", "o3"]),
+        ("codex", "--model gpt-5.5 -c model_reasoning_effort=high", &["--model", "gpt-5.5", "-c", "model_reasoning_effort=high"]),
+        ("codex", "--config=model_verbosity=low", &["--config=model_verbosity=low"]),
+        ("pig", "--model sonnet:high --thinking high --provider anthropic", &["--model", "sonnet:high", "--thinking", "high", "--provider", "anthropic"]),
+        ("opencode", "-m anthropic/claude-sonnet-4-5 --variant max", &["-m", "anthropic/claude-sonnet-4-5", "--variant", "max"]),
+        ("antigravity", "--model gemini-2.5-pro --effort xhigh", &["--model", "gemini-2.5-pro", "--effort", "xhigh"]),
+        ("antigravity", "", &[]),
+    ];
+    for (cli, flags, kept) in allowed {
+        let (seats, _) = seats(&setup(vec![seat("claude", "", ""), seat(cli, "", flags)], None)).unwrap_or_else(|e| panic!("{cli} {flags}: {e}"));
+        assert_eq!(seats[1].flags, kept, "{cli} {flags}");
+    }
+}
+
+#[test]
+fn a_flag_s_value_is_a_plain_name_and_can_t_be_read_as_another_flag() {
+    let refused: [(&str, &str, &str); 9] = [
+        // No value, or the next flag where the value belongs
+        ("claude", "--model", "Seat 2's flag \"--model\" needs a value after it."),
+        ("claude", "--model --dangerously-skip-permissions", "Seat 2's flag \"--model\" can't take \"--dangerously-skip-permissions\""),
+        ("claude", "--model=", "Seat 2's flag \"--model\" can't take \"\""),
+        // A value that is a path, a quoted string or a list
+        ("pig", "--model ../model", "Seat 2's flag \"--model\" can't take \"../model\""),
+        ("codex", "-m \"o3\"", "Seat 2's flag \"-m\" can't take \"\"o3\"\""),
+        ("opencode", "--variant high,max", "Seat 2's flag \"--variant\" can't take \"high,max\""),
+        // A Codex setting outside the listed keys, or with a value that isn't a plain word
+        ("codex", "-c sandbox_mode=\"danger-full-access\"", "Seat 2's flag \"-c\" can't take \"sandbox_mode=\"danger-full-access\"\""),
+        ("codex", "--config=sandbox_mode=danger-full-access", "Seat 2's flag \"--config\" can't take \"sandbox_mode=danger-full-access\""),
+        ("codex", "-c model_reasoning_effort=\"high\"", "Seat 2's flag \"-c\" can't take"),
+    ];
+    for (cli, flags, message) in refused {
+        let err = refusal(vec![seat("claude", "", ""), seat(cli, "", flags)], None);
+        assert!(err.contains(message), "{cli} {flags}: {err}");
+    }
+    let long = format!("--model {}", "x".repeat(MAX_FLAG_VALUE_CHARS + 1));
+    assert!(refusal(vec![seat("claude", "", &long), seat("claude", "", "")], None).contains("Seat 1's flag \"--model\" can't take"));
+}
+
+#[test]
+fn no_flag_a_seat_may_be_given_is_one_its_adapter_sets() {
+    let launch_dir = std::path::Path::new("room");
+    let windows_sandbox = Some(crate::slices::group_chat::codex_sandbox::WindowsSandbox::Elevated);
+    for cli in Cli::ALL {
+        let first = crate::slices::group_chat::adapters::RunInput { prompt: "prompt", resume: None, windows_sandbox, launch_dir };
+        let resumed = crate::slices::group_chat::adapters::RunInput { resume: Some("session"), ..first };
+        let adapter = cli.adapter();
+        let set: Vec<String> = [(adapter.command)(&first), (adapter.command)(&resumed)].into_iter().flat_map(|c| c.args).collect();
+        for flag in seat_flags(cli).iter().flat_map(|flag| flag.names) {
+            // Codex's adapter sets its sandbox with -c, and a seat's -c takes only the listed model settings
+            if cli == Cli::Codex && *flag == "-c" {
+                continue;
+            }
+            assert!(!set.iter().any(|arg| arg == flag || arg.starts_with(&format!("{flag}="))), "{cli:?} sets {flag} itself");
+        }
     }
 }
 
