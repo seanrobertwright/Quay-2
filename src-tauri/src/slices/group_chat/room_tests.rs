@@ -25,6 +25,7 @@ fn input(problem: &str, clis: &[&str]) -> SetupInput {
     SetupInput {
         problem: problem.to_string(),
         participants: clis.iter().map(|cli| SeatInput { cli: cli.to_string() }).collect(),
+        synthesizer: None,
     }
 }
 
@@ -55,4 +56,15 @@ fn seats_are_named_after_their_cli_and_numbered_when_they_share_it() {
     assert_eq!(names, ["Claude 1", "Claude 2"]);
     let ids: Vec<String> = seats_for(&[Cli::Claude, Cli::Claude]).into_iter().map(|s| s.id).collect();
     assert_eq!(ids, ["seat-1", "seat-2"]);
+}
+
+#[test]
+fn the_synthesizer_runs_on_the_team_cli_unless_the_setup_names_a_cli_it_can_run_on() {
+    let team = input("x", &["claude", "claude"]);
+    assert_eq!(synthesizer_cli(&team, &[Cli::Claude, Cli::Claude]), Ok(Cli::Claude));
+    let own = SetupInput { synthesizer: Some(SeatInput { cli: "claude".into() }), ..team.clone() };
+    assert_eq!(synthesizer_cli(&own, &[Cli::Claude, Cli::Claude]), Ok(Cli::Claude));
+    let refused = SetupInput { synthesizer: Some(SeatInput { cli: "gemini".into() }), ..team };
+    assert!(synthesizer_cli(&refused, &[Cli::Claude]).unwrap_err().contains("\"gemini\" can't run the Synthesizer"));
+    assert_eq!(synthesizer_seat(Cli::Claude).name, "Synthesizer");
 }

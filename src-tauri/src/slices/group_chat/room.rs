@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 pub use super::adapters::Cli;
 use super::adapters::Usage;
+use super::replies::{Draft, Verdict};
 use super::tree_check::TreeSnapshot;
 
 /// A room's id. Quay makes it, and it is checked to be one before it names a folder.
@@ -63,6 +64,9 @@ pub const MAX_PROBLEM_CHARS: usize = 20_000;
 pub struct SetupInput {
     pub problem: String,
     pub participants: Vec<SeatInput>,
+    /// The Synthesizer's CLI. Without one it runs on the team CLI, the first participant's.
+    #[serde(default)]
+    pub synthesizer: Option<SeatInput>,
 }
 
 /// One participant seat as the tab sends it.
@@ -114,6 +118,25 @@ pub fn parse_setup(input: &SetupInput) -> Result<(RoomSetup, Vec<Cli>), String> 
     Ok((RoomSetup { problem: problem.to_string() }, clis))
 }
 
+/// The CLI the Synthesizer of `input` runs on: its own, or the team CLI, which is the first
+/// participant's until the dialog sets one for the team. Call it after `parse_setup` succeeds.
+pub fn synthesizer_cli(input: &SetupInput, participants: &[Cli]) -> Result<Cli, String> {
+    match &input.synthesizer {
+        Some(seat) => Cli::from_id(&seat.cli).ok_or_else(|| {
+            format!("\"{}\" can't run the Synthesizer.", seat.cli.chars().take(40).collect::<String>())
+        }),
+        None => participants.first().copied().ok_or_else(|| "A room needs a team CLI for its Synthesizer.".to_string()),
+    }
+}
+
+/// The id of a room's Synthesizer seat.
+pub const SYNTHESIZER_ID: &str = "synthesizer";
+
+/// A room's Synthesizer seat on `cli`.
+pub fn synthesizer_seat(cli: Cli) -> Seat {
+    Seat { id: SYNTHESIZER_ID.to_string(), name: "Synthesizer".to_string(), cli, session_id: None }
+}
+
 /// One agent's place in a room.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -148,8 +171,13 @@ pub fn seats_for(clis: &[Cli]) -> Vec<Seat> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RoomStatus {
-    /// The phase machine is running turns, or resting once the phases it has are done.
+    /// The phase machine is running turns, or resting where a phase it can't go on from ended.
     Running,
+    /// The room waits for the operator's decision on its gate plan. No turn runs.
+    AtTheGate,
+    /// The operator discarded the room at the gate. Final: its record keeps the transcript and the
+    /// plan.
+    Discarded,
 }
 
 /// A step of a deliberation.
@@ -158,6 +186,8 @@ pub enum RoomStatus {
 pub enum Phase {
     Opening,
     Proposals,
+    Synthesis,
+    Review,
 }
 
 /// Where one seat's turn in the current phase is.
@@ -167,6 +197,8 @@ pub enum TurnState {
     Running,
     Answered,
     Failed,
+    /// A Review reply that doesn't end in a verdict line: it counts as no answer.
+    Unreadable,
 }
 
 /// One seat's turn in the current phase.
@@ -175,6 +207,9 @@ pub enum TurnState {
 pub struct Turn {
     pub seat_id: String,
     pub state: TurnState,
+    /// The verdict of an answered Review turn.
+    #[serde(default)]
+    pub verdict: Option<Verdict>,
 }
 
 /// One line of a room's transcript: what the stream shows, in the order it happened.
@@ -183,12 +218,73 @@ pub struct Turn {
 pub enum Entry {
     /// Opening: Quay posts the operator's problem.
     Problem { at_ms: i64, text: String },
-    /// Quay's prompt for a phase, word for word.
-    Prompt { at_ms: i64, phase: Phase, text: String },
-    /// A seat's reply. `truncated` says Quay kept only the first part of it.
-    Reply { at_ms: i64, phase: Phase, seat_id: String, text: String, truncated: bool, usage: Usage },
+    /// Quay's prompt for a phase, word for word. `round` is 0 before the first round.
+    Prompt {
+        at_ms: i64,
+        phase: Phase,
+        #[serde(default)]
+        round: u32,
+        text: String,
+    },
+    /// A seat's reply, in full. `truncated` says Quay kept only the first part of it. A Review reply
+    /// has the verdict Quay read from its last line, or none when the turn was unreadable.
+    Reply {
+        at_ms: i64,
+        phase: Phase,
+        #[serde(default)]
+        round: u32,
+        seat_id: String,
+        text: String,
+        truncated: bool,
+        usage: Usage,
+        #[serde(default)]
+        verdict: Option<Verdict>,
+    },
+    /// The Synthesizer's draft for a round, as Quay keeps it.
+    Draft { at_ms: i64, round: u32, seat_id: String, plan: String, disagreements: String, usage: Usage },
     /// A seat's turn that failed, and why.
-    Failed { at_ms: i64, phase: Phase, seat_id: String, reason: String },
+    Failed {
+        at_ms: i64,
+        phase: Phase,
+        #[serde(default)]
+        round: u32,
+        seat_id: String,
+        reason: String,
+    },
+}
+
+/// How a room reached its gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GateResult {
+    Consensus,
+    NoConsensus,
+}
+
+/// One participant's verdict in the room's last Review, or none when it gave no answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeatVerdict {
+    pub seat_id: String,
+    pub verdict: Option<Verdict>,
+}
+
+/// The facts panel: what Quay writes from the room's own record. No model writes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Facts {
+    pub result: GateResult,
+    pub rounds_run: u32,
+    /// Each participant's verdict in the last Review, in seat order.
+    pub final_verdicts: Vec<SeatVerdict>,
+}
+
+/// What a room at its gate shows: the gate plan, word for word, and the facts panel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Gate {
+    pub plan: String,
+    pub facts: Facts,
 }
 
 /// What the room manager saves of a room after every change, in the room's state file.
@@ -202,8 +298,19 @@ pub struct RoomState {
     pub status: RoomStatus,
     pub status_since_ms: i64,
     pub phase: Phase,
+    /// The round the room is in: 0 before the first Synthesis.
+    #[serde(default)]
+    pub round: u32,
     pub setup: RoomSetup,
+    /// The participant seats.
     pub seats: Vec<Seat>,
+    pub synthesizer: Seat,
+    /// The Synthesizer's latest draft.
+    #[serde(default)]
+    pub draft: Option<Draft>,
+    /// The gate, once the room has reached it. A record keeps it.
+    #[serde(default)]
+    pub gate: Option<Gate>,
     /// The turns of the current phase.
     pub turns: Vec<Turn>,
     /// The folder's working tree when the room started.

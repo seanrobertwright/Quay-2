@@ -103,6 +103,7 @@ fn two_claude_seats(problem: &str) -> SetupInput {
     SetupInput {
         problem: problem.to_string(),
         participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "claude".into() }],
+        synthesizer: None,
     }
 }
 
@@ -117,7 +118,12 @@ fn wait_for(changes: &Receiver<RoomView>, done: impl Fn(&RoomView) -> bool) -> R
 }
 
 fn proposals_in(view: &RoomView) -> bool {
-    view.state.turns.iter().all(|t| t.state != TurnState::Running)
+    view.state.phase == Phase::Proposals && view.state.turns.iter().all(|t| t.state != TurnState::Running)
+}
+
+/// The room has come to rest after its Synthesis: these fakes answer the Synthesizer with no draft.
+fn synthesis_failed(view: &RoomView) -> bool {
+    view.state.phase == Phase::Synthesis && view.state.turns.iter().all(|t| t.state == TurnState::Failed)
 }
 
 fn replies(view: &RoomView) -> Vec<String> {
@@ -131,7 +137,7 @@ fn replies(view: &RoomView) -> Vec<String> {
 }
 
 #[test]
-fn a_two_seat_room_runs_opening_and_proposals_and_rests_with_both_replies() {
+fn a_two_seat_room_runs_opening_and_proposals_then_hands_both_replies_to_the_synthesizer() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");
     let runner = FakeRunner::new(|n, _| reply(n, &format!("Proposal number {n}.")));
@@ -157,10 +163,13 @@ fn a_two_seat_room_runs_opening_and_proposals_and_rests_with_both_replies() {
     // Each seat keeps the session its run used, for its next run
     let sessions: HashSet<_> = view.state.seats.iter().filter_map(|s| s.session_id.clone()).collect();
     assert_eq!(sessions, HashSet::from(SESSIONS.map(String::from)));
-    // The room rests: it asks for no further run
+    // The room goes on to Synthesis by itself; a reply that isn't a draft leaves it resting there
+    let rested = wait_for(&changes, synthesis_failed);
     std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(runner.requests().len(), 2);
-    assert_eq!(rooms.room(&view.state.id.to_string()).unwrap(), view);
+    let requests = runner.requests();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[2].prompt.starts_with("You are the Synthesizer"));
+    assert_eq!(rooms.room(&view.state.id.to_string()).unwrap(), rested);
 }
 
 #[test]
@@ -227,7 +236,7 @@ fn the_room_is_saved_in_its_own_folder_as_it_runs_and_nothing_goes_into_the_proj
 
     let started = rooms.start(project.to_str().unwrap(), &two_claude_seats("Save me.")).unwrap();
     let id = started.state.id.to_string();
-    let view = wait_for(&changes, proposals_in);
+    let view = wait_for(&changes, synthesis_failed);
 
     assert_eq!(files_in(&storage), [id.clone()]);
     let folder = storage.join(&id);
@@ -239,14 +248,14 @@ fn the_room_is_saved_in_its_own_folder_as_it_runs_and_nothing_goes_into_the_proj
     assert_eq!(saved["id"], id.as_str());
     assert_eq!(saved["createdAtMs"], NOW, "times are epoch milliseconds from the clock");
     assert_eq!(saved["statusSinceMs"], NOW);
-    assert_eq!(saved["phase"], "proposals");
+    assert_eq!(saved["phase"], "synthesis");
     assert_eq!(saved["setup"]["problem"], "Save me.");
-    assert!(saved["turns"].as_array().unwrap().iter().all(|t| t["state"] == "answered"));
+    assert!(saved["turns"].as_array().unwrap().iter().all(|t| t["state"] == "failed"));
 
     let transcript = std::fs::read_to_string(folder.join("transcript.jsonl")).unwrap();
     let lines: Vec<serde_json::Value> = transcript.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     let kinds: Vec<&str> = lines.iter().map(|l| l["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["problem", "prompt", "reply", "reply"]);
+    assert_eq!(kinds, ["problem", "prompt", "reply", "reply", "prompt", "failed"]);
     assert!(lines.iter().all(|l| l["atMs"] == NOW));
     assert_eq!(lines.len(), view.transcript.len());
 }
@@ -312,7 +321,7 @@ fn a_setup_or_folder_the_room_manager_refuses_starts_no_run_and_saves_nothing() 
 
     let missing = project.join("not-here");
     assert!(rooms.start(missing.to_str().unwrap(), &two_claude_seats("A problem.")).unwrap_err().contains("couldn't be found"));
-    let one_seat = SetupInput { problem: "A problem.".into(), participants: vec![SeatInput { cli: "claude".into() }] };
+    let one_seat = SetupInput { problem: "A problem.".into(), participants: vec![SeatInput { cli: "claude".into() }], synthesizer: None };
     assert!(rooms.start(project.to_str().unwrap(), &one_seat).is_err());
     assert!(rooms.start(project.to_str().unwrap(), &two_claude_seats("  ")).is_err());
 

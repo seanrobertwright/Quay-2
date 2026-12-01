@@ -4,7 +4,8 @@
 //!
 //! A room runs Opening, which posts the operator's problem, then Proposals, in which every
 //! participant answers the same prompt in parallel and blind, each turn one seat run on a thread
-//! of its own. Once every Proposals turn is in, the room rests: no further phase is built yet.
+//! of its own. Once every turn of a phase is in, the room moves on by itself to rounds of Synthesis
+//! and Review, then to its gate, where it waits for the operator.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
 //! entry is added to its transcript as it arrives.
 
@@ -17,7 +18,8 @@ use parking_lot::Mutex;
 use super::adapters::ParsedReply;
 use super::prompts::proposals_prompt;
 use super::room::{
-    parse_setup, seats_for, Entry, Phase, RoomId, RoomState, RoomStatus, RoomView, SetupInput, Turn, TurnState,
+    parse_setup, seats_for, synthesizer_cli, synthesizer_seat, Entry, Phase, RoomId, RoomState, RoomStatus, RoomView,
+    SetupInput, Turn, TurnState,
 };
 use super::seat_runner::{SeatRunRequest, SeatRunner};
 use super::store::RoomStore;
@@ -81,7 +83,9 @@ impl RoomManager {
         if folder.trim().is_empty() || !folder_path.is_dir() {
             return Err(format!("The folder {folder} couldn't be found."));
         }
-        let (setup, clis) = parse_setup(setup)?;
+        let (parsed, clis) = parse_setup(setup)?;
+        let synthesizer = synthesizer_cli(setup, &clis)?;
+        let setup = parsed;
         let tree_snapshot = self.inner.tree_check.snapshot(folder_path)?;
         let now = (self.inner.clock)();
         let id = RoomId::new();
@@ -94,14 +98,18 @@ impl RoomManager {
             status: RoomStatus::Running,
             status_since_ms: now,
             phase: Phase::Proposals,
-            turns: seats.iter().map(|s| Turn { seat_id: s.id.clone(), state: TurnState::Running }).collect(),
+            round: 0,
+            turns: seats.iter().map(|s| Turn { seat_id: s.id.clone(), state: TurnState::Running, verdict: None }).collect(),
             seats,
+            synthesizer: synthesizer_seat(synthesizer),
+            draft: None,
+            gate: None,
             tree_snapshot,
             setup: setup.clone(),
         };
         let transcript = vec![
             Entry::Problem { at_ms: now, text: setup.problem.clone() },
-            Entry::Prompt { at_ms: now, phase: Phase::Proposals, text: prompt.clone() },
+            Entry::Prompt { at_ms: now, phase: Phase::Proposals, round: 0, text: prompt.clone() },
         ];
         let store = &self.inner.store;
         store.create(&id)?;
@@ -129,13 +137,26 @@ impl RoomManager {
             rooms.insert(id, view.clone());
             self.inner.report(&view);
         }
-        for (seat_id, request) in runs {
-            let inner = self.inner.clone();
-            std::thread::spawn(move || {
-                let result = inner.runner.run(request);
-                inner.end_turn(id, &seat_id, result);
-            });
+        spawn_runs(&self.inner, id, Phase::Proposals, 0, runs);
+        Ok(view)
+    }
+
+    /// Discards the room `id` at its gate: it ends as Discarded, and its record keeps the
+    /// transcript and the plan. Refused for a room that isn't at the gate, so a room ends once.
+    pub fn discard(&self, id: &str) -> Result<RoomView, String> {
+        let id = RoomId::parse(id)?;
+        let mut rooms = self.inner.rooms.lock();
+        let room = rooms.get_mut(&id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+        if room.state.status != RoomStatus::AtTheGate {
+            return Err("A room can be discarded only at the gate.".to_string());
         }
+        let mut state = room.state.clone();
+        state.status = RoomStatus::Discarded;
+        state.status_since_ms = (self.inner.clock)();
+        self.inner.store.save_state(&state)?;
+        room.state = state;
+        let view = room.clone();
+        self.inner.report(&view);
         Ok(view)
     }
 
@@ -162,32 +183,69 @@ impl Inner {
         }
     }
 
-    /// Ends a seat's turn with its reply, or with why it failed, and saves and reports the room.
-    fn end_turn(&self, id: RoomId, seat_id: &str, result: Result<ParsedReply, String>) {
+    /// Ends a seat's turn in `phase` and `round` with its reply, or with why it failed, and saves
+    /// and reports the room. Once the phase's last turn is in, the room moves on, and is saved and
+    /// reported again. A result for a turn the room is no longer waiting on is dropped.
+    fn end_turn(
+        self: &Arc<Self>,
+        id: RoomId,
+        seat_id: &str,
+        phase: Phase,
+        round: u32,
+        result: Result<ParsedReply, String>,
+    ) {
         let mut rooms = self.rooms.lock();
         let Some(room) = rooms.get_mut(&id) else { return };
+        let waiting = room.state.status == RoomStatus::Running
+            && room.state.phase == phase
+            && room.state.round == round
+            && room.state.turns.iter().any(|t| t.seat_id == seat_id && t.state == TurnState::Running);
+        if !waiting {
+            return;
+        }
         let at_ms = (self.clock)();
-        let phase = room.state.phase;
-        let (entry, turn_state) = match result {
-            Ok(reply) => {
-                if let Some(seat) = room.state.seats.iter_mut().find(|s| s.id == seat_id) {
-                    seat.session_id = Some(reply.session_id.clone());
-                }
-                let (text, truncated) = kept_reply(reply.text);
-                let entry = Entry::Reply { at_ms, phase, seat_id: seat_id.to_string(), text, truncated, usage: reply.usage };
-                (entry, TurnState::Answered)
-            }
-            Err(reason) => (Entry::Failed { at_ms, phase, seat_id: seat_id.to_string(), reason }, TurnState::Failed),
-        };
+        let (entry, turn_state, verdict) = rounds::record_turn(&mut room.state, at_ms, seat_id, result);
         if let Some(turn) = room.state.turns.iter_mut().find(|t| t.seat_id == seat_id) {
             turn.state = turn_state;
+            turn.verdict = verdict;
         }
-        room.transcript.push(entry.clone());
-        if let Err(e) = self.store.append(&id, &entry).and_then(|_| self.store.save_state(&room.state)) {
+        self.keep(room, vec![entry]);
+        if room.state.turns.iter().any(|t| t.state == TurnState::Running) {
+            return;
+        }
+        let status = room.state.status;
+        let (entries, runs) = rounds::advance(room, at_ms);
+        if !entries.is_empty() || room.state.status != status {
+            self.keep(room, entries);
+        }
+        spawn_runs(self, id, room.state.phase, room.state.round, runs);
+    }
+
+    /// Adds `entries` to the room's transcript, saves the room and reports it.
+    fn keep(&self, room: &mut RoomView, entries: Vec<Entry>) {
+        let id = room.state.id;
+        for entry in entries {
+            if let Err(e) = self.store.append(&id, &entry) {
+                tracing::warn!("Group chat room {id}: {e}");
+            }
+            room.transcript.push(entry);
+        }
+        if let Err(e) = self.store.save_state(&room.state) {
             tracing::warn!("Group chat room {id}: {e}");
         }
         let view = room.clone();
         self.report(&view);
+    }
+}
+
+/// Starts each of `runs` on a thread of its own; each ends its turn in `phase` and `round`.
+fn spawn_runs(inner: &Arc<Inner>, id: RoomId, phase: Phase, round: u32, runs: Vec<rounds::Run>) {
+    for (seat_id, request) in runs {
+        let inner = inner.clone();
+        std::thread::spawn(move || {
+            let result = inner.runner.run(request);
+            inner.end_turn(id, &seat_id, phase, round, result);
+        });
     }
 }
 
@@ -205,6 +263,15 @@ fn kept_reply(mut text: String) -> (String, bool) {
     (text, true)
 }
 
+#[path = "rounds.rs"]
+mod rounds;
+
+pub use rounds::ROUND_CAP;
+
 #[cfg(test)]
 #[path = "manager_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rounds_tests.rs"]
+mod rounds_tests;

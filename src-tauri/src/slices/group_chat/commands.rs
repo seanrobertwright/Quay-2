@@ -33,3 +33,9 @@ pub fn group_chat_rooms(rooms: State<'_, RoomManager>) -> Vec<RoomView> {
 pub fn group_chat_room(room_id: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
     rooms.room(&room_id)
 }
+
+/// Discards a room at its gate. The tab asks the operator to confirm first.
+#[tauri::command]
+pub fn group_chat_discard(room_id: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
+    rooms.discard(&room_id)
+}
