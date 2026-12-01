@@ -104,17 +104,21 @@ pub fn takes_brief(cli: Cli) -> bool {
     run_kind(cli).launch_prompt_form().is_some()
 }
 
-/// The brief for the plan at `view`'s gate: a header Quay writes (where the plan came from, the
-/// open objections at a No-consensus gate, and the instruction), then the plan word for word with
+/// The brief for the plan at `view`'s gate: the header Quay writes, then the plan word for word with
 /// its six sections. None while the room has no plan to hand off.
 pub fn brief(view: &RoomView) -> Option<String> {
     let plan = chosen_plan(view.state.gate.as_ref()?)?;
+    Some(format!("{}{plan}", brief_header(view)))
+}
+
+/// The header Quay writes above a brief: where the plan came from, the open objections at a
+/// No-consensus gate, and the instruction, ending in a rule.
+pub fn brief_header(view: &RoomView) -> String {
     let mut out = String::from("# Approved plan from a Group chat\n\n");
     out.push_str(&format!("- **Provenance:** {}\n\n", provenance(view)));
     out.push_str(&objections(view));
     out.push_str(&format!("## Instruction\n\n{INSTRUCTION}\n\n---\n\n"));
-    out.push_str(&plan);
-    Some(out)
+    out
 }
 
 /// The first message of a fresh terminal: the brief, then where the room's transcript is and that

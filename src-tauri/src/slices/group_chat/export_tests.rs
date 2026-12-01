@@ -78,6 +78,7 @@ fn room(transcript: Vec<Entry>) -> RoomView {
             extra_rounds: 0,
             round_limit: None,
             handoff: None,
+            work_orders: None,
             cut_off_turns: 0,
             cut_off_seat_ids: Vec::new(),
             save_error: None,

@@ -134,7 +134,7 @@ fn run_in_one_terminal_resumes_the_synthesizers_session_with_the_brief_and_hands
     assert_eq!(view.state.status_since_ms, NOW);
     let handoff = view.state.handoff.clone().expect("the room records its handoff");
     assert_eq!(handoff.at_ms, NOW);
-    let HandoffTarget::Terminal { terminal_id, seat_id, session_id, resumed, transcript_path } = handoff.target;
+    let HandoffTarget::Terminal { terminal_id, seat_id, session_id, resumed, transcript_path } = handoff.target else { panic!("not handed to a terminal") };
     assert_eq!(terminal_id, "term-1");
     assert_eq!(seat_id, SYNTHESIZER_ID);
     assert_eq!(session_id.as_deref(), Some(session.as_str()));
@@ -172,7 +172,7 @@ fn the_operator_can_pick_another_seats_session_and_choose_skip() {
     assert_eq!(launch.resume_args, ["--resume", seat_session.as_str()]);
     assert_eq!(launch.permission_mode, PermissionMode::Skip);
     assert!(launch.name.contains("Claude 2"), "{}", launch.name);
-    let HandoffTarget::Terminal { seat_id, session_id, .. } = view.state.handoff.unwrap().target;
+    let HandoffTarget::Terminal { seat_id, session_id, .. } = view.state.handoff.unwrap().target else { panic!("not handed to a terminal") };
     assert_eq!((seat_id.as_str(), session_id.as_deref()), ("seat-2", Some(seat_session.as_str())));
 }
 
@@ -202,7 +202,7 @@ fn a_failed_resume_launches_fresh_with_the_brief_and_the_transcript_written_into
     assert_eq!(files_in(&project), files_before, "Quay writes nothing into the project");
 
     assert_eq!(view.state.status, RoomStatus::HandedOff);
-    let HandoffTarget::Terminal { terminal_id, resumed, transcript_path, .. } = view.state.handoff.unwrap().target;
+    let HandoffTarget::Terminal { terminal_id, resumed, transcript_path, .. } = view.state.handoff.unwrap().target else { panic!("not handed to a terminal") };
     assert_eq!(terminal_id, "term-2");
     assert!(!resumed);
     assert_eq!(transcript_path, Some(transcript.display().to_string()));
@@ -231,7 +231,7 @@ fn a_seat_with_no_session_launches_fresh_at_once() {
     assert_eq!(launches.len(), 1);
     assert!(launches[0].resume_args.is_empty());
     assert!(launches[0].prompt.contains("The deliberation's session was lost"));
-    let HandoffTarget::Terminal { resumed, session_id, .. } = view.state.handoff.unwrap().target;
+    let HandoffTarget::Terminal { resumed, session_id, .. } = view.state.handoff.unwrap().target else { panic!("not handed to a terminal") };
     assert!(!resumed);
     assert_eq!(session_id, None);
 }

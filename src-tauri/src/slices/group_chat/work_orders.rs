@@ -3,9 +3,172 @@
 //! A draft's dependencies are task numbers, each an earlier task's, and its allowed output paths
 //! are relative to the repository; a reply that breaks either is rejected, never guessed at.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
+use super::adapters::Cli;
 use super::replies::{known_heading, DRAFT_HEADINGS};
+use super::room::{RoomState, Seat};
+
+/// The budget a draft starts with, in dollars, and its correction limit. The factory config has no
+/// such values, so these are the ones Machina's own New work order form starts from.
+pub const DEFAULT_BUDGET_USD: f64 = 5.0;
+pub const DEFAULT_MAX_CORRECTIONS: u32 = 3;
+
+/// The most a work order's budget can be, in dollars, and its correction limit: Machina's own limits.
+pub const MAX_BUDGET_USD: f64 = 10_000.0;
+pub const MAX_CORRECTIONS: u32 = 10;
+
+/// The most runs the drafting turn takes: its first run, and one corrective re-prompt.
+pub const MAX_DRAFTING_RUNS: u32 = 2;
+
+/// Where the drafting of a room's work orders is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DraftingState {
+    /// The Synthesizer's drafting turn is under way.
+    Drafting,
+    /// The drafts are in the review list, for the operator to edit and confirm.
+    Ready,
+}
+
+/// One work order draft in the review list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkOrderDraft {
+    pub title: String,
+    /// What the Synthesizer, or the operator, wrote the work order is to do.
+    pub objective: String,
+    pub allowed_output_paths: Vec<String>,
+    /// The task numbers this work order needs done first, each an earlier task's.
+    pub depends_on: Vec<u32>,
+    /// The CLI the work order's author runs on.
+    pub author: Cli,
+    pub budget_usd: f64,
+    pub max_corrections: u32,
+    /// The id Machina gave the work order once it was submitted.
+    #[serde(default)]
+    pub submitted_id: Option<String>,
+}
+
+impl WorkOrderDraft {
+    /// A blank draft whose author is `author`, with the starting budget and correction limit.
+    pub fn blank(author: Cli) -> Self {
+        WorkOrderDraft {
+            title: String::new(),
+            objective: String::new(),
+            allowed_output_paths: Vec::new(),
+            depends_on: Vec::new(),
+            author,
+            budget_usd: DEFAULT_BUDGET_USD,
+            max_corrections: DEFAULT_MAX_CORRECTIONS,
+            submitted_id: None,
+        }
+    }
+
+    /// The draft `parsed` gives, its author `author`, with the starting budget and correction limit.
+    pub fn from_parsed(parsed: ParsedDraft, author: Cli) -> Self {
+        WorkOrderDraft {
+            title: parsed.title,
+            objective: parsed.objective,
+            allowed_output_paths: parsed.allowed_output_paths,
+            depends_on: parsed.depends_on,
+            ..WorkOrderDraft::blank(author)
+        }
+    }
+
+    /// The draft as the parse reads it, to check it again before it is submitted.
+    pub fn as_parsed(&self) -> ParsedDraft {
+        ParsedDraft {
+            title: self.title.clone(),
+            objective: self.objective.clone(),
+            allowed_output_paths: self.allowed_output_paths.clone(),
+            depends_on: self.depends_on.clone(),
+        }
+    }
+}
+
+/// A room's work orders, from the drafting turn to the last one submitted. Saved with the room.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkOrders {
+    pub state: DraftingState,
+    /// The plan the drafts were made from, word for word. Drafts of another plan are stale.
+    pub plan: String,
+    /// The tasks of the plan's Work breakdown, in order: one draft each.
+    pub tasks: Vec<String>,
+    /// One per task, in task order. While drafting, the drafts from before, if any.
+    pub drafts: Vec<WorkOrderDraft>,
+    /// How many runs the drafting turn under way has started.
+    #[serde(default)]
+    pub runs: u32,
+    /// Why Quay fell back to blank drafts, when it did.
+    #[serde(default)]
+    pub fell_back: Option<String>,
+}
+
+impl WorkOrders {
+    /// Brings back drafting that Quay stopping cut off: the review list opens with the drafts from
+    /// before, or blank ones, and says so. Returns whether anything changed.
+    pub fn cut_off(&mut self, author: Cli) -> bool {
+        if self.state != DraftingState::Drafting {
+            return false;
+        }
+        self.state = DraftingState::Ready;
+        self.runs = 0;
+        if self.drafts.len() != self.tasks.len() {
+            self.drafts = self.tasks.iter().map(|_| WorkOrderDraft::blank(author)).collect();
+        }
+        self.fell_back = Some("Quay stopped while the Synthesizer drafted the work orders. Draft again asks it for a fresh turn.".to_string());
+        true
+    }
+}
+
+/// Brings back a room whose drafting turn Quay stopping cut off, as `WorkOrders::cut_off` says.
+/// Returns whether anything changed.
+pub fn cut_off_drafting(state: &mut RoomState) -> bool {
+    let author = team_cli(&state.seats, state.synthesizer.cli);
+    state.work_orders.as_mut().is_some_and(|orders| orders.cut_off(author))
+}
+
+/// The team CLI of a room's participants: the CLI most of them run on, the first seat's on a tie.
+pub fn team_cli(seats: &[Seat], fallback: Cli) -> Cli {
+    let count = |cli: Cli| seats.iter().filter(|s| s.cli == cli).count();
+    seats.iter().map(|s| s.cli).fold(None, |best: Option<Cli>, cli| match best {
+        Some(b) if count(b) >= count(cli) => Some(b),
+        _ => Some(cli),
+    })
+    .unwrap_or(fallback)
+}
+
+/// The Synthesizer's prompt for the drafting turn: one Machina work order per task of `tasks`.
+pub fn drafting_prompt(tasks: &[String]) -> String {
+    let listed: Vec<String> = tasks.iter().enumerate().map(|(at, t)| format!("{}. {t}", at + 1)).collect();
+    let count = tasks.len();
+    [
+        "The operator approved the plan and chose to submit it as Machina work orders. Draft one Machina work order \
+         for each task of the plan's Work breakdown, listed below. This turn is read-only, like the deliberation: don't \
+         change, create or delete any file."
+            .to_string(),
+        format!("Reply with only a JSON list, one object per task in task order ({count} in all), each with these fields:"),
+        [
+            format!("- \"title\": a short title, at most {MAX_TITLE_CHARS} characters."),
+            "- \"objective\": what the work order is to do and how to tell it is done.".to_string(),
+            "- \"allowed_output_paths\": the files or glob patterns it may change, relative to the repository root, \
+             such as \"src/cache/**\"."
+                .to_string(),
+            "- \"depends_on\": the numbers of the earlier tasks it needs done first, or [].".to_string(),
+        ]
+        .join("\n"),
+        "The tasks:".to_string(),
+        listed.join("\n"),
+    ]
+    .join("\n\n")
+}
+
+/// The corrective re-prompt for a drafting reply Quay couldn't read because of `reason`.
+pub fn drafting_reprompt(reason: &str, tasks: &[String]) -> String {
+    format!("Quay couldn't read your Machina work order drafts: {reason}\n\n{}", drafting_prompt(tasks))
+}
 
 /// One work order draft as the Synthesizer's reply gives it, or as the operator edited it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
