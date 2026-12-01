@@ -5,22 +5,25 @@
 use serde::{Deserialize, Serialize};
 
 pub mod claude;
+pub mod codex;
 
 /// A CLI a seat can run on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Cli {
     Claude,
+    Codex,
 }
 
 impl Cli {
     /// Every CLI a seat can run on.
-    pub const ALL: [Cli; 1] = [Cli::Claude];
+    pub const ALL: [Cli; 2] = [Cli::Claude, Cli::Codex];
 
     /// What Quay knows about running a seat on this CLI.
     pub fn adapter(self) -> &'static CliAdapter {
         match self {
             Cli::Claude => &claude::ADAPTER,
+            Cli::Codex => &codex::ADAPTER,
         }
     }
 
@@ -86,6 +89,6 @@ mod tests {
             assert_eq!(saved, serde_json::Value::from(cli.adapter().id));
             assert_eq!(Cli::from_id(cli.adapter().id), Some(cli));
         }
-        assert_eq!(Cli::from_id("codex"), None);
+        assert_eq!(Cli::from_id("opencode"), None);
     }
 }
