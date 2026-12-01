@@ -4,6 +4,7 @@
 
 use serde::Serialize;
 
+use super::gate_plan::chosen_plan;
 use super::room::{Entry, GateResult, PauseReason, RoomState, RoomStatus, RoomView};
 
 /// Why a waiting room can't go on without the operator, one for each waiting state in the spec's
@@ -76,18 +77,21 @@ impl RoomView {
     }
 }
 
-/// A room as the room manager reports it: its state, whether it waits and why, and its transcript.
+/// A room as the room manager reports it: its state, whether it waits and why, the plan its gate's
+/// actions apply to once there is one, and its transcript.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Reported<'a> {
     #[serde(flatten)]
     state: &'a RoomState,
     waiting: Option<Waiting>,
+    chosen_plan: Option<String>,
     transcript: &'a [Entry],
 }
 
 impl Serialize for RoomView {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        Reported { state: &self.state, waiting: self.waiting(), transcript: &self.transcript }.serialize(serializer)
+        let chosen_plan = self.state.gate.as_ref().and_then(chosen_plan);
+        Reported { state: &self.state, waiting: self.waiting(), chosen_plan, transcript: &self.transcript }.serialize(serializer)
     }
 }

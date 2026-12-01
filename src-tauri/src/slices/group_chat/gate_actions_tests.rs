@@ -208,6 +208,14 @@ fn at_a_no_consensus_gate_the_actions_are_off_until_the_operator_picks_and_then_
     let gate = picked.state.gate.clone().unwrap();
     assert_eq!(gate.facts.plan, Some(PlanSource::Option { number: 1 }));
     assert_eq!(gate.plan, kept("DRAFT-ROUND-1"), "the leading draft is untouched");
+    // The room as reported carries the plan the actions apply to, so the tab only draws it
+    let reported = serde_json::to_value(&picked).unwrap();
+    assert_eq!(reported["chosenPlan"], kept("**Option 1: Rebuild nightly**
+
+Rebuild once a day.").as_str());
+    let unpicked = serde_json::to_value(rooms.choose_plan(&id, PlanChoice::LeadingDraft).unwrap()).unwrap();
+    assert_eq!(unpicked["chosenPlan"], kept("DRAFT-ROUND-1").as_str());
+    rooms.choose_plan(&id, PlanChoice::Option { number: 1 }).unwrap();
     // Saved with the room
     let saved: serde_json::Value =
         serde_json::from_slice(&std::fs::read(storage.join(&id).join("state.json")).unwrap()).unwrap();
