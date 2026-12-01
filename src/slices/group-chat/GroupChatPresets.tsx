@@ -51,15 +51,7 @@ export const GroupChatPresets = ({ form, onApply }: { form: SetupForm; onApply: 
     }
   };
   useEffect(() => {
-    const mine = (latest.current += 1);
-    listPresets().then(
-      (presets) => {
-        if (latest.current === mine) setOwn(presets);
-      },
-      (err: unknown) => {
-        if (latest.current === mine) setError(err instanceof Error ? err.message : String(err));
-      },
-    );
+    void ask(listPresets);
     return () => {
       // Answers that arrive after the column has gone draw nothing
       latest.current += 1;
