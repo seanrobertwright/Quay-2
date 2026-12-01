@@ -82,7 +82,7 @@ fn heading_name(index: usize) -> &'static str {
 
 /// Which of the six headings, or Open disagreements, `line` is: a Markdown heading at any level,
 /// in any letter case, optionally numbered, bold or ending in a colon.
-fn known_heading(line: &str) -> Option<usize> {
+pub(super) fn known_heading(line: &str) -> Option<usize> {
     let line = line.trim();
     let rest = line.trim_start_matches('#');
     if rest.len() == line.len() || !rest.starts_with(char::is_whitespace) {
