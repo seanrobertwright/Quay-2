@@ -266,7 +266,8 @@ _Avoid_: brand, highlight
 
 The terms of the Group chat spec. The feature is being built: so far a room runs Opening,
 Proposals, and rounds of Synthesis and Review up to a Consensus gate or, at its round cap, a deadlock
-summary and a No-consensus gate. A bare gate's one action is Discard.
+summary and a No-consensus gate. A bare gate's one action is Discard. The operator can pause, resume
+and stop a room and send it interjections.
 
 **Group chat**:
 An orchestrated deliberation in a stage tab: the operator states a problem, a team of agents proposes

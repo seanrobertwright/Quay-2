@@ -48,8 +48,8 @@ const toggleKey = {
 export const cardId = (idBase: string, key: string) => `${idBase}${key}`;
 
 /**
- * A Group chat room's stream: one card per phase, with the notices between them. Every reply is
- * drawn as plain text, never as markup, because a reply is untrusted.
+ * A Group chat room's stream: one card per phase, with the notices and the operator's interjections
+ * between them. Every reply is drawn as plain text, never as markup, because a reply is untrusted.
  */
 export function GroupChatStream({ items, toggled, onToggle, idBase }: StreamProps) {
   const toggles: Toggles = { isOpen: (key, fallback) => toggled.get(key) ?? fallback, set: onToggle };
@@ -59,6 +59,13 @@ export function GroupChatStream({ items, toggled, onToggle, idBase }: StreamProp
         item.kind === "notice" ? (
           <li key={item.key} data-notice="" className="rounded border border-[#d29922]/40 bg-[#d29922]/10 px-3 py-1.5 text-xs text-[#d29922]">
             {item.text}
+          </li>
+        ) : item.kind === "interjection" ? (
+          <li key={item.key} data-interjection="" className="rounded-md border border-[#d29922]/40 bg-[#0d1117] p-3">
+            <p className="mb-1 text-xs text-[#8b949e]">
+              <span className="font-semibold text-[#c9d1d9]">You</span> · {item.heading}
+            </p>
+            <p className="whitespace-pre-wrap break-words text-xs text-[#c9d1d9]">{item.text}</p>
           </li>
         ) : (
           <li key={item.key}>

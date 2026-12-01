@@ -1,7 +1,8 @@
 // The Group chat stage tab's stream, worked out from the room alone: one card per phase the room
 // ran, in the order it ran them, with the notices that sit between the cards. A Proposals or
 // Review card holds a tile per participant seat; a Synthesis card holds the draft; a Deadlock
-// summary card holds the Synthesizer's summary.
+// summary card holds the Synthesizer's summary. An interjection sits after the card of the phase it
+// was sent in, labelled with the phase it joins.
 import { formatClock } from "../../lib/dates.ts";
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { Phase, Room, RoomEntry } from "./roomTypes.ts";
@@ -123,7 +124,17 @@ export interface StreamNotice {
   text: string;
 }
 
-export type StreamItem = PhaseCard | StreamNotice;
+/** A message from the operator to the whole room, shown where it was sent. */
+export interface StreamInterjection {
+  kind: "interjection";
+  key: string;
+  /** The phase it joins, or that the room went to its gate so no seat got it. */
+  heading: string;
+  /** Drawn as plain text. */
+  text: string;
+}
+
+export type StreamItem = PhaseCard | StreamNotice | StreamInterjection;
 
 const PHASE_NAMES: Record<Phase, string> = {
   opening: "Opening",
@@ -143,10 +154,11 @@ const SHARED_WORD_LIMITS: Partial<Record<Phase, number>> = { proposals: 2 * 500,
 const PREVIEW_LINES = 3;
 
 const cardKey = (phase: Phase, round: number) => `card:${phase}:${round}`;
-const cardTitle = (phase: Phase, round: number) => (round > 0 ? `Round ${round} · ${PHASE_NAMES[phase]}` : PHASE_NAMES[phase]);
+/** A phase's name, with its round once rounds have begun: "Proposals", "Round 2 · Review". */
+export const cardTitle = (phase: Phase, round: number) => (round > 0 ? `Round ${round} · ${PHASE_NAMES[phase]}` : PHASE_NAMES[phase]);
 
-/** The phase and round an entry belongs to. */
-function phaseOf(entry: RoomEntry): { phase: Phase; round: number } {
+/** The phase and round an entry belongs to. An interjection belongs to the phase it was sent in, not this one. */
+function phaseOf(entry: Exclude<RoomEntry, { kind: "interjection" }>): { phase: Phase; round: number } {
   switch (entry.kind) {
     case "problem":
       return { phase: "opening", round: 0 };
@@ -160,7 +172,7 @@ function phaseOf(entry: RoomEntry): { phase: Phase; round: number } {
 }
 
 /** Whether the room is still in its current phase: it hasn't reached the gate and hasn't ended. */
-const isUnderway = (room: Room) => room.gate === null && room.status !== "discarded";
+const isUnderway = (room: Room) => room.gate === null && (room.status === "running" || room.status === "paused");
 
 /** The last of `items`, or undefined when there are none. */
 const lastOf = <T,>(items: readonly T[]): T | undefined => items[items.length - 1];
@@ -228,7 +240,11 @@ export function streamCards(room: Room): StreamItem[] {
   const runningKey = isUnderway(room) ? cardKey(room.phase, room.round) : null;
   const entries = new Map<string, RoomEntry[]>();
   const order: { phase: Phase; round: number; key: string }[] = [];
-  const notices = new Map<string, StreamNotice[]>();
+  // What sits after each card: its notices and the interjections sent while it was the latest
+  const after = new Map<string, (StreamNotice | StreamInterjection)[]>();
+  // The phases that started: an interjection joins one of these, or, once the room is at its gate, none
+  const started = new Set(room.transcript.flatMap((entry) => (entry.kind === "prompt" ? [`${entry.phase}:${entry.round}`] : [])));
+  let interjections = 0;
   const add = (phase: Phase, round: number) => {
     const key = cardKey(phase, round);
     if (!entries.has(key)) {
@@ -238,11 +254,21 @@ export function streamCards(room: Room): StreamItem[] {
     return key;
   };
   for (const entry of room.transcript) {
+    if (entry.kind === "interjection") {
+      interjections += 1;
+      const joins = cardTitle(entry.phase, entry.round);
+      // One sent during a Review that took the room to its gate joins no phase
+      const missed = room.gate !== null && !started.has(`${entry.phase}:${entry.round}`);
+      const heading = missed ? `Interjection · the room went to its gate instead of ${joins}, so no seat got it` : `Interjection · joins ${joins}`;
+      const key = lastOf(order)?.key ?? add("opening", 0);
+      after.set(key, [...(after.get(key) ?? []), { kind: "interjection", key: `interjection:${entry.atMs}:${interjections}`, heading, text: entry.text }]);
+      continue;
+    }
     const { phase, round } = phaseOf(entry);
     const key = add(phase, round);
     entries.get(key)?.push(entry);
     const notice = noticeOf(room, entry);
-    if (notice) notices.set(key, [...(notices.get(key) ?? []), notice]);
+    if (notice) after.set(key, [...(after.get(key) ?? []), notice]);
   }
   if (runningKey && room.phase !== "opening") add(room.phase, room.round);
 
@@ -255,7 +281,7 @@ export function streamCards(room: Room): StreamItem[] {
     const card = buildCard(room, phase, round, entries.get(key) ?? [], key === runningKey, { drafts, latestDraftRound, result });
     // The round cap is what leads to a deadlock summary, so its notice sits before that card
     if (phase === "deadlock") items.push(roundCapNotice(round));
-    items.push(card, ...(notices.get(key) ?? []));
+    items.push(card, ...(after.get(key) ?? []));
   });
   if (room.gate?.facts.result === "noConsensus" && !order.some(({ phase }) => phase === "deadlock")) {
     items.push(roundCapNotice(room.gate.facts.roundsRun));
@@ -272,7 +298,7 @@ function roundCapNotice(rounds: number): StreamNotice {
  * The notice an entry puts after its card, or null: a failed turn, or a Review answer with no
  * verdict line, which the room counts as no answer and does not ask for again.
  */
-function noticeOf(room: Room, entry: RoomEntry): StreamNotice | null {
+function noticeOf(room: Room, entry: Exclude<RoomEntry, { kind: "interjection" }>): StreamNotice | null {
   if (entry.kind !== "failed" && !(entry.kind === "reply" && entry.phase === "review" && entry.verdict === null)) return null;
   const who = seatName(room, entry.seatId);
   const title = cardTitle(entry.phase, entry.round);

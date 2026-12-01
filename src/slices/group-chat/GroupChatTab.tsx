@@ -1,5 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { controlsView } from "./controlsView.ts";
 import { gateView } from "./gateView.ts";
+import { GroupChatControls, GroupChatInterject } from "./GroupChatControls.tsx";
 import { GroupChatGate } from "./GroupChatGate.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { latestReply, streamCards } from "./phaseCards.ts";
@@ -31,12 +33,15 @@ interface GroupChatTabProps {
 }
 
 /**
- * A Group chat room's stage tab: the room's status, how many turns are working and queued, the
- * gate once the room has reached it, then the stream: one card per phase, with a tile per seat in
- * Proposals and Review and the draft in Synthesis. A new reply is announced without moving focus.
+ * A Group chat room's stage tab: the room's status, Pause or Resume and Stop, how many turns are
+ * working and queued, the gate once the room has reached it, then the stream: one card per phase,
+ * with a tile per seat in Proposals and Review and the draft in Synthesis, and the operator's
+ * interjections between the cards. The interject box is under it. A new reply is announced without
+ * moving focus.
  */
 export const GroupChatTab = memo(({ room, views }: GroupChatTabProps) => {
   const gate = gateView(room);
+  const controls = controlsView(room);
   const idBase = useId();
   // The view the tab keeps up to date as the operator folds and scrolls, held in `views` from the start
   const [view] = useState<TabView>(() => {
@@ -71,14 +76,16 @@ export const GroupChatTab = memo(({ room, views }: GroupChatTabProps) => {
   return (
     <div ref={scroller} onScroll={onScroll} className="flex min-h-0 flex-1 flex-col overflow-auto p-4 select-text">
       <p role="status" className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e]">
-        {gate ? `${gate.status} · ${gate.result}` : "Running"}
+        {gate ? `${gate.status} · ${gate.result}` : controls.status}
       </p>
+      <GroupChatControls roomId={room.id} view={controls} />
       <p aria-live="polite" className="sr-only">
         {latestReply(room) ?? ""}
       </p>
       <TurnsLine room={room} />
       {gate && <GroupChatGate roomId={room.id} view={gate} />}
       <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />
+      <GroupChatInterject roomId={room.id} view={controls} />
     </div>
   );
 });

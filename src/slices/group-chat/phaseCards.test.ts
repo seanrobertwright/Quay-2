@@ -164,6 +164,51 @@ test("while the deadlock summary is being written its card is the running one", 
   assert.equal(card?.summary, "Synthesizer writing the deadlock summary");
 });
 
+const interjections = (items: StreamItem[]) => items.flatMap((item) => (item.kind === "interjection" ? [item] : []));
+
+test("an interjection shows after the card of the phase it was sent in, labelled with the phase it joins", () => {
+  const sent = { kind: "interjection", atMs: 3, phase: "synthesis", round: 1, text: "Mind the tests." };
+  const raw = rawRoom([...OPENING, sent, { ...sent, text: "And the docs." }], [["seat-1", "running"], ["seat-2", "running"]]);
+  const items = streamCards(parseRoom(raw));
+  assert.deepEqual(
+    items.map((item) => (item.kind === "card" ? item.title : item.kind === "interjection" ? `${item.heading}: ${item.text}` : item.text)),
+    ["Opening", "Proposals", "Interjection · joins Round 1 · Synthesis: Mind the tests.", "Interjection · joins Round 1 · Synthesis: And the docs."],
+  );
+  assert.equal(new Set(items.map((item) => item.key)).size, items.length, "every item has its own key");
+});
+
+test("while the room is paused a queued turn shows as held, and its card is still the running one", () => {
+  const paused = parseRoom({ ...rawRoom(OPENING, [["seat-1", "running"], ["seat-2", "queued"]]), status: "paused", pauseReason: "operator" });
+  const all = cards(streamCards(paused));
+  const card = all[all.length - 1];
+  assert.equal(card.running, true);
+  assert.equal(card.tiles.find((tile) => tile.seatId === "seat-2")?.stateText, "Held while the room is paused");
+});
+
+test("a stopped room has no running card", () => {
+  const stopped = parseRoom({ ...rawRoom(OPENING, []), status: "stopped" });
+  assert.equal(cards(streamCards(stopped)).some((card) => card.running), false);
+});
+
+test("an interjection sent during a Review that took the room to its gate says no seat got it", () => {
+  const raw = gateRoom("consensus");
+  const late = { kind: "interjection", atMs: 4, phase: "synthesis", round: 2, text: "Mind the tests." };
+  const joined = { kind: "interjection", atMs: 2, phase: "review", round: 1, text: "And the docs." };
+  const items = streamCards(parseRoom({ ...raw, transcript: [...raw.transcript, joined, late] }));
+  assert.deepEqual(
+    interjections(items).map((item) => item.heading),
+    ["Interjection · joins Round 1 · Review", "Interjection · the room went to its gate instead of Round 2 · Synthesis, so no seat got it"],
+  );
+  assert.equal(cards(items).some((card) => card.title === "Round 2 · Synthesis"), false, "no card for a phase that never ran");
+});
+
+test("an interjection sent during the capped Review says it joins the deadlock summary, or that no seat got it at a Consensus gate", () => {
+  const sent = { kind: "interjection", atMs: 4, phase: "deadlock", round: 3, text: "Mind the tests." };
+  const heading = (raw: { transcript: unknown[] }) => interjections(streamCards(parseRoom({ ...raw, transcript: [...raw.transcript, sent] })))[0]?.heading;
+  assert.equal(heading(deadlockGateRoom(3)), "Interjection · joins Round 3 · Deadlock summary");
+  assert.equal(heading(gateRoom("consensus", "atTheGate", 3)), "Interjection · the room went to its gate instead of Round 3 · Deadlock summary, so no seat got it");
+});
+
 test("Quay's prompt for each phase is on its card, word for word", () => {
   const items = streamCards(parseRoom(gateRoom("consensus")));
   assert.deepEqual(cards(items).map((c) => c.prompt), [null, PROMPT, "You are the Synthesizer.", "Review the draft."]);

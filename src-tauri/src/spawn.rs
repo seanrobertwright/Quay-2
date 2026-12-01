@@ -120,6 +120,32 @@ impl ProcessTree {
     }
 }
 
+impl ProcessTree {
+    /// Whether the root or anything it started is still running. In a job object every process
+    /// of the tree counts; elsewhere the root and its process group do.
+    pub fn alive(&mut self) -> bool {
+        #[cfg(windows)]
+        if let Some(active) = self.job.as_ref().and_then(|job| job.active_processes()) {
+            return active > 0;
+        }
+        if matches!(self.child.try_wait(), Ok(None)) {
+            return true;
+        }
+        #[cfg(not(windows))]
+        {
+            let group = format!("-{}", self.child.id());
+            return hidden_command("kill")
+                .args(["-0", "--", &group])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+        }
+        #[cfg(windows)]
+        false
+    }
+}
+
 /// The longest [`ProcessTree::kill`] waits for the killed processes to exit.
 const KILL_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -344,6 +370,18 @@ mod tests {
         let mut rest = Vec::new();
         let _ = out.read_to_end(&mut rest);
         assert!(started.elapsed() < std::time::Duration::from_secs(60), "the tree outlived its handle");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_tree_is_alive_until_it_is_killed() {
+        let mut cmd = super::hidden_command("cmd.exe");
+        // cmd starts ping: the tree outlives its root only if the child counts
+        cmd.args(["/c", "ping -n 121 127.0.0.1"]).stdout(std::process::Stdio::null());
+        let mut tree = super::spawn_tree_tied(&mut cmd).unwrap();
+        assert!(tree.alive());
+        tree.kill();
+        assert!(!tree.alive());
     }
 
     #[test]

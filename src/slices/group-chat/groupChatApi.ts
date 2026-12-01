@@ -47,3 +47,23 @@ export function followRooms(onRoom: (room: Room) => void, onError: (error: unkno
 export async function discardRoom(roomId: string): Promise<Room> {
   return parseRoom(await invoke("group_chat_discard", { roomId }));
 }
+
+/** Pauses the running room `roomId`: running turns finish and no new turn starts until Resume. */
+export async function pauseRoom(roomId: string): Promise<Room> {
+  return parseRoom(await invoke("group_chat_pause", { roomId }));
+}
+
+/** Resumes the room `roomId`, which the operator paused. */
+export async function resumeRoom(roomId: string): Promise<Room> {
+  return parseRoom(await invoke("group_chat_resume", { roomId }));
+}
+
+/** Stops the room `roomId`: running turns are killed and their partial replies thrown away. The room reports Stopped once its process trees have gone. */
+export async function stopRoom(roomId: string): Promise<Room> {
+  return parseRoom(await invoke("group_chat_stop", { roomId }));
+}
+
+/** Sends `text` to the whole room `roomId`, for every prompt of its next phase. */
+export async function interject(roomId: string, text: string): Promise<Room> {
+  return parseRoom(await invoke("group_chat_interject", { roomId, text }));
+}
