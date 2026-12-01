@@ -6,6 +6,7 @@ import { GroupChatControls, GroupChatInterject } from "./GroupChatControls.tsx";
 import { GroupChatGate } from "./GroupChatGate.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { latestReply, streamCards } from "./phaseCards.ts";
+import { isLive } from "./roomFolders.ts";
 import { spendView } from "./spendView.ts";
 import type { Room } from "./roomTypes.ts";
 import { turnsLine } from "./turnsLine.ts";
@@ -21,9 +22,6 @@ export interface TabView {
 }
 
 const FRESH_VIEW: TabView = { toggled: new Map(), scrollTop: null };
-
-/** Whether `room` has ended, so it is a record. */
-const isRecord = (room: Room) => room.status === "discarded" || room.status === "stopped";
 
 /** How many of the room's turns are working and queued, while any are. */
 const TurnsLine = ({ room }: { room: Room }) => {
@@ -96,7 +94,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
       <p role="status" className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e]">
         {gate ? `${gate.status} · ${gate.result}` : controls.status}
       </p>
-      {onNewFrom && isRecord(room) && (
+      {onNewFrom && !isLive(room) && (
         <div className="mx-auto mb-2 w-full max-w-3xl">
           <button
             type="button"
