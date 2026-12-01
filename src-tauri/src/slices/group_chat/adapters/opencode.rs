@@ -16,8 +16,8 @@ use super::{quote_error, run_args, CliAdapter, CliCommand, Launch, ParsedReply, 
 /// OpenCode as a seat runs it.
 pub const ADAPTER: CliAdapter = CliAdapter { id: "opencode", display_name: "OpenCode", command, parse };
 
-/// The per-launch config override. OpenCode merges it over the operator's own config, and a
-/// denied tool is left out of the model's tool list altogether.
+/// The per-launch config override, which OpenCode merges over the operator's own config. In
+/// testing, the denied shell was left out of the model's tool list altogether.
 pub const CONFIG: &str = r#"{"permission":{"bash":"deny","edit":"deny"}}"#;
 
 /// How every OpenCode run is launched: with the override, without an inherited `PWD`, which
