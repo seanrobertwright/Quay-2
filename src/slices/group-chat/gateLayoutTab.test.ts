@@ -166,3 +166,10 @@ test("reaching the gate is announced through a live region", async () => {
   await rerender(deadlockGateRoom());
   assert.equal(region()?.textContent, "The room reached its gate: No consensus. Pick the leading draft or an option, then an action.");
 });
+
+test("after handoff the gate header reads as the approved plan", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render({ ...gateRoom("consensus"), status: "handedOff" });
+  assert.equal(tab.querySelector("h2")?.textContent, "Approved plan");
+  assert.equal(bar(tab) === null, true, "a handed-off room offers no gate action");
+});

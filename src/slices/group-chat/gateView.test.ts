@@ -15,6 +15,7 @@ test("a Consensus gate shows the plan word for word and the facts", () => {
   assert.ok(actions);
   assert.deepEqual(view, {
     status: "At the gate",
+    heading: "Gate plan",
     result: "Consensus",
     planLabel: "Gate plan",
     plan: plan(),
@@ -185,4 +186,13 @@ test("each card at a No-consensus gate says what it is and who backs it: the lea
   ]);
   raw.gate.facts.finalVerdicts = raw.gate.facts.finalVerdicts.map((v) => ({ ...v, verdict: "object" }));
   assert.equal(gateView(parseRoom(raw))?.pick?.[0].backers, "No seat agreed with it in the final round");
+});
+
+test("after handoff the gate's header reads as the approved plan, and no action is offered", () => {
+  const view = gateView(parseRoom({ ...gateRoom("consensus"), status: "handedOff" }));
+  assert.equal(view?.heading, "Approved plan");
+  assert.equal(view?.status, "Handed off");
+  assert.equal(view?.plan, plan(), "the plan the work started from, word for word");
+  assert.equal(view?.actions, null);
+  assert.equal(gateView(parseRoom(gateRoom("consensus")))?.heading, "Gate plan", "before handoff the header names the plan as it is");
 });

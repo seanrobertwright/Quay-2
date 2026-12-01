@@ -45,7 +45,7 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
   return (
     <section aria-labelledby={headingId} className="mx-auto mb-4 w-full max-w-5xl rounded-md border border-[#30363d] bg-[#161b22] p-3">
       <h2 id={headingId} className="mb-2 text-sm font-semibold text-[#c9d1d9]">
-        {view.planLabel}
+        {view.heading}
       </h2>
       {view.pick ? <PlanPick roomId={roomId} choices={view.pick} /> : view.deadlock && <DeadlockOptions options={view.deadlock.options} />}
       {view.deadlock && <OpenObjections objections={view.deadlock.objections} />}

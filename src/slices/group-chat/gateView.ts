@@ -69,7 +69,9 @@ export interface GateActions {
 
 export interface GateView {
   /** "At the gate", or how the room ended. */
-  status: "At the gate" | "Plan saved" | "Discarded";
+  status: "At the gate" | "Plan saved" | "Discarded" | "Handed off";
+  /** The gate's header: what the plan shown is, or once the room is handed off, the approved plan. */
+  heading: string;
   result: "Consensus" | "No consensus";
   /** What the plan is: the agreed gate plan, the leading draft, or the operator's pick or edit. */
   planLabel: string;
@@ -93,7 +95,7 @@ export const HANDOFF_LATER = "Off until handoff is built: starting work comes wi
 /** Why Another round and Send to Review are off while the budget is reached. */
 export const BUDGET_REACHED = "Off: the room has reached its budget. Raise or clear the budget first.";
 
-const STATUSES = { atTheGate: "At the gate", planSaved: "Plan saved", discarded: "Discarded" } as const;
+const STATUSES = { atTheGate: "At the gate", planSaved: "Plan saved", discarded: "Discarded", handedOff: "Handed off" } as const;
 
 /** Where the plan came from, said two ways: what the plan shown is (`label`), and the facts panel's Plan line (`fact`). */
 interface PlanOrigin {
@@ -143,7 +145,8 @@ export function gateView(room: Room): GateView | null {
   const gated = unpicked ? off(PICK_FIRST) : on;
   const spending = unpicked ? off(PICK_FIRST) : room.budgetReached ? off(BUDGET_REACHED) : on;
   return {
-    status: room.status === "planSaved" || room.status === "discarded" ? STATUSES[room.status] : "At the gate",
+    status: room.status === "planSaved" || room.status === "discarded" || room.status === "handedOff" ? STATUSES[room.status] : "At the gate",
+    heading: room.status === "handedOff" ? "Approved plan" : origin.label,
     result,
     planLabel: origin.label,
     plan: room.chosenPlan ?? gate.plan,

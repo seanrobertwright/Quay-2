@@ -54,6 +54,8 @@ function statusOf(room: Room): { status: string; mark: RowMark } {
       return { status: "Discarded", mark: "none" };
     case "stopped":
       return { status: "Stopped", mark: "none" };
+    case "handedOff":
+      return { status: "Handed off", mark: "none" };
   }
 }
 
