@@ -13,6 +13,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 
 use super::adapters::{Cli, CliCommand, LaunchFile, ParsedReply, RunInput};
+use super::codex_sandbox::WindowsSandbox;
 use super::run_tie::{RunProcess, RunTie};
 use crate::atomic_file::write_atomic;
 use crate::spawn::{hidden_command, spawn_tree_tied_or_refuse, ProcessTree};
@@ -26,6 +27,8 @@ pub struct SeatRunRequest {
     pub prompt: String,
     /// The seat's session to resume, once it has one.
     pub resume: Option<String>,
+    /// The Windows sandbox mode the room runs its Codex seats under.
+    pub windows_sandbox: Option<WindowsSandbox>,
 }
 
 /// Runs seat runs. The room manager takes one as a parameter and calls it from a thread of the
@@ -62,7 +65,12 @@ impl SeatRunner for CliSeatRunner {
         let launch_dir = tie
             .room_dir()
             .ok_or_else(|| format!("{} has no room folder to start from.", adapter.display_name))?;
-        let input = RunInput { prompt: &request.prompt, resume: request.resume.as_deref(), launch_dir };
+        let input = RunInput {
+            prompt: &request.prompt,
+            resume: request.resume.as_deref(),
+            windows_sandbox: request.windows_sandbox,
+            launch_dir,
+        };
         let command = (adapter.command)(&input);
         let launch = request.cli.launch();
         write_launch_files(&(adapter.launch_files)(launch_dir))?;

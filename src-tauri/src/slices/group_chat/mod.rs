@@ -1,11 +1,12 @@
 //! Group chat (P17): an orchestrated deliberation in which a team of headless agent seats proposes
 //! and reviews while Quay moves the room from phase to phase. The room manager is the slice's one
-//! test seam; everything it calls out to (the seat runner, the clock, the working-tree check and
-//! the storage folder) is one of its parameters.
+//! test seam; everything it calls out to (the seat runner, the clock, the working-tree check, the
+//! storage folder and the Codex configuration file) is one of its parameters.
 
 pub mod adapters;
 pub mod budget;
 pub mod commands;
+pub mod codex_sandbox;
 pub mod consensus;
 pub mod deadlock;
 pub mod export;
@@ -36,12 +37,17 @@ pub fn rooms_folder() -> std::path::PathBuf {
     crate::slices::workspace::manager::storage_dir().join("group-chat")
 }
 
-/// The room manager Quay runs: real CLIs, the system clock, and its storage folder.
+/// The room manager Quay runs: real CLIs, the system clock, its storage folder, and the Codex
+/// configuration Codex itself reads.
 pub fn room_manager() -> RoomManager {
-    RoomManager::new(
+    let manager = RoomManager::new(
         rooms_folder(),
         std::sync::Arc::new(seat_runner::CliSeatRunner),
         std::sync::Arc::new(crate::dates::now_ms),
         std::sync::Arc::new(tree_check::GitTreeCheck),
-    )
+    );
+    match codex_sandbox::codex_config_path() {
+        Some(config) => manager.with_codex_config(config),
+        None => manager,
+    }
 }

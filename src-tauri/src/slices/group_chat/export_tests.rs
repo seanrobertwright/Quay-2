@@ -75,6 +75,7 @@ fn room(transcript: Vec<Entry>) -> RoomView {
             cut_off_seat_ids: Vec::new(),
             save_error: None,
             resume_to: None,
+            codex_windows_sandbox: None,
         },
         transcript,
     }

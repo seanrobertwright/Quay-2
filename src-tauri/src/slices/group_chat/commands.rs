@@ -4,6 +4,7 @@
 use tauri::State;
 
 use super::budget::parse_budget;
+use super::codex_sandbox::WindowsSandbox;
 use super::manager::RoomManager;
 use super::room::{RoomView, SetupInput};
 use super::store::UnreadableRoom;
@@ -156,6 +157,13 @@ pub async fn group_chat_export(
     })
     .await
     .map_err(|e| format!("The room couldn't be exported: {e}"))?
+}
+
+/// The Windows sandbox mode a room started now would run its Codex seats under, for the New Group
+/// chat dialog to show when a Codex seat is chosen.
+#[tauri::command]
+pub fn group_chat_codex_windows_sandbox(rooms: State<'_, RoomManager>) -> Option<WindowsSandbox> {
+    rooms.codex_windows_sandbox()
 }
 
 /// The rooms Quay found in its storage folder at startup but couldn't read: damaged, or saved by a

@@ -1,6 +1,6 @@
-//! Codex, headless: `codex exec --json --sandbox read-only --ignore-user-config -c
-//! windows.sandbox="unelevated" -`, and `codex exec resume <session id>` after the seat's first
-//! run. Each flag is there for a reason:
+//! Codex, headless: `codex exec --json --sandbox read-only --ignore-user-config [-c
+//! windows.sandbox="<mode>"] -`, and `codex exec resume <session id>` after the seat's first run.
+//! Each flag is there for a reason:
 //!
 //! - `--json` prints the JSONL events [`parse`] reads.
 //! - `--sandbox read-only` (on a resume, which takes no `--sandbox`, the same mode through
@@ -9,10 +9,13 @@
 //! - `--ignore-user-config` leaves out the operator's `config.toml`, with its MCP servers, which cut
 //!   a run's startup from 14 to 35 seconds to 5 to 9 in the research note and keeps tools that could
 //!   write outside the sandbox out of the seat.
-//! - `-c windows.sandbox="unelevated"` puts back the one setting the sandbox needs on Windows that
-//!   `--ignore-user-config` leaves out. Without a Windows sandbox, a read-only run rejects every
-//!   command "blocked by policy" before it starts, reads included. The unelevated sandbox needs no
-//!   administrator setup. Codex reads the setting only on Windows.
+//! - `-c windows.sandbox="<mode>"` puts back the one setting `--ignore-user-config` leaves out that
+//!   the sandbox needs on Windows: the Windows sandbox mode the operator set up for Codex, which
+//!   the room read from their configuration when it started (see `codex_sandbox.rs`). Quay never
+//!   picks a mode for them. A room with no mode passes none, and its Codex seats can run no
+//!   command, since a read-only run without a Windows sandbox rejects every command "blocked by
+//!   policy" before it starts, reads included; they still answer from their prompt. Codex reads
+//!   the setting only on Windows, so no other platform passes it.
 //! - The trailing `-` reads the prompt from standard input, so no operator text is ever an
 //!   argument.
 //!
@@ -37,39 +40,29 @@ pub const ADAPTER: CliAdapter = CliAdapter {
     usage: UsageCounting { tokens: Counted::SessionTotal, dollars: None },
 };
 
-/// The Windows sandbox a seat runs commands in; see the module comment for why it is set.
-const WINDOWS_SANDBOX: &str = "windows.sandbox=\"unelevated\"";
-
 /// The command for one run of a Codex seat.
 pub fn command(input: &RunInput) -> CliCommand {
-    let args: Vec<String> = match input.resume {
-        None => vec![
-            "exec",
-            "--json",
-            "--sandbox",
-            "read-only",
-            "--ignore-user-config",
-            "-c",
-            WINDOWS_SANDBOX,
-            "-",
-        ],
+    command_for(input, cfg!(windows))
+}
+
+/// The command for one run of a Codex seat on Windows, or on another platform.
+fn command_for(input: &RunInput, on_windows: bool) -> CliCommand {
+    let mut args: Vec<String> = match input.resume {
+        None => vec!["exec", "--json", "--sandbox", "read-only", "--ignore-user-config"],
         // `exec resume` takes no `--sandbox`; the same mode is set through its config override
-        Some(session) => vec![
-            "exec",
-            "resume",
-            "--json",
-            "--ignore-user-config",
-            "-c",
-            "sandbox_mode=\"read-only\"",
-            "-c",
-            WINDOWS_SANDBOX,
-            session,
-            "-",
-        ],
+        Some(_) => vec!["exec", "resume", "--json", "--ignore-user-config", "-c", "sandbox_mode=\"read-only\""],
     }
     .into_iter()
     .map(str::to_string)
     .collect();
+    if let Some(mode) = input.windows_sandbox.filter(|_| on_windows) {
+        args.push("-c".to_string());
+        args.push(format!("windows.sandbox=\"{}\"", mode.as_str()));
+    }
+    if let Some(session) = input.resume {
+        args.push(session.to_string());
+    }
+    args.push("-".to_string());
     CliCommand { program: "codex", args, stdin: input.prompt.to_string() }
 }
 

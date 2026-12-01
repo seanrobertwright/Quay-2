@@ -7,6 +7,7 @@ import { GroupChatControls, GroupChatInterject } from "./GroupChatControls.tsx";
 import { GroupChatExport } from "./GroupChatExport.tsx";
 import { GroupChatGate } from "./GroupChatGate.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
+import { codexSandboxLine } from "./codexSandboxLine.ts";
 import { latestReply, streamCards } from "./phaseCards.ts";
 import { spendView } from "./spendView.ts";
 import type { Room } from "./roomTypes.ts";
@@ -30,6 +31,12 @@ const TurnsLine = ({ room }: { room: Room }) => {
   return line && <p className="mx-auto mb-3 w-full max-w-3xl text-xs text-[#8b949e]">{line}</p>;
 };
 
+/** Which Windows sandbox mode the room's Codex seats run under, when it has any. */
+const CodexSandboxLine = ({ room }: { room: Room }) => {
+  const line = codexSandboxLine(room, navigator.userAgent);
+  return line && <p className="mx-auto mb-3 w-full max-w-3xl text-xs text-[#8b949e]">{line}</p>;
+};
+
 interface GroupChatTabProps {
   room: Room;
   /** Each open tab's view, by room id, kept while the tab is open so a tab drawn again opens as it was left. */
@@ -43,7 +50,8 @@ interface GroupChatTabProps {
 /**
  * A Group chat room's stage tab: the room's status, Pause or Resume and Stop, the Export menu, the
  * spend against the room budget with a control to change it, how many turns are working and queued,
- * the gate once the room has reached it, then the stream: one card per phase,
+ * which Windows sandbox mode its Codex seats run under, the gate once the room has reached it, then
+ * the stream: one card per phase,
  * with a tile per seat in Proposals and Review and the draft in Synthesis, and the operator's
  * interjections between the cards. The interject box is under it. A new reply is announced without
  * moving focus.
@@ -100,6 +108,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange }: Gro
         {latestReply(room) ?? ""}
       </p>
       <TurnsLine room={room} />
+      <CodexSandboxLine room={room} />
       {gate && <GroupChatGate roomId={room.id} view={gate} />}
       <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />
       <GroupChatInterject roomId={room.id} view={controls} />

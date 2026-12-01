@@ -416,6 +416,7 @@ pub fn run() {
             group_chat_raise_budget,
             group_chat_go_to_gate_now,
             slices::group_chat::commands::group_chat_live_room,
+            slices::group_chat::commands::group_chat_codex_windows_sandbox,
             slices::group_chat::commands::group_chat_stop_rooms_in,
             slices::group_chat::commands::group_chat_export,
             slices::group_chat::commands::group_chat_unreadable_rooms,

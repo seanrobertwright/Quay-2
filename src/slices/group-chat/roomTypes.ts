@@ -7,6 +7,9 @@ const phase = z.enum(["opening", "proposals", "synthesis", "review", "deadlock"]
 const verdict = z.enum(["agree", "object"]);
 const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().nullable() });
 
+/** A Windows sandbox mode Codex documents. */
+const windowsSandboxMode = z.enum(["elevated", "unelevated", "mxc"]);
+
 const pauseReason = z.enum(["operator", "budget", "treeChange", "tooFewAnswers", "synthesizerFailed", "interrupted", "folderNotFound", "saveFailed"]);
 
 const deadlockOption = z.object({ number: z.number(), title: z.string(), text: z.string(), backers: z.array(z.string()) });
@@ -159,6 +162,8 @@ const room = z.object({
     }),
   ),
   transcript: z.array(entry),
+  /** The Windows sandbox mode the room's Codex seats run under, read from the operator's Codex configuration when it started; null for none. */
+  codexWindowsSandbox: windowsSandboxMode.nullable().default(null),
 });
 
 export type Room = z.infer<typeof room>;
@@ -169,6 +174,7 @@ export type RoomWaitingReason = z.infer<typeof waitingReason>;
 export type TurnState = Room["turns"][number]["state"];
 export type TreeChange = z.infer<typeof treeChange>;
 export type PauseReason = z.infer<typeof pauseReason>;
+export type WindowsSandboxMode = z.infer<typeof windowsSandboxMode>;
 
 /** `value` read as a room, or an error that says what in it was wrong. */
 export function parseRoom(value: unknown): Room {
@@ -176,4 +182,11 @@ export function parseRoom(value: unknown): Room {
   if (parsed.success) return parsed.data;
   const issue = parsed.error.issues[0];
   throw new Error(`A Group chat room couldn't be read: ${issue.path.join(".") || "the room"}: ${issue.message}`);
+}
+
+/** `value` read as the Windows sandbox mode Codex seats would run under, null for none, or an error. */
+export function parseWindowsSandboxMode(value: unknown): WindowsSandboxMode | null {
+  const parsed = windowsSandboxMode.nullable().safeParse(value);
+  if (parsed.success) return parsed.data;
+  throw new Error(`The Codex Windows sandbox mode couldn't be read: ${parsed.error.issues[0].message}`);
 }
