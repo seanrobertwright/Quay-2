@@ -8,6 +8,7 @@
 use super::adapters::Usage;
 use super::replies::Verdict;
 use super::gate_plan::{chosen_plan, PlanSource};
+use super::rounds::extra_round::OPERATOR_ID;
 use super::room::{Entry, Gate, GateResult, PauseReason, Phase, RoomStatus, RoomView};
 use crate::dates::{day_to_string, format_timestamp, utc_day};
 
@@ -477,8 +478,12 @@ impl Spend {
     }
 }
 
-/// The name of the seat `seat_id` names, or the id when the room has no such seat.
+/// The name of the seat `seat_id` names, "The operator" for a draft the operator sent to Review, or
+/// the id when the room has no such seat.
 fn seat_name(view: &RoomView, seat_id: &str) -> String {
+    if seat_id == OPERATOR_ID {
+        return "The operator".to_string();
+    }
     view.state.seat(seat_id).map(|seat| seat.name.clone()).unwrap_or_else(|| seat_id.to_string())
 }
 
