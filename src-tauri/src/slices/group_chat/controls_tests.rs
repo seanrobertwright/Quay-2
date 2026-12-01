@@ -266,7 +266,12 @@ fn a_tree_still_alive_5_seconds_after_stop_is_named_with_its_seat_and_process_id
     let view = wait_for(&changes, stopped);
     let mut strays: Vec<(String, u32)> = view.state.strays.iter().map(|s| (s.seat_id.clone(), s.pid)).collect();
     strays.sort();
-    assert_eq!(strays, [("seat-1".to_string(), 4100), ("seat-2".to_string(), 4101)]);
+    // The two runs start in parallel, so which seat's run took which of the fake's process ids varies
+    let seats: Vec<&str> = strays.iter().map(|(seat, _)| seat.as_str()).collect();
+    assert_eq!(seats, ["seat-1", "seat-2"]);
+    let mut pids: Vec<u32> = strays.iter().map(|(_, pid)| *pid).collect();
+    pids.sort();
+    assert_eq!(pids, [4100, 4101]);
     assert_eq!(view.state.status_since_ms, NOW + 5_000);
 }
 

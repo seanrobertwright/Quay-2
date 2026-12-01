@@ -3,7 +3,7 @@
 // alive. The room manager decides; these only say what to offer.
 import { seatName } from "./roomLabels.ts";
 import type { Phase, Room } from "./roomTypes.ts";
-import { phaseHeading } from "./streamView.ts";
+import { cardTitle } from "./phaseCards.ts";
 
 export interface ControlsView {
   status: "Running" | "Paused by you" | "Stopping…" | "Stopped" | "At the gate" | "Discarded";
@@ -52,7 +52,7 @@ export function controlsView(room: Room): ControlsView {
   const unlessGate = room.phase === "review" ? ", if the room goes on. If it goes to its gate instead, no seat gets it." : ".";
   const hint = controllable
     ? joins
-      ? `Joins ${phaseHeading(...joins)}, at the start of every prompt${unlessGate}`
+      ? `Joins ${cardTitle(...joins)}, at the start of every prompt${unlessGate}`
       : "Off during the deadlock summary: the room goes to its gate next."
     : room.stopping
       ? "Off while the room stops."

@@ -1,32 +1,14 @@
-// A turn waiting for a worker pool slot shows as queued in the tab, and the tab says how many of the
-// room's turns are working and how many are queued.
+// The tab says how many of the room's turns are working and how many are queued for a worker pool
+// slot. A queued turn's tile is covered with the other tile states in phaseCards.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseRoom, type Room } from "./roomTypes.ts";
-import { streamRows } from "./streamView.ts";
 import { turnsLine } from "./turnsLine.ts";
 import { OPENING, rawRoom } from "./roomFixtures.ts";
 
 function room(turns: [string, string][]): Room {
   return parseRoom(rawRoom(OPENING, turns));
 }
-
-test("a queued turn shows as queued, after the seats writing", () => {
-  const rows = streamRows(
-    room([
-      ["seat-1", "queued"],
-      ["seat-2", "running"],
-    ]),
-  );
-  assert.deepEqual(
-    rows.slice(2).map(({ speaker, kind, text }) => ({ speaker, kind, text })),
-    [
-      { speaker: "Claude 2", kind: "writing", text: "Writing a proposal…" },
-      { speaker: "Claude 1", kind: "queued", text: "Queued for a pool slot" },
-    ],
-  );
-  assert.equal(new Set(rows.map((r) => r.key)).size, rows.length);
-});
 
 test("the turns line says how many turns are working and how many are queued", () => {
   const cases: { turns: [string, string][]; line: string | null }[] = [
