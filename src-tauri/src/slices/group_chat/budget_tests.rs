@@ -120,6 +120,7 @@ impl SeatRunner for Billed {
             Cli::Claude => Usage { input_tokens: 10, output_tokens: 2, cost_usd: Some(RUN_USD * f64::from(runs)) },
             Cli::Codex => Usage { input_tokens: 10 * u64::from(runs), output_tokens: 2 * u64::from(runs), cost_usd: None },
             Cli::Pig => Usage { input_tokens: 10, output_tokens: 2, cost_usd: Some(RUN_USD) },
+            Cli::Antigravity => Usage { input_tokens: 10, output_tokens: 2, cost_usd: None },
         };
         Ok(ParsedReply { text, session_id: session, usage })
     }

@@ -160,6 +160,7 @@ impl SeatRunner for Flaky {
                 cost_usd: None,
             },
             Cli::Pig => Usage { input_tokens: RUN_INPUT_TOKENS, output_tokens: RUN_OUTPUT_TOKENS, cost_usd: Some(RUN_USD) },
+            Cli::Antigravity => Usage { input_tokens: RUN_INPUT_TOKENS, output_tokens: RUN_OUTPUT_TOKENS, cost_usd: None },
         };
         let text = match (act, what) {
             (Act::NoVerdict, _) => "It looks fine to me.".to_string(),

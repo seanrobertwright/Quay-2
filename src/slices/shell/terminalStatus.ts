@@ -52,12 +52,13 @@ export function dotStatus(terminal: Pick<TerminalInfo, "claude_status">): DotSta
 
 /**
  * The terminals with anything waiting on the operator among `items`, each at its most urgent
- * level: `blocked` when any of its items is, else `ready`.
+ * level: `blocked` when any of its items is, else `ready`. A Group chat room's item belongs to no
+ * terminal, so it gives none a dot.
  */
 export function waitingTerminals(items: readonly AttentionItem[]): Map<string, AttentionLevel> {
   const levels = new Map<string, AttentionLevel>();
   for (const item of items) {
-    if (!item.terminalId || levels.get(item.terminalId) === "blocked") continue;
+    if (item.kind === "room" || !item.terminalId || levels.get(item.terminalId) === "blocked") continue;
     levels.set(item.terminalId, attentionLevel(item));
   }
   return levels;

@@ -676,11 +676,10 @@ impl RoomState {
     }
 }
 
-/// A room as the tab draws it: its state and its whole transcript.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// A room as the tab draws it: its state and its whole transcript. It is reported with whether it
+/// waits on the operator, which `waiting.rs` works out from the state.
+#[derive(Debug, Clone, PartialEq)]
 pub struct RoomView {
-    #[serde(flatten)]
     pub state: RoomState,
     pub transcript: Vec<Entry>,
 }

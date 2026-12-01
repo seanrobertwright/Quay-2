@@ -293,7 +293,8 @@ impl Inner {
             self.report(room);
         }
         for (id, SeatRun { seat_id, phase, round, request }) in granted {
-            let tie = Arc::new(RunTie::new());
+            // The tie names the room's own folder, where the run's launch files go
+            let tie = Arc::new(RunTie::in_room(self.store.room_dir(&id)));
             self.ties.lock().entry(id).or_default().push((seat_id.clone(), tie.clone()));
             // The run ends once: by itself, or at its turn timeout, whichever comes first
             let over = Arc::new(AtomicBool::new(false));
@@ -498,3 +499,11 @@ mod folders;
 #[cfg(test)]
 #[path = "folders_tests.rs"]
 mod folders_tests;
+
+#[cfg(test)]
+#[path = "antigravity_seat_tests.rs"]
+mod antigravity_seat_tests;
+
+#[cfg(test)]
+#[path = "attention_tests.rs"]
+mod attention_tests;

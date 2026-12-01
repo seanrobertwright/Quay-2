@@ -60,10 +60,24 @@ fn a_pig_turn_s_tokens_and_dollars_are_its_own() {
 }
 
 #[test]
+fn an_antigravity_turn_s_tokens_are_its_own_and_it_is_unpriced() {
+    let (one, two, seat) = two_turns(
+        Cli::Antigravity,
+        include_str!("fixtures/antigravity/first.json"),
+        include_str!("fixtures/antigravity/resumed.json"),
+    );
+    assert_eq!((one.input_tokens, one.output_tokens), (28718, 37 + 29));
+    assert_eq!((two.input_tokens, two.output_tokens), (60094, 212 + 127));
+    assert_eq!((seat.input_tokens, seat.output_tokens), (28718 + 60094, 37 + 29 + 212 + 127));
+    assert_eq!((one.cost_usd, two.cost_usd, seat.cost_usd), (None, None, None));
+}
+
+#[test]
 fn a_seat_on_a_cli_that_reports_dollars_is_priced_from_the_start_and_one_that_does_not_is_unpriced() {
     assert_eq!(SeatSpend::for_cli(Cli::Claude).cost_usd, Some(0.0));
     assert_eq!(SeatSpend::for_cli(Cli::Pig).cost_usd, Some(0.0));
     assert_eq!(SeatSpend::for_cli(Cli::Codex).cost_usd, None);
+    assert_eq!(SeatSpend::for_cli(Cli::Antigravity).cost_usd, None);
 }
 
 #[test]

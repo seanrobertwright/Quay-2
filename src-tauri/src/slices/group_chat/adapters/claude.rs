@@ -5,7 +5,8 @@
 use serde::Deserialize;
 
 use super::{
-    canonical_session_id, quote_error, run_args, CliAdapter, CliCommand, Counted, ParsedReply, RunInput, Usage, UsageCounting,
+    canonical_session_id, no_launch_files, quote_error, run_args, CliAdapter, CliCommand, Counted, ParsedReply, RunInput, Usage,
+    UsageCounting,
 };
 
 /// Claude Code as a seat runs it. Its `total_cost_usd` is the session's running total: the captured
@@ -14,6 +15,7 @@ use super::{
 pub const ADAPTER: CliAdapter = CliAdapter {
     id: "claude",
     display_name: "Claude",
+    launch_files: no_launch_files,
     command,
     parse,
     usage: UsageCounting { tokens: Counted::PerRun, dollars: Some(Counted::SessionTotal) },

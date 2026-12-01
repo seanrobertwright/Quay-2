@@ -7,7 +7,8 @@
 use serde::Deserialize;
 
 use super::{
-    canonical_session_id, quote_error, run_args, CliAdapter, CliCommand, Counted, ParsedReply, RunInput, Usage, UsageCounting,
+    canonical_session_id, no_launch_files, quote_error, run_args, CliAdapter, CliCommand, Counted, ParsedReply, RunInput, Usage,
+    UsageCounting,
 };
 
 /// PiG as a seat runs it. Its `agent_end` holds only the run's own messages, so the tokens and
@@ -16,6 +17,7 @@ use super::{
 pub const ADAPTER: CliAdapter = CliAdapter {
     id: "pig",
     display_name: "PiG",
+    launch_files: no_launch_files,
     command,
     parse,
     usage: UsageCounting { tokens: Counted::PerRun, dollars: Some(Counted::PerRun) },

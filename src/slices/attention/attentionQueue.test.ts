@@ -5,13 +5,16 @@ import {
   applyAttentionEvent,
   attentionItemKey,
   attentionItems,
+  attentionLevel,
   droppedPermissionCount,
   emptyAttentionQueue,
   latestPermission,
   pendingPermissionIds,
   type AttentionEvent,
   type AttentionQueue,
+  type QueuedRoom,
   type QueuedTerminal,
+  type TerminalAttentionItem,
   undeliveredAnswer,
   waitedLabel,
 } from "./attentionQueue.ts";
@@ -22,8 +25,13 @@ const asking = (at: number, ...surfaces: [terminalId: string, surfaceId: string,
   at,
 });
 
-/** The queue's items beside `terminals`, none unless given. */
-const listed = (queue: AttentionQueue, terminals: readonly QueuedTerminal[] = []) => attentionItems(queue, terminals);
+/** The queue's items beside `terminals` and `rooms`, none unless given. */
+const listed = (queue: AttentionQueue, terminals: readonly QueuedTerminal[] = [], rooms: readonly QueuedRoom[] = []) =>
+  attentionItems(queue, terminals, rooms);
+
+/** The queue's items, all of which belong to a terminal while no room is given. */
+const terminalItems = (queue: AttentionQueue) =>
+  listed(queue).filter((item): item is TerminalAttentionItem => item.kind !== "room");
 
 /** The queue after `events`, applied in order to a new, empty queue. */
 const run = (...events: AttentionEvent[]): AttentionQueue =>
@@ -73,9 +81,10 @@ const agent = (
 ): QueuedTerminal => ({ id, project_path: "E:/proj", run_kind: "claude", claude_status, status_since, current_tool: null, ...more });
 
 /** Each item as `kind:key`, for asserting on order: the request id, the surface or the terminal. */
-const keys = (queue: AttentionQueue, terminals: readonly QueuedTerminal[] = []): string[] =>
-  listed(queue, terminals).map((item) => {
+const keys = (queue: AttentionQueue, terminals: readonly QueuedTerminal[] = [], rooms: readonly QueuedRoom[] = []): string[] =>
+  listed(queue, terminals, rooms).map((item) => {
     if (item.kind === "permission") return `permission:${item.requestId}`;
+    if (item.kind === "room") return `room:${item.roomId}`;
     if (item.kind === "surface") return `surface:${item.terminalId}/${item.surfaceId}`;
     return `${item.kind}:${item.terminalId}`;
   });
@@ -185,7 +194,7 @@ test("a known terminal leaves an item's project as it was when the item already 
     terminals: [{ terminalId: "term-a", project: "E:/moved" }],
   });
   assert.deepEqual(
-    listed(queue).map((item) => item.project),
+    terminalItems(queue).map((item) => item.project),
     ["E:/proj"]
   );
 });
@@ -288,12 +297,12 @@ test("a terminal at its cap never evicts another terminal's permission requests"
     ...requests("term-a", 25, 100),
     requested("req-b-late", "term-b", 500)
   );
-  const termB = listed(queue).filter((item) => item.terminalId === "term-b");
+  const termB = terminalItems(queue).filter((item) => item.terminalId === "term-b");
   assert.deepEqual(
     termB.map((item) => item.kind === "permission" && item.requestId),
     ["req-b-early", "req-b-late"]
   );
-  assert.equal(listed(queue).filter((item) => item.terminalId === "term-a").length, 20);
+  assert.equal(terminalItems(queue).filter((item) => item.terminalId === "term-a").length, 20);
   assert.equal(droppedPermissionCount(queue, "term-a"), 5);
   assert.equal(droppedPermissionCount(queue, "term-b"), 0);
 });
@@ -406,5 +415,58 @@ test("an asking surface heard before its terminal was known takes its project", 
     at: 100,
   };
   const queue = run(early, { type: "terminalsKnown", terminals: [{ terminalId: "term-a", project: "E:/late" }] });
-  assert.deepEqual(listed(queue).map((item) => item.project), ["E:/late"]);
+  assert.deepEqual(terminalItems(queue).map((item) => item.project), ["E:/late"]);
+});
+
+/** A room as the room manager reports it: waiting from `sinceMs` for `reason`, or not waiting. */
+const room = (id: string, waiting: QueuedRoom["waiting"], folder = "E:/proj"): QueuedRoom => ({ id, folder, waiting });
+
+test("a waiting room has exactly one room item, at the blocked level, with its reason, folder and the time it entered that state", () => {
+  const items = listed(emptyAttentionQueue, [], [room("room-1", { reason: "consensusGate", sinceMs: 100 }, "E:/proj/wt")]);
+  assert.deepEqual(items, [{ kind: "room", roomId: "room-1", folder: "E:/proj/wt", reason: "consensusGate", waitingSince: 100 }]);
+  assert.equal(attentionLevel(items[0]), "blocked");
+});
+
+test("a room that doesn't wait, such as one paused by the operator, has no item", () => {
+  assert.deepEqual(listed(emptyAttentionQueue, [], [room("room-1", null)]), []);
+});
+
+test("room items sort with the blocked items, oldest first, ahead of terminals that are only ready", () => {
+  const queue = run(requested("req-1", "term-a", 200), asking(400, ["term-s", "ask_1", 1]));
+  const terminals = [agent("term-r", "idle", 10), agent("term-b", "waiting", 300)];
+  const rooms = [
+    room("room-late", { reason: "noConsensusGate", sinceMs: 500 }),
+    room("room-idle", null),
+    room("room-early", { reason: "consensusGate", sinceMs: 100 }),
+  ];
+  assert.deepEqual(keys(queue, terminals, rooms), [
+    "room:room-early",
+    "permission:req-1",
+    "blocked:term-b",
+    "surface:term-s/ask_1",
+    "room:room-late",
+    "ready:term-r",
+  ]);
+});
+
+test("a room item's key names its room, so it stays put as its reason changes", () => {
+  const key = (reason: "consensusGate" | "noConsensusGate", sinceMs: number) =>
+    listed(emptyAttentionQueue, [], [room("room-1", { reason, sinceMs })]).map(attentionItemKey);
+  assert.deepEqual(key("consensusGate", 100), ["room:room-1"]);
+  assert.deepEqual(key("noConsensusGate", 900), ["room:room-1"]);
+});
+
+test("a change of reason changes the room item's reason and starts its waiting time again", () => {
+  const [before] = listed(emptyAttentionQueue, [], [room("room-1", { reason: "consensusGate", sinceMs: 100 })]);
+  const [after] = listed(emptyAttentionQueue, [], [room("room-1", { reason: "noConsensusGate", sinceMs: 900 })]);
+  assert.equal(before.kind === "room" && before.reason, "consensusGate");
+  assert.equal(after.kind === "room" && after.reason, "noConsensusGate");
+  assert.equal(after.waitingSince, 900);
+});
+
+test("a room item stays through the queue's own events, and goes only when its room stops waiting", () => {
+  const rooms = [room("room-1", { reason: "consensusGate", sinceMs: 100 })];
+  const queue = run(requested("req-1", "term-a", 200), { type: "terminalEnded", terminalId: "term-a" }, asking(300));
+  assert.deepEqual(keys(queue, [], rooms), ["room:room-1"]);
+  assert.deepEqual(keys(queue, [], [room("room-1", null)]), []);
 });

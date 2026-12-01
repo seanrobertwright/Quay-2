@@ -1,7 +1,9 @@
 //! A seat run's tie to its room: how Stop reaches a run in progress. The seat runner hands the tie
 //! the run's process tree as soon as it starts; Stop kills the tree through the tie, and the room
-//! manager asks the tie whether any of the tree is still alive.
+//! manager asks the tie whether any of the tree is still alive. The tie also names the room's own
+//! storage folder, where the runner writes the run's launch files.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
@@ -20,6 +22,8 @@ pub trait RunProcess: Send + Sync {
 #[derive(Default)]
 pub struct RunTie {
     inner: Mutex<TieState>,
+    /// The room's own storage folder, when the run belongs to a room.
+    room_dir: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -31,6 +35,16 @@ struct TieState {
 impl RunTie {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The tie of a run of the room whose own storage folder is `room_dir`.
+    pub fn in_room(room_dir: PathBuf) -> Self {
+        RunTie { room_dir: Some(room_dir), ..Self::default() }
+    }
+
+    /// The room's own storage folder, where the run's launch files go.
+    pub fn room_dir(&self) -> Option<&Path> {
+        self.room_dir.as_deref()
     }
 
     /// Hands the tie the run's process tree. When the run was already killed, the tree is killed
