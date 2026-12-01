@@ -16,6 +16,7 @@ pub mod room;
 pub mod run_tie;
 mod rounds;
 pub mod seat_runner;
+pub mod spend;
 pub mod store;
 pub mod tree_check;
 

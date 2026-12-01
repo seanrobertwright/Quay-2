@@ -4,10 +4,20 @@
 
 use serde::Deserialize;
 
-use super::{canonical_session_id, quote_error, run_args, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
+use super::{
+    canonical_session_id, quote_error, run_args, CliAdapter, CliCommand, Counted, ParsedReply, RunInput, Usage, UsageCounting,
+};
 
-/// Claude Code as a seat runs it.
-pub const ADAPTER: CliAdapter = CliAdapter { id: "claude", display_name: "Claude", command, parse };
+/// Claude Code as a seat runs it. Its `total_cost_usd` is the session's running total: the captured
+/// first run reports $0.2436672 and its resumed run $0.4592336. Its `usage` tokens are the run's own:
+/// the resumed run reports 49,490 input tokens, which can't be the first run's 47,376 plus its own.
+pub const ADAPTER: CliAdapter = CliAdapter {
+    id: "claude",
+    display_name: "Claude",
+    command,
+    parse,
+    usage: UsageCounting { tokens: Counted::PerRun, dollars: Some(Counted::SessionTotal) },
+};
 
 /// The command for one run of a Claude seat.
 pub fn command(input: &RunInput) -> CliCommand {
