@@ -145,3 +145,23 @@ test("a PiG seat's reply shows under its name, with the tokens and dollars it re
   assert.equal(row?.speaker, "PiG");
   assert.equal(row?.text, "Read the lockfile first.");
 });
+
+test("an interjection shows where it was sent, from the operator, labelled with the phase it joins", () => {
+  const sent = { kind: "interjection", atMs: 3, phase: "synthesis", round: 1, text: "Mind the tests." };
+  const rows = streamRows(room([...OPENING, sent, { ...sent, text: "And the docs." }], [["seat-1", "running"], ["seat-2", "running"]]));
+  const shown = rows.filter((row) => row.kind === "interjection");
+  assert.deepEqual(
+    shown.map(({ speaker, heading, text }) => ({ speaker, heading, text })),
+    [
+      { speaker: "You", heading: "Interjection · joins Round 1 · Synthesis", text: "Mind the tests." },
+      { speaker: "You", heading: "Interjection · joins Round 1 · Synthesis", text: "And the docs." },
+    ],
+  );
+  assert.equal(new Set(rows.map((row) => row.key)).size, rows.length, "every row has its own key");
+});
+
+test("while the room is paused a queued turn shows as held", () => {
+  const paused = parseRoom({ ...rawRoom(OPENING, [["seat-1", "running"], ["seat-2", "queued"]]), status: "paused", pauseReason: "operator" });
+  const queued = streamRows(paused).find((row) => row.kind === "queued");
+  assert.equal(queued?.text, "Held while the room is paused");
+});

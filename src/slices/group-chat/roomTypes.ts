@@ -22,6 +22,7 @@ const entry = z.discriminatedUnion("kind", [
     verdict: verdict.nullable(),
   }),
   z.object({ kind: z.literal("draft"), atMs: z.number(), round: z.number(), seatId: z.string(), plan: z.string(), disagreements: z.string(), usage }),
+  z.object({ kind: z.literal("interjection"), atMs: z.number(), phase, round: z.number(), text: z.string() }),
   z.object({ kind: z.literal("failed"), atMs: z.number(), phase, round: z.number(), seatId: z.string(), reason: z.string() }),
 ]);
 
@@ -40,7 +41,13 @@ const room = z.object({
   id: z.string().uuid(),
   folder: z.string(),
   createdAtMs: z.number(),
-  status: z.enum(["running", "atTheGate", "discarded"]),
+  status: z.enum(["running", "paused", "atTheGate", "discarded", "stopped"]),
+  /** Set while the room is paused, and only then. */
+  pauseReason: z.enum(["operator"]).nullable().default(null),
+  /** Stop was asked for and the room waits for its process trees to go. */
+  stopping: z.boolean().default(false),
+  /** The process trees still alive when the room was Stopped. */
+  strays: z.array(z.object({ seatId: z.string(), pid: z.number() })).default([]),
   statusSinceMs: z.number(),
   phase,
   round: z.number(),

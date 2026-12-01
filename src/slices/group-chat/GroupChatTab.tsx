@@ -1,6 +1,8 @@
 import { memo } from "react";
+import { controlsView } from "./controlsView.ts";
 import { gateView } from "./gateView.ts";
 import { GroupChatGate } from "./GroupChatGate.tsx";
+import { GroupChatControls, GroupChatInterject } from "./GroupChatSteering.tsx";
 import type { Room } from "./roomTypes.ts";
 import { streamRows, type StreamRow } from "./streamView.ts";
 import { turnsLine } from "./turnsLine.ts";
@@ -13,6 +15,7 @@ const SPEAKER_STYLES: Record<StreamRow["kind"], string> = {
   prompt: "border-[#30363d] bg-[#161b22]",
   reply: "border-[#30363d] bg-[#0d1117]",
   draft: "border-[#58a6ff]/40 bg-[#0d1117]",
+  interjection: "border-[#d29922]/40 bg-[#0d1117]",
   failed: "border-[#f85149]/40 bg-[#f85149]/10",
   writing: PENDING_STYLE,
   queued: PENDING_STYLE,
@@ -25,17 +28,19 @@ const TurnsLine = ({ room }: { room: Room }) => {
 };
 
 /**
- * A Group chat room's stage tab: the room's status, how many turns are working and queued, the
- * gate once the room has reached it, then the stream of what Quay and each seat said, drawn as
- * plain text.
+ * A Group chat room's stage tab: the room's status, Pause or Resume and Stop, how many turns are
+ * working and queued, the gate once the room has reached it, then the stream of what Quay, each
+ * seat and the operator said, drawn as plain text, and the interject box.
  */
 export const GroupChatTab = memo(({ room }: { room: Room }) => {
   const gate = gateView(room);
+  const controls = controlsView(room);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-auto p-4 select-text">
       <p role="status" className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e]">
-        {gate ? `${gate.status} · ${gate.result}` : "Running"}
+        {gate ? `${gate.status} · ${gate.result}` : controls.status}
       </p>
+      <GroupChatControls roomId={room.id} view={controls} />
       <TurnsLine room={room} />
       {gate && <GroupChatGate roomId={room.id} view={gate} />}
       <ol aria-label="Group chat stream" className="mx-auto w-full max-w-3xl space-y-3">
@@ -56,6 +61,7 @@ export const GroupChatTab = memo(({ room }: { room: Room }) => {
           </li>
         ))}
       </ol>
+      <GroupChatInterject roomId={room.id} view={controls} />
     </div>
   );
 });

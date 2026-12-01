@@ -1,6 +1,7 @@
 // What a Group chat stage tab lists, worked out from the room alone: Quay's Opening and each phase
-// prompt word for word, each reply, draft or failed turn in the order it arrived, then the seats
-// still writing, then the seats queued for a worker pool slot.
+// prompt word for word, each reply, draft, interjection or failed turn in the order it arrived,
+// then the seats still writing, then the seats queued for a worker pool slot or held while the room
+// is paused.
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { Phase, Room, TurnState } from "./roomTypes.ts";
 
@@ -9,7 +10,7 @@ export interface StreamRow {
   key: string;
   /** Quay, as moderator, or a seat's name. */
   speaker: string;
-  kind: "problem" | "prompt" | "reply" | "draft" | "failed" | "writing" | "queued";
+  kind: "problem" | "prompt" | "reply" | "draft" | "interjection" | "failed" | "writing" | "queued";
   heading: string;
   /** Drawn as plain text: a reply is untrusted. */
   text: string;
@@ -31,10 +32,12 @@ const WRITING: Record<Phase, string> = {
 const UNREADABLE = "Unreadable: it doesn't end in a verdict line, so it counts as no answer.";
 
 /** A phase's name, with its round once rounds have begun: "Proposals", "Round 2 · Review". */
-const phaseHeading = (phase: Phase, round: number, names = PHASE_NAMES) => (round > 0 ? `Round ${round} · ${names[phase]}` : names[phase]);
+export const phaseHeading = (phase: Phase, round: number, names = PHASE_NAMES) => (round > 0 ? `Round ${round} · ${names[phase]}` : names[phase]);
 
 export function streamRows(room: Room): StreamRow[] {
   const nameOf = (seatId: string) => seatName(room, seatId);
+  // The transcript only grows, so an interjection's place among the room's interjections is its own
+  let interjections = 0;
   const rows = room.transcript.map((entry): StreamRow => {
     switch (entry.kind) {
       case "problem":
@@ -71,6 +74,9 @@ export function streamRows(room: Room): StreamRow[] {
           text: entry.plan,
           disagreements: entry.disagreements,
         };
+      case "interjection":
+        interjections += 1;
+        return { key: `interjection:${interjections}`, speaker: "You", kind: "interjection", heading: `Interjection · joins ${phaseHeading(entry.phase, entry.round)}`, text: entry.text };
       case "failed":
         return { key: `failed:${entry.phase}:${entry.round}:${entry.seatId}`, speaker: nameOf(entry.seatId), kind: "failed", heading: "Turn failed", text: entry.reason };
     }
@@ -79,5 +85,5 @@ export function streamRows(room: Room): StreamRow[] {
     room.turns
       .filter((turn) => turn.state === state)
       .map((turn): StreamRow => ({ key: `${kind}:${turn.seatId}`, speaker: nameOf(turn.seatId), kind, heading: phaseHeading(room.phase, room.round), text }));
-  return [...rows, ...pending("running", "writing", WRITING[room.phase]), ...pending("queued", "queued", "Queued for a pool slot")];
+  return [...rows, ...pending("running", "writing", WRITING[room.phase]), ...pending("queued", "queued", room.status === "paused" ? "Held while the room is paused" : "Queued for a pool slot")];
 }
