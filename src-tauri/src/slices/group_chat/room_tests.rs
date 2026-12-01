@@ -41,7 +41,7 @@ fn a_setup_is_parsed_against_the_ranges_a_room_allows() {
         (input(&"x".repeat(MAX_PROBLEM_CHARS + 1), &["claude", "claude"]), "at most 20000"),
         (input("x", &["claude"]), "2 to 9 participant seats, not 1"),
         (input("x", &["claude"; 10]), "not 10"),
-        (input("x", &["claude", "codex"]), "\"codex\" can't run a seat yet"),
+        (input("x", &["claude", "opencode"]), "\"opencode\" can't run a seat yet"),
         (input("x", &["claude", "claude --dangerously-skip-permissions"]), "can't run a seat yet"),
     ];
     for (bad, says) in refused {
@@ -67,6 +67,14 @@ fn the_synthesizer_runs_on_the_team_cli_unless_the_setup_names_a_cli_it_can_run_
     let refused = SetupInput { synthesizer: Some(SeatInput { cli: "gemini".into() }), ..team };
     assert!(synthesizer_cli(&refused, &[Cli::Claude]).unwrap_err().contains("\"gemini\" can't run the Synthesizer"));
     assert_eq!(synthesizer_seat(Cli::Claude).name, "Synthesizer");
+}
+
+#[test]
+fn a_seat_can_run_on_codex() {
+    let (_, clis) = parse_setup(&input("x", &["codex", "claude", "codex"])).unwrap();
+    assert_eq!(clis, [Cli::Codex, Cli::Claude, Cli::Codex]);
+    let names: Vec<String> = seats_for(&clis).into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["Codex 1", "Claude", "Codex 2"]);
 }
 
 #[test]

@@ -124,6 +124,43 @@ test("Start creates a room for the selected folder, with two Claude seats, and o
   assert.ok(stream.includes("Writing a proposal…"));
 });
 
+test("each seat's CLI is chosen in the dialog, Codex and PiG among them, and Start sends it", async () => {
+  const sent: Record<string, unknown>[] = [];
+  fakeInvoke(async (cmd, args) => {
+    if (cmd === "group_chat_rooms") return [];
+    if (cmd === "group_chat_start") {
+      sent.push(args);
+      const started = room(OPENING, RUNNING);
+      started.seats = [
+        { id: "seat-1", name: "Claude", cli: "claude", sessionId: null },
+        { id: "seat-2", name: "Codex", cli: "codex", sessionId: null },
+      ];
+      return started;
+    }
+    throw new Error(`unexpected ${cmd}`);
+  });
+  await render(createElement(Harness, { folder: FOLDER }));
+  const choices = [...document.querySelectorAll("[role=dialog] select")] as HTMLSelectElement[];
+  assert.equal(choices.length, 2);
+  for (const choice of choices) {
+    assert.ok(choice.labels?.[0]?.textContent?.includes("CLI"), "each choice has a label");
+    assert.deepEqual([...choice.options].map((o) => o.textContent), ["Claude", "Codex", "PiG"]);
+    assert.equal(choice.value, "claude");
+  }
+
+  await act(async () => {
+    choices[1].value = "codex";
+    choices[1].dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  assert.ok(text("[role=dialog]").includes("2 participant seats on Claude and Codex"));
+  await act(async () => typeInto(document.querySelector("textarea")!, PROBLEM));
+  await act(async () => button("Start Group chat")!.click());
+
+  assert.deepEqual(sent, [{ folder: FOLDER, setup: { problem: PROBLEM, participants: [{ cli: "claude" }, { cli: "codex" }] } }]);
+  assert.equal(text("[data-tabs]"), "Group chat");
+  assert.ok(text("[data-front]").includes(PROBLEM), "the room with a Codex seat is drawn");
+});
+
 test("the tab shows each reply as it arrives, and a failed run as failed", async () => {
   fakeInvoke(async (cmd) => {
     if (cmd === "group_chat_rooms") return [];

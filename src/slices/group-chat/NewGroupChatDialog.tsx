@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useOverlay } from "../overlay/useOverlay.ts";
-import { startRoom } from "./groupChatApi.ts";
+import { startRoom, TEAM } from "./groupChatApi.ts";
 import type { Room } from "./roomTypes.ts";
+import { SEAT_CLIS, teamLine, type SeatCli } from "./seatClis.ts";
 
 interface NewGroupChatDialogProps {
   isOpen: boolean;
@@ -13,15 +14,18 @@ interface NewGroupChatDialogProps {
 }
 
 /**
- * New Group chat, opened from the palette: the problem, and a team fixed at two participant seats
- * on Claude. Start creates the room for the selected folder; Start is the confirmation.
+ * New Group chat, opened from the palette: the problem, and a team of two participant seats, each
+ * on the CLI chosen for it (Claude to start with). Start creates the room for the selected folder;
+ * Start is the confirmation.
  */
 export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted }: NewGroupChatDialogProps) => {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const { backdropProps, panelProps } = useOverlay({ isOpen, onClose, initialFocusRef: fieldRef });
   const titleId = useId();
   const fieldId = useId();
+  const seatFieldId = useId();
   const [problem, setProblem] = useState("");
+  const [clis, setClis] = useState<SeatCli[]>(() => [...TEAM]);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A start that answers after the dialog has gone sets nothing in it
@@ -40,7 +44,7 @@ export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted }: NewGr
     setStarting(true);
     setError(null);
     try {
-      const room = await startRoom(folder, problem);
+      const room = await startRoom(folder, problem, clis);
       onStarted(room);
       if (!live.current) return;
       setProblem("");
@@ -78,7 +82,35 @@ export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted }: NewGr
             placeholder="What should the room work on?"
             className="w-full px-2 py-1.5 rounded-md border border-[#30363d] bg-[#0d1117] text-xs text-white placeholder-[#8b949e] focus:border-(--quay-accent) focus:outline-hidden"
           />
-          <p className="text-xs text-[#8b949e]">Team: 2 participant seats on Claude, read-only while they deliberate.</p>
+          <div className="flex gap-3">
+            {clis.map((cli, seat) => {
+              // A seat's place in the team is its identity, as the room manager numbers its seats
+              const seatId = `seat-${seat + 1}`;
+              return (
+                <div key={seatId} className="flex-1 space-y-1">
+                  <label htmlFor={`${seatFieldId}-${seatId}`} className="block text-xs font-medium text-[#c9d1d9]">
+                    Seat {seat + 1} CLI
+                  </label>
+                  <select
+                    id={`${seatFieldId}-${seatId}`}
+                    value={cli}
+                    onChange={(e) => {
+                      const chosen = SEAT_CLIS.find((c) => c.id === e.target.value)?.id;
+                      if (chosen) setClis((current) => current.map((c, i) => (i === seat ? chosen : c)));
+                    }}
+                    className="w-full h-8 px-2 rounded-md border border-[#30363d] bg-[#0d1117] text-xs text-white focus:border-(--quay-accent) focus:outline-hidden"
+                  >
+                    {SEAT_CLIS.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-xs text-[#8b949e]">{teamLine(clis)}</p>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} className="h-8 px-3 rounded-md text-xs text-[#c9d1d9] hover:bg-[#21262d]">
               Cancel
