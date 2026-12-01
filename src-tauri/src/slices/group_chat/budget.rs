@@ -110,6 +110,7 @@ mod tests {
         }
     }
 
+    // The tab names the raised amount before it is asked for: pauseBand.test.ts pins these same cases
     #[test]
     fn a_raise_adds_half_to_the_cent_and_stops_at_the_most_a_budget_can_be() {
         assert_eq!(raised(10.0), 15.0);
