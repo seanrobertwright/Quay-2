@@ -28,6 +28,9 @@ async function mount(views?: Views): Promise<HTMLElement> {
   const root = createRoot(container);
   mounted = { root, container };
   await act(async () => root.render(createElement(GroupChatTab, { room: parseRoom(gateRoom("noConsensus")), views })));
+  // The rail sits beside the stream: at the gate, the Transcript switch brings both back
+  const transcript = [...container.querySelectorAll("button")].find((b) => b.textContent === "Transcript");
+  if (transcript?.getAttribute("aria-pressed") === "false") await act(async () => transcript.click());
   return container;
 }
 

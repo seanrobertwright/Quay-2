@@ -1,13 +1,14 @@
 // What a Group chat room's gate shows, worked out from the room alone: the gate plan word for word
 // and the facts panel Quay wrote, which no model touches: the result, the rounds run, each seat's
-// final verdict, when any seat was benched the benched seats, and when Quay stopping cut off turns
-// how many. At a No-consensus gate the plan is the leading draft, and the gate also shows the
+// final verdict, the seats that sat out and the seats that were benched when there were any, the
+// operator's interjections word for word, when Quay stopping cut off turns how many, and the token
+// and dollar totals. At a No-consensus gate the plan is the leading draft, and the gate also shows the
 // deadlock summary's competing options with the seats that back each, and the open objections word
-// for word. Both gates offer the same actions, as plain buttons until the gate's approved layout
-// lands; at a No-consensus gate the operator first picks the leading draft or an option, and the
-// actions apply to that pick.
-import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
+// for word. Both gates offer the same actions; at a No-consensus gate the operator first picks the
+// leading draft or an option, and the actions apply to that pick.
+import { seatName, STATUS_WORDS, VERDICT_WORDS } from "./roomLabels.ts";
 import type { PlanSource, Room } from "./roomTypes.ts";
+import { formatTokens, formatUsd, spendTotals } from "./spendView.ts";
 
 export interface GateFact {
   /** Unique within the facts. */
@@ -44,6 +45,10 @@ export interface GateChoice {
   /** What the tab sends to pick it. */
   choice: { kind: "leadingDraft" } | { kind: "option"; number: number };
   picked: boolean;
+  /** What the choice says, drawn as plain text: an option's text, or the leading draft's agreed approach. */
+  text: string;
+  /** "Backed by <seat names>": for the leading draft, the seats that agreed with it in the final round. */
+  backers: string;
 }
 
 /** One gate action: whether it is on, and why not when it is off. */
@@ -65,7 +70,9 @@ export interface GateActions {
 
 export interface GateView {
   /** "At the gate", or how the room ended. */
-  status: "At the gate" | "Plan saved" | "Discarded";
+  status: "At the gate" | "Plan saved" | "Discarded" | "Handed off";
+  /** The gate's header: what the plan shown is, or once the room is handed off, the approved plan. */
+  heading: string;
   result: "Consensus" | "No consensus";
   /** What the plan is: the agreed gate plan, the leading draft, or the operator's pick or edit. */
   planLabel: string;
@@ -88,8 +95,6 @@ export const PICK_FIRST = "Pick the leading draft or one of the competing option
 export const HANDOFF_LATER = "Off until handoff is built: starting work comes with Run in one terminal.";
 /** Why Another round and Send to Review are off while the budget is reached. */
 export const BUDGET_REACHED = "Off: the room has reached its budget. Raise or clear the budget first.";
-
-const STATUSES = { atTheGate: "At the gate", planSaved: "Plan saved", discarded: "Discarded" } as const;
 
 /** Where the plan came from, said two ways: what the plan shown is (`label`), and the facts panel's Plan line (`fact`). */
 interface PlanOrigin {
@@ -115,6 +120,43 @@ function planOrigin(source: PlanSource | null, result: GateView["result"]): Plan
 
 const RESULTS = { consensus: "Consensus", noConsensus: "No consensus" } as const;
 
+/** "Backed by <seat names>", or `none` when no seat does. */
+function backedBy(room: Room, seatIds: string[], none: string): string {
+  return seatIds.length > 0 ? `Backed by ${seatIds.map((seatId) => seatName(room, seatId)).join(", ")}` : none;
+}
+
+/** A draft's Agreed approach section, or the whole draft when it has none. */
+function agreedApproach(draft: string): string {
+  return gatePlanParts(draft).sections.find((section) => section.heading === "Agreed approach")?.text ?? draft;
+}
+
+/** The seats of `room` that sat out a turn, each once, in the order they first did. */
+function satOut(room: Room): string[] {
+  return [...new Set(room.transcript.flatMap((entry) => (entry.kind === "satOut" ? [entry.seatId] : [])))];
+}
+
+/** The operator's interjections in `room`, word for word, each keyed by where it is in the transcript. */
+function interjections(room: Room): GateFact[] {
+  return room.transcript.flatMap((entry, at) => (entry.kind === "interjection" ? [{ key: `interjection:${at}`, label: "Interjection", value: entry.text }] : []));
+}
+
+/** The token and dollar totals, naming the seats whose dollars aren't known. */
+function spendFacts(room: Room): GateFact[] {
+  const { dollars, tokens, unpricedSeats } = spendTotals(room);
+  const unpriced = unpricedSeats.map((seat) => seatName(room, seat.id));
+  const everyone = room.seats.length + 1;
+  const value =
+    unpriced.length === everyone
+      ? "Not known: no seat's CLI reports dollars"
+      : unpriced.length === 0
+        ? formatUsd(dollars)
+        : `${formatUsd(dollars)}, not counting ${unpriced.join(", ")}, whose CLI${unpriced.length === 1 ? " reports" : "s report"} no dollars`;
+  return [
+    { key: "tokens", label: "Tokens", value: formatTokens(tokens) },
+    { key: "dollars", label: "Dollars", value },
+  ];
+}
+
 /** The gate of `room`, or null while it has none. */
 export function gateView(room: Room): GateView | null {
   const { gate } = room;
@@ -128,8 +170,10 @@ export function gateView(room: Room): GateView | null {
   const unpicked = gate.facts.result === "noConsensus" && source === null;
   const gated = unpicked ? off(PICK_FIRST) : on;
   const spending = unpicked ? off(PICK_FIRST) : room.budgetReached ? off(BUDGET_REACHED) : on;
+  const satOutSeats = satOut(room);
   return {
-    status: room.status === "planSaved" || room.status === "discarded" ? STATUSES[room.status] : "At the gate",
+    status: room.status === "planSaved" || room.status === "discarded" || room.status === "handedOff" ? STATUS_WORDS[room.status] : "At the gate",
+    heading: room.status === "handedOff" ? "Approved plan" : origin.label,
     result,
     planLabel: origin.label,
     plan: room.chosenPlan ?? gate.plan,
@@ -142,31 +186,47 @@ export function gateView(room: Room): GateView | null {
         label: seatName(room, seatId),
         value: verdict ? VERDICT_WORDS[verdict] : "No answer",
       })),
+      ...(satOutSeats.length > 0 ? [{ key: "satOut", label: "Sat out", value: satOutSeats.map((seatId) => seatName(room, seatId)).join(", ") }] : []),
       ...(gate.facts.benched.length > 0
         ? [{ key: "benched", label: "Benched", value: gate.facts.benched.map((seatId) => seatName(room, seatId)).join(", ") }]
         : []),
+      ...interjections(room),
       ...(gate.facts.cutOffTurns > 0
         ? [{ key: "cutOff", label: "Cut off when Quay stopped", value: `${gate.facts.cutOffTurns} ${gate.facts.cutOffTurns === 1 ? "turn" : "turns"}` }]
         : []),
+      ...spendFacts(room),
     ],
     deadlock: gate.deadlock && {
       options: gate.deadlock.options.map((option) => ({
         key: `option:${option.number}`,
         title: `Option ${option.number}: ${option.title}`,
         text: option.text,
-        backers: `Backed by ${option.backers.map((seatId) => seatName(room, seatId)).join(", ")}`,
+        backers: backedBy(room, option.backers, "No seat backs it"),
       })),
       objections: gate.deadlock.objections.map(({ seatId, text }) => ({ key: `objection:${seatId}`, seat: seatName(room, seatId), text })),
     },
     pick:
       waits && gate.deadlock
         ? [
-            { key: "leadingDraft", label: "The leading draft", choice: { kind: "leadingDraft" }, picked: source?.kind === "leadingDraft" },
+            {
+              key: "leadingDraft",
+              label: "The leading draft",
+              choice: { kind: "leadingDraft" },
+              picked: source?.kind === "leadingDraft",
+              text: agreedApproach(gate.deadlock.leadingDraft),
+              backers: backedBy(
+                room,
+                gate.facts.finalVerdicts.filter(({ verdict }) => verdict === "agree").map(({ seatId }) => seatId),
+                "No seat agreed with it in the final round",
+              ),
+            },
             ...gate.deadlock.options.map((option): GateChoice => ({
               key: `option:${option.number}`,
               label: `Option ${option.number}: ${option.title}`,
               choice: { kind: "option", number: option.number },
               picked: source?.kind === "option" && source.number === option.number,
+              text: option.text,
+              backers: backedBy(room, option.backers, "No seat backs it"),
             })),
           ]
         : null,
@@ -183,4 +243,43 @@ export function gateView(room: Room): GateView | null {
       : null,
     planEdit: room.planEdit,
   };
+}
+
+/** One section of the gate plan as drawn: its `## ` heading and the text under it, word for word. */
+export interface GatePlanSection {
+  /** Unique within the plan: where the section comes in it, and its heading. */
+  key: string;
+  heading: string;
+  text: string;
+}
+
+/**
+ * The gate plan split for drawing: the text written before its first `## ` heading, and each
+ * section under its heading in the order written. Blank lines around a part are dropped and nothing
+ * else, so a plan that doesn't follow the six headings still shows in full.
+ */
+export function gatePlanParts(plan: string): { preamble: string; sections: GatePlanSection[] } {
+  const preamble: string[] = [];
+  const sections: { heading: string; lines: string[] }[] = [];
+  for (const line of plan.split(/\r?\n/)) {
+    const heading = /^## (.+)$/.exec(line);
+    if (heading) sections.push({ heading: heading[1].trim(), lines: [] });
+    else (sections[sections.length - 1]?.lines ?? preamble).push(line);
+  }
+  const trimmed = (lines: string[]) => lines.join("\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  return {
+    preamble: trimmed(preamble),
+    sections: sections.map(({ heading, lines }, index) => ({ key: `${index}:${heading}`, heading, text: trimmed(lines) })),
+  };
+}
+
+/**
+ * What the tab's live region says once `room` waits at its gate, so a screen reader hears the room
+ * reach it; empty otherwise.
+ */
+export function gateAnnouncement(room: Room): string {
+  if (room.status !== "atTheGate" || !room.gate) return "";
+  return room.gate.facts.result === "consensus"
+    ? "The room reached its gate: Consensus. Nothing starts until you pick an action."
+    : "The room reached its gate: No consensus. Pick the leading draft or an option, then an action.";
 }

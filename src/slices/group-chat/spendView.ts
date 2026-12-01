@@ -21,14 +21,25 @@ export const formatUsd = (usd: number) => `$${usd.toFixed(2)}`;
 /** `tokens` as a count: "3,600 tokens". */
 export const formatTokens = (tokens: number) => `${tokens.toLocaleString("en-US")} tokens`;
 
-export function spendView(room: Room): SpendView {
+type Seat = Room["seats"][number];
+
+const tokensOf = (seats: Seat[]) => seats.reduce((sum, seat) => sum + seat.spend.inputTokens + seat.spend.outputTokens, 0);
+
+/** What every seat of `room` has spent, the Synthesizer included: the priced seats' dollars, everyone's tokens, and the seats whose CLI reports no dollars. */
+export function spendTotals(room: Room): { dollars: number; tokens: number; unpricedSeats: Seat[] } {
   const seats = [...room.seats, room.synthesizer];
-  const dollars = seats.reduce((sum, seat) => sum + (seat.spend.costUsd ?? 0), 0);
-  const tokensOf = (list: typeof seats) => list.reduce((sum, seat) => sum + seat.spend.inputTokens + seat.spend.outputTokens, 0);
+  return {
+    dollars: seats.reduce((sum, seat) => sum + (seat.spend.costUsd ?? 0), 0),
+    tokens: tokensOf(seats),
+    unpricedSeats: seats.filter((seat) => seat.spend.costUsd === null),
+  };
+}
+
+export function spendView(room: Room): SpendView {
+  const { dollars, tokens, unpricedSeats } = spendTotals(room);
   const budget =
     room.budgetUsd === null ? "No budget" : `of the ${formatUsd(room.budgetUsd)} budget (${Math.floor((dollars / room.budgetUsd) * 100)}%)`;
-  const readout = `Spend: ${formatUsd(dollars)}${room.budgetUsd === null ? " · " : " "}${budget} · ${formatTokens(tokensOf(seats))}`;
-  const unpricedSeats = seats.filter((seat) => seat.spend.costUsd === null);
+  const readout = `Spend: ${formatUsd(dollars)}${room.budgetUsd === null ? " · " : " "}${budget} · ${formatTokens(tokens)}`;
   const unpriced =
     unpricedSeats.length === 0
       ? null

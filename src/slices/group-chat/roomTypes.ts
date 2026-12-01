@@ -145,7 +145,7 @@ const room = z.object({
   id: z.string().uuid(),
   folder: z.string(),
   createdAtMs: z.number(),
-  status: z.enum(["running", "paused", "atTheGate", "planSaved", "discarded", "stopped"]),
+  status: z.enum(["running", "paused", "atTheGate", "planSaved", "discarded", "stopped", "handedOff"]),
   /** Set while the room is paused, and only then. */
   pauseReason: pauseReason.nullable().default(null),
   /** The room budget in dollars, or null for No budget. The backend always sends it and owns its default. */
