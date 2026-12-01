@@ -90,7 +90,7 @@ export function controlsView(room: Room): ControlsView {
     : room.stopping
       ? "Off while the room stops."
       : room.status === "atTheGate"
-        ? "Off at the gate."
+        ? "Off at the gate. To send the room feedback, use Another round."
         : "Off: the room is over.";
   const treeChangePause = room.status === "paused" && room.pauseReason === "treeChange";
   // What the working-tree check found, while the room is paused for it
