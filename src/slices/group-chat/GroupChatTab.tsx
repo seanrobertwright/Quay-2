@@ -3,13 +3,16 @@ import type { Room } from "./roomTypes.ts";
 import { streamRows, type StreamRow } from "./streamView.ts";
 import { turnsLine } from "./turnsLine.ts";
 
+/** A turn not yet in: still writing, or queued for a slot. */
+const PENDING_STYLE = "border-dashed border-[#30363d] bg-transparent text-[#8b949e]";
+
 const SPEAKER_STYLES: Record<StreamRow["kind"], string> = {
   problem: "border-[#30363d] bg-[#161b22]",
   prompt: "border-[#30363d] bg-[#161b22]",
   reply: "border-[#30363d] bg-[#0d1117]",
   failed: "border-[#f85149]/40 bg-[#f85149]/10",
-  writing: "border-dashed border-[#30363d] bg-transparent text-[#8b949e]",
-  queued: "border-dashed border-[#30363d] bg-transparent text-[#8b949e]",
+  writing: PENDING_STYLE,
+  queued: PENDING_STYLE,
 };
 
 /** How many of the room's turns are working and queued, while any are. */

@@ -28,6 +28,7 @@ const room = z.object({
 export type Room = z.infer<typeof room>;
 export type RoomEntry = z.infer<typeof entry>;
 export type Phase = z.infer<typeof phase>;
+export type TurnState = Room["turns"][number]["state"];
 
 /** `value` read as a room, or an error that says what in it was wrong. */
 export function parseRoom(value: unknown): Room {
