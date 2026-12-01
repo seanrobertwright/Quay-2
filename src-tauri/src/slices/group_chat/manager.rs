@@ -44,15 +44,20 @@ pub struct RoomManager {
     inner: Arc<Inner>,
 }
 
+/// One seat's run in a room's turn, as it waits in the worker pool.
+struct SeatRun {
+    seat_id: String,
+    request: SeatRunRequest,
+}
+
 struct Inner {
     store: RoomStore,
     runner: Arc<dyn SeatRunner>,
     clock: Clock,
     tree_check: Arc<dyn WorkingTreeCheck>,
     rooms: Mutex<HashMap<RoomId, RoomView>>,
-    /// The worker pool and the runs waiting in it: each a seat's id and its run. Locked only with
-    /// `rooms` already held.
-    pool: Mutex<WorkerPool<(String, SeatRunRequest)>>,
+    /// The worker pool and the runs waiting in it. Locked only with `rooms` already held.
+    pool: Mutex<WorkerPool<SeatRun>>,
     listener: Mutex<Option<Listener>>,
 }
 
@@ -117,7 +122,7 @@ impl RoomManager {
             store.append(&id, entry)?;
         }
         let mut view = RoomView { state, transcript };
-        let runs: Vec<(String, SeatRunRequest)> = view
+        let runs: Vec<SeatRun> = view
             .state
             .seats
             .iter()
@@ -128,7 +133,7 @@ impl RoomManager {
                     prompt: prompt.clone(),
                     resume: seat.session_id.clone(),
                 };
-                (seat.id.clone(), request)
+                SeatRun { seat_id: seat.id.clone(), request }
             })
             .collect();
         {
@@ -175,7 +180,7 @@ impl Inner {
     /// and reports each room whose turns changed, and starts the runs. Returns the rooms that
     /// changed. Called with the rooms locked.
     fn dispatch(self: &Arc<Self>, rooms: &mut HashMap<RoomId, RoomView>) -> Vec<RoomId> {
-        let granted: Vec<(RoomId, (String, SeatRunRequest))> = {
+        let granted: Vec<(RoomId, SeatRun)> = {
             let mut pool = self.pool.lock();
             std::iter::from_fn(|| pool.next()).collect()
         };
@@ -184,9 +189,9 @@ impl Inner {
             return changed;
         }
         let now = (self.clock)();
-        for (id, (seat_id, _)) in &granted {
+        for (id, run) in &granted {
             let Some(room) = rooms.get_mut(id) else { continue };
-            if let Some(turn) = room.state.turns.iter_mut().find(|t| &t.seat_id == seat_id) {
+            if let Some(turn) = room.state.turns.iter_mut().find(|t| t.seat_id == run.seat_id) {
                 turn.state = TurnState::Running;
                 // The turn's time starts here, never while it waited for its slot
                 turn.started_at_ms = Some(now);
@@ -202,7 +207,7 @@ impl Inner {
             }
             self.report(room);
         }
-        for (id, (seat_id, request)) in granted {
+        for (id, SeatRun { seat_id, request }) in granted {
             let inner = self.clone();
             std::thread::spawn(move || {
                 let result = inner.runner.run(request);
@@ -262,6 +267,10 @@ fn kept_reply(mut text: String) -> (String, bool) {
     text.push_str(&truncated_marker());
     (text, true)
 }
+
+#[cfg(test)]
+#[path = "test_fakes.rs"]
+mod test_fakes;
 
 #[cfg(test)]
 #[path = "manager_tests.rs"]

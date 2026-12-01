@@ -12,11 +12,9 @@ use super::*;
 use crate::slices::group_chat::adapters::{ParsedReply, Usage};
 use crate::slices::group_chat::room::{SeatInput, SetupInput, TurnState};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
-use crate::slices::group_chat::tree_check::{TreeSnapshot, WorkingTreeCheck};
+use super::test_fakes::{CleanTree, NOW};
 use crate::test_support::TempDir;
 
-/// 2026-11-30T00:00:00Z.
-const NOW: i64 = 1_764_460_800_000;
 const WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
@@ -81,14 +79,6 @@ impl SeatRunner for GatedRunner {
             session_id: format!("00000000-0000-4000-8000-{n:012}"),
             usage: Usage { input_tokens: 100, output_tokens: 20, cost_usd: Some(0.01) },
         })
-    }
-}
-
-struct CleanTree;
-
-impl WorkingTreeCheck for CleanTree {
-    fn snapshot(&self, _folder: &Path) -> Result<TreeSnapshot, String> {
-        Ok(TreeSnapshot::default())
     }
 }
 
