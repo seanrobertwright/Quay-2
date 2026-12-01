@@ -100,10 +100,11 @@ test("New Group chat in the command palette opens the dialog", async () => {
   assert.deepEqual(calls, ["new group chat"]);
 });
 
-test("Start creates a room for the selected folder, with two Claude seats, and opens its Group chat tab", async () => {
+test("Start creates a room for the selected folder, with two generalist seats on the team CLI, and opens its Group chat tab", async () => {
   const sent: Record<string, unknown>[] = [];
   fakeInvoke(async (cmd, args) => {
     if (cmd === "group_chat_rooms") return [];
+    if (cmd === "group_chat_seat_clis") return [{ id: "claude", installed: true }];
     if (cmd === "group_chat_start") {
       sent.push(args);
       return room(OPENING, RUNNING);
@@ -111,12 +112,25 @@ test("Start creates a room for the selected folder, with two Claude seats, and o
     throw new Error(`unexpected ${cmd}`);
   });
   await render(createElement(Harness, { folder: FOLDER }));
-  assert.ok(text("[role=dialog]").includes("2 participant seats on Claude"));
+  assert.ok(text("[role=dialog]").includes("Up to 12 turns · 3 rounds · 5 runs at a time · $10 budget · 0 of 3 seats unpriced"));
 
   await act(async () => typeInto(document.querySelector("textarea")!, PROBLEM));
   await act(async () => button("Start Group chat")!.click());
 
-  assert.deepEqual(sent, [{ folder: FOLDER, setup: { problem: PROBLEM, participants: [{ cli: "claude" }, { cli: "claude" }] } }]);
+  const generalist = { cli: "claude", perspective: "", flags: "" };
+  assert.deepEqual(sent, [
+    {
+      folder: FOLDER,
+      setup: {
+        problem: PROBLEM,
+        participants: [generalist, generalist],
+        synthesizer: { cli: "claude", flags: "" },
+        roundCap: 3,
+        turnTimeoutMinutes: 10,
+        budget: 10,
+      },
+    },
+  ]);
   assert.equal(text("[data-tabs]"), "Group chat");
   assert.ok(text("[data-front]").includes(PROBLEM), "the Opening shows the problem");
   await act(async () => button("Show Quay's prompt")!.click());
@@ -125,41 +139,116 @@ test("Start creates a room for the selected folder, with two Claude seats, and o
   assert.ok(stream.includes("Working"));
 });
 
-test("each seat's CLI is chosen in the dialog, Codex, PiG and Antigravity among them, and Start sends it", async () => {
+/** The dialog's control labelled `name`, by its label element or its aria-label. */
+function control<T extends HTMLElement>(name: string): T {
+  const byAria = document.querySelector(`[role=dialog] [aria-label="${name}"]`);
+  if (byAria) return byAria as T;
+  const label = [...document.querySelectorAll("[role=dialog] label")].find((l) => l.textContent === name) as HTMLLabelElement | undefined;
+  const found = label && document.getElementById(label.htmlFor);
+  assert.ok(found, `no control named ${name}`);
+  return found as T;
+}
+
+async function choose(name: string, value: string) {
+  const select = control<HTMLSelectElement>(name);
+  await act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+async function fill(name: string, value: string) {
+  await act(async () => typeInto(control<HTMLTextAreaElement>(name), value));
+}
+
+test("each seat takes a perspective and its CLI, the team default or an override with its own flags, and Start sends them", async () => {
   const sent: Record<string, unknown>[] = [];
   fakeInvoke(async (cmd, args) => {
     if (cmd === "group_chat_rooms") return [];
+    if (cmd === "group_chat_seat_clis")
+      return ["claude", "codex", "pig"].map((id) => ({ id, installed: true })).concat({ id: "antigravity", installed: false });
     if (cmd === "group_chat_start") {
       sent.push(args);
-      const started = room(OPENING, RUNNING);
-      started.seats = [
-        { id: "seat-1", name: "Claude", cli: "claude", sessionId: null },
-        { id: "seat-2", name: "Codex", cli: "codex", sessionId: null },
-      ];
-      return started;
+      return room(OPENING, RUNNING);
     }
     throw new Error(`unexpected ${cmd}`);
   });
   await render(createElement(Harness, { folder: FOLDER }));
-  const choices = [...document.querySelectorAll("[role=dialog] select")] as HTMLSelectElement[];
-  assert.equal(choices.length, 2);
-  for (const choice of choices) {
-    assert.ok(choice.labels?.[0]?.textContent?.includes("CLI"), "each choice has a label");
-    assert.deepEqual([...choice.options].map((o) => o.textContent), ["Claude", "Codex", "PiG", "Antigravity"]);
-    assert.equal(choice.value, "claude");
-  }
 
-  await act(async () => {
-    choices[1].value = "codex";
-    choices[1].dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  assert.ok(text("[role=dialog]").includes("2 participant seats on Claude and Codex"));
-  await act(async () => typeInto(document.querySelector("textarea")!, PROBLEM));
+  // Every control has a programmatic label
+  for (const field of document.querySelectorAll<HTMLInputElement>("[role=dialog] input, [role=dialog] select, [role=dialog] textarea")) {
+    assert.ok((field.labels?.length ?? 0) > 0 || field.getAttribute("aria-label"), `${field.outerHTML.slice(0, 60)} has no label`);
+  }
+  // Only CLIs with an adapter are offered, and one that isn't installed is listed and off
+  const seatCli = control<HTMLSelectElement>("CLI for seat 1");
+  assert.deepEqual(
+    [...seatCli.options].map((o) => [o.textContent, o.disabled]),
+    [
+      ["Team default (Claude)", false],
+      ["Claude", false],
+      ["Codex", false],
+      ["PiG", false],
+      ["Antigravity (Not installed)", true],
+    ],
+  );
+
+  await choose("Participant seats (2 to 9), plus the Synthesizer", "3");
+  assert.equal(document.querySelectorAll("[role=dialog] [aria-label^='Perspective for seat']").length, 3);
+  assert.ok(text("[role=dialog]").includes("Up to 16 turns · 3 rounds"), "the limits line follows the seat count");
+  await fill("Perspective for seat 1", "Security");
+  await choose("CLI for seat 2", "codex");
+  await fill("Flags for seat 2", "-m o3");
+  await fill("Team flags", "--model opus");
+  await choose("Synthesizer CLI", "pig");
+  await fill("Synthesizer flags", "--thinking high");
+  await fill("Round cap (1 to 5)", "2");
+  await fill("Room budget, $ (empty for No budget)", "");
+  assert.ok(text("[role=dialog]").includes("Up to 12 turns · 2 rounds · 5 runs at a time · no budget · 1 of 4 seats unpriced"));
+  await fill("Problem", PROBLEM);
   await act(async () => button("Start Group chat")!.click());
 
-  assert.deepEqual(sent, [{ folder: FOLDER, setup: { problem: PROBLEM, participants: [{ cli: "claude" }, { cli: "codex" }] } }]);
+  assert.deepEqual(sent, [
+    {
+      folder: FOLDER,
+      setup: {
+        problem: PROBLEM,
+        participants: [
+          { cli: "claude", perspective: "Security", flags: "--model opus" },
+          { cli: "codex", perspective: "", flags: "-m o3" },
+          { cli: "claude", perspective: "", flags: "--model opus" },
+        ],
+        synthesizer: { cli: "pig", flags: "--thinking high" },
+        roundCap: 2,
+        turnTimeoutMinutes: 10,
+        budget: null,
+      },
+    },
+  ]);
   assert.equal(text("[data-tabs]"), "Group chat");
-  assert.ok(text("[data-front]").includes(PROBLEM), "the room with a Codex seat is drawn");
+});
+
+test("Start waits for limits in their ranges and says why, with no extra confirm step for a large room", async () => {
+  const sent: unknown[] = [];
+  fakeInvoke(async (cmd, args) => {
+    if (cmd === "group_chat_rooms") return [];
+    if (cmd === "group_chat_seat_clis") throw new Error("no PATH");
+    if (cmd === "group_chat_start") {
+      sent.push(args);
+      return room(OPENING, RUNNING);
+    }
+    throw new Error(`unexpected ${cmd}`);
+  });
+  await render(createElement(Harness, { folder: FOLDER }));
+  await fill("Problem", PROBLEM);
+  await fill("Turn timeout, minutes (2 to 30)", "45");
+  assert.equal(button("Start Group chat")!.disabled, true);
+  assert.ok(text("[role=dialog]").includes("The turn timeout is a whole number of minutes from 2 to 30."));
+  await fill("Turn timeout, minutes (2 to 30)", "30");
+  await choose("Participant seats (2 to 9), plus the Synthesizer", "9");
+  await fill("Round cap (1 to 5)", "5");
+  assert.ok(text("[role=dialog]").includes("Up to 60 turns · 5 rounds"));
+  await act(async () => button("Start Group chat")!.click());
+  assert.equal(sent.length, 1, "Start is the confirmation");
 });
 
 test("the tab shows each reply as it arrives, and a failed run as failed", async () => {

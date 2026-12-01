@@ -82,6 +82,10 @@ const seat = z.object({
   spend: usage.default({ inputTokens: 0, outputTokens: 0, costUsd: null }),
   /** The seat sat out two phases in a row and gets no further turn. */
   benched: z.boolean().default(false),
+  /** The participant's one-line point of view, which named it, or null for a generalist and the Synthesizer. */
+  perspective: z.string().nullable().default(null),
+  /** The seat's own flags, which every run of it gets. */
+  flags: z.array(z.string()).default([]),
 });
 
 const gate = z.object({
@@ -139,7 +143,7 @@ const room = z.object({
   waiting: z.object({ reason: waitingReason, sinceMs: z.number() }).nullable().default(null),
   phase,
   round: z.number(),
-  setup: z.object({ problem: z.string(), roundCap: z.number() }),
+  setup: z.object({ problem: z.string(), roundCap: z.number(), turnTimeoutMinutes: z.number().default(10) }),
   seats: z.array(seat),
   synthesizer: seat,
   gate: gate.nullable(),

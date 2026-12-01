@@ -22,6 +22,9 @@ export interface TabView {
 
 const FRESH_VIEW: TabView = { toggled: new Map(), scrollTop: null };
 
+/** Whether `room` has ended, so it is a record. */
+const isRecord = (room: Room) => room.status === "discarded" || room.status === "stopped";
+
 /** How many of the room's turns are working and queued, while any are. */
 const TurnsLine = ({ room }: { room: Room }) => {
   const line = turnsLine(room);
@@ -36,6 +39,8 @@ interface GroupChatTabProps {
   reveal?: number;
   /** Opens Quay's view of a folder's working-tree changes, for a room paused by a tree change; absent when it can't. */
   onViewChange?: (folder: string) => void;
+  /** Opens the New Group chat dialog filled in from this room, offered once the room has ended. */
+  onNewFrom?: (room: Room) => void;
 }
 
 /**
@@ -46,7 +51,7 @@ interface GroupChatTabProps {
  * interjections between the cards. The interject box is under it. A new reply is announced without
  * moving focus.
  */
-export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange }: GroupChatTabProps) => {
+export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNewFrom }: GroupChatTabProps) => {
   const gate = gateView(room);
   const controls = controlsView(room);
   const idBase = useId();
@@ -91,6 +96,17 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange }: Gro
       <p role="status" className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e]">
         {gate ? `${gate.status} · ${gate.result}` : controls.status}
       </p>
+      {onNewFrom && isRecord(room) && (
+        <div className="mx-auto mb-2 w-full max-w-3xl">
+          <button
+            type="button"
+            onClick={() => onNewFrom(room)}
+            className="h-7 px-3 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--quay-accent)"
+          >
+            New Group chat from this record
+          </button>
+        </div>
+      )}
       <GroupChatControls roomId={room.id} view={controls} onViewChange={onViewChange && (() => onViewChange(room.folder))} />
       <GroupChatBudget roomId={room.id} view={spendView(room)} />
       <p aria-live="polite" className="sr-only">
