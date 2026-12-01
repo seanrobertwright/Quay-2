@@ -66,3 +66,13 @@ test("a check that fails blocks with its error and closes nothing", async () => 
   });
   assert.deepEqual(calls, ["check"]);
 });
+
+test("a worktree's live Group chats are stopped before its terminals close and before git removes it, and never when it is refused", async () => {
+  const clean = recordingSteps(async () => null);
+  await removeWorktreeSafely({ ...clean.steps, stopRooms: async () => void clean.calls.push("stop rooms") }, false);
+  assert.deepEqual(clean.calls, ["check", "stop rooms", "close terminals", "remove"]);
+
+  const dirty = recordingSteps(async () => REFUSAL);
+  await removeWorktreeSafely({ ...dirty.steps, stopRooms: async () => void dirty.calls.push("stop rooms") }, false);
+  assert.deepEqual(dirty.calls, ["check"]);
+});
