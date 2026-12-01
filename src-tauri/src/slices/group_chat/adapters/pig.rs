@@ -145,6 +145,33 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
     if reply.trim().is_empty() {
         return Err("PiG returned an empty reply.".to_string());
     }
+    let usage = usage_of(&assistant)?;
+    Ok(ParsedReply { text: reply, session_id, usage })
+}
+
+/// What a PiG run that failed spent, when its output still holds its usage: PiG reports usage per
+/// run, so a failed run's spend is lost unless it is read here. None when the output has no
+/// `agent_end` with an assistant message that carries usage, or when any of it can't be read,
+/// since a figure is never guessed.
+pub fn spent_on_failure(stdout: &[u8]) -> Option<Usage> {
+    let text = String::from_utf8_lossy(stdout);
+    let mut messages = None;
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        if let Event::AgentEnd { messages: all } = serde_json::from_str(line).ok()? {
+            messages = Some(all);
+        }
+    }
+    let messages = messages?;
+    let assistant: Vec<&Message> = messages.iter().filter(|m| m.role == Role::Assistant).collect();
+    if assistant.iter().all(|m| m.usage.is_none()) {
+        return None;
+    }
+    usage_of(&assistant).ok()
+}
+
+/// The tokens and dollars of a run: the sum over its assistant messages. A cost that isn't a
+/// dollar figure is refused.
+fn usage_of(assistant: &[&Message]) -> Result<Usage, String> {
     let mut usage = Usage::default();
     for counted in assistant.iter().filter_map(|m| m.usage.as_ref()) {
         usage.input_tokens += counted.input + counted.cache_read + counted.cache_write;
@@ -156,7 +183,7 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
             usage.cost_usd = Some(usage.cost_usd.unwrap_or(0.0) + cost.total);
         }
     }
-    Ok(ParsedReply { text: reply, session_id, usage })
+    Ok(usage)
 }
 
 #[cfg(test)]
