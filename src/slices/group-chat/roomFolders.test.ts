@@ -3,7 +3,7 @@
 // what its confirmation says of them, and the notice for closing a running room's tab.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closeNotice, liveRoomsIn, removalWords } from "./roomFolders.ts";
+import { closeNotice, liveRoomsIn, removalWords, roomName } from "./roomFolders.ts";
 import { gateRoom, OPENING, rawRoom } from "./roomFixtures.ts";
 import { parseRoom, type Room } from "./roomTypes.ts";
 
@@ -47,5 +47,12 @@ test("the removal confirmation names each live room it stops, and says nothing w
   assert.equal(removalWords([one]), ' Its live Group chat "Why is the build slow?" will be stopped.');
   assert.equal(removalWords([one, two]), ' Its live Group chats "Why is the build slow?" and "Pick a cache. It must be small." will be stopped.');
   const long = roomIn("E:/p", { setup: { problem: "x".repeat(200), roundCap: 3 } });
-  assert.equal(removalWords([long]), ` Its live Group chat "${"x".repeat(60)}…" will be stopped.`);
+  assert.equal(removalWords([long]), ` Its live Group chat "${"x".repeat(80)}…" will be stopped.`);
+});
+
+test("a room's name is the start of its problem, on one line, the same in a tab and in a confirmation", () => {
+  const named = (problem: string) => roomName(roomIn("E:/p", { setup: { problem, roundCap: 3 } }));
+  assert.equal(named("  Pick a cache.\n It must be small. "), "Pick a cache. It must be small.");
+  assert.equal(named("y".repeat(80)), "y".repeat(80));
+  assert.equal(named("y".repeat(81)), `${"y".repeat(80)}…`);
 });

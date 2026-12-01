@@ -7,8 +7,11 @@ import type { Room } from "./roomTypes.ts";
 /** The notice for closing the tab of a Running room. */
 export const STILL_RUNNING = "Still running. Reopen it from the Agents panel.";
 
-/** How many characters of its problem name a room in a confirmation. */
-const NAME_CHARS = 60;
+/**
+ * How many characters of its problem name a room, in its tab and in a removal's confirmation. The
+ * room manager's refusal of a second room in a folder names the live room by as many.
+ */
+const NAME_CHARS = 80;
 
 /** Whether `room` is live: Running, Paused or At the gate. */
 export function isLive(room: Room): boolean {
@@ -25,8 +28,8 @@ export function liveRoomsIn(rooms: Iterable<Room>, folders: readonly string[]): 
   return [...rooms].filter((room) => isLive(room) && folders.some((folder) => isSubpathOf(room.folder, folder)));
 }
 
-/** A room's name in a confirmation: the start of its problem, on one line. */
-function roomName(room: Room): string {
+/** A room's name in its tab and in a confirmation: the start of its problem, on one line. */
+export function roomName(room: Room): string {
   const problem = room.setup.problem.replace(/\s+/g, " ").trim();
   return problem.length > NAME_CHARS ? `${problem.slice(0, NAME_CHARS)}…` : problem;
 }

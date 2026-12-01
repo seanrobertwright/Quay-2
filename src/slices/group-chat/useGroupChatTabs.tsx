@@ -6,16 +6,13 @@ import { isSamePath } from "../../utils/paths.ts";
 import type { StageTool } from "../stage/stageTools.ts";
 import { followRooms, listRooms } from "./groupChatApi.ts";
 import { GroupChatTab, type TabView } from "./GroupChatTab.tsx";
-import { closeNotice, liveRoomsIn } from "./roomFolders.ts";
+import { closeNotice, liveRoomsIn, roomName } from "./roomFolders.ts";
 import type { Room } from "./roomTypes.ts";
 
 const PREFIX = "group-chat:";
 
 /** The stage tab id of the room `roomId`. */
 export const groupChatTabId = (roomId: string) => `${PREFIX}${roomId}`;
-
-/** How many characters of the problem a tab's name carries. */
-const NAME_CHARS = 80;
 
 /** How long the notice for closing a running room's tab shows, in milliseconds. */
 const NOTICE_MS = 6000;
@@ -112,7 +109,7 @@ export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatT
     (room): StageTool => ({
       id: groupChatTabId(room.id),
       label: "Group chat",
-      name: `Group chat: ${room.setup.problem.slice(0, NAME_CHARS)}`,
+      name: `Group chat: ${roomName(room)}`,
       icon: <MessagesSquare className="h-3.5 w-3.5 text-[#58a6ff]" />,
       content: <GroupChatTab room={room} views={views} />,
     }),

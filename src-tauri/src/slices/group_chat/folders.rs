@@ -22,6 +22,10 @@ const STOP_WAIT: Duration = Duration::from_millis(STOP_PATIENCE_MS as u64 + 1_00
 /// up with Stop's refusal.
 const STOP_TRIES: usize = 3;
 
+/// How many characters of its problem name the live room a second start in its folder is refused
+/// for. The shell names a room by as many, in its tab and in a removal's confirmation.
+const ROOM_NAME_CHARS: usize = 80;
+
 /// `folder` in the one form live rooms are keyed on: forward slashes, no trailing slash, lower
 /// case, so two spellings of one Windows folder are one key.
 pub(super) fn folder_key(folder: &str) -> String {
@@ -55,7 +59,7 @@ impl Inner {
         if let Some(room) = rooms.values().find(|room| is_live_in(room, &key)) {
             return Err(format!(
                 "This folder already has a live Group chat: \"{}\". Open it instead, or end it first.",
-                room.state.setup.problem.chars().take(80).collect::<String>()
+                room.state.setup.problem.chars().take(ROOM_NAME_CHARS).collect::<String>()
             ));
         }
         let mut starting = self.starting.lock();
