@@ -2,15 +2,17 @@
 //! consensus or the room has run its round cap, then the gate. A room that reaches its round cap
 //! without consensus first runs one deadlock summary turn, then goes to a No-consensus gate. Quay
 //! alone moves the room on; the Synthesizer only drafts and summarises, and each participant only
-//! answers.
+//! answers. At the gate the operator can grant one extra round at a time; `extra_round.rs` starts
+//! it, and the room then returns to its gate after that round's Review instead of at its round cap.
 //!
 //! Where a phase ends with too little to go on (fewer than 2 participants answered, or the
 //! Synthesizer's turn failed for good) the room pauses for the operator, and starts no turn.
 
 use super::adapters::{ParsedReply, Usage};
 use super::consensus::reaches_consensus;
-use super::deadlock::{deadlock_prompt, parse_options, DeadlockOption, DeadlockSummary, Objection};
+use super::deadlock::{deadlock_prompt, extra_round_deadlock_prompt, parse_options, DeadlockOption, DeadlockSummary, Objection};
 use super::failed_turns::pause_stuck;
+use super::gate_plan::PlanSource;
 use super::manager::kept_reply;
 use super::prompts::{review_prompt, synthesis_prompt, Labelled};
 use super::replies::{parse_draft, parse_verdict, Verdict};
@@ -105,17 +107,17 @@ pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
     let state = &view.state;
     let answered = state.turns.iter().filter(|t| t.state == TurnState::Answered).count();
     match state.phase {
-        Phase::Proposals if answered >= FEWEST_ANSWERS => start_synthesis(view, 1, at_ms),
+        Phase::Proposals if answered >= FEWEST_ANSWERS => start_synthesis(view, 1, None, at_ms),
         Phase::Synthesis if answered == 1 && state.draft.is_some() => start_review(view, at_ms),
         Phase::Review if answered >= FEWEST_ANSWERS => {
             let answers: Vec<Option<Verdict>> = state.turns.iter().map(|t| t.verdict).collect();
             if reaches_consensus(&answers, state.seats.len()) {
                 go_to_consensus_gate(view, at_ms);
-            } else if state.round >= state.setup.round_cap {
+            } else if state.round >= state.last_round() {
                 return start_deadlock(view, at_ms);
             } else {
                 let next = state.round + 1;
-                return start_synthesis(view, next, at_ms);
+                return start_synthesis(view, next, None, at_ms);
             }
             (Vec::new(), Vec::new())
         }
@@ -171,14 +173,19 @@ fn replies_of<'a>(view: &'a RoomView, phase: Phase, round: u32) -> Vec<(&'a str,
 }
 
 /// Round `round`'s Synthesis: the Synthesizer gets every proposal, or every answer of the last
-/// Review that gave a verdict, word for word.
-fn start_synthesis(view: &mut RoomView, round: u32, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
+/// Review that gave a verdict, word for word. `note`, when there is one, ends the prompt: the
+/// prompt the stream shows and the one the Synthesizer is sent are the same text.
+fn start_synthesis(view: &mut RoomView, round: u32, note: Option<&str>, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     let answers: Vec<Labelled> = if round <= 1 {
         replies_of(view, Phase::Proposals, 0).into_iter().map(|(_, a)| a).collect()
     } else {
         replies_of(view, Phase::Review, round - 1).into_iter().map(|(_, a)| a).filter(|a| a.verdict.is_some()).collect()
     };
-    let prompt = synthesis_prompt(&view.state.setup.problem, round, &answers);
+    let mut prompt = synthesis_prompt(&view.state.setup.problem, round, &answers);
+    if let Some(note) = note {
+        prompt.push_str("\n\n");
+        prompt.push_str(note);
+    }
     let state = &mut view.state;
     state.phase = Phase::Synthesis;
     state.round = round;
@@ -291,6 +298,8 @@ fn open_gate(
             final_verdicts,
             benched: state.benched(),
             cut_off_turns: state.cut_off_turns,
+            // The agreed plan as it stands; at a No-consensus gate the operator picks first
+            plan: (result == GateResult::Consensus).then_some(PlanSource::AsAgreed),
         },
         deadlock,
     });
@@ -298,13 +307,18 @@ fn open_gate(
     state.status_since_ms = at_ms;
 }
 
-/// The deadlock summary turn of a room that ran its round cap without consensus: the Synthesizer
+/// The deadlock summary turn of a room that ran its round cap, or the extra round the operator
+/// granted, without consensus: the Synthesizer
 /// gets the final Review's answers word for word and names the competing options.
 fn start_deadlock(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     let round = view.state.round;
     let answers: Vec<Labelled> =
         replies_of(view, Phase::Review, round).into_iter().map(|(_, a)| a).filter(|a| a.verdict.is_some()).collect();
-    let prompt = deadlock_prompt(round, &answers, &view.state.seats);
+    // A room past an extra round the operator granted at the gate didn't stop at its round cap
+    let prompt = match view.state.round_limit {
+        Some(_) => extra_round_deadlock_prompt(round, &answers, &view.state.seats),
+        None => deadlock_prompt(round, &answers, &view.state.seats),
+    };
     let state = &mut view.state;
     state.phase = Phase::Deadlock;
     state.turns = vec![Turn::queued(SYNTHESIZER_ID)];
@@ -362,3 +376,6 @@ pub(super) fn request(state: &RoomState, seat: &Seat, prompt: &str) -> SeatRunRe
 
 #[path = "gate_now.rs"]
 mod gate_now;
+
+#[path = "extra_round.rs"]
+pub(super) mod extra_round;

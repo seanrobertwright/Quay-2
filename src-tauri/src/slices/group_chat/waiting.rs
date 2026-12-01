@@ -4,6 +4,8 @@
 
 use serde::Serialize;
 
+use super::budget::{level, BudgetLevel};
+use super::gate_plan::chosen_plan;
 use super::room::{Entry, GateResult, PauseReason, RoomState, RoomStatus, RoomView};
 
 /// Why a waiting room can't go on without the operator, one for each waiting state in the spec's
@@ -64,7 +66,7 @@ pub fn waiting_of(state: &RoomState) -> Option<Waiting> {
             PauseReason::SaveFailed => WaitingReason::SaveFailed,
             PauseReason::FolderNotFound => WaitingReason::FolderNotFound,
         },
-        RoomStatus::Running | RoomStatus::Discarded | RoomStatus::Stopped => return None,
+        RoomStatus::Running | RoomStatus::PlanSaved | RoomStatus::Discarded | RoomStatus::Stopped => return None,
     };
     Some(Waiting { reason, since_ms: state.status_since_ms })
 }
@@ -76,18 +78,25 @@ impl RoomView {
     }
 }
 
-/// A room as the room manager reports it: its state, whether it waits and why, and its transcript.
+/// A room as the room manager reports it: its state, whether it waits and why, the plan its gate's
+/// actions apply to once there is one, whether its spend has reached its budget (so the gate turns
+/// off the actions the room manager refuses then), and its transcript.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Reported<'a> {
     #[serde(flatten)]
     state: &'a RoomState,
     waiting: Option<Waiting>,
+    chosen_plan: Option<String>,
+    budget_reached: bool,
     transcript: &'a [Entry],
 }
 
 impl Serialize for RoomView {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        Reported { state: &self.state, waiting: self.waiting(), transcript: &self.transcript }.serialize(serializer)
+        let chosen_plan = self.state.gate.as_ref().and_then(chosen_plan);
+        let budget_reached = level(self.state.spent_usd(), self.state.budget_usd) == BudgetLevel::Reached;
+        Reported { state: &self.state, waiting: self.waiting(), chosen_plan, budget_reached, transcript: &self.transcript }
+            .serialize(serializer)
     }
 }
