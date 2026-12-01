@@ -6,7 +6,7 @@
 // deadlock summary's competing options with the seats that back each, and the open objections word
 // for word. Both gates offer the same actions; at a No-consensus gate the operator first picks the
 // leading draft or an option, and the actions apply to that pick.
-import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
+import { seatName, STATUS_WORDS, VERDICT_WORDS } from "./roomLabels.ts";
 import type { PlanSource, Room } from "./roomTypes.ts";
 import { formatTokens, formatUsd, spendTotals } from "./spendView.ts";
 
@@ -96,8 +96,6 @@ export const HANDOFF_LATER = "Off until handoff is built: starting work comes wi
 /** Why Another round and Send to Review are off while the budget is reached. */
 export const BUDGET_REACHED = "Off: the room has reached its budget. Raise or clear the budget first.";
 
-const STATUSES = { atTheGate: "At the gate", planSaved: "Plan saved", discarded: "Discarded", handedOff: "Handed off" } as const;
-
 /** Where the plan came from, said two ways: what the plan shown is (`label`), and the facts panel's Plan line (`fact`). */
 interface PlanOrigin {
   label: string;
@@ -174,7 +172,7 @@ export function gateView(room: Room): GateView | null {
   const spending = unpicked ? off(PICK_FIRST) : room.budgetReached ? off(BUDGET_REACHED) : on;
   const satOutSeats = satOut(room);
   return {
-    status: room.status === "planSaved" || room.status === "discarded" || room.status === "handedOff" ? STATUSES[room.status] : "At the gate",
+    status: room.status === "planSaved" || room.status === "discarded" || room.status === "handedOff" ? STATUS_WORDS[room.status] : "At the gate",
     heading: room.status === "handedOff" ? "Approved plan" : origin.label,
     result,
     planLabel: origin.label,
