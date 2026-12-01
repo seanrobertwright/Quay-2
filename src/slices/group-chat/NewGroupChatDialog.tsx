@@ -3,6 +3,7 @@ import { isSamePath } from "../../utils/paths.ts";
 import { useOverlay } from "../overlay/useOverlay.ts";
 import { CodexSandboxChoice } from "./CodexSandboxChoice.tsx";
 import { BUTTON_FOCUS, FIELD, LABEL } from "./dialogStyles.ts";
+import { useTabTrap } from "./dialogTabTrap.ts";
 import { GroupChatPresets } from "./GroupChatPresets.tsx";
 import { installedSeatClis, liveRoomIn, startRoom } from "./groupChatApi.ts";
 import { formFromPreset } from "./presets.ts";
@@ -13,7 +14,6 @@ import {
   cliOf,
   formFromRoom,
   limitsLine,
-  MAX_BUDGET,
   MAX_PERSPECTIVE_CHARS,
   MAX_ROUND_CAP,
   MAX_SEATS,
@@ -120,6 +120,7 @@ export const NewGroupChatDialog = (props: NewGroupChatDialogProps) => {
 const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom }: NewGroupChatDialogProps) => {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const { backdropProps, panelProps } = useOverlay({ isOpen, onClose, initialFocusRef: fieldRef });
+  useTabTrap(isOpen, panelProps.ref);
   const idBase = useId();
   const ids = {
     title: `${idBase}-title`,
@@ -145,6 +146,20 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
   const [error, setError] = useState<string | null>(null);
   // The folder's live room, offered when a start is refused
   const [liveRoom, setLiveRoom] = useState<Room | null>(null);
+  // Each opening shows no refusal and no offer from an earlier Start, and a Start that answers
+  // after the dialog closed sets neither in a later opening
+  const [shownOpen, setShownOpen] = useState(isOpen);
+  const opening = useRef(0);
+  if (isOpen !== shownOpen) {
+    setShownOpen(isOpen);
+    if (isOpen) {
+      setError(null);
+      setLiveRoom(null);
+    }
+  }
+  useEffect(() => {
+    if (isOpen) opening.current += 1;
+  }, [isOpen]);
   // A start that answers after the dialog has gone sets nothing in it
   const live = useRef(true);
   useEffect(() => {
@@ -180,6 +195,8 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
     setStarting(true);
     setError(null);
     setLiveRoom(null);
+    const startedIn = opening.current;
+    const stillShown = () => live.current && opening.current === startedIn;
     try {
       const room = await startRoom(folder, setupOf(form));
       onStarted(room);
@@ -187,11 +204,11 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
       setForm(newForm(form.teamCli, newKey));
       onClose();
     } catch (err) {
-      if (!live.current) return;
+      if (!stillShown()) return;
       setError(err instanceof Error ? err.message : String(err));
       // The room manager refuses a second room in a folder; the dialog offers the one there is
       const there = await liveRoomIn(folder).catch(() => null);
-      if (live.current && there && isSamePath(there.folder, folder)) setLiveRoom(there);
+      if (stillShown() && there && isSamePath(there.folder, folder)) setLiveRoom(there);
     } finally {
       if (live.current) setStarting(false);
     }
@@ -354,10 +371,8 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
             <Field id={ids.budget} label="Room budget, $ (empty for No budget)">
               <input
                 id={ids.budget}
-                type="number"
-                min={0.01}
-                max={MAX_BUDGET}
-                step="any"
+                type="text"
+                inputMode="decimal"
                 value={form.budget}
                 onChange={(e) => update({ budget: e.target.value })}
                 className={`${FIELD} w-full`}

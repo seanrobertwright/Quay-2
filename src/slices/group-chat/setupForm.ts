@@ -3,6 +3,7 @@
 // parses every value again against its ranges, whatever the form allowed.
 import type { Room } from "./roomTypes.ts";
 import { seatCliLabel, type SeatCli } from "./seatClis.ts";
+import { parseBudgetText } from "./spendView.ts";
 
 /** A seat's CLI in the form: the team CLI, or an override. */
 export type SeatChoice = SeatCli | "team";
@@ -86,12 +87,15 @@ function wholeIn(text: string, min: number, max: number): number | null {
   return n >= min && n <= max ? n : null;
 }
 
-/** The budget `text` sets: null for No budget when it is empty, a number in its range, or undefined when it is neither. */
+/**
+ * The budget `text` sets: null for No budget when it is empty, a number in its range, or undefined
+ * when it is neither. It is read by the tab's budget editor's rule, `parseBudgetText`.
+ */
 export function budgetOf(text: string): number | null | undefined {
   if (text.trim() === "") return null;
-  if (!/^\s*\d+(\.\d+)?\s*$/.test(text)) return undefined;
-  const n = Number(text);
-  return n > 0 && n <= MAX_BUDGET ? n : undefined;
+  const parsed = parseBudgetText(text);
+  if (!parsed.ok) return undefined;
+  return parsed.usd > 0 && parsed.usd <= MAX_BUDGET ? parsed.usd : undefined;
 }
 
 function dollars(n: number): string {
@@ -153,6 +157,8 @@ export function startBlocker(form: SetupForm, installed: ReadonlySet<SeatCli>): 
     return `The round cap is a whole number of rounds from ${MIN_ROUND_CAP} to ${MAX_ROUND_CAP}.`;
   if (wholeIn(form.turnTimeout, MIN_TURN_TIMEOUT, MAX_TURN_TIMEOUT) === null)
     return `The turn timeout is a whole number of minutes from ${MIN_TURN_TIMEOUT} to ${MAX_TURN_TIMEOUT}.`;
+  const budget = form.budget.trim() === "" ? null : parseBudgetText(form.budget);
+  if (budget && !budget.ok) return budget.reason;
   if (budgetOf(form.budget) === undefined)
     return `The room budget is more than $0 and at most $${MAX_BUDGET.toLocaleString("en-US")}, or empty for No budget.`;
   const missing = (cli: SeatCli, where: string) => `${seatCliLabel(cli)} isn't installed: pick another ${where}.`;
