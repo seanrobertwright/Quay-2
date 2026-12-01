@@ -2,7 +2,7 @@
 // the spec's words, and the actions for it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pauseBand } from "./pauseBand.ts";
+import { pauseBand, raised } from "./pauseBand.ts";
 import { gateRoom, OPENING, rawRoom, replyEntry, satOutEntries } from "./roomFixtures.ts";
 import { parseRoom } from "./roomTypes.ts";
 
@@ -70,7 +70,7 @@ test("each pause reason has its band, with its words and its actions", () => {
       "folder not found",
       paused("folderNotFound"),
       "Paused: folder not found.",
-      "E:/Projects/alpha isn't there. Resume works once the folder is back; Stop works now.",
+      "E:/Projects/alpha isn't there. Resume is off until the folder is back; Stop works now.",
       ["resume", "stop"],
     ],
   ];
@@ -80,9 +80,29 @@ test("each pause reason has its band, with its words and its actions", () => {
   }
 });
 
+test("Folder not found: Resume is off until the folder is back, then on", () => {
+  const room = paused("folderNotFound");
+  const off = (folderFound: boolean | null) => pauseBand(room, folderFound)?.actions.find((a) => a.kind === "resume")?.off;
+  assert.equal(off(null), true, "not checked yet");
+  assert.equal(off(false), true, "still missing");
+  assert.equal(off(true), false, "back");
+  assert.equal(pauseBand(room, true)?.says, "E:/Projects/alpha is back. Resume takes the room on from where it was; Stop works now.");
+  assert.equal(pauseBand(paused("operator"), false)?.actions[0]?.off, false, "the folder check turns off only Folder not found's Resume");
+});
+
 test("Raise the budget by 50% names the new amount", () => {
   const band = pauseBand(paused("budget"));
   assert.equal(band?.actions.find((a) => a.kind === "raiseBudget")?.label, "Raise the budget by 50%, to $15.00");
+});
+
+test("the raise it names is the room manager's: half again, to the cent, never past the most a budget can be", () => {
+  // The same cases as the room manager's `raised` test in budget.rs, which decides the amount
+  const cases: [number, number][] = [
+    [10, 15],
+    [6.67, 10.01],
+    [9_000, 10_000],
+  ];
+  for (const [budget, expected] of cases) assert.equal(raised(budget), expected, String(budget));
 });
 
 test("an interrupted room with no turn cut off says so", () => {

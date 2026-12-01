@@ -3,9 +3,10 @@
 // an ended room's band says how it ended and offers only what a room record can do. The room
 // manager decides what each action does.
 import { cardTitle } from "./phaseCards.ts";
-import { controlsView } from "./controlsView.ts";
-import { seatName } from "./roomLabels.ts";
+import { pausedTreeChange, strayLines } from "./controlsView.ts";
+import { listed, seatName } from "./roomLabels.ts";
 import type { PauseReason, Room } from "./roomTypes.ts";
+import { MAX_BUDGET } from "./setupForm.ts";
 import { spendMeter } from "./spendMeter.ts";
 import { formatUsd } from "./spendView.ts";
 
@@ -23,6 +24,8 @@ export type BandActionKind =
 export interface BandAction {
   kind: BandActionKind;
   label: string;
+  /** Whether the action is shown but can't be taken yet: Folder not found's Resume, until the folder is back. */
+  off: boolean;
 }
 
 export interface PauseBand {
@@ -49,18 +52,14 @@ const LABELS: Record<BandActionKind, string> = {
   deleteRecord: "Delete record",
 };
 
-const action = (kind: BandActionKind, label = LABELS[kind]): BandAction => ({ kind, label });
+const action = (kind: BandActionKind, label = LABELS[kind], off = false): BandAction => ({ kind, label, off });
 
-/** The highest room budget the room manager takes, in dollars. */
-const MAX_BUDGET_USD = 10_000;
-
-/** `budgetUsd` raised by 50%, to the cent, as the room manager raises it. */
-const raised = (budgetUsd: number) => Math.min(Math.round(budgetUsd * 150) / 100, MAX_BUDGET_USD);
-
-/** "A", "A and B", "A, B and C". */
-function listed(names: string[]): string {
-  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
+/**
+ * `budgetUsd` raised by 50%, to the cent and at most `MAX_BUDGET`: the amount Raise the budget
+ * names. It mirrors the room manager's `raised` in `budget.rs`, which decides the amount; the
+ * table tests of both pin the same cases.
+ */
+export const raised = (budgetUsd: number) => Math.min(Math.round(budgetUsd * 150) / 100, MAX_BUDGET);
 
 /** The names of the seats that sat out the room's current phase. */
 function satOut(room: Room): string[] {
@@ -77,7 +76,7 @@ function synthesizerFailure(room: Room): string | null {
   return last?.kind === "failed" ? last.reason : null;
 }
 
-function pausedBand(room: Room, reason: PauseReason): PauseBand {
+function pausedBand(room: Room, reason: PauseReason, folderFound: boolean | null): PauseBand {
   const phase = cardTitle(room.phase, room.round);
   const band = (tone: PauseBand["tone"], title: string, says: string, actions: BandAction[], files: string[] = []): PauseBand => ({
     tone,
@@ -96,7 +95,7 @@ function pausedBand(room: Room, reason: PauseReason): PauseBand {
         [action("resume")],
       );
     case "treeChange": {
-      const view = controlsView(room).treeChange;
+      const view = pausedTreeChange(room);
       return band(
         "red",
         "Paused: the working tree changed.",
@@ -150,10 +149,14 @@ function pausedBand(room: Room, reason: PauseReason): PauseBand {
         [action("tryAgain"), action("stop")],
       );
     case "folderNotFound":
-      return band("red", "Paused: folder not found.", `${room.folder} isn't there. Resume works once the folder is back; Stop works now.`, [
-        action("resume"),
-        action("stop"),
-      ]);
+      return band(
+        "red",
+        "Paused: folder not found.",
+        folderFound
+          ? `${room.folder} is back. Resume takes the room on from where it was; Stop works now.`
+          : `${room.folder} isn't there. Resume is off until the folder is back; Stop works now.`,
+        [action("resume", LABELS.resume, folderFound !== true), action("stop")],
+      );
   }
 }
 
@@ -163,10 +166,14 @@ const ENDED: Partial<Record<Room["status"], [string, string]>> = {
   discarded: ["Discarded.", "The plan was discarded. No work started. The record is kept."],
 };
 
-/** The band of `room`, or null while it runs, stops, or waits at its gate. */
-export function pauseBand(room: Room): PauseBand | null {
+/**
+ * The band of `room`, or null while it runs, stops, or waits at its gate. `folderFound` is whether
+ * the room manager last found the room's folder, or null before it has been asked; it turns on the
+ * Resume of a room paused as Folder not found.
+ */
+export function pauseBand(room: Room, folderFound: boolean | null = null): PauseBand | null {
   if (room.stopping) return null;
-  if (room.status === "paused") return pausedBand(room, room.pauseReason ?? "operator");
+  if (room.status === "paused") return pausedBand(room, room.pauseReason ?? "operator", folderFound);
   const ended = ENDED[room.status];
   if (!ended) return null;
   return {
@@ -174,7 +181,7 @@ export function pauseBand(room: Room): PauseBand | null {
     title: ended[0],
     says: ended[1],
     files: [],
-    strays: room.status === "stopped" ? controlsView(room).strays : [],
+    strays: room.status === "stopped" ? strayLines(room) : [],
     actions: [action("newFrom"), action("deleteRecord")],
   };
 }

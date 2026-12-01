@@ -9,6 +9,7 @@ import { GroupChatRoster } from "./GroupChatRoster.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { codexSandboxLine } from "./codexSandboxLine.ts";
 import { pauseBand } from "./pauseBand.ts";
+import { useFolderFound } from "./useFolderFound.ts";
 import { latestReply, streamCards } from "./phaseCards.ts";
 import type { Room } from "./roomTypes.ts";
 
@@ -125,7 +126,8 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
   // Each press of a band's Stop opens the confirmation in the bar
   const [stopAsked, setStopAsked] = useState(0);
   const askStop = useCallback(() => setStopAsked((asked) => asked + 1), []);
-  const band = pauseBand(room);
+  const folderFound = useFolderFound(room.id, room.status === "paused" && room.pauseReason === "folderNotFound");
+  const band = pauseBand(room, folderFound);
 
   return (
     <div className="flex min-h-0 flex-1">

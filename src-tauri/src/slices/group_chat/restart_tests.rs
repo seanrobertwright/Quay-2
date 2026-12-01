@@ -481,9 +481,12 @@ fn once_its_folder_is_back_resume_takes_the_room_on_from_where_quay_stopped() {
     let runner = Fake::new(good);
     let (rooms, changes) = manager(&storage, runner.clone(), clock, Arc::new(FakeTree::default()));
     assert_eq!(rooms.room(&gate_id).unwrap().state.pause_reason, Some(PauseReason::FolderNotFound));
+    assert_eq!(rooms.folder_found(&gate_id), Ok(false), "the tab keeps Resume off while the folder is missing");
     for dir in [running.to_path_buf(), gated.to_path_buf()] {
         std::fs::rename(hidden(&dir), &dir).unwrap();
     }
+    assert_eq!(rooms.folder_found(&gate_id), Ok(true), "and turns it on once the folder is back");
+    assert!(rooms.folder_found("not-a-room-id").is_err(), "a bad room id is refused");
 
     let gate = rooms.resume(&gate_id).unwrap();
     assert_eq!(gate.state.status, RoomStatus::AtTheGate, "a room that was at the gate goes back to it");

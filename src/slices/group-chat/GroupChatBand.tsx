@@ -31,16 +31,13 @@ interface BandProps {
  */
 export function GroupChatBand({ room, band, onViewChange, onStop, onNewFrom, onDeleted }: BandProps) {
   const { busy, error, send } = useRoomCommand();
-  const command = (run: () => Promise<unknown>) => () => {
-    if (busy) return;
-    void send(run);
-  };
+  const command = (run: () => Promise<unknown>) => () => void send(run);
   const control = (action: BandAction) => {
     switch (action.kind) {
       case "resume":
       case "resumeRoom":
       case "tryAgain":
-        return commandButton(action, command(() => resumeRoom(room.id)), true);
+        return commandButton(action, action.off ? () => {} : command(() => resumeRoom(room.id)), true);
       case "raiseBudget":
         return commandButton(action, command(() => raiseBudget(room.id)), true);
       case "goToGate":
@@ -71,7 +68,7 @@ export function GroupChatBand({ room, band, onViewChange, onStop, onNewFrom, onD
     }
   };
   const commandButton = (action: BandAction, onClick: () => void, primary = false) => (
-    <button key={action.kind} type="button" aria-disabled={busy} onClick={onClick} className={primary ? `${BUTTON} font-semibold` : BUTTON}>
+    <button key={action.kind} type="button" aria-disabled={busy || action.off} onClick={onClick} className={primary ? `${BUTTON} font-semibold` : BUTTON}>
       {action.label}
     </button>
   );

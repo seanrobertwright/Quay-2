@@ -152,7 +152,6 @@ test("each band's actions send the room's commands", async () => {
     [PAUSED("tooFewAnswers"), "Resume", "group_chat_resume"],
     [PAUSED("synthesizerFailed"), "Resume", "group_chat_resume"],
     [PAUSED("interrupted"), "Resume", "group_chat_resume"],
-    [PAUSED("folderNotFound"), "Resume", "group_chat_resume"],
     [PAUSED("saveFailed", { saveError: "The disk is full." }), "Try again", "group_chat_resume"],
     [PAUSED("budget"), "Raise the budget by 50%, to $15.00", "group_chat_raise_budget"],
     [PAUSED("budget"), "Go to the gate now", "group_chat_go_to_gate_now"],
@@ -166,6 +165,26 @@ test("each band's actions send the room's commands", async () => {
     mounted?.container.remove();
     mounted = null;
   }
+});
+
+test("Folder not found: the band's Resume is off until the room manager finds the folder again", async () => {
+  let found = false;
+  const calls: string[] = [];
+  fakeInvoke(async (cmd) => {
+    calls.push(cmd);
+    return cmd === "group_chat_folder_found" ? found : RUNNING();
+  });
+  const tab = await render(PAUSED("folderNotFound"));
+  const resume = () => button(band(tab)!, "Resume");
+  assert.equal(resume()?.getAttribute("aria-disabled"), "true");
+  await click(resume());
+  assert.ok(!calls.includes("group_chat_resume"), "an off Resume sends nothing");
+  found = true;
+  // The folder is looked for again when the operator comes back to Quay's window
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  assert.equal(resume()?.getAttribute("aria-disabled"), "false");
+  await click(resume());
+  assert.ok(calls.includes("group_chat_resume"));
 });
 
 test("only a room paused by the operator has Resume in the bar; other pauses go on from their band", async () => {

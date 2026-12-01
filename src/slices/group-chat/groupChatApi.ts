@@ -72,6 +72,13 @@ export async function resumeRoom(roomId: string): Promise<Room> {
   return parseRoom(await invoke("group_chat_resume", { roomId }));
 }
 
+/** Whether the room manager finds room `roomId`'s folder there now. */
+export async function folderFound(roomId: string): Promise<boolean> {
+  const found = await invoke<unknown>("group_chat_folder_found", { roomId });
+  if (typeof found !== "boolean") throw new Error("The room manager's answer about the room's folder wasn't a yes or no.");
+  return found;
+}
+
 /** Stops the room `roomId`: running turns are killed and their partial replies thrown away. The room reports Stopped once its process trees have gone. */
 export async function stopRoom(roomId: string): Promise<Room> {
   return parseRoom(await invoke("group_chat_stop", { roomId }));
