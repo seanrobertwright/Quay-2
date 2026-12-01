@@ -46,6 +46,7 @@ import {
   X,
   PanelRightClose,
   PanelRightOpen,
+  MessagesSquare,
 } from "lucide-react";
 import { useOverlay } from "../overlay/useOverlay.ts";
 import { GithubIcon } from "../github/GithubIcon.tsx";
@@ -117,6 +118,8 @@ interface CommandPaletteProps {
   /** The Factory's Factory config stage tab. */
   onOpenFactoryConfig?: () => void;
   onOpenPraxisBuilder?: () => void;
+  /** Opens the New Group chat dialog for the selected folder. */
+  onNewGroupChat?: () => void;
   onOpenTopos?: () => void;
   onOpenLogsFolder?: () => void;
   onOpenInVsCode?: (projectPath: string) => void;
@@ -169,6 +172,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onNewWorkOrder,
   onOpenFactoryConfig,
   onOpenPraxisBuilder,
+  onNewGroupChat,
   onOpenTopos,
   onOpenLogsFolder,
   onOpenInVsCode,
@@ -574,6 +578,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       });
     }
 
+    if (onNewGroupChat) {
+      items.push({
+        id: "action-new-group-chat",
+        category: "Tools & Actions",
+        title: "New Group chat",
+        subtitle: "A team of agents proposes answers to a problem in this folder, read-only",
+        icon: <MessagesSquare className="w-4 h-4 text-[#58a6ff]" />,
+        action: () => onNewGroupChat(),
+      });
+    }
+
     if (onOpenPraxisBuilder) {
       items.push({
         id: "action-praxis-builder",
@@ -779,6 +794,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onNewWorkOrder,
     onOpenFactoryConfig,
     onOpenPraxisBuilder,
+    onNewGroupChat,
     onOpenTopos,
     onOpenLogsFolder,
     onOpenInVsCode,
