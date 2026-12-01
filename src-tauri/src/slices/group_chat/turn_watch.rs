@@ -22,7 +22,8 @@ const POLL: Duration = Duration::from_millis(20);
 /// reply before answering. Quay found no cause in how it starts a run (issue 946).
 const CODEX_STALL_MINUTES: f64 = 9.5;
 
-/// The shortest turn timeout, in minutes, that outlasts `CODEX_STALL_MINUTES`.
+/// A turn timeout, in minutes, that outlasts `CODEX_STALL_MINUTES` with a margin. The default of 10
+/// leaves none: in the live check it ended stalled runs before they answered.
 const CODEX_STALL_OUTLASTED_MINUTES: u32 = 12;
 
 /// Why a run that reached the turn timeout of `minutes` failed. A Codex seat's run whose timeout is
