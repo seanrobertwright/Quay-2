@@ -13,11 +13,9 @@ use super::*;
 use crate::slices::group_chat::adapters::{Cli, ParsedReply, Usage};
 use crate::slices::group_chat::room::{Entry, Phase, SeatInput, SetupInput, TurnState};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
-use crate::slices::group_chat::tree_check::{TreeSnapshot, WorkingTreeCheck};
+use super::test_fakes::{CleanTree, NOW};
 use crate::test_support::TempDir;
 
-/// 2026-11-30T00:00:00Z.
-const NOW: i64 = 1_764_460_800_000;
 const SESSIONS: [&str; 2] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
 
 type Script = dyn Fn(usize, &SeatRunRequest) -> Result<ParsedReply, String> + Send + Sync;
@@ -81,14 +79,6 @@ fn reply(n: usize, text: &str) -> Result<ParsedReply, String> {
     })
 }
 
-struct CleanTree;
-
-impl WorkingTreeCheck for CleanTree {
-    fn snapshot(&self, _folder: &Path) -> Result<TreeSnapshot, String> {
-        Ok(TreeSnapshot::default())
-    }
-}
-
 /// A manager over `storage`, and the room changes it reports.
 fn manager(storage: &Path, runner: Arc<FakeRunner>) -> (RoomManager, Receiver<RoomView>) {
     let manager = RoomManager::new(storage.to_path_buf(), runner, Arc::new(|| NOW), Arc::new(CleanTree));
@@ -117,7 +107,7 @@ fn wait_for(changes: &Receiver<RoomView>, done: impl Fn(&RoomView) -> bool) -> R
 }
 
 fn proposals_in(view: &RoomView) -> bool {
-    view.state.turns.iter().all(|t| t.state != TurnState::Running)
+    view.state.turns.iter().all(|t| matches!(t.state, TurnState::Answered | TurnState::Failed))
 }
 
 fn replies(view: &RoomView) -> Vec<String> {
