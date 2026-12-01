@@ -55,6 +55,8 @@ import { GroupChatNotice } from "./slices/group-chat/GroupChatNotice";
 import { NewGroupChatDialog } from "./slices/group-chat/NewGroupChatDialog";
 import { removalWords } from "./slices/group-chat/roomFolders";
 import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
+import { changeTerminalOf } from "./slices/group-chat/changeTerminal";
+import { useWaitingRooms } from "./slices/group-chat/useWaitingRooms";
 import type { AttentionItem } from "./slices/attention/attentionQueue";
 import type { TicketActions, TicketToStart } from "./slices/companion/TicketView";
 import { useDiffLens } from "./slices/companion/useDiffLens";
@@ -222,7 +224,9 @@ export function App() {
 
   const { events, activeTools, getTerminalEvents } = useBridgeEvents();
   useEffect(startSurfaces, []);
-  const attentionQueue = useAttentionQueue(terminals);
+  // Group chat rooms that wait on the operator: each is a room item in the attention queue
+  const waitingRooms = useWaitingRooms();
+  const attentionQueue = useAttentionQueue(terminals, waitingRooms);
   const { items: waitingItems } = attentionQueue;
   // The A2A trail, newest first: the Activity view's messages and the Agents panel's reply previews.
   const trailMessages = useTrailMessages();
@@ -789,11 +793,18 @@ export function App() {
   // the selected terminal, whose own worktree it works on again; with none selected there is no
   // repository to show.
   const openToposView = () => {
-    if (!selectedTerminal) return;
-    const terminalId = selectedTerminal.id;
+    if (selectedTerminal) openToposFor(selectedTerminal.id);
+  };
+  // Topos for a terminal, which is selected first if it isn't; the companion takes the request once it is.
+  const openToposFor = (terminalId: string) => {
     toposFile.release();
     unfoldCompanion();
-    setCompanionRequest((prev) => ({ terminalId, view: "topos", seq: (prev?.seq ?? 0) + 1 }));
+    if (terminalId === activeTerminalId) {
+      setCompanionRequest((prev) => ({ terminalId, view: "topos", seq: (prev?.seq ?? 0) + 1 }));
+    } else {
+      selectTerminal(terminalId);
+      setPendingView({ terminalId, view: "topos" });
+    }
     setToposFocus((n) => n + 1);
   };
   toposOpener.current = openToposView;
@@ -916,7 +927,23 @@ export function App() {
       if (id !== activeTerminalId || !isSamePath(project_path, activeProject)) selectTerminal(id);
     },
   });
-  const groupChatTabs = useGroupChatTabs({ activeProject, frontId: frontToolId, onFront: setFrontToolId });
+  // A Group chat tab's View the change opens Topos, Quay's view of a folder's working-tree changes, on
+  // the room's folder through a terminal in it. The opener is kept stable so the memoised tab isn't
+  // drawn again on every render.
+  const groupChatChangeOpener = useRef<(folder: string) => void>(() => {});
+  groupChatChangeOpener.current = (folder) => {
+    const terminalId = changeTerminalOf(terminals, activeTerminalId, folder);
+    if (terminalId !== null) openToposFor(terminalId);
+  };
+  const viewGroupChatChange = useCallback((folder: string) => groupChatChangeOpener.current(folder), []);
+  const canViewGroupChatChange = (folder: string) => changeTerminalOf(terminals, activeTerminalId, folder) !== null;
+  const groupChatTabs = useGroupChatTabs({
+    activeProject,
+    frontId: frontToolId,
+    onFront: setFrontToolId,
+    onViewChange: viewGroupChatChange,
+    canViewChange: canViewGroupChatChange,
+  });
   // A terminal row's chip and its pane title's button open one of the terminal's surfaces.
   const openSurface = ({ terminal_id, id, moved }: SurfaceKey & Pick<CompanionShowRequest, "moved">) => {
     if (surfaceTabs.open({ terminal_id, id })) {
@@ -939,8 +966,20 @@ export function App() {
   openSurfaceRef.current = openSurface;
   useEffect(() => onSurfaceRequest((key) => openSurfaceRef.current({ ...key, moved: true })), []);
   // A Waiting on you row selects its terminal; a permission request opens in Activity to answer, and
-  // an asking surface in the Surface view or its stage tab.
+  // an asking surface in the Surface view or its stage tab. A room item selects the room's folder and
+  // brings the room's tab in front on its gate or pause; it selects no terminal of its own.
   const openWaiting = (item: AttentionItem) => {
+    if (item.kind === "room") {
+      const room = waitingRooms.find((r) => r.id === item.roomId);
+      if (!room) return;
+      if (!isSamePath(room.folder, activeProject)) setActiveProject(room.folder);
+      groupChatTabs.reveal(room);
+      // A lens lies over the stage, and over the tab with it
+      companionLens.dismiss();
+      dismissTopos();
+      setIsRunLensOpen(false);
+      return;
+    }
     if (!item.terminalId) return;
     if (item.kind === "permission") openActivity(item.terminalId);
     else if (item.kind === "surface") openSurface({ terminal_id: item.terminalId, id: item.surfaceId });

@@ -2,10 +2,12 @@
 // closes the view: the room goes on in the backend, which owns it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MessagesSquare } from "lucide-react";
+import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { isSamePath } from "../../utils/paths.ts";
 import type { StageTool } from "../stage/stageTools.ts";
 import { followRooms, listRooms } from "./groupChatApi.ts";
 import { GroupChatTab, type TabView } from "./GroupChatTab.tsx";
+import { roomTabLook } from "./roomAttention.ts";
 import { closeNotice, liveRoomsIn, roomName } from "./roomFolders.ts";
 import type { Room } from "./roomTypes.ts";
 
@@ -23,6 +25,10 @@ interface GroupChatTabsOptions {
   /** The stage tab in front, or null while the terminals are. */
   frontId: string | null;
   onFront: (id: string | null) => void;
+  /** Opens Quay's view of a folder's working-tree changes: a tab's View the change. */
+  onViewChange?: (folder: string) => void;
+  /** Whether `onViewChange` can show `folder`. A tab whose folder it can't show offers no View the change. */
+  canViewChange?: (folder: string) => boolean;
 }
 
 export interface GroupChatTabs {
@@ -30,6 +36,11 @@ export interface GroupChatTabs {
   tools: StageTool[];
   /** Takes in `room`, opens its tab and brings it in front, as Start does. */
   open: (room: Room) => void;
+  /**
+   * Opens `room`'s tab if it was closed and brings it in front at its top, on the gate or the
+   * pause, as picking its room item does. The caller selects the room's folder in the same update.
+   */
+  reveal: (room: Room) => void;
   /** Brings the tab `id` in front. `false` when it is no room's tab. */
   select: (id: string) => boolean;
   /** Closes the tab `id`; the room goes on. `false` when it is no room's tab. */
@@ -40,12 +51,14 @@ export interface GroupChatTabs {
   liveRoomsIn: (folders: readonly string[]) => Room[];
 }
 
-export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatTabsOptions): GroupChatTabs {
+export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange, canViewChange }: GroupChatTabsOptions): GroupChatTabs {
   const [rooms, setRooms] = useState<ReadonlyMap<string, Room>>(new Map());
   const [openIds, setOpenIds] = useState<readonly string[]>([]);
   // Each open tab's view, which lasts until its tab is closed and is never saved
   const views = useRef(new Map<string, TabView>()).current;
   const [notice, setNotice] = useState<string | null>(null);
+  // How many times each room's item has been picked, so its tab goes to its top each time
+  const [reveals, setReveals] = useState<ReadonlyMap<string, number>>(new Map());
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), NOTICE_MS);
@@ -85,10 +98,18 @@ export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatT
     if (frontIsGone) onFront(null);
   }, [frontIsGone, onFront]);
 
-  const open = (room: Room) => {
+  const keepOpen = (room: Room) => {
     keep(room);
     setOpenIds((before) => (before.includes(room.id) ? before : [...before, room.id]));
+  };
+  const open = (room: Room) => {
+    keepOpen(room);
     if (isSamePath(room.folder, activeProject)) onFront(groupChatTabId(room.id));
+  };
+  const reveal = (room: Room) => {
+    keepOpen(room);
+    setReveals((before) => new Map(before).set(room.id, (before.get(room.id) ?? 0) + 1));
+    onFront(groupChatTabId(room.id));
   };
   const select = (id: string): boolean => {
     if (!shown.some((room) => groupChatTabId(room.id) === id)) return false;
@@ -105,14 +126,27 @@ export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatT
     return true;
   };
 
-  const tools = shown.map(
-    (room): StageTool => ({
+  const tools = shown.map((room): StageTool => {
+    const look = roomTabLook(room);
+    return {
       id: groupChatTabId(room.id),
       label: "Group chat",
       name: `Group chat: ${roomName(room)}`,
-      icon: <MessagesSquare className="h-3.5 w-3.5 text-[#58a6ff]" />,
-      content: <GroupChatTab room={room} views={views} />,
-    }),
-  );
-  return { tools, open, select, close, notice, liveRoomsIn: (folders) => liveRoomsIn(rooms.values(), folders) };
+      waits: look.waits,
+      icon: look.orb ? (
+        <ThinkingOrb design="connecting" size="small" className="h-3.5 w-3.5" />
+      ) : (
+        <MessagesSquare className="h-3.5 w-3.5 text-[#58a6ff]" />
+      ),
+      content: (
+        <GroupChatTab
+          room={room}
+          views={views}
+          reveal={reveals.get(room.id) ?? 0}
+          onViewChange={canViewChange?.(room.folder) ? onViewChange : undefined}
+        />
+      ),
+    };
+  });
+  return { tools, open, reveal, select, close, notice, liveRoomsIn: (folders) => liveRoomsIn(rooms.values(), folders) };
 }

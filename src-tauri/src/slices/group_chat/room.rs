@@ -282,10 +282,38 @@ impl RoomStatus {
 pub enum PauseReason {
     /// Paused by the operator. The room isn't waiting on anything but the operator's Resume.
     Operator,
+    /// The folder's working tree changed during a phase, or couldn't be checked after it. The
+    /// room's `tree_change` says which phase, whose turns ran in it and what changed.
+    TreeChange,
     /// Fewer than 2 participants answered the phase. Resume runs its failed turns again.
     TooFewAnswers,
     /// The Synthesizer's turn failed twice. Resume runs it again.
     SynthesizerFailed,
+}
+
+/// The most changed paths a tree change lists. It counts the rest.
+pub const MAX_LISTED_CHANGES: usize = 200;
+
+/// What a check of the working tree after a phase found: the phase, the seats whose turns ran in
+/// it, and the changed paths relative to the room's folder, or why the tree couldn't be checked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeChange {
+    pub phase: Phase,
+    pub round: u32,
+    /// The seats whose turns ran in the phase, in seat order.
+    pub seat_ids: Vec<String>,
+    /// The first `MAX_LISTED_CHANGES` changed paths, in path order.
+    pub files: Vec<String>,
+    /// How many more paths changed than `files` lists.
+    #[serde(default)]
+    pub more_files: usize,
+    /// HEAD names another commit than at the snapshot: a commit, a checkout or a reset.
+    #[serde(default)]
+    pub head_moved: bool,
+    /// Why the tree couldn't be checked, when it couldn't.
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 /// A seat run's process tree that was still alive 5 seconds after Stop killed it.
@@ -431,6 +459,9 @@ pub enum Entry {
         usage: Usage,
         options: Vec<DeadlockOption>,
     },
+    /// The working tree changed during a phase, or couldn't be checked after it, and the room
+    /// paused.
+    TreeChange { at_ms: i64, change: TreeChange },
     /// A seat's run that failed, or whose reply couldn't be read, and why. `retry_at_ms` is when
     /// Quay retries it, when it does.
     Failed {
@@ -520,8 +551,17 @@ pub struct RoomState {
     pub gate: Option<Gate>,
     /// The turns of the current phase.
     pub turns: Vec<Turn>,
-    /// The folder's working tree when the room started.
+    /// The folder's working tree as the room last took it: when it started, and again when the
+    /// operator resumed it past a tree change. Every phase is checked against it.
     pub tree_snapshot: TreeSnapshot,
+    /// The paths Quay itself exported into the folder, relative to it with `/` separators. The
+    /// working-tree check leaves them out.
+    #[serde(default)]
+    pub exported_paths: Vec<String>,
+    /// What the check found that paused the room: set while it is paused for a tree change, and
+    /// only then.
+    #[serde(default)]
+    pub tree_change: Option<TreeChange>,
     /// Why the room is paused: set while its status is Paused, and only then.
     #[serde(default)]
     pub pause_reason: Option<PauseReason>,
@@ -567,11 +607,10 @@ impl RoomState {
     }
 }
 
-/// A room as the tab draws it: its state and its whole transcript.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// A room as the tab draws it: its state and its whole transcript. It is reported with whether it
+/// waits on the operator, which `waiting.rs` works out from the state.
+#[derive(Debug, Clone, PartialEq)]
 pub struct RoomView {
-    #[serde(flatten)]
     pub state: RoomState,
     pub transcript: Vec<Entry>,
 }

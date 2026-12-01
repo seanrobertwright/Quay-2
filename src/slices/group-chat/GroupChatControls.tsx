@@ -38,15 +38,45 @@ function useRoomCommand() {
   return { busy, error, send };
 }
 
-/** Pause or Resume, and Stop, which asks first in the bar itself. */
-export function GroupChatControls({ roomId, view }: { roomId: string; view: ControlsView }) {
+interface ControlsProps {
+  roomId: string;
+  view: ControlsView;
+  /** Opens Quay's view of the room folder's working-tree changes, for View the change. */
+  onViewChange?: () => void;
+}
+
+/**
+ * Pause or Resume, and Stop, which asks first in the bar itself. A room paused for a tree change
+ * says what changed, and offers View the change and Resume the room beside Stop.
+ */
+export function GroupChatControls({ roomId, view, onViewChange }: ControlsProps) {
   const [confirming, setConfirming] = useState(false);
   const { busy, error, send } = useRoomCommand();
   const offered = view.pause !== null || view.canStop;
+  const { treeChange } = view;
   return (
     <div className="mx-auto mb-2 w-full max-w-3xl text-xs">
+      {treeChange && (
+        <div data-tree-change="" className="mb-2 rounded border border-[#d29922]/40 bg-[#d29922]/10 px-3 py-2 text-[#c9d1d9]">
+          <p>{treeChange.says}</p>
+          {treeChange.files.length > 0 && (
+            <ul aria-label="Changed files" className="mt-1 max-h-40 list-disc overflow-auto pl-5 font-mono">
+              {treeChange.files.map((file) => (
+                <li key={file} className="break-all">
+                  {file}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {offered && (
         <div role="group" aria-label="Room controls" className="flex flex-wrap items-center gap-2">
+          {treeChange && onViewChange && (
+            <button type="button" onClick={onViewChange} className={BUTTON}>
+              View the change
+            </button>
+          )}
           {view.pause === "pause" && (
             <button type="button" disabled={busy} onClick={() => void send(() => pauseRoom(roomId))} className={BUTTON}>
               Pause
@@ -54,7 +84,7 @@ export function GroupChatControls({ roomId, view }: { roomId: string; view: Cont
           )}
           {view.pause === "resume" && (
             <button type="button" disabled={busy} onClick={() => void send(() => resumeRoom(roomId))} className={BUTTON}>
-              Resume
+              {treeChange ? "Resume the room" : "Resume"}
             </button>
           )}
           {view.canStop && !confirming && (

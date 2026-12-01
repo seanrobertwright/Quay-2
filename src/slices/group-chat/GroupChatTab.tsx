@@ -30,6 +30,10 @@ interface GroupChatTabProps {
   room: Room;
   /** Each open tab's view, by room id, kept while the tab is open so a tab drawn again opens as it was left. */
   views?: Map<string, TabView>;
+  /** Counts the times the room's item was picked: each new count takes the tab to its top, where the gate and the pause are. */
+  reveal?: number;
+  /** Opens Quay's view of a folder's working-tree changes, for a room paused by a tree change; absent when it can't. */
+  onViewChange?: (folder: string) => void;
 }
 
 /**
@@ -39,7 +43,7 @@ interface GroupChatTabProps {
  * interjections between the cards. The interject box is under it. A new reply is announced without
  * moving focus.
  */
-export const GroupChatTab = memo(({ room, views }: GroupChatTabProps) => {
+export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange }: GroupChatTabProps) => {
   const gate = gateView(room);
   const controls = controlsView(room);
   const idBase = useId();
@@ -68,6 +72,12 @@ export const GroupChatTab = memo(({ room, views }: GroupChatTabProps) => {
     else if (firstRunningKey.current) document.getElementById(cardId(idBase, firstRunningKey.current))?.scrollIntoView?.({ block: "start" });
   }, [shownAt, idBase]);
 
+  useLayoutEffect(() => {
+    if (reveal === 0 || !scroller.current) return;
+    scroller.current.scrollTop = 0;
+    view.scrollTop = 0;
+  }, [reveal, view]);
+
   const onScroll = () => {
     view.scrollTop = scroller.current?.scrollTop ?? null;
   };
@@ -78,7 +88,7 @@ export const GroupChatTab = memo(({ room, views }: GroupChatTabProps) => {
       <p role="status" className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e]">
         {gate ? `${gate.status} · ${gate.result}` : controls.status}
       </p>
-      <GroupChatControls roomId={room.id} view={controls} />
+      <GroupChatControls roomId={room.id} view={controls} onViewChange={onViewChange && (() => onViewChange(room.folder))} />
       <p aria-live="polite" className="sr-only">
         {latestReply(room) ?? ""}
       </p>
