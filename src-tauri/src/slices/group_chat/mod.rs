@@ -37,6 +37,6 @@ pub fn room_manager() -> RoomManager {
         rooms_folder(),
         std::sync::Arc::new(seat_runner::CliSeatRunner),
         std::sync::Arc::new(crate::dates::now_ms),
-        std::sync::Arc::new(tree_check::Unchecked),
+        std::sync::Arc::new(tree_check::GitTreeCheck),
     )
 }

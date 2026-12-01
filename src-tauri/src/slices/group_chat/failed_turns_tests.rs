@@ -13,13 +13,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::slices::group_chat::adapters::{ParsedReply, Usage};
-use crate::slices::group_chat::room::{Entry, PauseReason, Phase, RoomStatus, RoomView, SeatInput, SetupInput, TurnState};
+use crate::slices::group_chat::room::{
+    Entry, PauseReason, Phase, RoomStatus, RoomView, SeatInput, SetupInput, TreeChange, TurnState,
+};
 use crate::slices::group_chat::run_tie::{RunProcess, RunTie};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
 use crate::test_support::TempDir;
 
-use super::test_fakes::NOW;
-use super::test_support::{wait_for, watched_manager, PROBLEM};
+use super::test_fakes::{self, NOW};
+use super::test_support::{wait_for, watched_manager, watched_manager_over, PROBLEM};
 use super::RoomManager;
 
 const SECOND: i64 = 1_000;
@@ -679,4 +681,209 @@ fn a_synthesizer_draft_unreadable_after_its_reprompt_is_one_failure_and_gets_its
     let view = wait_for(&changes, |v| v.state.status == RoomStatus::AtTheGate);
     assert_eq!(runner.count(Asked::Synthesis(1)), 2);
     assert!(paused_entries(&view).is_empty());
+}
+
+// Failed turns and the working-tree check together. The check runs once a phase is over, which is
+// when its last turn has answered, sat out or failed for good, and never while a retry waits.
+
+/// A manager as `manager` makes, whose working tree is `tree`, which a script changes by hand.
+fn manager_over(
+    storage: &Path,
+    runner: Arc<Fake>,
+    clock: Arc<AtomicI64>,
+    tree: Arc<test_fakes::FakeTree>,
+) -> (RoomManager, Receiver<RoomView>) {
+    watched_manager_over(storage, runner, Arc::new(move || clock.load(Ordering::SeqCst)), tree)
+}
+
+fn tree_changes(view: &RoomView) -> Vec<&TreeChange> {
+    view.transcript
+        .iter()
+        .filter_map(|e| match e {
+            Entry::TreeChange { change, .. } => Some(change),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_tree_is_checked_after_a_phase_in_which_a_seat_sat_out_and_the_pause_names_that_seat_too() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let tree = Arc::new(test_fakes::FakeTree::default());
+    let writer = tree.clone();
+    // The first proposal run fails, and its retry, the fourth proposal run, writes a file and fails
+    let runner = Fake::new(move |call| match (call.asked, call.n) {
+        (Asked::Proposal, 0) => Act::Fail("Claude exited with an error."),
+        (Asked::Proposal, 3) => {
+            writer.write("src/lib.rs");
+            Act::Fail("Claude returned an empty reply.")
+        }
+        _ => good(call),
+    });
+    let clock = Arc::new(AtomicI64::new(NOW));
+    let (rooms, changes) = manager_over(&storage, runner.clone(), clock.clone(), tree);
+    let id = rooms.start(project.to_str().unwrap(), &seats(3)).unwrap().state.id.to_string();
+    wait_for(&changes, |v| !failed_entries(v).is_empty());
+    clock.store(NOW + 30 * SECOND, Ordering::SeqCst);
+
+    let view = wait_for(&changes, |v| v.state.status == RoomStatus::Paused);
+    assert_eq!(view.state.pause_reason, Some(PauseReason::TreeChange));
+    assert_eq!(sat_out(&view).len(), 1);
+    let change = view.state.tree_change.clone().expect("the pause says what changed");
+    assert_eq!((change.phase, change.round), (Phase::Proposals, 0));
+    assert_eq!(change.seat_ids, ["seat-1", "seat-2", "seat-3"], "the seat that sat out ran a turn in the phase");
+    assert_eq!(change.files, ["src/lib.rs"]);
+    sleep(150);
+    assert_eq!(runner.count(Asked::Synthesis(1)), 0, "a room paused for a tree change went on");
+
+    // Resume takes the tree as it is, and the two answers take the room on
+    rooms.resume(&id).unwrap();
+    let view = wait_for(&changes, |v| v.state.status == RoomStatus::AtTheGate);
+    assert_eq!(tree_changes(&view).len(), 1);
+    assert_eq!(runner.count(Asked::Proposal), 4);
+}
+
+#[test]
+fn the_tree_is_not_checked_while_a_retry_waits_and_a_room_paused_for_a_tree_change_starts_no_run() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let tree = Arc::new(test_fakes::FakeTree::default());
+    let writer = tree.clone();
+    // The first proposal run writes a file and fails; its retry answers
+    let runner = Fake::new(move |call| match (call.asked, call.n) {
+        (Asked::Proposal, 0) => {
+            writer.write("src/lib.rs");
+            Act::Fail("Claude exited with an error.")
+        }
+        _ => good(call),
+    });
+    let clock = Arc::new(AtomicI64::new(NOW));
+    let (rooms, changes) = manager_over(&storage, runner.clone(), clock.clone(), tree);
+    rooms.start(project.to_str().unwrap(), &seats(2)).unwrap();
+
+    // One turn answered and the other waits for its retry: the phase isn't over
+    wait_for(&changes, |v| turn_states(v) == [TurnState::Answered, TurnState::Retrying]);
+    sleep(150);
+    let view = rooms.rooms().remove(0);
+    assert_eq!(view.state.status, RoomStatus::Running, "the room paused while a retry waited");
+    assert_eq!(view.state.tree_change, None);
+    assert!(tree_changes(&view).is_empty());
+
+    // The retry ends the phase, and only then is the tree checked
+    clock.store(NOW + 30 * SECOND, Ordering::SeqCst);
+    let view = wait_for(&changes, |v| v.state.status == RoomStatus::Paused);
+    assert_eq!(view.state.pause_reason, Some(PauseReason::TreeChange));
+    assert_eq!(turn_states(&view), [TurnState::Answered, TurnState::Answered], "no turn waits for a retry");
+    let change = view.state.tree_change.clone().expect("the pause says what changed");
+    assert_eq!(change.seat_ids, ["seat-1", "seat-2"]);
+    assert_eq!(change.files, ["src/lib.rs"]);
+
+    // However long the pause lasts, no retry and no new phase starts
+    clock.store(NOW + 20 * MINUTE, Ordering::SeqCst);
+    sleep(150);
+    assert_eq!(runner.count(Asked::Proposal), 3);
+    assert_eq!(runner.count(Asked::Synthesis(1)), 0);
+    assert_eq!(rooms.rooms()[0].state.pause_reason, Some(PauseReason::TreeChange));
+}
+
+/// A pause has exactly one reason. When a phase ends with a changed tree and with too few answers,
+/// the tree change is the reason first; Resume past it finds too few answers, and pauses for that.
+#[test]
+fn a_phase_with_a_tree_change_and_too_few_answers_pauses_for_the_tree_change_then_on_resume_for_too_few_answers() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let tree = Arc::new(test_fakes::FakeTree::default());
+    let writer = tree.clone();
+    // One seat's first run fails, and its retry, the third proposal run, writes a file and fails
+    let runner = Fake::new(move |call| match (call.asked, call.n) {
+        (Asked::Proposal, 0) => Act::Fail("Claude exited with an error."),
+        (Asked::Proposal, 2) => {
+            writer.write("src/lib.rs");
+            Act::Fail("Claude returned an empty reply.")
+        }
+        _ => good(call),
+    });
+    let clock = Arc::new(AtomicI64::new(NOW));
+    let (rooms, changes) = manager_over(&storage, runner.clone(), clock.clone(), tree);
+    let id = rooms.start(project.to_str().unwrap(), &seats(2)).unwrap().state.id.to_string();
+    wait_for(&changes, |v| !failed_entries(v).is_empty());
+    clock.store(NOW + 30 * SECOND, Ordering::SeqCst);
+
+    let view = wait_for(&changes, |v| v.state.status == RoomStatus::Paused);
+    assert_eq!(view.state.pause_reason, Some(PauseReason::TreeChange));
+    assert!(view.state.tree_change.is_some());
+    assert!(paused_entries(&view).is_empty(), "the pause has one reason: {:?}", paused_entries(&view));
+
+    // Resume takes the tree as it is; the phase still has one answer, so the room pauses for that
+    let resumed = rooms.resume(&id).unwrap();
+    assert_eq!(resumed.state.status, RoomStatus::Paused);
+    assert_eq!(resumed.state.pause_reason, Some(PauseReason::TooFewAnswers));
+    assert_eq!(resumed.state.tree_change, None);
+    assert_eq!(paused_entries(&resumed), [(Phase::Proposals, PauseReason::TooFewAnswers)]);
+    assert_eq!(resumed.state.phase, Phase::Proposals);
+    sleep(150);
+    assert_eq!(runner.count(Asked::Proposal), 3, "a failed turn ran again before Resume");
+    assert_eq!(runner.count(Asked::Synthesis(1)), 0);
+
+    // The second Resume runs the failed turn again, and the change resumed past pauses nothing more
+    rooms.resume(&id).unwrap();
+    let view = wait_for(&changes, |v| v.state.status == RoomStatus::AtTheGate);
+    assert_eq!(runner.count(Asked::Proposal), 4);
+    assert_eq!(tree_changes(&view).len(), 1);
+    assert_eq!(paused_entries(&view).len(), 1);
+}
+
+#[test]
+fn the_tree_is_checked_after_a_phase_that_benched_seats_and_a_later_pause_names_only_the_seats_that_ran() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let tree = Arc::new(test_fakes::FakeTree::default());
+    let writer = tree.clone();
+    // Four seats; two of them fail every run of Proposals and of Review 1, and are benched there.
+    // Those two never answered, so they have no session to resume. A file is written in Review 1,
+    // and another in Review 2
+    let runner = Fake::new(move |call| match (call.asked, call.n) {
+        (Asked::Proposal, 0 | 1 | 4 | 5) => Act::Fail("Claude exited with an error."),
+        (Asked::Review(1), _) if !call.resumed => {
+            writer.write("review-1.txt");
+            Act::Fail("Claude exited with an error.")
+        }
+        (Asked::Review(2), _) => {
+            writer.write("review-2.txt");
+            good(call)
+        }
+        _ => good(call),
+    });
+    let clock = Arc::new(AtomicI64::new(NOW));
+    let (rooms, changes) = manager_over(&storage, runner.clone(), clock.clone(), tree);
+    let setup = SetupInput { round_cap: Some(serde_json::json!(2)), ..seats(4) };
+    let id = rooms.start(project.to_str().unwrap(), &setup).unwrap().state.id.to_string();
+    wait_for(&changes, |v| failed_entries(v).len() == 2);
+    clock.store(NOW + 30 * SECOND, Ordering::SeqCst);
+    wait_for(&changes, |v| v.state.phase == Phase::Review);
+    wait_for(&changes, |v| failed_entries(v).len() == 6);
+    clock.store(NOW + 60 * SECOND, Ordering::SeqCst);
+
+    // Review 1 benched two seats, and its tree is checked all the same
+    let view = wait_for(&changes, |v| v.state.status == RoomStatus::Paused);
+    assert_eq!(view.state.pause_reason, Some(PauseReason::TreeChange));
+    let benched: Vec<String> = view.state.seats.iter().filter(|s| s.benched).map(|s| s.id.clone()).collect();
+    assert_eq!(benched.len(), 2);
+    let change = view.state.tree_change.clone().expect("the pause says what changed");
+    assert_eq!((change.phase, change.round), (Phase::Review, 1));
+    assert_eq!(change.seat_ids, ["seat-1", "seat-2", "seat-3", "seat-4"], "every seat ran a turn in Review 1");
+    assert_eq!(change.files, ["review-1.txt"]);
+
+    // In Review 2 the benched seats get no turn, so a change there names only the other two
+    rooms.resume(&id).unwrap();
+    let view = wait_for(&changes, |v| v.state.tree_change.as_ref().is_some_and(|c| c.round == 2));
+    assert_eq!(view.state.pause_reason, Some(PauseReason::TreeChange));
+    let change = view.state.tree_change.clone().unwrap();
+    assert_eq!(change.phase, Phase::Review);
+    let ran: Vec<String> = view.state.seats.iter().filter(|s| !s.benched).map(|s| s.id.clone()).collect();
+    assert_eq!(change.seat_ids, ran);
+    assert_eq!(change.files, ["review-2.txt"]);
+    assert_eq!(runner.count(Asked::Review(2)), 2);
+    assert_eq!(tree_changes(&view).len(), 2);
 }

@@ -30,6 +30,8 @@ interface GroupChatTabProps {
   room: Room;
   /** Each open tab's view, by room id, kept while the tab is open so a tab drawn again opens as it was left. */
   views?: Map<string, TabView>;
+  /** Opens Quay's view of a folder's working-tree changes, for a room paused by a tree change; absent when it can't. */
+  onViewChange?: (folder: string) => void;
 }
 
 /**
@@ -39,7 +41,7 @@ interface GroupChatTabProps {
  * interjections between the cards. The interject box is under it. A new reply is announced without
  * moving focus.
  */
-export const GroupChatTab = memo(({ room, views }: GroupChatTabProps) => {
+export const GroupChatTab = memo(({ room, views, onViewChange }: GroupChatTabProps) => {
   const gate = gateView(room);
   const controls = controlsView(room);
   const idBase = useId();
@@ -78,7 +80,7 @@ export const GroupChatTab = memo(({ room, views }: GroupChatTabProps) => {
       <p role="status" className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e]">
         {gate ? `${gate.status} · ${gate.result}` : controls.status}
       </p>
-      <GroupChatControls roomId={room.id} view={controls} />
+      <GroupChatControls roomId={room.id} view={controls} onViewChange={onViewChange && (() => onViewChange(room.folder))} />
       <p aria-live="polite" className="sr-only">
         {latestReply(room) ?? ""}
       </p>
