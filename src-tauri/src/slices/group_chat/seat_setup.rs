@@ -4,6 +4,7 @@
 //! parse refuses any flag that could turn the seat's read-only launch off.
 
 use super::adapters::{CliCommand, RunInput};
+use super::codex_sandbox::WindowsSandbox;
 use super::room::{synthesizer_cli, synthesizer_seat, Cli, Seat, SetupInput, SYNTHESIZER_ID};
 
 /// The longest perspective a seat takes, in characters.
@@ -182,8 +183,10 @@ fn names(token: &str, flag: &str) -> bool {
 /// The flags `cli`'s adapter puts on a first run and on a resumed one.
 fn adapter_flags(cli: Cli) -> Vec<String> {
     let launch_dir = std::path::Path::new("room");
-    let first = RunInput { prompt: "prompt", resume: None, launch_dir };
-    let resumed = RunInput { prompt: "prompt", resume: Some("session"), launch_dir };
+    // With a Windows sandbox mode set, so a flag the adapter adds only for one is the adapter's too
+    let windows_sandbox = Some(WindowsSandbox::Elevated);
+    let first = RunInput { prompt: "prompt", resume: None, windows_sandbox, launch_dir };
+    let resumed = RunInput { prompt: "prompt", resume: Some("session"), windows_sandbox, launch_dir };
     let adapter = cli.adapter();
     [(adapter.command)(&first), (adapter.command)(&resumed)]
         .into_iter()

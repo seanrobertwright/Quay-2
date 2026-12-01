@@ -16,6 +16,7 @@ use super::turn_watch::TurnOf;
 use super::{Inner, SeatRun};
 use crate::slices::group_chat::failed_turns::run_again;
 use crate::slices::group_chat::room::{Entry, PauseReason, ResumeTo, RoomId, RoomStatus, RoomView, TurnState};
+use crate::slices::group_chat::rounds;
 use crate::slices::group_chat::seat_runner::SeatRunRequest;
 
 /// What a room needs once it is back: the runs to queue on Resume, and the turns waiting for a
@@ -183,14 +184,8 @@ fn cut_off_run(view: &RoomView, seat_id: &str) -> Option<(String, SeatRunRequest
     match reprompt.flatten() {
         Some(prompt) => {
             let seat = state.seat(seat_id)?;
-            let request = SeatRunRequest {
-                cli: seat.cli,
-                folder: state.folder.clone().into(),
-                prompt,
-                resume: seat.session_id.clone(),
-                // The mode the room started with, as saved: a restart never reads the configuration again
-                windows_sandbox: state.codex_windows_sandbox,
-            };
+            // The mode the room started with, as saved: a restart never reads the configuration again
+            let request = rounds::request(state, seat, &prompt);
             Some((seat_id.to_string(), request))
         }
         None => run_again(view, seat_id),

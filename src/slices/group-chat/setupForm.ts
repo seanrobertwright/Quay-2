@@ -49,7 +49,7 @@ export const MAX_BUDGET = 10_000;
 export const POOL_SIZE = 5;
 
 /** The CLIs that report dollars. A seat on any other is unpriced. */
-const PRICED: ReadonlySet<SeatCli> = new Set(["claude", "pig"]);
+const PRICED: ReadonlySet<SeatCli> = new Set(["claude", "pig", "opencode"]);
 
 /** A new form: two generalist seats on the team CLI `teamCli`, and every limit at its default. `newKey` names each row. */
 export function newForm(teamCli: SeatCli, newKey: () => string): SetupForm {

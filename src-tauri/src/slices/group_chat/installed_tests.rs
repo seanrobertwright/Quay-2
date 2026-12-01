@@ -14,6 +14,6 @@ fn a_cli_is_installed_when_its_program_is_in_a_folder_on_the_path() {
 
     let found: Vec<(&str, bool)> = seat_clis_on(Some(&path)).into_iter().map(|c| (c.id, c.installed)).collect();
     // A folder named like the program is not the program
-    assert_eq!(found, [("claude", false), ("codex", true), ("pig", false), ("antigravity", false)]);
+    assert_eq!(found, [("claude", false), ("codex", true), ("pig", false), ("opencode", false), ("antigravity", false)]);
     assert!(seat_clis_on(None).iter().all(|c| !c.installed));
 }

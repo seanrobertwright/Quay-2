@@ -33,6 +33,9 @@ test("the limits line counts each seat on Codex or Antigravity as unpriced, the 
   };
   assert.match(limitsLine(mixed), /· 2 of 3 seats unpriced$/);
   assert.match(limitsLine({ ...mixed, teamCli: "codex", synthesizer: { cli: "team", flags: "" } }), /· 3 of 3 seats unpriced$/);
+  // OpenCode reports dollars, so a seat on it is priced
+  assert.match(limitsLine({ ...mixed, teamCli: "opencode" }), /· 2 of 3 seats unpriced$/);
+  assert.match(limitsLine({ ...mixed, teamCli: "opencode", synthesizer: { cli: "opencode", flags: "" } }), /· 1 of 3 seats unpriced$/);
 });
 
 test("the limits line leaves out what isn't set within its range, and never estimates dollars or time", () => {

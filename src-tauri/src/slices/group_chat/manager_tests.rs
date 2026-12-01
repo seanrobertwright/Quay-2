@@ -371,8 +371,11 @@ fn an_opencode_seat_and_synthesizer_run_on_opencode_and_keep_the_session_and_dol
     let (rooms, changes) = manager(&storage, runner.clone());
     let setup = SetupInput {
         problem: "Pick a cache design.".to_string(),
-        participants: vec![SeatInput { cli: "opencode".into() }, SeatInput { cli: "claude".into() }],
-        synthesizer: Some(SeatInput { cli: "opencode".into() }),
+        participants: vec![
+            SeatInput { cli: "opencode".into(), ..Default::default() },
+            SeatInput { cli: "claude".into(), ..Default::default() },
+        ],
+        synthesizer: Some(SeatInput { cli: "opencode".into(), ..Default::default() }),
         round_cap: None,
         turn_timeout_minutes: None,
         budget: None,

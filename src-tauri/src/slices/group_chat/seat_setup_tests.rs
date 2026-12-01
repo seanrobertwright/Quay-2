@@ -145,6 +145,7 @@ fn a_seat_run_appends_the_seat_s_flags_after_the_adapter_s_own_arguments() {
     let input = crate::slices::group_chat::adapters::RunInput {
         prompt: "p",
         resume: None,
+        windows_sandbox: None,
         launch_dir: std::path::Path::new("room"),
     };
     let flags = vec!["--model".to_string(), "opus".to_string()];
