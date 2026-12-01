@@ -165,3 +165,14 @@ test("while the room is paused a queued turn shows as held", () => {
   const queued = streamRows(paused).find((row) => row.kind === "queued");
   assert.equal(queued?.text, "Held while the room is paused");
 });
+
+test("an interjection sent during a Review that took the room to its gate says no seat got it", () => {
+  const raw = gateRoom("consensus");
+  const late = { kind: "interjection", atMs: 4, phase: "synthesis", round: 2, text: "Mind the tests." };
+  const joined = { kind: "interjection", atMs: 2, phase: "review", round: 1, text: "And the docs." };
+  const rows = streamRows(parseRoom({ ...raw, transcript: [...raw.transcript, joined, late] }));
+  assert.deepEqual(
+    rows.filter((row) => row.kind === "interjection").map((row) => row.heading),
+    ["Interjection · joins Round 1 · Review", "Interjection · the room went to its gate instead of Round 2 · Synthesis, so no seat got it"],
+  );
+});

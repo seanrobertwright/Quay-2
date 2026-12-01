@@ -36,7 +36,7 @@ export const phaseHeading = (phase: Phase, round: number, names = PHASE_NAMES) =
 
 export function streamRows(room: Room): StreamRow[] {
   const nameOf = (seatId: string) => seatName(room, seatId);
-  // The transcript only grows, so an interjection's place among the room's interjections is its own
+  // An interjection's key is its time and its place among the room's interjections
   let interjections = 0;
   const rows = room.transcript.map((entry): StreamRow => {
     switch (entry.kind) {
@@ -74,9 +74,14 @@ export function streamRows(room: Room): StreamRow[] {
           text: entry.plan,
           disagreements: entry.disagreements,
         };
-      case "interjection":
+      case "interjection": {
         interjections += 1;
-        return { key: `interjection:${interjections}`, speaker: "You", kind: "interjection", heading: `Interjection · joins ${phaseHeading(entry.phase, entry.round)}`, text: entry.text };
+        const joins = phaseHeading(entry.phase, entry.round);
+        // One sent during a Review that took the room to its gate joins no phase
+        const missed = room.gate !== null && entry.round > room.gate.facts.roundsRun;
+        const heading = missed ? `Interjection · the room went to its gate instead of ${joins}, so no seat got it` : `Interjection · joins ${joins}`;
+        return { key: `interjection:${entry.atMs}:${interjections}`, speaker: "You", kind: "interjection", heading, text: entry.text };
+      }
       case "failed":
         return { key: `failed:${entry.phase}:${entry.round}:${entry.seatId}`, speaker: nameOf(entry.seatId), kind: "failed", heading: "Turn failed", text: entry.reason };
     }

@@ -28,8 +28,8 @@ test("the interject hint names the phase a message joins, and says why the box i
   const table: [string, ReturnType<typeof parseRoom>, string][] = [
     ["in Proposals", running(), "Joins Round 1 · Synthesis, at the start of every prompt."],
     ["in a Synthesis", running({ phase: "synthesis", round: 2 }), "Joins Round 2 · Review, at the start of every prompt."],
-    ["in a Review", running({ phase: "review", round: 2 }), "Joins Round 3 · Synthesis, at the start of every prompt."],
-    ["paused", running({ status: "paused", pauseReason: "operator", phase: "review", round: 1 }), "Joins Round 2 · Synthesis, at the start of every prompt."],
+    ["in a Review", running({ phase: "review", round: 2 }), "Joins Round 3 · Synthesis, at the start of every prompt, if the room goes on. If it goes to its gate instead, no seat gets it."],
+    ["paused", running({ status: "paused", pauseReason: "operator", phase: "review", round: 1 }), "Joins Round 2 · Synthesis, at the start of every prompt, if the room goes on. If it goes to its gate instead, no seat gets it."],
     ["at the gate", parseRoom(gateRoom("noConsensus")), "Off at the gate."],
     ["stopping", running({ stopping: true }), "Off while the room stops."],
     ["stopped", running({ status: "stopped" }), "Off: the room is over."],
@@ -39,6 +39,6 @@ test("the interject hint names the phase a message joins, and says why the box i
 
 test("a stopped room names each process tree still alive by its seat and process id", () => {
   const view = controlsView(running({ status: "stopped", strays: [{ seatId: "seat-2", pid: 4101 }] }));
-  assert.deepEqual(view.strays, ["Claude 2's run, process id 4101, was still alive 5 seconds after Stop."]);
+  assert.deepEqual(view.strays, ["Claude 2's run, process id 4101, was still alive when the room stopped waiting for it after Stop."]);
   assert.deepEqual(controlsView(running({ status: "stopped" })).strays, []);
 });

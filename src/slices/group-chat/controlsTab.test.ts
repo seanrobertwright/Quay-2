@@ -1,7 +1,7 @@
 /// <reference types="node" />
-// Steering a room from its stage tab: Pause and Resume, Stop after a confirmation, and the interject
-// box. The tab sends the room commands and draws what the room manager reports. Only Tauri's
-// `invoke` is faked.
+// The operator's controls on a room's stage tab: Pause and Resume, Stop after a confirmation, and
+// the interject box. The tab sends the room commands and draws what the room manager reports.
+// Only Tauri's `invoke` is faked.
 import { fakeInvoke } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -100,7 +100,7 @@ test("a room that is over has its interject box off and names a process Stop lef
   const tab = await render({ ...RUNNING(), status: "stopped", strays: [{ seatId: "seat-1", pid: 4100 }] });
   assert.equal(box(tab)?.disabled, true);
   assert.equal(button(tab, "Stop"), undefined);
-  assert.ok(tab.textContent?.includes("Claude 1's run, process id 4100, was still alive 5 seconds after Stop."), tab.textContent ?? "");
+  assert.ok(tab.textContent?.includes("Claude 1's run, process id 4100, was still alive when the room stopped waiting for it after Stop."), tab.textContent ?? "");
 });
 
 test("an interjection is sent to the room, and the box empties once the room has it", async () => {

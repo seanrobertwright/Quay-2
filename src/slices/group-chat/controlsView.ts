@@ -39,9 +39,12 @@ function nextPhase(phase: Phase, round: number): [Phase, number] {
 }
 
 export function controlsView(room: Room): ControlsView {
-  const live = (room.status === "running" || room.status === "paused") && !room.stopping;
-  const hint = live
-    ? `Joins ${phaseHeading(...nextPhase(room.phase, room.round))}, at the start of every prompt.`
+  // Pause, Resume, Stop and interjections apply to a running or paused room that isn't stopping
+  const controllable = (room.status === "running" || room.status === "paused") && !room.stopping;
+  // After a Review the room may go to its gate instead, and then the message joins no phase
+  const unlessGate = room.phase === "review" ? ", if the room goes on. If it goes to its gate instead, no seat gets it." : ".";
+  const hint = controllable
+    ? `Joins ${phaseHeading(...nextPhase(room.phase, room.round))}, at the start of every prompt${unlessGate}`
     : room.stopping
       ? "Off while the room stops."
       : room.status === "atTheGate"
@@ -49,9 +52,9 @@ export function controlsView(room: Room): ControlsView {
         : "Off: the room is over.";
   return {
     status: room.stopping ? "Stopping…" : STATUS[room.status],
-    pause: !live ? null : room.status === "paused" ? "resume" : "pause",
-    canStop: live,
-    interject: { enabled: live, hint },
-    strays: room.strays.map(({ seatId, pid }) => `${seatName(room, seatId)}'s run, process id ${pid}, was still alive 5 seconds after Stop.`),
+    pause: !controllable ? null : room.status === "paused" ? "resume" : "pause",
+    canStop: controllable,
+    interject: { enabled: controllable, hint },
+    strays: room.strays.map(({ seatId, pid }) => `${seatName(room, seatId)}'s run, process id ${pid}, was still alive when the room stopped waiting for it after Stop.`),
   };
 }

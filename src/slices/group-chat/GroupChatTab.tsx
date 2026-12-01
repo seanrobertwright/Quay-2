@@ -2,7 +2,7 @@ import { memo } from "react";
 import { controlsView } from "./controlsView.ts";
 import { gateView } from "./gateView.ts";
 import { GroupChatGate } from "./GroupChatGate.tsx";
-import { GroupChatControls, GroupChatInterject } from "./GroupChatSteering.tsx";
+import { GroupChatControls, GroupChatInterject } from "./GroupChatControls.tsx";
 import type { Room } from "./roomTypes.ts";
 import { streamRows, type StreamRow } from "./streamView.ts";
 import { turnsLine } from "./turnsLine.ts";
