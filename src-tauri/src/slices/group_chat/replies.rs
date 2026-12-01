@@ -63,21 +63,16 @@ pub fn parse_draft(reply: &str, problem: &str) -> Result<Draft, String> {
     if let Some(index) = (0..DRAFT_HEADINGS.len()).find(|&index| bodies[index].is_none()) {
         return Err(format!("The draft has no {} heading.", heading_name(index)));
     }
-    let text = |index: usize| bodies[index].as_ref().map(|body| body.join("
-").trim().to_string()).unwrap_or_default();
+    let text = |index: usize| bodies[index].as_ref().map(|body| body.join("\n").trim().to_string()).unwrap_or_default();
     let plan = DRAFT_HEADINGS
         .iter()
         .enumerate()
         .map(|(index, heading)| {
             let body = if index == 0 { problem.to_string() } else { text(index) };
-            format!("## {heading}
-
-{body}")
+            format!("## {heading}\n\n{body}")
         })
         .collect::<Vec<_>>()
-        .join("
-
-");
+        .join("\n\n");
     Ok(Draft { plan, disagreements: text(DRAFT_HEADINGS.len()) })
 }
 
