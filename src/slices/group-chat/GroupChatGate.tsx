@@ -1,5 +1,8 @@
 import { useId, useState } from "react";
 import { GateActions, PlanEditor, PlanPick } from "./GateActions.tsx";
+import type { TerminalHandoff } from "./handoffApi.ts";
+import { HandoffPicker } from "./HandoffPicker.tsx";
+import type { Room } from "./roomTypes.ts";
 import type { GateObjection, GateOption, GateView } from "./gateView.ts";
 
 /**
@@ -7,12 +10,15 @@ import type { GateObjection, GateOption, GateView } from "./gateView.ts";
  * No-consensus gate the plan is the leading draft, and the competing options with the seats that
  * back each and the open objections follow it, all drawn as plain text; the operator picks the
  * leading draft or an option before any action is on. The actions are plain buttons until the
- * gate's approved layout lands. Edit turns the plan into a Markdown editor in place.
+ * gate's approved layout lands. Edit turns the plan into a Markdown editor in place. Approve and start
+ * work, and Approve as edited, open the handoff picker when the tab can open a terminal.
  */
-export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView }) {
+export function GroupChatGate({ roomId, view, room, handoff }: { roomId: string; view: GateView; room?: Room; handoff?: TerminalHandoff }) {
   const headingId = useId();
   const [editing, setEditing] = useState(false);
   const [savedTo, setSavedTo] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const canHandOff = room !== undefined && handoff !== undefined;
   const { actions } = view;
   const editorOpen = editing && actions !== null;
 
@@ -23,7 +29,13 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
       </h2>
       <div className="flex flex-col gap-3 md:flex-row">
         {editorOpen ? (
-          <PlanEditor roomId={roomId} initial={view.planEdit ?? view.plan} actions={actions} onClose={() => setEditing(false)} />
+          <PlanEditor
+            roomId={roomId}
+            initial={view.planEdit ?? view.plan}
+            actions={actions}
+            onClose={() => setEditing(false)}
+            onApproved={canHandOff ? () => setPicking(true) : undefined}
+          />
         ) : (
           <pre aria-label={view.planLabel} className="min-w-0 flex-1 whitespace-pre-wrap break-words font-sans text-xs text-[#c9d1d9]">
             {view.plan}
@@ -44,8 +56,17 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
       {view.deadlock && <DeadlockSummary options={view.deadlock.options} objections={view.deadlock.objections} />}
       {view.pick && <PlanPick roomId={roomId} choices={view.pick} />}
       {actions && (
-        <GateActions roomId={roomId} actions={actions} planEdit={view.planEdit} editing={editorOpen} onEdit={() => setEditing(true)} onSaved={setSavedTo} />
+        <GateActions
+          roomId={roomId}
+          actions={actions}
+          planEdit={view.planEdit}
+          editing={editorOpen}
+          onEdit={() => setEditing(true)}
+          onSaved={setSavedTo}
+          onApprove={canHandOff ? () => setPicking(true) : undefined}
+        />
       )}
+      {actions && picking && room && handoff && <HandoffPicker room={room} handoff={handoff} onBack={() => setPicking(false)} />}
       {savedTo && (
         <p role="status" className="mt-2 text-xs text-[#8b949e]">
           Saved {savedTo}.

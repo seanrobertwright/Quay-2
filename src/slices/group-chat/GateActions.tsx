@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { approveEdit } from "./handoffApi.ts";
 import { anotherRound, choosePlan, discardRoom, savePlan, savePlanEdit, sendToReview, throwAwayPlanEdit } from "./groupChatApi.ts";
 import type { GateAction, GateActions as Actions, GateChoice } from "./gateView.ts";
 
@@ -14,7 +15,7 @@ const DANGER =
  * Runs the room commands of one part of the gate: one at a time, keeping only the latest one's
  * outcome while the part is drawn. The room manager reports the room as it changes.
  */
-function useGateCommand() {
+export function useGateCommand() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
@@ -95,9 +96,21 @@ export function PlanPick({ roomId, choices }: { roomId: string; choices: GateCho
 /**
  * The plan as a Markdown editor. The edit is saved with the room about a second after typing
  * stops, before it is sent, when the editor closes, and when the tab closes. Send to Review puts it
- * straight into a Review; Approve as edited is off until handoff is built.
+ * straight into a Review; Approve as edited makes it the plan, then opens the handoff picker.
  */
-export function PlanEditor({ roomId, initial, actions, onClose }: { roomId: string; initial: string; actions: Actions; onClose: () => void }) {
+export function PlanEditor({
+  roomId,
+  initial,
+  actions,
+  onClose,
+  onApproved,
+}: {
+  roomId: string;
+  initial: string;
+  actions: Actions;
+  onClose: () => void;
+  onApproved?: () => void;
+}) {
   const fieldId = useId();
   const [text, setText] = useState(initial);
   const { busy, error, run } = useGateCommand();
@@ -153,7 +166,24 @@ export function PlanEditor({ roomId, initial, actions, onClose }: { roomId: stri
             })
           }
         />
-        <ActionButton label="Approve as edited" action={actions.approveEdited} onClick={() => undefined} />
+        <ActionButton
+          label="Approve as edited"
+          action={actions.approveEdited}
+          busy={busy}
+          onClick={() =>
+            void run(
+              async () => {
+                pending.current ??= text;
+                await flush();
+                await approveEdit(roomId);
+              },
+              () => {
+                onClose();
+                onApproved?.();
+              },
+            )
+          }
+        />
         <button type="button" disabled={busy} onClick={() => void run(flush, onClose)} className={BUTTON}>
           Stop editing
         </button>
@@ -175,6 +205,7 @@ export function GateActions({
   editing,
   onEdit,
   onSaved,
+  onApprove,
 }: {
   roomId: string;
   actions: Actions;
@@ -182,6 +213,8 @@ export function GateActions({
   editing: boolean;
   onEdit: () => void;
   onSaved: (path: string) => void;
+  /** Approve and start work: opens the handoff picker. */
+  onApprove?: () => void;
 }) {
   const answerId = useId();
   const [asking, setAsking] = useState<null | "anotherRound" | "savePlan" | "discard">(null);
@@ -200,7 +233,7 @@ export function GateActions({
         </div>
       )}
       <div role="group" aria-label="Gate actions" className="flex flex-wrap items-center gap-2">
-        <ActionButton label="Approve and start work" action={actions.approve} onClick={() => undefined} />
+        <ActionButton label="Approve and start work" action={actions.approve} busy={busy} onClick={() => onApprove?.()} />
         {planEdit === null && !editing && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} />}
         <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => setAsking("anotherRound")} />
         <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => setAsking("savePlan")} />

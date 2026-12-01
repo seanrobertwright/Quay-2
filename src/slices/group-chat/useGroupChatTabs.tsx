@@ -7,6 +7,7 @@ import { isSamePath } from "../../utils/paths.ts";
 import type { StageTool } from "../stage/stageTools.ts";
 import { followRooms, listRooms } from "./groupChatApi.ts";
 import { GroupChatTab, type TabView } from "./GroupChatTab.tsx";
+import type { TerminalHandoff } from "./handoffApi.ts";
 import { roomTabLook } from "./roomAttention.ts";
 import { closeNotice, liveRoomsIn, roomName } from "./roomFolders.ts";
 import type { Room } from "./roomTypes.ts";
@@ -31,6 +32,8 @@ interface GroupChatTabsOptions {
   canViewChange?: (folder: string) => boolean;
   /** Opens the New Group chat dialog filled in from a room's record: a record tab's New Group chat from this record. */
   onNewFrom?: (room: Room) => void;
+  /** What a tab needs to hand a plan to a terminal and to focus that terminal. */
+  handoff?: TerminalHandoff;
 }
 
 export interface GroupChatTabs {
@@ -53,7 +56,7 @@ export interface GroupChatTabs {
   liveRoomsIn: (folders: readonly string[]) => Room[];
 }
 
-export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange, canViewChange, onNewFrom }: GroupChatTabsOptions): GroupChatTabs {
+export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange, canViewChange, onNewFrom, handoff }: GroupChatTabsOptions): GroupChatTabs {
   const [rooms, setRooms] = useState<ReadonlyMap<string, Room>>(new Map());
   const [openIds, setOpenIds] = useState<readonly string[]>([]);
   // Each open tab's view, which lasts until its tab is closed and is never saved
@@ -147,6 +150,7 @@ export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange
           reveal={reveals.get(room.id) ?? 0}
           onViewChange={canViewChange?.(room.folder) ? onViewChange : undefined}
           onNewFrom={onNewFrom}
+          handoff={handoff}
         />
       ),
     };

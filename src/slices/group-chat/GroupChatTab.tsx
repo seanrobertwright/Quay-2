@@ -6,6 +6,8 @@ import { GroupChatBudget } from "./GroupChatBudget.tsx";
 import { GroupChatControls, GroupChatInterject } from "./GroupChatControls.tsx";
 import { GroupChatExport } from "./GroupChatExport.tsx";
 import { GroupChatGate } from "./GroupChatGate.tsx";
+import type { TerminalHandoff } from "./handoffApi.ts";
+import { HandedOffLine } from "./HandoffPicker.tsx";
 import { GroupChatRoster } from "./GroupChatRoster.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { codexSandboxLine } from "./codexSandboxLine.ts";
@@ -51,6 +53,8 @@ interface GroupChatTabProps {
   onViewChange?: (folder: string) => void;
   /** Opens the New Group chat dialog filled in from this room, offered once the room has ended. */
   onNewFrom?: (room: Room) => void;
+  /** What the workspace lends the tab to hand a plan to a terminal, and to focus that terminal; absent when it can't. */
+  handoff?: TerminalHandoff;
 }
 
 /**
@@ -61,9 +65,10 @@ interface GroupChatTabProps {
  * with a tile per seat in Proposals and Review and the draft in Synthesis, and the operator's
  * interjections between the cards. The interject box is under it. A new reply is announced without
  * moving focus. Beside the stream, the roster rail lists the seats, or the record of the seat the
- * operator picked.
+ * operator picked. At the gate, Approve and start work opens the handoff picker; a Handed off room
+ * is a read-only record whose Handed off to line focuses the terminal its plan went to.
  */
-export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNewFrom }: GroupChatTabProps) => {
+export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNewFrom, handoff }: GroupChatTabProps) => {
   const gate = gateView(room);
   const controls = controlsView(room);
   const idBase = useId();
@@ -135,6 +140,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
         <p ref={status} role="status" tabIndex={-1} className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]">
           {gate ? `${gate.status} · ${gate.result}` : controls.status}
         </p>
+        <HandedOffLine room={room} handoff={handoff} />
         {onNewFrom && !isLive(room) && (
           <div className="mx-auto mb-2 w-full max-w-3xl">
             <button
@@ -154,7 +160,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
         </p>
         <TurnsLine room={room} />
         <CodexSandboxLine room={room} />
-        {gate && <GroupChatGate roomId={room.id} view={gate} />}
+        {gate && <GroupChatGate roomId={room.id} view={gate} room={room} handoff={handoff} />}
         <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />
         <GroupChatInterject roomId={room.id} view={controls} />
       </div>

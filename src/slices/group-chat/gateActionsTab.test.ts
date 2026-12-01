@@ -12,7 +12,7 @@ import { createRoot, type Root } from "react-dom/client";
 const { GroupChatTab } = await import("./GroupChatTab.tsx");
 const { parseRoom } = await import("./roomTypes.ts");
 const { deadlockGateRoom, gateRoom, plan, ROOM_ID } = await import("./roomFixtures.ts");
-const { BUDGET_REACHED, HANDOFF_LATER, PICK_FIRST } = await import("./gateView.ts");
+const { BUDGET_REACHED, PICK_FIRST } = await import("./gateView.ts");
 
 let mounted: { root: Root; container: HTMLElement } | null = null;
 afterEach(() => {
@@ -91,12 +91,10 @@ test("at a No-consensus gate the actions are off until the operator picks, and t
   assert.ok(tab.querySelector("[aria-label='Option 1, written into the leading draft']")?.textContent?.includes("Option 1."), "the plan shown is the pick");
 });
 
-test("Approve and start work is off with the reason, beside the other actions", async () => {
+test("Approve and start work is on beside the other actions", async () => {
   recordCommands();
   const tab = await render(gateRoom("consensus"));
-  assert.equal(button(tab, "Approve and start work")?.disabled, true);
-  assert.ok(tab.textContent?.includes(HANDOFF_LATER));
-  for (const name of ["Edit", "Another round", "Save plan", "Discard"]) assert.equal(button(tab, name)?.disabled, false, name);
+  for (const name of ["Approve and start work", "Edit", "Another round", "Save plan", "Discard"]) assert.equal(button(tab, name)?.disabled, false, name);
 });
 
 test("Edit turns the plan into a Markdown editor whose edit is saved about a second after typing stops, and Send to Review sends it", async () => {
@@ -114,7 +112,7 @@ test("Edit turns the plan into a Markdown editor whose edit is saved about a sec
   await act(async () => mock.timers.tick(1));
   assert.deepEqual(calls, [["group_chat_save_plan_edit", { roomId: ROOM_ID, text: "## Problem\n\nMine, edited" }]]);
 
-  assert.equal(button(tab, "Approve as edited")?.disabled, true);
+  assert.equal(button(tab, "Approve as edited")?.disabled, false);
   await typeInto(editor, "## Problem\n\nMine, last");
   await click(button(tab, "Send to Review"));
   assert.deepEqual(calls.slice(1), [

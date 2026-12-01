@@ -141,11 +141,24 @@ const waitingReason = z.enum([
   "folderNotFound",
 ]);
 
+/** Where an approved plan went: Run in one terminal, the terminal it opened, whose session it resumed, or the transcript a fresh one was pointed at. */
+const handoff = z.object({
+  atMs: z.number(),
+  target: z.object({
+    kind: z.literal("terminal"),
+    terminalId: z.string(),
+    seatId: z.string(),
+    sessionId: z.string().nullable().default(null),
+    resumed: z.boolean(),
+    transcriptPath: z.string().nullable().default(null),
+  }),
+});
+
 const room = z.object({
   id: z.string().uuid(),
   folder: z.string(),
   createdAtMs: z.number(),
-  status: z.enum(["running", "paused", "atTheGate", "planSaved", "discarded", "stopped"]),
+  status: z.enum(["running", "paused", "atTheGate", "planSaved", "discarded", "stopped", "handedOff"]),
   /** Set while the room is paused, and only then. */
   pauseReason: pauseReason.nullable().default(null),
   /** The room budget in dollars, or null for No budget. The backend always sends it and owns its default. */
@@ -193,6 +206,8 @@ const room = z.object({
   transcript: z.array(entry),
   /** The Windows sandbox mode the room's Codex seats run under, read from the operator's Codex configuration when it started; null for none. */
   codexWindowsSandbox: windowsSandboxMode.nullable().default(null),
+  /** Where the approved plan went, once the room is Handed off. */
+  handoff: handoff.nullable().default(null),
 });
 
 export type Room = z.infer<typeof room>;
@@ -205,6 +220,7 @@ export type TreeChange = z.infer<typeof treeChange>;
 export type PauseReason = z.infer<typeof pauseReason>;
 export type WindowsSandboxMode = z.infer<typeof windowsSandboxMode>;
 export type PlanSource = z.infer<typeof planSource>;
+export type Handoff = z.infer<typeof handoff>;
 
 /** `value` read as a room, or an error that says what in it was wrong. */
 export function parseRoom(value: unknown): Room {

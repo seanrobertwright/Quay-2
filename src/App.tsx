@@ -55,6 +55,7 @@ import { GroupChatNotice } from "./slices/group-chat/GroupChatNotice";
 import { NewGroupChatDialog } from "./slices/group-chat/NewGroupChatDialog";
 import { removalWords } from "./slices/group-chat/roomFolders";
 import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
+import type { TerminalHandoff } from "./slices/group-chat/handoffApi";
 import { changeTerminalOf } from "./slices/group-chat/changeTerminal";
 import { useWaitingRooms } from "./slices/group-chat/useWaitingRooms";
 import type { Room } from "./slices/group-chat/roomTypes";
@@ -201,6 +202,7 @@ export function App() {
     claudeStats,
     refreshClaudeStats,
     resumeSession,
+    adoptTerminal,
     addProject,
     removeProject,
     reorderProjects,
@@ -945,6 +947,23 @@ export function App() {
   };
   const viewGroupChatChange = useCallback((folder: string) => groupChatChangeOpener.current(folder), []);
   const canViewGroupChatChange = (folder: string) => changeTerminalOf(terminals, activeTerminalId, folder) !== null;
+  // A Group chat handoff opens its terminal in the backend; the workspace takes it in and puts it in
+  // front, and a handed-off room's line brings it forward again. Kept stable but for the names.
+  const groupChatTerminalHooks = useRef({ adoptTerminal, showTerminal });
+  groupChatTerminalHooks.current = { adoptTerminal, showTerminal };
+  const groupChatTerminalNames = useMemo(() => new Map(terminals.map((t) => [t.id, t.name])), [terminals]);
+  const groupChatHandoff = useMemo<TerminalHandoff>(
+    () => ({
+      terminalNames: groupChatTerminalNames,
+      terminalSize: getGlobalTerminalDimensions,
+      onOpened: (terminal) => {
+        setFrontToolId(null);
+        groupChatTerminalHooks.current.adoptTerminal(terminal);
+      },
+      onShow: (terminalId) => groupChatTerminalHooks.current.showTerminal(terminalId),
+    }),
+    [groupChatTerminalNames],
+  );
   const groupChatTabs = useGroupChatTabs({
     activeProject,
     frontId: frontToolId,
@@ -952,6 +971,7 @@ export function App() {
     onViewChange: viewGroupChatChange,
     canViewChange: canViewGroupChatChange,
     onNewFrom: openNewGroupChat,
+    handoff: groupChatHandoff,
   });
   // A terminal row's chip and its pane title's button open one of the terminal's surfaces.
   const openSurface = ({ terminal_id, id, moved }: SurfaceKey & Pick<CompanionShowRequest, "moved">) => {

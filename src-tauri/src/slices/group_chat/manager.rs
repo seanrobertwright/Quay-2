@@ -17,7 +17,8 @@
 //! A room's plan or transcript is exported as Markdown, to a file the operator confirmed in a save
 //! dialog or into the room's own storage folder; that is in `export_room.rs`. At the gate the
 //! operator edits the plan, grants extra rounds or saves the plan; those actions are in
-//! `gate_actions.rs`.
+//! `gate_actions.rs`. Approve and start work hands the plan to one terminal; that is in
+//! `handoff.rs`.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
 //! entry is added to its transcript as it arrives. A save that fails pauses the room; that is in
 //! `saving.rs`. A manager loads the rooms already in its storage folder when it is made and brings

@@ -108,24 +108,28 @@ test("the facts say where the plan came from", () => {
   }
 });
 
-test("both gates offer the same actions; Approve and Approve as edited are off until the handoff lands", () => {
+test("both gates offer the same actions, Approve and start work and Approve as edited among them", () => {
   const consensus = gateView(parseRoom(gateRoom("consensus")))?.actions;
   assert.ok(consensus);
   assert.deepEqual(
-    Object.entries(consensus).map(([name, action]) => [name, action.enabled]),
+    Object.entries(consensus).map(([name, action]) => [name, action.enabled, action.reason]),
     [
-      ["approve", false],
-      ["edit", true],
-      ["anotherRound", true],
-      ["savePlan", true],
-      ["discard", true],
-      ["sendToReview", true],
-      ["approveEdited", false],
+      ["approve", true, null],
+      ["edit", true, null],
+      ["anotherRound", true, null],
+      ["savePlan", true, null],
+      ["discard", true, null],
+      ["sendToReview", true, null],
+      ["approveEdited", true, null],
     ],
   );
-  assert.equal(consensus.approve.reason, "Off until handoff is built: starting work comes with Run in one terminal.");
-  assert.equal(consensus.approveEdited.reason, consensus.approve.reason);
-  assert.equal(consensus.edit.reason, null);
+});
+
+test("a handed-off room's gate is a record: its status says so and it offers no action", () => {
+  const view = gateView(parseRoom({ ...gateRoom("consensus"), status: "handedOff" }));
+  assert.equal(view?.status, "Handed off");
+  assert.equal(view?.actions, null);
+  assert.equal(view?.pick, null);
 });
 
 test("at a No-consensus gate every action is off until the operator picks, and the pick is offered", () => {

@@ -21,7 +21,8 @@ export interface ControlsView {
     | "Stopped"
     | "At the gate"
     | "Plan saved"
-    | "Discarded";
+    | "Discarded"
+    | "Handed off";
   /** Which of Pause and Resume the tab offers, if either. A room paused at its budget goes on through the budget's own actions. */
   pause: "pause" | "resume" | null;
   /** Stop applies to a running or paused room, never at the gate. */
@@ -40,6 +41,7 @@ const STATUS: Record<Room["status"], ControlsView["status"]> = {
   planSaved: "Plan saved",
   discarded: "Discarded",
   stopped: "Stopped",
+  handedOff: "Handed off",
 };
 
 /** A paused room's status, by why it paused. */
