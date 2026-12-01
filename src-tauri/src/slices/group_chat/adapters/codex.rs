@@ -1,10 +1,22 @@
-//! Codex, headless: `codex exec --json --sandbox read-only --ignore-user-config -`, and
-//! `codex exec resume <session id>` after the seat's first run. The read-only sandbox is enforced
-//! by the operating system. `--ignore-user-config` leaves out the operator's `config.toml`, with its
-//! MCP servers, which cut a run's startup from 14 to 35 seconds to 5 to 9 in the research note and
-//! keeps tools that could write outside the sandbox out of the seat. The prompt goes to standard
-//! input (the trailing `-`), so no operator text is ever an argument. Codex reports tokens and no
-//! dollars, so its seats are unpriced.
+//! Codex, headless: `codex exec --json --sandbox read-only --ignore-user-config -c
+//! windows.sandbox="unelevated" -`, and `codex exec resume <session id>` after the seat's first
+//! run. Each flag is there for a reason:
+//!
+//! - `--json` prints the JSONL events [`parse`] reads.
+//! - `--sandbox read-only` (on a resume, which takes no `--sandbox`, the same mode through
+//!   `-c sandbox_mode="read-only"`) lets a seat run reading and analysis commands while the
+//!   operating system denies any write.
+//! - `--ignore-user-config` leaves out the operator's `config.toml`, with its MCP servers, which cut
+//!   a run's startup from 14 to 35 seconds to 5 to 9 in the research note and keeps tools that could
+//!   write outside the sandbox out of the seat.
+//! - `-c windows.sandbox="unelevated"` puts back the one setting the sandbox needs on Windows that
+//!   `--ignore-user-config` leaves out. Without a Windows sandbox, a read-only run rejects every
+//!   command "blocked by policy" before it starts, reads included. The unelevated sandbox needs no
+//!   administrator setup. Codex reads the setting only on Windows.
+//! - The trailing `-` reads the prompt from standard input, so no operator text is ever an
+//!   argument.
+//!
+//! Codex reports tokens and no dollars, so its seats are unpriced.
 
 use serde::Deserialize;
 
@@ -13,10 +25,22 @@ use super::{canonical_session_id, quote_error, CliAdapter, CliCommand, ParsedRep
 /// Codex as a seat runs it.
 pub const ADAPTER: CliAdapter = CliAdapter { id: "codex", display_name: "Codex", command, parse };
 
+/// The Windows sandbox a seat runs commands in; see the module comment for why it is set.
+const WINDOWS_SANDBOX: &str = "windows.sandbox=\"unelevated\"";
+
 /// The command for one run of a Codex seat.
 pub fn command(input: &RunInput) -> CliCommand {
     let args: Vec<String> = match input.resume {
-        None => vec!["exec", "--json", "--sandbox", "read-only", "--ignore-user-config", "-"],
+        None => vec![
+            "exec",
+            "--json",
+            "--sandbox",
+            "read-only",
+            "--ignore-user-config",
+            "-c",
+            WINDOWS_SANDBOX,
+            "-",
+        ],
         // `exec resume` takes no `--sandbox`; the same mode is set through its config override
         Some(session) => vec![
             "exec",
@@ -25,6 +49,8 @@ pub fn command(input: &RunInput) -> CliCommand {
             "--ignore-user-config",
             "-c",
             "sandbox_mode=\"read-only\"",
+            "-c",
+            WINDOWS_SANDBOX,
             session,
             "-",
         ],
