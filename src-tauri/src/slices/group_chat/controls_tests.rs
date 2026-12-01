@@ -146,6 +146,7 @@ fn two_seats() -> SetupInput {
         participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "claude".into() }],
         synthesizer: None,
         round_cap: None,
+        budget: None,
     }
 }
 

@@ -41,7 +41,10 @@ pub(super) fn record_turn(
         Ok(reply) => reply,
         Err(reason) => return (failed(reason), TurnState::Failed, None),
     };
+    // The turn's own spend: a running total becomes its difference from the seat's last report
+    let mut usage = reply.usage.clone();
     if let Some(seat) = state.seat_mut(seat_id) {
+        usage = seat.spend.add_run(seat.cli, &reply.session_id, &reply.usage);
         seat.session_id = Some(reply.session_id.clone());
     }
     if phase == Phase::Synthesis {
@@ -53,7 +56,7 @@ pub(super) fn record_turn(
                     seat_id: seat_id.to_string(),
                     plan: draft.plan.clone(),
                     disagreements: draft.disagreements.clone(),
-                    usage: reply.usage,
+                    usage,
                 };
                 state.draft = Some(draft);
                 (entry, TurnState::Answered, None)
@@ -66,7 +69,7 @@ pub(super) fn record_turn(
             Ok(options) => {
                 let (text, truncated) = kept_reply(reply.text);
                 let seat_id = seat_id.to_string();
-                let entry = Entry::Deadlock { at_ms, round, seat_id, text, truncated, usage: reply.usage, options };
+                let entry = Entry::Deadlock { at_ms, round, seat_id, text, truncated, usage, options };
                 (entry, TurnState::Answered, None)
             }
             Err(reason) => (failed(reason), TurnState::Failed, None),
@@ -75,7 +78,7 @@ pub(super) fn record_turn(
     let verdict = if phase == Phase::Review { parse_verdict(&reply.text) } else { None };
     let turn_state = if phase == Phase::Review && verdict.is_none() { TurnState::Unreadable } else { TurnState::Answered };
     let (text, truncated) = kept_reply(reply.text);
-    let entry = Entry::Reply { at_ms, phase, round, seat_id: seat_id.to_string(), text, truncated, usage: reply.usage, verdict };
+    let entry = Entry::Reply { at_ms, phase, round, seat_id: seat_id.to_string(), text, truncated, usage, verdict };
     (entry, turn_state, verdict)
 }
 
@@ -83,6 +86,10 @@ pub(super) fn record_turn(
 /// and the runs to queue for the worker pool, each new turn Queued. A room that can't go on, or is
 /// at the gate, gets neither.
 pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
+    // A room the operator sent to the gate early takes its own way there
+    if let Some(step) = gate_now::step(view, at_ms) {
+        return step;
+    }
     let state = &view.state;
     let answered = state.turns.iter().filter(|t| t.state == TurnState::Answered).count();
     match state.phase {
@@ -106,6 +113,15 @@ pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
         }
         _ => (Vec::new(), Vec::new()),
     }
+}
+
+/// Whether the phase `view` has just ended leads straight to the room's gate or to a closing turn,
+/// with no other turn on the way.
+pub(super) fn closes_next(view: &RoomView) -> bool {
+    let mut probe = view.clone();
+    probe.state.going_to_gate = None;
+    advance(&mut probe, 0);
+    probe.state.status == RoomStatus::AtTheGate || probe.state.phase == Phase::Deadlock
 }
 
 /// The replies of `phase` in `round`, in seat order, each with its seat's id and under its seat's
@@ -300,3 +316,6 @@ fn go_to_no_consensus_gate(view: &mut RoomView, at_ms: i64) {
 fn request(state: &RoomState, cli: Cli, resume: Option<String>, prompt: &str) -> SeatRunRequest {
     SeatRunRequest { cli, folder: state.folder.clone().into(), prompt: prompt.to_string(), resume }
 }
+
+#[path = "gate_now.rs"]
+mod gate_now;

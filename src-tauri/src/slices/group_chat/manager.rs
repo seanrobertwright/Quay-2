@@ -7,7 +7,9 @@
 //! of its own. Every run waits for a slot in the worker pool, which all rooms share; a turn with no
 //! slot shows as queued. Once every turn of a phase is in, the room moves on by itself to rounds of
 //! Synthesis and Review, then to its gate, where it waits for the operator. The operator can pause,
-//! resume and stop a room and send it interjections; those commands are in `controls.rs`.
+//! resume and stop a room and send it interjections; those commands are in `controls.rs`. The
+//! room budget is checked each time a turn's spend arrives; the budget commands are in
+//! `budget_controls.rs`.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
 //! entry is added to its transcript as it arrives.
 
@@ -18,6 +20,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use super::adapters::ParsedReply;
+use super::budget::setup_budget;
 use super::pool::WorkerPool;
 use super::prompts::proposals_prompt;
 use super::room::{
@@ -110,6 +113,7 @@ impl RoomManager {
         }
         let (parsed, clis) = parse_setup(setup)?;
         let synthesizer = synthesizer_cli(setup, &clis)?;
+        let budget_usd = setup_budget(setup.budget.as_ref())?;
         let setup = parsed;
         let tree_snapshot = self.inner.tree_check.snapshot(folder_path)?;
         let now = (self.inner.clock)();
@@ -138,6 +142,9 @@ impl RoomManager {
             stopping: false,
             strays: Vec::new(),
             pending_interjections: Vec::new(),
+            budget_usd,
+            budget_notice: false,
+            going_to_gate: None,
         };
         let transcript = vec![
             Entry::Problem { at_ms: now, text: setup.problem.clone() },
@@ -323,7 +330,10 @@ impl Inner {
             turn.state = turn_state;
             turn.verdict = verdict;
         }
-        self.keep(room, vec![entry]);
+        // The budget is checked each time a turn's spend arrives
+        let mut entries = vec![entry];
+        entries.extend(self.spend_arrived(room, at_ms));
+        self.keep(room, entries);
         // A paused room starts no new phase until Resume
         if room.state.status == RoomStatus::Paused
             || room.state.turns.iter().any(|t| matches!(t.state, TurnState::Queued | TurnState::Running))
@@ -381,6 +391,9 @@ pub(super) fn kept_reply(mut text: String) -> (String, bool) {
 #[path = "controls.rs"]
 mod controls;
 
+#[path = "budget_controls.rs"]
+mod budget_controls;
+
 #[cfg(test)]
 #[path = "manager_test_support.rs"]
 mod test_support;
@@ -408,3 +421,7 @@ mod controls_tests;
 #[cfg(test)]
 #[path = "round_cap_tests.rs"]
 mod round_cap_tests;
+
+#[cfg(test)]
+#[path = "budget_tests.rs"]
+mod budget_tests;
