@@ -17,7 +17,7 @@ fn args(cmd: &CliCommand) -> Vec<&str> {
 
 #[test]
 fn a_first_run_is_headless_json_in_plan_mode_with_the_prompt_on_stdin() {
-    let cmd = command(&RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None });
+    let cmd = command(&RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None, launch_dir: std::path::Path::new("room") });
     assert_eq!(cmd.program, "claude");
     assert_eq!(args(&cmd), ["-p", "--output-format", "json", "--permission-mode", "plan"]);
     assert_eq!(cmd.stdin, "Name a colour.\n\"quoted\" & | > text");
@@ -25,7 +25,7 @@ fn a_first_run_is_headless_json_in_plan_mode_with_the_prompt_on_stdin() {
 
 #[test]
 fn a_resumed_run_adds_resume_and_its_session_id() {
-    let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION) });
+    let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION), launch_dir: std::path::Path::new("room") });
     assert_eq!(
         args(&cmd),
         ["-p", "--output-format", "json", "--permission-mode", "plan", "--resume", SESSION]
@@ -36,7 +36,7 @@ fn a_resumed_run_adds_resume_and_its_session_id() {
 #[test]
 fn no_run_ever_skips_permissions_or_carries_the_prompt_as_an_argument() {
     for resume in [None, Some(SESSION)] {
-        let cmd = command(&RunInput { prompt: "--dangerously-skip-permissions", resume });
+        let cmd = command(&RunInput { prompt: "--dangerously-skip-permissions", resume, launch_dir: std::path::Path::new("room") });
         assert!(cmd.args.iter().all(|a| !a.contains("dangerously") && !a.contains("bypass")));
         assert!(!cmd.args.iter().any(|a| a == "--dangerously-skip-permissions"));
     }

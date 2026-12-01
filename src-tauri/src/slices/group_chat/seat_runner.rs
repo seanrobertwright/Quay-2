@@ -13,6 +13,7 @@ use parking_lot::Mutex;
 
 use super::adapters::{Cli, CliCommand, ParsedReply, RunInput};
 use super::run_tie::{RunProcess, RunTie};
+use crate::atomic_file::write_atomic;
 use crate::spawn::{hidden_command, spawn_tree_tied_or_refuse, ProcessTree};
 
 /// One run a seat is asked for.
@@ -57,8 +58,12 @@ impl SeatRunner for CliSeatRunner {
 
     fn run_tied(&self, request: SeatRunRequest, tie: &RunTie) -> Result<ParsedReply, String> {
         let adapter = request.cli.adapter();
-        let input = RunInput { prompt: &request.prompt, resume: request.resume.as_deref() };
+        let launch_dir = tie
+            .room_dir()
+            .ok_or_else(|| format!("{} has no room folder to start from.", adapter.display_name))?;
+        let input = RunInput { prompt: &request.prompt, resume: request.resume.as_deref(), launch_dir };
         let command = (adapter.command)(&input);
+        write_launch_files(&request.cli.launch_files(launch_dir))?;
         let mut cmd = hidden_command(command.program);
         cmd.args(&command.args)
             .current_dir(&request.folder)
@@ -87,6 +92,17 @@ impl SeatRunner for CliSeatRunner {
         }
         result
     }
+}
+
+/// Writes each launch file a run needs, such as Antigravity's deny settings, into the room's own
+/// folder before the run starts. A file that can't be written fails the run: it never starts
+/// without its settings.
+fn write_launch_files(files: &[(PathBuf, String)]) -> Result<(), String> {
+    for (path, body) in files {
+        write_atomic(path, body.as_bytes())
+            .map_err(|e| format!("The run's settings couldn't be written to {}: {e}", path.display()))?;
+    }
+    Ok(())
 }
 
 /// A run's process tree, shared by the run, which reads its pipes and waits on it, and its tie,
@@ -179,4 +195,29 @@ fn finish(tree: &TiedTree) {
         std::thread::sleep(Duration::from_millis(250));
     }
     tree.kill();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::slices::group_chat::adapters::antigravity::SETTINGS_FILE;
+    use crate::test_support::TempDir;
+
+    #[test]
+    fn an_antigravity_run_s_deny_settings_are_written_into_the_room_s_folder() {
+        let room = TempDir::new("gc-room");
+        write_launch_files(&Cli::Antigravity.launch_files(&room)).unwrap();
+        let written = std::fs::read_to_string(room.join(SETTINGS_FILE)).unwrap();
+        assert!(written.contains("write_file(*)"), "{written}");
+        assert!(Cli::Claude.launch_files(&room).is_empty());
+    }
+
+    #[test]
+    fn settings_that_cannot_be_written_fail_the_run() {
+        let room = TempDir::new("gc-room");
+        let blocked = room.join("not-a-folder");
+        std::fs::write(&blocked, b"a file").unwrap();
+        let err = write_launch_files(&Cli::Antigravity.launch_files(&blocked)).unwrap_err();
+        assert!(err.contains("settings couldn't be written"), "{err}");
+    }
 }

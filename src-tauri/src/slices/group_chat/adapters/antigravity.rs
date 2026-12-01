@@ -1,0 +1,149 @@
+//! Antigravity, headless: `agy -p <prompt> --output-format json --disable-slash-commands --settings
+//! <file>`, with `--conversation <id>` after the seat's first run. Neither `--mode plan` nor
+//! `--sandbox` stops a file write, so the adapter relies on neither: every run gets a settings file
+//! in the room's own folder that denies `write_file(*)` and `mcp(*)`. Headless mode soft-denies
+//! every shell command no rule allows, so the settings allow read-only git commands by explicit
+//! rule. The adapter never passes `--dangerously-skip-permissions`.
+//!
+//! `-p` takes the prompt as its value and doesn't read standard input, so the prompt is an argument,
+//! always the one right after `-p`, which reads it as text even when it starts with `-`. Slash
+//! command and skill expansion is off, so a prompt that starts with `/` stays text. Antigravity
+//! reports tokens and no dollars, so its seats are unpriced.
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+use super::{canonical_session_id, quote_error, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
+
+/// The settings file's name in the room's folder.
+pub const SETTINGS_FILE: &str = "antigravity-settings.json";
+
+/// The read-only git commands a seat may run, with any arguments that hold no shell operator, so no
+/// second command, redirection or substitution can ride along. Windows shells need a rule that
+/// matches the whole line, so the rule is a regex rather than a prefix.
+const READ_ONLY_GIT: &str = "command(regex:git (log|show|diff|status|blame|ls-files)( [^>|;&$<`\\r\\n]*)?)";
+
+/// Antigravity as a seat runs it.
+pub const ADAPTER: CliAdapter = CliAdapter { id: "antigravity", display_name: "Antigravity", command, parse };
+
+/// The command for one run of an Antigravity seat. The settings file it names is written by the
+/// seat runner from `settings_file` before the run starts.
+pub fn command(input: &RunInput) -> CliCommand {
+    let settings = settings_path(input.launch_dir).to_string_lossy().into_owned();
+    let mut args: Vec<String> =
+        ["-p", input.prompt, "--output-format", "json", "--disable-slash-commands", "--settings", settings.as_str()]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+    if let Some(session) = input.resume {
+        args.push("--conversation".to_string());
+        args.push(session.to_string());
+    }
+    CliCommand { program: "agy", args, stdin: String::new() }
+}
+
+fn settings_path(launch_dir: &Path) -> PathBuf {
+    launch_dir.join(SETTINGS_FILE)
+}
+
+/// The settings file every run is launched with: its path in `launch_dir`, the room's own folder,
+/// and its contents. Deny wins over allow in Antigravity, so no allow rule can reopen a write.
+pub fn settings_file(launch_dir: &Path) -> (PathBuf, String) {
+    let settings = serde_json::json!({
+        "permissions": {
+            "deny": ["write_file(*)", "mcp(*)"],
+            "allow": [READ_ONLY_GIT],
+        }
+    });
+    (settings_path(launch_dir), serde_json::to_string_pretty(&settings).unwrap_or_default())
+}
+
+/// The JSON envelope `--output-format json` prints once, on one line, as far as Quay reads it.
+#[derive(Deserialize)]
+struct Envelope {
+    conversation_id: Option<String>,
+    status: Option<String>,
+    response: Option<String>,
+    /// Only on a run that failed: its message, as text or as an object.
+    error: Option<serde_json::Value>,
+    #[serde(default)]
+    usage: EnvelopeUsage,
+    /// The actions headless mode refused because no one could approve them.
+    denied_actions: Option<serde_json::Value>,
+}
+
+/// `usage`. Cache reads are counted inside `input_tokens`, so they aren't added again; thinking is
+/// counted apart from `output_tokens`, so it is added to the seat's output.
+#[derive(Deserialize, Default)]
+struct EnvelopeUsage {
+    #[serde(default)]
+    input_tokens: u64,
+    #[serde(default)]
+    output_tokens: u64,
+    #[serde(default)]
+    thinking_tokens: u64,
+}
+
+/// Reads what an Antigravity run printed: the reply from `response`, the session from
+/// `conversation_id` and the tokens from `usage`. A run that printed nothing, broken JSON, a status
+/// other than `SUCCESS`, an empty response (with or without `denied_actions`) or a conversation id
+/// that isn't a UUID fails, with the reason.
+pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
+    let text = String::from_utf8_lossy(stdout);
+    if text.trim().is_empty() {
+        return Err("Antigravity printed nothing.".to_string());
+    }
+    let envelope: Envelope = serde_json::from_str(text.trim())
+        .map_err(|e| format!("Antigravity's output couldn't be read as its JSON envelope: {e}"))?;
+    match envelope.status.as_deref() {
+        Some("SUCCESS") => {}
+        Some(status) => {
+            let said = match &envelope.error {
+                Some(serde_json::Value::String(said)) => said.clone(),
+                Some(other) => other.to_string(),
+                None => String::new(),
+            };
+            return Err(format!("Antigravity's run ended as {}: {}", quote_error(status), quote_error(&said)));
+        }
+        None => return Err("Antigravity didn't say how its run ended.".to_string()),
+    }
+    let reply = envelope.response.unwrap_or_default();
+    if reply.trim().is_empty() {
+        return Err(match envelope.denied_actions.filter(has_any) {
+            Some(denied) => {
+                format!("Antigravity returned an empty reply; it was denied: {}", quote_error(&denied.to_string()))
+            }
+            None => "Antigravity returned an empty reply.".to_string(),
+        });
+    }
+    let session_id = canonical_session_id(
+        envelope.conversation_id.as_deref().ok_or_else(|| "Antigravity's reply carried no session id.".to_string())?,
+        "Antigravity",
+    )?;
+    let usage = envelope.usage;
+    Ok(ParsedReply {
+        text: reply,
+        session_id,
+        usage: Usage {
+            input_tokens: usage.input_tokens,
+            output_tokens: usage.output_tokens.saturating_add(usage.thinking_tokens),
+            cost_usd: None,
+        },
+    })
+}
+
+/// Whether a `denied_actions` value lists anything.
+fn has_any(denied: &serde_json::Value) -> bool {
+    match denied {
+        serde_json::Value::Null => false,
+        serde_json::Value::Array(items) => !items.is_empty(),
+        serde_json::Value::Object(fields) => !fields.is_empty(),
+        serde_json::Value::String(said) => !said.trim().is_empty(),
+        _ => true,
+    }
+}
+
+#[cfg(test)]
+#[path = "antigravity_tests.rs"]
+mod tests;

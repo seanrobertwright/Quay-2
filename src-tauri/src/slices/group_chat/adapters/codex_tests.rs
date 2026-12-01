@@ -18,7 +18,7 @@ fn args(cmd: &CliCommand) -> Vec<&str> {
 
 #[test]
 fn a_first_run_is_headless_json_in_the_read_only_sandbox_with_the_prompt_on_stdin() {
-    let cmd = command(&RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None });
+    let cmd = command(&RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None, launch_dir: std::path::Path::new("room") });
     assert_eq!(cmd.program, "codex");
     assert_eq!(args(&cmd), ["exec", "--json", "--sandbox", "read-only", "--ignore-user-config", "-"]);
     assert_eq!(cmd.stdin, "Name a colour.\n\"quoted\" & | > text");
@@ -26,7 +26,7 @@ fn a_first_run_is_headless_json_in_the_read_only_sandbox_with_the_prompt_on_stdi
 
 #[test]
 fn a_resumed_run_is_exec_resume_with_its_session_and_the_sandbox_still_read_only() {
-    let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION) });
+    let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION), launch_dir: std::path::Path::new("room") });
     assert_eq!(
         args(&cmd),
         ["exec", "resume", "--json", "--ignore-user-config", "-c", "sandbox_mode=\"read-only\"", SESSION, "-"]
@@ -37,7 +37,7 @@ fn a_resumed_run_is_exec_resume_with_its_session_and_the_sandbox_still_read_only
 #[test]
 fn no_run_ever_bypasses_the_sandbox_or_carries_the_prompt_as_an_argument() {
     for resume in [None, Some(SESSION)] {
-        let cmd = command(&RunInput { prompt: "--dangerously-bypass-approvals-and-sandbox", resume });
+        let cmd = command(&RunInput { prompt: "--dangerously-bypass-approvals-and-sandbox", resume, launch_dir: std::path::Path::new("room") });
         assert!(cmd.args.iter().all(|a| !a.contains("dangerously") && !a.contains("bypass")));
         assert!(!cmd.args.iter().any(|a| a.contains("workspace-write") || a.contains("danger-full-access")));
     }

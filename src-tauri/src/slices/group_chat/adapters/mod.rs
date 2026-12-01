@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod pig;
@@ -15,11 +16,12 @@ pub enum Cli {
     Claude,
     Codex,
     Pig,
+    Antigravity,
 }
 
 impl Cli {
     /// Every CLI a seat can run on.
-    pub const ALL: [Cli; 3] = [Cli::Claude, Cli::Codex, Cli::Pig];
+    pub const ALL: [Cli; 4] = [Cli::Claude, Cli::Codex, Cli::Pig, Cli::Antigravity];
 
     /// What Quay knows about running a seat on this CLI.
     pub fn adapter(self) -> &'static CliAdapter {
@@ -27,6 +29,16 @@ impl Cli {
             Cli::Claude => &claude::ADAPTER,
             Cli::Codex => &codex::ADAPTER,
             Cli::Pig => &pig::ADAPTER,
+            Cli::Antigravity => &antigravity::ADAPTER,
+        }
+    }
+
+    /// The files a run on this CLI needs written into `launch_dir`, the room's own folder, before it
+    /// starts: each one's path and contents.
+    pub fn launch_files(self, launch_dir: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
+        match self {
+            Cli::Antigravity => vec![antigravity::settings_file(launch_dir)],
+            _ => Vec::new(),
         }
     }
 
@@ -52,6 +64,8 @@ pub struct RunInput<'a> {
     pub prompt: &'a str,
     /// The seat's session id from its last run, already checked to be one.
     pub resume: Option<&'a str>,
+    /// The room's own storage folder, where a run's launch files go. Never the project.
+    pub launch_dir: &'a std::path::Path,
 }
 
 /// How to start a run: a program and its argument list, never a shell string, and the prompt,
