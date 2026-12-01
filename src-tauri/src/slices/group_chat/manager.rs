@@ -6,7 +6,8 @@
 //! participant answers the same prompt in parallel and blind, each turn one seat run on a thread
 //! of its own. Every run waits for a slot in the worker pool, which all rooms share; a turn with no
 //! slot shows as queued. Once every turn of a phase is in, the room moves on by itself to rounds of
-//! Synthesis and Review, then to its gate, where it waits for the operator.
+//! Synthesis and Review, then to its gate, where it waits for the operator. The operator can pause,
+//! resume and stop a room and send it interjections; those commands are in `steering.rs`.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
 //! entry is added to its transcript as it arrives.
 
