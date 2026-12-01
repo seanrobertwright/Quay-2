@@ -96,10 +96,15 @@ struct TiedTree {
 }
 
 impl TiedTree {
+    /// The root's exit status once it has exited. The tree is held only for the look.
+    fn exited(&self) -> std::io::Result<Option<ExitStatus>> {
+        self.tree.lock().child().try_wait()
+    }
+
     /// Waits for the root to exit, holding the tree only between looks so Stop can kill it.
     fn wait(&self) -> std::io::Result<ExitStatus> {
         loop {
-            if let Some(status) = self.tree.lock().child().try_wait()? {
+            if let Some(status) = self.exited()? {
                 return Ok(status);
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -167,7 +172,7 @@ fn answer(
 fn finish(tree: &TiedTree) {
     let since = std::time::Instant::now();
     while since.elapsed() < AFTER_REPLY_PATIENCE {
-        if !matches!(tree.tree.lock().child().try_wait(), Ok(None)) {
+        if !matches!(tree.exited(), Ok(None)) {
             break;
         }
         std::thread::sleep(Duration::from_millis(250));

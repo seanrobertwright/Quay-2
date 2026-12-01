@@ -7,7 +7,7 @@
 //! of its own. Every run waits for a slot in the worker pool, which all rooms share; a turn with no
 //! slot shows as queued. Once every turn of a phase is in, the room moves on by itself to rounds of
 //! Synthesis and Review, then to its gate, where it waits for the operator. The operator can pause,
-//! resume and stop a room and send it interjections; those commands are in `steering.rs`.
+//! resume and stop a room and send it interjections; those commands are in `controls.rs`.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
 //! entry is added to its transcript as it arrives.
 
@@ -310,8 +310,7 @@ impl Inner {
         let mut rooms = self.rooms.lock();
         let Some(room) = rooms.get_mut(&id) else { return };
         // A paused room keeps the replies of the turns that were running; a stopping one keeps none
-        let waiting = matches!(room.state.status, RoomStatus::Running | RoomStatus::Paused)
-            && !room.state.stopping
+        let waiting = room.state.takes_controls()
             && room.state.phase == phase
             && room.state.round == round
             && room.state.turns.iter().any(|t| t.seat_id == seat_id && t.state == TurnState::Running);
@@ -340,7 +339,7 @@ impl Inner {
         let Some(room) = rooms.get_mut(&id) else { return };
         let status = room.state.status;
         let (mut entries, mut runs) = rounds::advance(room, at_ms);
-        steering::join_interjections(&mut room.state, &mut entries, &mut runs);
+        controls::join_interjections(&mut room.state, &mut entries, &mut runs);
         if !entries.is_empty() || room.state.status != status {
             self.keep(room, entries);
         }
@@ -379,8 +378,8 @@ pub(super) fn kept_reply(mut text: String) -> (String, bool) {
     (text, true)
 }
 
-#[path = "steering.rs"]
-mod steering;
+#[path = "controls.rs"]
+mod controls;
 
 #[cfg(test)]
 #[path = "manager_test_support.rs"]
@@ -403,5 +402,5 @@ mod rounds_tests;
 mod pool_tests;
 
 #[cfg(test)]
-#[path = "steering_tests.rs"]
-mod steering_tests;
+#[path = "controls_tests.rs"]
+mod controls_tests;

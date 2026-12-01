@@ -412,3 +412,24 @@ fn an_interjection_is_refused_at_the_gate_and_when_blank() {
     assert!(err.contains("at the gate"), "{err}");
     assert!(interjections(&rooms.room(&id).unwrap()).is_empty());
 }
+
+#[test]
+fn an_interjection_sent_during_a_review_that_reaches_consensus_reaches_no_prompt() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = Gated::new();
+    let (rooms, changes) = manager(&storage, runner.clone(), Arc::new(AtomicI64::new(NOW)));
+    let id = rooms.start(project.to_str().unwrap(), &two_seats()).unwrap().state.id.to_string();
+    // The proposals and the Synthesis answer; the Reviews hold
+    runner.let_through(3);
+    runner.wait_for_runs(5);
+
+    let sent = rooms.interject(&id, "MIND THE TESTS.").unwrap();
+    assert_eq!(interjections(&sent), [(Phase::Synthesis, 2, "MIND THE TESTS.".to_string())]);
+    runner.open_gate();
+    let view = wait_for(&changes, |v| v.state.status == RoomStatus::AtTheGate);
+
+    assert_eq!(view.state.gate.as_ref().unwrap().facts.rounds_run, 1, "the tab reads this to say no seat got it");
+    assert!(runner.requests().iter().all(|r| !r.prompt.contains("MIND THE TESTS")));
+    assert_eq!(runner.requests().len(), 5, "no run starts at the gate");
+}

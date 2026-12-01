@@ -1,5 +1,5 @@
-//! The operator steering a room: Pause, Resume, Stop and interjections. Each is a room command the
-//! tab sends; the room manager alone changes the room.
+//! The operator's controls on a room: Pause, Resume, Stop and interjections. Each is a room
+//! command the tab sends; the room manager alone changes the room.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,7 +27,7 @@ impl RoomManager {
         let inner = &self.inner;
         let mut rooms = inner.rooms.lock();
         let room = rooms.get_mut(&id).ok_or_else(not_open)?;
-        if room.state.status != RoomStatus::Running || room.state.stopping {
+        if !room.state.takes_controls() || room.state.status != RoomStatus::Running {
             return Err(format!("Only a running room can be paused; this one is {}.", status_words(&room.state)));
         }
         room.state.status = RoomStatus::Paused;
@@ -49,7 +49,7 @@ impl RoomManager {
         let inner = &self.inner;
         let mut rooms = inner.rooms.lock();
         let room = rooms.get_mut(&id).ok_or_else(not_open)?;
-        if room.state.status != RoomStatus::Paused || room.state.stopping {
+        if !room.state.takes_controls() || room.state.status != RoomStatus::Paused {
             return Err(format!("Only a paused room can be resumed; this one is {}.", status_words(&room.state)));
         }
         let now = (inner.clock)();
@@ -118,7 +118,7 @@ impl RoomManager {
         let inner = &self.inner;
         let mut rooms = inner.rooms.lock();
         let room = rooms.get_mut(&id).ok_or_else(not_open)?;
-        if !matches!(room.state.status, RoomStatus::Running | RoomStatus::Paused) || room.state.stopping {
+        if !room.state.takes_controls() {
             return Err(format!(
                 "A message can be sent only to a running or paused room; this one is {}.",
                 status_words(&room.state)

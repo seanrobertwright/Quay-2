@@ -374,6 +374,12 @@ pub struct RoomState {
 }
 
 impl RoomState {
+    /// Whether the operator's controls apply: the room is Running or Paused and not stopping. Only
+    /// then can it be paused, resumed or stopped, take an interjection, or keep a reply.
+    pub fn takes_controls(&self) -> bool {
+        matches!(self.status, RoomStatus::Running | RoomStatus::Paused) && !self.stopping
+    }
+
     /// The seat `seat_id` names: a participant, or the Synthesizer.
     pub fn seat_mut(&mut self, seat_id: &str) -> Option<&mut Seat> {
         if seat_id == SYNTHESIZER_ID {
