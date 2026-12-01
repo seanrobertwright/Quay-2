@@ -74,6 +74,9 @@ struct Inner {
     /// For each paused room, the runs it took out of the pool's queue, to queue again on Resume.
     /// Locked only with `rooms` already held.
     held: Mutex<HashMap<RoomId, Vec<SeatRun>>>,
+    /// The folders a room is being started in, by folder key. Locked only with `rooms` already
+    /// held, or alone.
+    starting: Mutex<Vec<String>>,
 }
 
 impl RoomManager {
@@ -95,6 +98,7 @@ impl RoomManager {
                 listener: Mutex::new(None),
                 ties: Mutex::new(HashMap::new()),
                 held: Mutex::new(HashMap::new()),
+                starting: Mutex::new(Vec::new()),
             }),
         }
     }
@@ -104,12 +108,16 @@ impl RoomManager {
         *self.inner.listener.lock() = Some(Arc::new(listener));
     }
 
-    /// Creates a room for `folder` from `setup` and starts it: Opening, then Proposals.
+    /// Creates a room for `folder` from `setup` and starts it: Opening, then Proposals. The folder
+    /// is the room's for its life and its seats run in it. Refused while the folder has a live
+    /// room; `folders.rs` keys live rooms on their folder.
     pub fn start(&self, folder: &str, setup: &SetupInput) -> Result<RoomView, String> {
         let folder_path = Path::new(folder);
         if folder.trim().is_empty() || !folder_path.is_dir() {
             return Err(format!("The folder {folder} couldn't be found."));
         }
+        // Held until the room is live in the manager, so a second start in the folder is refused
+        let _claim = self.inner.claim_folder(folder)?;
         let (parsed, clis) = parse_setup(setup)?;
         let synthesizer = synthesizer_cli(setup, &clis)?;
         let setup = parsed;
@@ -421,3 +429,10 @@ mod round_cap_tests;
 #[cfg(test)]
 #[path = "tree_change_tests.rs"]
 mod tree_change_tests;
+
+#[path = "folders.rs"]
+mod folders;
+
+#[cfg(test)]
+#[path = "folders_tests.rs"]
+mod folders_tests;
