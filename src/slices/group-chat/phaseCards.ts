@@ -7,6 +7,7 @@ import { formatClock } from "../../lib/dates.ts";
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { Phase, Room, RoomEntry } from "./roomTypes.ts";
 import { seatCliLabel } from "./seatClis.ts";
+import { treeChangeNotice } from "./treeChangeView.ts";
 import { seatColour } from "./seatColours.ts";
 
 /** What a seat's turn in a phase came to, or where it stands while it hasn't answered. */
@@ -157,8 +158,11 @@ const cardKey = (phase: Phase, round: number) => `card:${phase}:${round}`;
 /** A phase's name, with its round once rounds have begun: "Proposals", "Round 2 · Review". */
 export const cardTitle = (phase: Phase, round: number) => (round > 0 ? `Round ${round} · ${PHASE_NAMES[phase]}` : PHASE_NAMES[phase]);
 
+/** A transcript entry that belongs to a card. Interjections and tree changes show between the cards instead. */
+type CardEntry = Exclude<RoomEntry, { kind: "interjection" | "treeChange" }>;
+
 /** The phase and round an entry belongs to. An interjection belongs to the phase it was sent in, not this one. */
-function phaseOf(entry: Exclude<RoomEntry, { kind: "interjection" }>): { phase: Phase; round: number } {
+function phaseOf(entry: CardEntry): { phase: Phase; round: number } {
   switch (entry.kind) {
     case "problem":
       return { phase: "opening", round: 0 };
@@ -255,6 +259,12 @@ export function streamCards(room: Room): StreamItem[] {
     return key;
   };
   for (const entry of room.transcript) {
+    if (entry.kind === "treeChange") {
+      // After the card of the phase it was found in
+      const key = add(entry.change.phase, entry.change.round);
+      after.set(key, [...(after.get(key) ?? []), { kind: "notice", key: `notice:tree-change:${entry.atMs}`, text: treeChangeNotice(entry.change, cardTitle(entry.change.phase, entry.change.round)) }]);
+      continue;
+    }
     if (entry.kind === "interjection") {
       interjections += 1;
       const joins = cardTitle(entry.phase, entry.round);
@@ -309,7 +319,7 @@ const REPLY_WORDS: Partial<Record<Phase, string>> = { review: "answer", synthesi
  * seat that sat out or was benched, or a pause Quay made. A failed run Quay doesn't retry has a
  * re-prompt, a sit-out or a pause after it, which says what followed.
  */
-function noticeOf(room: Room, entry: Exclude<RoomEntry, { kind: "interjection" }>): Omit<StreamNotice, "key"> | null {
+function noticeOf(room: Room, entry: CardEntry): Omit<StreamNotice, "key"> | null {
   if (!("phase" in entry)) return null;
   const title = cardTitle(entry.phase, entry.round);
   const notice = (text: string) => ({ kind: "notice" as const, text });

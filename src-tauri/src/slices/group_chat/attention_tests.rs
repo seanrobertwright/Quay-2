@@ -120,8 +120,9 @@ fn a_room_paused_by_the_operator_does_not_wait_nor_does_a_stopped_one() {
     assert_eq!(paused.waiting(), None, "a room paused by the operator has no item");
     assert_eq!(reported(&paused), serde_json::Value::Null);
 
-    // Any other pause waits on the operator: the same paused room, with each reason a failed phase gives it
+    // Any other pause waits on the operator: the same paused room, with each reason Quay itself pauses a room for
     for (reason, waits_for) in [
+        (PauseReason::TreeChange, WaitingReason::TreeChange),
         (PauseReason::TooFewAnswers, WaitingReason::TooFewAnswered),
         (PauseReason::SynthesizerFailed, WaitingReason::SynthesizerFailed),
     ] {

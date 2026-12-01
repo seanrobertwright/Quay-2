@@ -54,6 +54,13 @@ impl RoomManager {
         if !room.state.takes_controls() || room.state.status != RoomStatus::Paused {
             return Err(format!("Only a paused room can be resumed; this one is {}.", status_words(&room.state)));
         }
+        // Resuming past a tree change accepts the tree as it is now; later phases are checked against it
+        if room.state.pause_reason == Some(PauseReason::TreeChange) {
+            let folder = std::path::Path::new(&room.state.folder);
+            room.state.tree_snapshot =
+                inner.tree_check.snapshot(folder).map_err(|e| format!("The room can't resume yet: {e}"))?;
+            room.state.tree_change = None;
+        }
         let now = (inner.clock)();
         let failed_turns = matches!(room.state.pause_reason, Some(PauseReason::TooFewAnswers | PauseReason::SynthesizerFailed));
         room.state.status = RoomStatus::Running;
@@ -163,6 +170,7 @@ impl Inner {
         state.status = RoomStatus::Stopped;
         state.status_since_ms = (self.clock)();
         state.pause_reason = None;
+        state.tree_change = None;
         state.stopping = false;
         state.strays = strays;
         self.keep(room, Vec::new());
