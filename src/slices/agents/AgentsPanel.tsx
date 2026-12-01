@@ -7,6 +7,7 @@ import type { SwarmPreset } from "../orchestrator/swarmTypes.ts";
 import type { ClaudeSessionSummary } from "../sessions/types.ts";
 import { attentionItemKey, attentionLevel, waitedLabel, type AttentionItem } from "../attention/attentionQueue.ts";
 import { roomItemTitle, waitingWords } from "../group-chat/roomAttention.ts";
+import { GroupChatsSection, type GroupChatsSectionProps } from "../group-chat/GroupChatsSection.tsx";
 import { lookOf } from "../surface/looks/index.ts";
 import { waitingTerminals, DOT_STATUS_LABELS } from "../shell/terminalStatus.ts";
 import { formatRelative } from "../../lib/dates.ts";
@@ -45,6 +46,8 @@ interface AgentsPanelProps {
   onOpenSwarmBuilder: () => void;
   /** Opens the New Group chat dialog for the selected folder; absent shows no Group chats section. */
   onNewGroupChat?: () => void;
+  /** The selected folder's Group chats, listed under New Group chat; absent lists none. */
+  groupChats?: GroupChatsSectionProps;
   onResumeSession: (sessionId: string, projectPath: string) => void;
 }
 
@@ -121,6 +124,7 @@ export const AgentsPanel = (props: AgentsPanelProps) => {
           >
             New Group chat
           </button>
+          {props.groupChats && <GroupChatsSection {...props.groupChats} />}
         </Section>
       )}
       <Section title="Saved swarms">

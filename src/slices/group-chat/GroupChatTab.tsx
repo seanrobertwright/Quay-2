@@ -1,25 +1,28 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { controlsView } from "./controlsView.ts";
 import { exportView } from "./exportView.ts";
-import { gateView } from "./gateView.ts";
+import { gateAnnouncement, gateView } from "./gateView.ts";
 import { GroupChatBudget } from "./GroupChatBudget.tsx";
 import { GroupChatControls, GroupChatInterject } from "./GroupChatControls.tsx";
 import { GroupChatExport } from "./GroupChatExport.tsx";
-import { GroupChatGate } from "./GroupChatGate.tsx";
+import { GateSwitch, GroupChatGate, type GateShows } from "./GroupChatGate.tsx";
 import type { TerminalHandoff } from "./handoffApi.ts";
 import { HandedOffLine } from "./HandoffPicker.tsx";
 import { GroupChatRoster } from "./GroupChatRoster.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { codexSandboxLine } from "./codexSandboxLine.ts";
 import { latestReply, streamCards } from "./phaseCards.ts";
-import { isLive } from "./roomFolders.ts";
+import { isLive, roomName } from "./roomFolders.ts";
+import { DeleteRoomRecord } from "./DeleteRoomRecord.tsx";
+import { deleteRoomRecord } from "./groupChatApi.ts";
+import { ROOM_RECORD_BUTTON } from "./roomRecordButton.ts";
 import { spendView } from "./spendView.ts";
 import type { Room } from "./roomTypes.ts";
 import { turnsLine } from "./turnsLine.ts";
 
 /**
  * What a Group chat tab shows of its room beyond the room itself: what the operator opened and
- * folded, where the stream was scrolled, and which seat the roster rail inspects. It lasts while the tab is open in this run of Quay
+ * folded, where the stream was scrolled, which seat the roster rail inspects, and whether the gate or the stream shows. It lasts while the tab is open in this run of Quay
  * and is never saved.
  */
 export interface TabView {
@@ -27,6 +30,8 @@ export interface TabView {
   scrollTop: number | null;
   /** The seat whose record the roster rail shows in its place, or null for the roster. */
   inspected?: string | null;
+  /** What the tab shows once the room has a gate: the gate, or the stream behind it. */
+  gateShows?: GateShows;
 }
 
 const FRESH_VIEW: TabView = { toggled: new Map(), scrollTop: null, inspected: null };
@@ -55,20 +60,24 @@ interface GroupChatTabProps {
   onNewFrom?: (room: Room) => void;
   /** What the workspace lends the tab to hand a plan to a terminal, and to focus that terminal; absent when it can't. */
   handoff?: TerminalHandoff;
+  /** Told once the room's record was deleted, offered once the room has ended. */
+  onDeleted?: (roomId: string) => void;
 }
 
 /**
- * A Group chat room's stage tab: the room's status, Pause or Resume and Stop, the Export menu, the
+ * A Group chat room's stage tab: the room's status, for a record New Group chat from this record and
+ * Delete record, Pause or Resume and Stop, the Export menu, the
  * spend against the room budget with a control to change it, how many turns are working and queued,
- * which Windows sandbox mode its Codex seats run under, the gate once the room has reached it, then
- * the stream: one card per phase,
+ * which Windows sandbox mode its Codex seats run under, then the stream: one card per phase,
  * with a tile per seat in Proposals and Review and the draft in Synthesis, and the operator's
  * interjections between the cards. The interject box is under it. A new reply is announced without
  * moving focus. Beside the stream, the roster rail lists the seats, or the record of the seat the
- * operator picked. At the gate, Approve and start work opens the handoff picker; a Handed off room
- * is a read-only record whose Handed off to line focuses the terminal its plan went to.
+ * operator picked. Once the room has a gate, the gate takes the place of the stream and the rail,
+ * reaching it is announced, and a Plan and Transcript switch brings the stream back. At the gate,
+ * Approve and start work opens the handoff picker; a Handed off room is a read-only record whose
+ * Handed off to line focuses the terminal its plan went to.
  */
-export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNewFrom, handoff }: GroupChatTabProps) => {
+export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNewFrom, onDeleted, handoff }: GroupChatTabProps) => {
   const gate = gateView(room);
   const controls = controlsView(room);
   const idBase = useId();
@@ -81,6 +90,8 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
   const [shownAt] = useState(view.scrollTop);
   const [toggled, setToggled] = useState<Toggled>(view.toggled);
   const [inspected, setInspected] = useState<string | null>(view.inspected ?? null);
+  const [gateShows, setGateShows] = useState<GateShows>(view.gateShows ?? "plan");
+  const showsGate = gate !== null && gateShows === "plan";
   const scroller = useRef<HTMLDivElement>(null);
   const items = streamCards(room);
 
@@ -91,6 +102,10 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
   useEffect(() => {
     view.inspected = inspected;
   }, [view, inspected]);
+
+  useEffect(() => {
+    view.gateShows = gateShows;
+  }, [view, gateShows]);
 
   // Shown again, the tab opens where it was left; shown first, where the room is now
   const runningKey = items.find((item) => item.kind === "card" && item.running)?.key ?? null;
@@ -141,15 +156,26 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
           {gate ? `${gate.status} · ${gate.result}` : controls.status}
         </p>
         <HandedOffLine room={room} handoff={handoff} />
-        {onNewFrom && !isLive(room) && (
-          <div className="mx-auto mb-2 w-full max-w-3xl">
-            <button
-              type="button"
-              onClick={() => onNewFrom(room)}
-              className="h-7 px-3 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--quay-accent)"
-            >
-              New Group chat from this record
-            </button>
+        {(onNewFrom || onDeleted) && !isLive(room) && (
+          <div className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap items-center gap-2">
+            {onNewFrom && (
+              <button
+                type="button"
+                onClick={() => onNewFrom(room)}
+                className={ROOM_RECORD_BUTTON}
+              >
+                New Group chat from this record
+              </button>
+            )}
+            {onDeleted && (
+              <DeleteRoomRecord
+                name={`the record of ${roomName(room)}`}
+                onDelete={async () => {
+                  await deleteRoomRecord(room.id);
+                  onDeleted(room.id);
+                }}
+              />
+            )}
           </div>
         )}
         <GroupChatControls roomId={room.id} view={controls} onViewChange={onViewChange && (() => onViewChange(room.folder))} onStopSent={focusStatus} />
@@ -158,13 +184,16 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
         <p aria-live="polite" className="sr-only">
           {latestReply(room) ?? ""}
         </p>
+        <p data-gate-announcement="" aria-live="polite" className="sr-only">
+          {gateAnnouncement(room)}
+        </p>
         <TurnsLine room={room} />
         <CodexSandboxLine room={room} />
-        {gate && <GroupChatGate room={room} view={gate} handoff={handoff} />}
-        <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />
+        {gate && <GateSwitch shows={gateShows} onShow={setGateShows} />}
+        {showsGate ? <GroupChatGate room={room} view={gate} handoff={handoff} /> : <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />}
         <GroupChatInterject roomId={room.id} view={controls} />
       </div>
-      <GroupChatRoster room={room} inspected={inspected} onInspect={setInspected} />
+      {!showsGate && <GroupChatRoster room={room} inspected={inspected} onInspect={setInspected} />}
     </div>
   );
 });

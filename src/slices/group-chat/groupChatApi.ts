@@ -1,7 +1,7 @@
 // The room commands the Group chat tab sends, and the stream of room changes it draws from.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { parseRoom, parseWindowsSandboxMode, type Room, type WindowsSandboxMode } from "./roomTypes.ts";
+import { parseRoom, parseWindowsSandboxMode, type Room, type UnreadableRoom, type WindowsSandboxMode } from "./roomTypes.ts";
 import { SEAT_CLI_IDS, type SeatCli } from "./seatClis.ts";
 import type { SetupPayload } from "./setupForm.ts";
 
@@ -30,7 +30,7 @@ export async function codexWindowsSandbox(): Promise<WindowsSandboxMode | null> 
   return parseWindowsSandboxMode(await invoke("group_chat_codex_windows_sandbox"));
 }
 
-/** Every open room. */
+/** Every live room, and each folder's newest room records, oldest first: the room manager caps the records it sends. */
 export async function listRooms(): Promise<Room[]> {
   const rooms = await invoke<unknown>("group_chat_rooms");
   return Array.isArray(rooms) ? rooms.map(parseRoom) : [];
@@ -125,6 +125,46 @@ export async function exportRoom(roomId: string, kind: ExportKind): Promise<{ pa
   const { path, room } = saved as { path?: unknown; room?: unknown };
   if (typeof path !== "string") throw new Error("The export didn't say where it saved the file.");
   return { path, room: parseRoom(room) };
+}
+
+/** The event a room's removal arrives on, by Delete record or a prune, with the room's id. */
+export const ROOM_REMOVED_EVENT = "group-chat-room-removed";
+
+/**
+ * Deletes the record of the room `roomId`, or a room that couldn't be read: the room manager
+ * removes its folder in Quay's storage folder, and refuses a live room. Ask the operator first.
+ */
+export async function deleteRoomRecord(roomId: string): Promise<void> {
+  await invoke("group_chat_delete_room_record", { roomId });
+}
+
+/** The rooms Quay found in its storage folder but couldn't read. A value that isn't one is left out. */
+export async function unreadableRooms(): Promise<UnreadableRoom[]> {
+  const listed = await invoke<unknown>("group_chat_unreadable_rooms");
+  if (!Array.isArray(listed)) return [];
+  return listed.flatMap((value): UnreadableRoom[] => {
+    const { id, folder, projectFolder, reason } = (value ?? {}) as Record<string, unknown>;
+    if (typeof id !== "string" || typeof folder !== "string" || typeof reason !== "string") return [];
+    return [{ id, folder, reason, projectFolder: typeof projectFolder === "string" ? projectFolder : null }];
+  });
+}
+
+/** Calls `onRemoved` with the id of each room the room manager removes, until the returned function is called. */
+export function followRemovedRooms(onRemoved: (roomId: string) => void, onError: (error: unknown) => void): () => void {
+  let stopped = false;
+  let stop: (() => void) | null = null;
+  void listen<unknown>(ROOM_REMOVED_EVENT, ({ payload }) => {
+    if (stopped) return;
+    if (typeof payload === "string") onRemoved(payload);
+    else onError(new Error("A removed Group chat room came without its id."));
+  }).then((unlisten) => {
+    if (stopped) unlisten();
+    else stop = unlisten;
+  }, onError);
+  return () => {
+    stopped = true;
+    stop?.();
+  };
 }
 
 /** What the operator can pick at a No-consensus gate: the leading draft, or competing option `number`. */

@@ -58,6 +58,9 @@ import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
 import type { TerminalHandoff } from "./slices/group-chat/handoffApi";
 import { changeTerminalOf } from "./slices/group-chat/changeTerminal";
 import { useWaitingRooms } from "./slices/group-chat/useWaitingRooms";
+import { useUnreadableRooms } from "./slices/group-chat/useUnreadableRooms";
+import { groupChatRows } from "./slices/group-chat/groupChatRows";
+import { deleteRoomRecord } from "./slices/group-chat/groupChatApi";
 import type { Room } from "./slices/group-chat/roomTypes";
 import type { AttentionItem } from "./slices/attention/attentionQueue";
 import type { TicketActions, TicketToStart } from "./slices/companion/TicketView";
@@ -973,6 +976,7 @@ export function App() {
     onNewFrom: openNewGroupChat,
     handoff: groupChatHandoff,
   });
+  const unreadableRooms = useUnreadableRooms();
   // A terminal row's chip and its pane title's button open one of the terminal's surfaces.
   const openSurface = ({ terminal_id, id, moved }: SurfaceKey & Pick<CompanionShowRequest, "moved">) => {
     if (surfaceTabs.open({ terminal_id, id })) {
@@ -1455,6 +1459,19 @@ export function App() {
               onLaunchSwarm={(preset) => void launchSwarm(preset)}
               onOpenSwarmBuilder={openSwarmBuilder}
               onNewGroupChat={() => openNewGroupChat()}
+              groupChats={{
+                rows: groupChatRows(groupChatTabs.rooms, unreadableRooms.unreadable, activeProject, Date.now()),
+                onOpen: (roomId) => {
+                  const room = groupChatTabs.rooms.find((r) => r.id === roomId);
+                  if (room) groupChatTabs.open(room);
+                },
+                onOpenFolder: revealFolder,
+                onDelete: async (roomId) => {
+                  await deleteRoomRecord(roomId);
+                  unreadableRooms.forget(roomId);
+                  groupChatTabs.forget(roomId);
+                },
+              }}
               onResumeSession={(sessionId, projectPath) => void resumeSession(sessionId, projectPath)}
             />
           ),

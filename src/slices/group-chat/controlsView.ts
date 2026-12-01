@@ -1,7 +1,7 @@
 // The Group chat tab's controls, worked out from the room alone: the room's status in words, Pause
 // or Resume, Stop, the interject box and the phase a message joins, and the process trees Stop left
 // alive. The room manager decides; these only say what to offer.
-import { seatName } from "./roomLabels.ts";
+import { seatName, STATUS_WORDS } from "./roomLabels.ts";
 import type { PauseReason, Phase, Room } from "./roomTypes.ts";
 import { cardTitle } from "./phaseCards.ts";
 import { treeChangeView, type TreeChangeView } from "./treeChangeView.ts";
@@ -20,9 +20,9 @@ export interface ControlsView {
     | "Stopping…"
     | "Stopped"
     | "At the gate"
+    | "Handed off"
     | "Plan saved"
-    | "Discarded"
-    | "Handed off";
+    | "Discarded";
   /** Which of Pause and Resume the tab offers, if either. A room paused at its budget goes on through the budget's own actions. */
   pause: "pause" | "resume" | null;
   /** Stop applies to a running or paused room, never at the gate. */
@@ -33,16 +33,6 @@ export interface ControlsView {
   /** While the room is paused for a tree change: what changed, with View the change beside Resume and Stop. */
   treeChange: TreeChangeView | null;
 }
-
-const STATUS: Record<Room["status"], ControlsView["status"]> = {
-  running: "Running",
-  paused: "Paused by you",
-  atTheGate: "At the gate",
-  planSaved: "Plan saved",
-  discarded: "Discarded",
-  stopped: "Stopped",
-  handedOff: "Handed off",
-};
 
 /** A paused room's status, by why it paused. */
 const PAUSED: Record<PauseReason, ControlsView["status"]> = {
@@ -98,7 +88,7 @@ export function controlsView(room: Room): ControlsView {
   // What the working-tree check found, while the room is paused for it
   const treeChange = treeChangePause ? room.treeChange : null;
   return {
-    status: room.stopping ? "Stopping…" : room.status === "paused" ? PAUSED[room.pauseReason ?? "operator"] : STATUS[room.status],
+    status: room.stopping ? "Stopping…" : room.status === "paused" ? PAUSED[room.pauseReason ?? "operator"] : STATUS_WORDS[room.status],
     pause: !controllable || budgetPaused ? null : room.status === "paused" ? "resume" : "pause",
     canStop: controllable,
     interject: { enabled: controllable && joins !== null && room.goingToGate === null, hint },

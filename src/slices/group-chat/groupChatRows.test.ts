@@ -1,0 +1,131 @@
+/// <reference types="node" />
+// The Group chats section's rows and a record tab's label, worked out from the rooms the room
+// manager reports.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { groupChatRows, ROOMS_LOADED, roomTabLabel, type GroupChatRow } from "./groupChatRows.ts";
+import type { UnreadableRoom } from "./roomTypes.ts";
+import { OPENING, rawRoom } from "./roomFixtures.ts";
+import { parseRoom, type Room } from "./roomTypes.ts";
+
+const FOLDER = "E:/Projects/alpha";
+const HOUR = 60 * 60 * 1000;
+const NOW = 1_764_460_800_000 + 10 * HOUR;
+
+let ids = 0;
+/** A room in `FOLDER` started `hoursAgo` before `NOW`, with `fields` over a running one in Proposals. */
+function room(hoursAgo: number, fields: Record<string, unknown> = {}, folder = FOLDER): Room {
+  ids += 1;
+  const id = `0193d1f2-7a6b-4c8d-9e0f-${String(ids).padStart(12, "0")}`;
+  return parseRoom({ ...rawRoom(OPENING, [], folder, id), createdAtMs: NOW - hoursAgo * HOUR, ...fields });
+}
+
+const roomRows = (rows: GroupChatRow[]) => rows.flatMap((row) => (row.kind === "room" ? [row] : []));
+
+test("the selected folder's rooms are listed newest first, with the live room on top", () => {
+  const older = room(5, { status: "stopped" });
+  const live = room(9, { status: "paused", pauseReason: "operator" });
+  const newer = room(1, { status: "discarded" });
+  const elsewhere = room(0, { status: "stopped" }, "E:/Projects/beta");
+  const rows = roomRows(groupChatRows([older, live, newer, elsewhere], [], FOLDER, NOW));
+  assert.deepEqual(
+    rows.map((row) => row.roomId),
+    [live.id, newer.id, older.id],
+  );
+});
+
+test("a folder's rooms are matched whatever the slashes and drive letter case of its path", () => {
+  const listed = room(1, { status: "stopped" }, "e:\\Projects\\alpha\\");
+  assert.equal(groupChatRows([listed], [], FOLDER, NOW).length, 1);
+});
+
+test("at most the newest 100 rooms are loaded", () => {
+  const many = Array.from({ length: ROOMS_LOADED + 20 }, (_, i) => room(i + 1, { status: "stopped" }));
+  const rows = roomRows(groupChatRows(many, [], FOLDER, NOW));
+  assert.equal(rows.length, 100);
+  assert.equal(rows[0].roomId, many[0].id);
+  assert.equal(rows[99].roomId, many[99].id);
+});
+
+test("a row shows the problem on one line, when the room started and its spend", () => {
+  const listed = room(3, {
+    status: "stopped",
+    setup: { problem: "Why is\nthe   build slow?", roundCap: 3 },
+    seats: [
+      { id: "seat-1", name: "Claude 1", cli: "claude", sessionId: null, spend: { inputTokens: 100, outputTokens: 20, costUsd: 1.25 } },
+      { id: "seat-2", name: "Claude 2", cli: "claude", sessionId: null, spend: { inputTokens: 10, outputTokens: 5, costUsd: 0.5 } },
+    ],
+    synthesizer: { id: "synthesizer", name: "Synthesizer", cli: "claude", sessionId: null, spend: { inputTokens: 1, outputTokens: 1, costUsd: 0.25 } },
+  });
+  const [row] = roomRows(groupChatRows([listed], [], FOLDER, NOW));
+  assert.equal(row.problem, "Why is the build slow?");
+  assert.equal(row.started, "3h ago");
+  assert.equal(row.spend, "$2.00");
+});
+
+test("an unpriced seat's tokens show beside the dollars", () => {
+  const listed = room(1, {
+    status: "stopped",
+    seats: [
+      { id: "seat-1", name: "Claude", cli: "claude", sessionId: null, spend: { inputTokens: 10, outputTokens: 2, costUsd: 0.5 } },
+      { id: "seat-2", name: "Codex", cli: "codex", sessionId: null, spend: { inputTokens: 1000, outputTokens: 200, costUsd: null } },
+    ],
+  });
+  const [row] = roomRows(groupChatRows([listed], [], FOLDER, NOW));
+  assert.equal(row.spend, "$0.50 · 1,200 tokens unpriced");
+});
+
+test("each status reads as in the spec's table for the section", () => {
+  const cases: [Record<string, unknown>, string, string][] = [
+    [{ status: "running", phase: "proposals", round: 0 }, "Proposals", "orb"],
+    [{ status: "running", phase: "opening", round: 0 }, "Opening", "orb"],
+    [{ status: "running", phase: "review", round: 2, setup: { problem: "p", roundCap: 3 } }, "Round 2 of 3 · Review", "orb"],
+    [{ status: "running", phase: "synthesis", round: 1, setup: { problem: "p", roundCap: 3 } }, "Round 1 of 3 · Synthesis", "orb"],
+    [{ status: "running", phase: "deadlock", round: 3, setup: { problem: "p", roundCap: 3 } }, "Deadlock summary", "orb"],
+    [{ status: "paused", pauseReason: "operator" }, "Paused by you", "muted"],
+    [{ status: "paused", pauseReason: "budget", waiting: { reason: "budgetReached", sinceMs: 1 } }, "Paused: budget reached", "waiting"],
+    [{ status: "atTheGate", waiting: { reason: "consensusGate", sinceMs: 1 } }, "Consensus reached: approve the plan", "waiting"],
+    [{ status: "running", stopping: true }, "Stopping…", "muted"],
+    [{ status: "stopped" }, "Stopped", "none"],
+    [{ status: "planSaved" }, "Plan saved", "none"],
+    [{ status: "discarded" }, "Discarded", "none"],
+  ];
+  for (const [fields, status, mark] of cases) {
+    const [row] = roomRows(groupChatRows([room(1, fields)], [], FOLDER, NOW));
+    assert.equal(row.status, status, JSON.stringify(fields));
+    assert.equal(row.mark, mark, JSON.stringify(fields));
+  }
+});
+
+test("a room that can't be read shows as Couldn't be read, after the readable rooms, in its own folder", () => {
+  const stopped = room(1, { status: "stopped" });
+  const mine: UnreadableRoom = { id: "0193d1f2-7a6b-4c8d-9e0f-aaaaaaaaaaaa", folder: "C:/Quay2/group-chat/a", projectFolder: "E:\\Projects\\alpha", reason: "Its state file is damaged" };
+  const theirs: UnreadableRoom = { ...mine, id: "0193d1f2-7a6b-4c8d-9e0f-bbbbbbbbbbbb", projectFolder: "E:/Projects/beta" };
+  const rows = groupChatRows([stopped], [mine, theirs], FOLDER, NOW);
+  assert.equal(rows.length, 2);
+  const last = rows[1];
+  assert.equal(last.kind, "unreadable");
+  if (last.kind !== "unreadable") return;
+  assert.equal(last.status, "Couldn't be read");
+  assert.equal(last.roomId, mine.id);
+  assert.equal(last.folder, mine.folder);
+});
+
+test("a room that can't be read and whose folder is unknown shows in every folder", () => {
+  const unknown: UnreadableRoom = { id: "0193d1f2-7a6b-4c8d-9e0f-cccccccccccc", folder: "C:/Quay2/group-chat/c", projectFolder: null, reason: "damaged" };
+  assert.equal(groupChatRows([], [unknown], FOLDER, NOW).length, 1);
+  assert.equal(groupChatRows([], [unknown], "E:/Projects/beta", NOW).length, 1);
+});
+
+test("each row has a key of its own", () => {
+  const rows = groupChatRows([room(1, { status: "stopped" }), room(2, { status: "stopped" })], [], FOLDER, NOW);
+  assert.equal(new Set(rows.map((row) => row.key)).size, 2);
+});
+
+test("a record's tab shows its status after the label; a live room's tab doesn't", () => {
+  assert.equal(roomTabLabel(room(1, { status: "stopped" })), "Group chat · Stopped");
+  assert.equal(roomTabLabel(room(1, { status: "planSaved" })), "Group chat · Plan saved");
+  assert.equal(roomTabLabel(room(1, { status: "discarded" })), "Group chat · Discarded");
+  assert.equal(roomTabLabel(room(1, { status: "running" })), "Group chat");
+  assert.equal(roomTabLabel(room(1, { status: "atTheGate" })), "Group chat");
+});

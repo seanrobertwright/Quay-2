@@ -30,6 +30,9 @@ pub struct UnreadableRoom {
     pub id: RoomId,
     /// The room's folder in the store.
     pub folder: PathBuf,
+    /// The folder the room belonged to, when its state file still names one; none when it can't
+    /// be told.
+    pub project_folder: Option<String>,
     /// Why it couldn't be read.
     pub reason: String,
 }
@@ -67,6 +70,16 @@ impl RoomStore {
             .map_err(|e| format!("The room's state couldn't be saved: {e}"))
     }
 
+    /// Removes the room's folder and everything in it. A folder already gone is no error. Only the
+    /// room's own folder is removed, never a CLI's session files.
+    pub fn remove(&self, id: &RoomId) -> Result<(), String> {
+        match std::fs::remove_dir_all(self.room_dir(id)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(format!("The room's folder couldn't be removed: {e}")),
+        }
+    }
+
     /// Adds `entry` to the end of the room's transcript.
     pub fn append(&self, id: &RoomId, entry: &Entry) -> Result<(), String> {
         let mut line = serde_json::to_vec(entry).map_err(|e| format!("A transcript entry couldn't be written: {e}"))?;
@@ -90,10 +103,23 @@ impl RoomStore {
             }
             match self.load_room(&id) {
                 Ok(view) => rooms.push(view),
-                Err(reason) => unreadable.push(UnreadableRoom { id, folder: self.room_dir(&id), reason }),
+                Err(reason) => unreadable.push(UnreadableRoom {
+                    id,
+                    folder: self.room_dir(&id),
+                    project_folder: self.project_folder_of(&id),
+                    reason,
+                }),
             }
         }
         (rooms, unreadable)
+    }
+
+    /// The folder a room that can't be read belonged to, read from its state file's `folder` alone,
+    /// when the file is JSON that names one.
+    fn project_folder_of(&self, id: &RoomId) -> Option<String> {
+        let body = std::fs::read(self.room_dir(id).join(STATE_FILE)).ok()?;
+        let value: serde_json::Value = serde_json::from_slice(&body).ok()?;
+        value.get("folder")?.as_str().filter(|folder| !folder.trim().is_empty()).map(str::to_string)
     }
 
     /// The room `id` as its files hold it.
