@@ -56,6 +56,8 @@ import { NewGroupChatDialog } from "./slices/group-chat/NewGroupChatDialog";
 import { removalWords } from "./slices/group-chat/roomFolders";
 import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
 import type { TerminalHandoff } from "./slices/group-chat/handoffApi";
+import type { MachinaHandoff } from "./slices/group-chat/workOrdersApi";
+import type { FactoryInfo } from "./slices/group-chat/workOrdersView";
 import { changeTerminalOf } from "./slices/group-chat/changeTerminal";
 import { useWaitingRooms } from "./slices/group-chat/useWaitingRooms";
 import { useUnreadableRooms } from "./slices/group-chat/useUnreadableRooms";
@@ -955,8 +957,21 @@ export function App() {
   const groupChatTerminalHooks = useRef({ adoptTerminal, showTerminal });
   groupChatTerminalHooks.current = { adoptTerminal, showTerminal };
   const groupChatTerminalNames = useMemo(() => new Map(terminals.map((t) => [t.id, t.name])), [terminals]);
+  // Submit as Machina work orders asks Machina about the room's factory config, and opens Factory
+  // config or the work orders a room went to through the openers set once the Workflows panel's
+  // data is at hand, below. Kept stable, so the picker asks once per folder.
+  const groupChatMachinaOpeners = useRef({ openFactoryConfig: () => {}, openWorkOrders: (_ids: string[]) => {} });
+  const groupChatMachina = useMemo<MachinaHandoff>(
+    () => ({
+      readiness: (folder) => invoke<FactoryInfo>("machina_get_project_info", { projectPath: folder }),
+      onOpenFactoryConfig: () => groupChatMachinaOpeners.current.openFactoryConfig(),
+      onOpenWorkOrders: (ids) => groupChatMachinaOpeners.current.openWorkOrders(ids),
+    }),
+    [],
+  );
   const groupChatHandoff = useMemo<TerminalHandoff>(
     () => ({
+      machina: groupChatMachina,
       terminalNames: groupChatTerminalNames,
       terminalSize: getGlobalTerminalDimensions,
       onOpened: (terminal) => {
@@ -965,7 +980,7 @@ export function App() {
       },
       onShow: (terminalId) => groupChatTerminalHooks.current.showTerminal(terminalId),
     }),
-    [groupChatTerminalNames],
+    [groupChatTerminalNames, groupChatMachina],
   );
   const groupChatTabs = useGroupChatTabs({
     activeProject,
@@ -1164,6 +1179,16 @@ export function App() {
     setOpenModule("workflows");
     void workflows.refresh();
     pickRun({ engine: "factory", workOrder: wo });
+  };
+  groupChatMachinaOpeners.current = {
+    openFactoryConfig: () => openTool(FACTORY_CONFIG_TOOL),
+    // The panel lists every work order; the first of the room's is picked into the Run view
+    openWorkOrders: (ids) => {
+      setOpenModule("workflows");
+      const first = workflows.data.factory.workOrders.find((wo) => wo.id === ids[0]);
+      if (first) pickRun({ engine: "factory", workOrder: first });
+      void workflows.refresh();
+    },
   };
   const companionRun = pickedSource && picked
     ? {

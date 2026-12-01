@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 const { GroupChatTab } = await import("./GroupChatTab.tsx");
 const { parseRoom } = await import("./roomTypes.ts");
 const { gateRoom, plan, ROOM_ID } = await import("./roomFixtures.ts");
-const { MACHINA_LATER } = await import("./handoffView.ts");
+const { MACHINA_CHECKING } = await import("./handoffView.ts");
 
 const SESSION = "0b9d4a52-6a1e-4c1f-9d55-3f0b8d7e2a10";
 const TERMINAL = {
@@ -106,7 +106,7 @@ function recordCommands(reply: (cmd: string) => unknown) {
   return calls;
 }
 
-test("Approve and start work opens a picker: Run in one terminal is the default, Machina is off, the Synthesizer and Interactive Approvals are chosen", async () => {
+test("Approve and start work opens a picker: Run in one terminal is the default, Machina is off until checked, the Synthesizer and Interactive Approvals are chosen", async () => {
   recordCommands(() => atGate());
   const tab = await render(atGate(), hooks().handoff);
   assert.equal(radio(tab, "Run in one terminal"), undefined, "no picker before Approve");
@@ -116,7 +116,7 @@ test("Approve and start work opens a picker: Run in one terminal is the default,
   assert.equal(radio(tab, "Run in one terminal")?.checked, true);
   const machina = radio(tab, "Submit as Machina work orders");
   assert.equal(machina?.disabled, true);
-  assert.ok(tab.textContent?.includes(MACHINA_LATER));
+  assert.ok(tab.textContent?.includes(MACHINA_CHECKING), "off until the factory config is checked");
   assert.equal(seatSelect(tab).value, "synthesizer");
   assert.equal(radio(tab, "Interactive Approvals")?.checked, true);
   assert.equal(radio(tab, "Skip Permissions")?.checked, false);

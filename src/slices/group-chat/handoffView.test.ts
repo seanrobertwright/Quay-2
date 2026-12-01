@@ -18,7 +18,7 @@ function room(changes: Record<string, unknown> = {}) {
   });
 }
 
-test("the picker shows two targets: Run in one terminal, the default, and Machina work orders off until its ticket lands", () => {
+test("the picker shows two targets: Run in one terminal, the default, and Machina work orders off until the factory config is checked", () => {
   const picker = handoffPicker(room());
   assert.deepEqual(
     picker.targets.map((t) => [t.label, t.enabled, t.selected]),
@@ -27,7 +27,7 @@ test("the picker shows two targets: Run in one terminal, the default, and Machin
       ["Submit as Machina work orders", false, false],
     ],
   );
-  assert.match(picker.targets[1].reason ?? "", /not built yet/);
+  assert.match(picker.targets[1].reason ?? "", /checked this repository's factory config/);
 });
 
 test("the terminal resumes the Synthesizer's session by default, and any other seat can be picked", () => {
@@ -83,11 +83,13 @@ test("a handed-off room's line names the terminal and offers to focus it while i
   assert.deepEqual(handedOffLine(handedOff, (id) => (id === "term-7" ? "Handoff: Synthesizer" : null)), {
     text: "Handed off to Handoff: Synthesizer",
     terminalId: "term-7",
+    workOrderIds: null,
     note: "It resumed the Synthesizer's session from the deliberation.",
   });
   assert.deepEqual(handedOffLine(handedOff, () => null), {
     text: "Handed off to a terminal that has since closed",
     terminalId: null,
+    workOrderIds: null,
     note: "It resumed the Synthesizer's session from the deliberation.",
   });
   assert.equal(handedOffLine(room(), () => "x"), null, "a room at its gate has no such line");

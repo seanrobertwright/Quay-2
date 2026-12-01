@@ -141,17 +141,49 @@ const waitingReason = z.enum([
   "folderNotFound",
 ]);
 
-/** Where an approved plan went: Run in one terminal, the terminal it opened, whose session it resumed, or the transcript a fresh one was pointed at. */
+/**
+ * Where an approved plan went: Run in one terminal, the terminal it opened, whose session it resumed,
+ * or the transcript a fresh one was pointed at; or Submit as Machina work orders, the ids Machina
+ * gave them in task order.
+ */
 const handoff = z.object({
   atMs: z.number(),
-  target: z.object({
-    kind: z.literal("terminal"),
-    terminalId: z.string(),
-    seatId: z.string(),
-    sessionId: z.string().nullable().default(null),
-    resumed: z.boolean(),
-    transcriptPath: z.string().nullable().default(null),
-  }),
+  target: z.discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("terminal"),
+      terminalId: z.string(),
+      seatId: z.string(),
+      sessionId: z.string().nullable().default(null),
+      resumed: z.boolean(),
+      transcriptPath: z.string().nullable().default(null),
+    }),
+    z.object({ kind: z.literal("workOrders"), workOrderIds: z.array(z.string()) }),
+  ]),
+});
+
+/** One work order draft in the review list, as the room manager keeps it. */
+const workOrderDraft = z.object({
+  title: z.string(),
+  objective: z.string(),
+  allowedOutputPaths: z.array(z.string()),
+  /** The task numbers it needs done first, each an earlier task's. */
+  dependsOn: z.array(z.number().int().positive()),
+  author: z.enum(SEAT_CLI_IDS),
+  budgetUsd: z.number(),
+  maxCorrections: z.number().int().nonnegative(),
+  /** The id Machina gave it, once it was submitted. */
+  submittedId: z.string().nullable().default(null),
+});
+
+/** A room's work orders for Submit as Machina work orders, from the drafting turn to the handoff. */
+const workOrders = z.object({
+  state: z.enum(["drafting", "ready"]),
+  /** The plan they were drafted from; drafts of another plan are stale. */
+  plan: z.string(),
+  tasks: z.array(z.string()),
+  drafts: z.array(workOrderDraft),
+  /** Why Quay fell back to blank drafts, when it did. */
+  fellBack: z.string().nullable().default(null),
 });
 
 const room = z.object({
@@ -208,6 +240,8 @@ const room = z.object({
   codexWindowsSandbox: windowsSandboxMode.nullable().default(null),
   /** Where the approved plan went, once the room is Handed off. */
   handoff: handoff.nullable().default(null),
+  /** The work order drafts for Submit as Machina work orders, once the Synthesizer was asked for them. */
+  workOrders: workOrders.nullable().default(null),
 });
 
 export type Room = z.infer<typeof room>;
@@ -221,6 +255,8 @@ export type PauseReason = z.infer<typeof pauseReason>;
 export type WindowsSandboxMode = z.infer<typeof windowsSandboxMode>;
 export type PlanSource = z.infer<typeof planSource>;
 export type Handoff = z.infer<typeof handoff>;
+export type WorkOrders = z.infer<typeof workOrders>;
+export type WorkOrderDraft = z.infer<typeof workOrderDraft>;
 
 /** A room in Quay's storage folder that couldn't be read, as the room manager reports it. */
 export interface UnreadableRoom {
