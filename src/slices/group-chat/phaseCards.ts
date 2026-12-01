@@ -363,7 +363,13 @@ function noticeOf(room: Room, entry: CardEntry): Omit<StreamNotice, "key"> | nul
           ? `The room paused: ${seatName(room, room.synthesizer.id)}'s turn in ${title} failed twice. Resume runs it again.`
           : entry.reason === "tooFewAnswers"
             ? `The room paused: fewer than 2 participants answered ${title}. Resume runs their failed turns again.`
-            : (PAUSE_NOTICES[entry.reason] ?? `The room paused after ${title}.`),
+            : // Quay records these two pauses with entries of their own, which show as their own notices;
+              // a paused entry for either reads the same way
+              entry.reason === "treeChange"
+              ? `The room paused: the working tree changed during ${title}. Resume takes the tree as it is now.`
+              : entry.reason === "budget"
+                ? `The room paused: its spend reached the room budget after ${title}.`
+                : (PAUSE_NOTICES[entry.reason] ?? `The room paused after ${title}.`),
       );
     default:
       return null;

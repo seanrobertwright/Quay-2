@@ -95,3 +95,16 @@ test("an opened Review reply holds its verdict line once", () => {
     assert.equal(tile.preview.includes("VERDICT:"), false, tile.preview);
   }
 });
+
+test("a pause Quay records for a tree change or the budget is read like their own entries, never with the fallback wording", () => {
+  for (const reason of ["treeChange", "budget"]) {
+    const transcript = [...OPENING, replyEntry("seat-1", "One."), replyEntry("seat-2", "Two."), { kind: "paused", atMs: 3, phase: "proposals", round: 0, reason }];
+    const room = parseRoom({ ...rawRoom(transcript, [["seat-1", "answered"], ["seat-2", "answered"]]), status: "paused", pauseReason: reason });
+    const notices = streamCards(room).flatMap((item) => (item.kind === "notice" ? [item.text] : []));
+    assert.equal(notices.length, 1, reason);
+    assert.equal(notices[0].startsWith("The room paused after"), false, notices[0]);
+  }
+  const tree = parseRoom({ ...rawRoom([...OPENING, { kind: "paused", atMs: 3, phase: "proposals", round: 0, reason: "treeChange" }], []), status: "paused", pauseReason: "treeChange" });
+  const notice = streamCards(tree).find((item) => item.kind === "notice");
+  assert.equal(notice?.kind === "notice" && notice.text.includes("working tree changed during Proposals"), true);
+});
