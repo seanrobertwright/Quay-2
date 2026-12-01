@@ -229,35 +229,18 @@ export function streamCards(room: Room): StreamItem[] {
     const { phase, round } = phaseOf(entry);
     const key = add(phase, round);
     entries.get(key)?.push(entry);
-    if (entry.kind === "failed") {
-      const who = seatName(room, entry.seatId);
-      const text =
-        entry.seatId === room.synthesizer.id
-          ? `${who}'s turn in ${cardTitle(phase, round)} failed: ${entry.reason}`
-          : `${who} sat out ${cardTitle(phase, round)}: ${entry.reason}`;
-      notices.set(key, [...(notices.get(key) ?? []), { kind: "notice", key: `notice:failed:${phase}:${round}:${entry.seatId}`, text }]);
-    }
+    const notice = noticeOf(room, entry);
+    if (notice) notices.set(key, [...(notices.get(key) ?? []), notice]);
   }
   if (runningKey && room.phase !== "opening") add(room.phase, room.round);
 
   const drafts = room.transcript.filter((e): e is Extract<RoomEntry, { kind: "draft" }> => e.kind === "draft");
   const latestDraftRound = lastOf(drafts)?.round ?? null;
-  const lastReviewKey = lastOf(order.filter((o) => o.phase === "review"))?.key ?? null;
-
   const items: StreamItem[] = [];
   order.forEach(({ phase, round, key }, at) => {
-    const card = buildCard(room, phase, round, entries.get(key) ?? [], key === runningKey);
-    if (phase === "synthesis" && !card.running && card.draft) {
-      const previous = lastOf(drafts.filter((d) => d.round < round));
-      const own = drafts.find((d) => d.round === round)!;
-      card.draft = draftView(own.plan, own.disagreements, previous ? { round: previous.round, plan: previous.plan } : null);
-      card.open = round === latestDraftRound;
-    }
-    if (phase === "review" && !card.running) {
-      const later = at < order.length - 1;
-      card.result = later ? "No consensus" : key === lastReviewKey && room.gate ? (room.gate.facts.result === "consensus" ? "Consensus" : "No consensus") : null;
-      if (card.result && card.tally) card.summary = `${card.summary} · ${card.result}`;
-    }
+    // A Review with a phase after it ended without consensus; the room's last one ends at the gate
+    const result = at < order.length - 1 ? "No consensus" : room.gate ? (room.gate.facts.result === "consensus" ? "Consensus" : "No consensus") : null;
+    const card = buildCard(room, phase, round, entries.get(key) ?? [], key === runningKey, { drafts, latestDraftRound, result });
     items.push(card, ...(notices.get(key) ?? []));
   });
   if (room.gate?.facts.result === "noConsensus") {
@@ -267,7 +250,33 @@ export function streamCards(room: Room): StreamItem[] {
   return items;
 }
 
-function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[], running: boolean): PhaseCard {
+/**
+ * The notice an entry puts after its card, or null: a failed turn, or a Review answer with no
+ * verdict line, which the room counts as no answer and does not ask for again.
+ */
+function noticeOf(room: Room, entry: RoomEntry): StreamNotice | null {
+  if (entry.kind !== "failed" && !(entry.kind === "reply" && entry.phase === "review" && entry.verdict === null)) return null;
+  const who = seatName(room, entry.seatId);
+  const title = cardTitle(entry.phase, entry.round);
+  const text =
+    entry.kind === "reply"
+      ? `${who} sat out ${title}: its answer had no verdict line.`
+      : entry.seatId === room.synthesizer.id
+        ? `${who}'s turn in ${title} failed: ${entry.reason}`
+        : `${who} sat out ${title}: ${entry.reason}`;
+  return { kind: "notice", key: `notice:${entry.kind}:${entry.phase}:${entry.round}:${entry.seatId}`, text };
+}
+
+/** What a card needs from the rest of the stream. */
+interface CardContext {
+  /** Every draft in the room, in the order written. */
+  drafts: Extract<RoomEntry, { kind: "draft" }>[];
+  latestDraftRound: number | null;
+  /** How the Review ended once it has: a phase after it, or the gate. */
+  result: PhaseCard["result"];
+}
+
+function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[], running: boolean, context: CardContext): PhaseCard {
   const card: PhaseCard = {
     kind: "card",
     key: cardKey(phase, round),
@@ -301,7 +310,11 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     const synthesizer = seatTile(room, room.synthesizer.id, phase, entries, running);
     card.synthesizer = synthesizer;
     const draft = entries.find((e) => e.kind === "draft");
-    if (draft) card.draft = draftView(draft.plan, draft.disagreements, null);
+    if (draft) {
+      const previous = lastOf(context.drafts.filter((d) => d.round < round));
+      card.draft = draftView(draft.plan, draft.disagreements, previous ? { round: previous.round, plan: previous.plan } : null);
+      card.open = running || round === context.latestDraftRound;
+    }
     card.summary = draft
       ? `Draft: ${firstLine(planSections(draft.plan).find((s) => s.heading === "Agreed approach")?.lines.join("\n") ?? draft.plan)}`
       : synthesizer.state === "working"
@@ -325,7 +338,8 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     satOut: tiles.filter((t) => t.state === "satOut" || t.state === "unreadable").length,
   };
   card.tally = tally;
-  card.summary = `${tally.agree} agree · ${tally.object} object · ${tally.satOut} sat out`;
+  card.result = running ? null : context.result;
+  card.summary = [`${tally.agree} agree · ${tally.object} object · ${tally.satOut} sat out`, ...(card.result ? [card.result] : [])].join(" · ");
   return card;
 }
 

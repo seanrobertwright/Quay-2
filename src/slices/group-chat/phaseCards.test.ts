@@ -160,3 +160,17 @@ test("a Review prompt sent to one seat only is on its card with the seat it went
   const unreadable = card(items, "Round 1 · Review").tiles.find((t) => t.name === "Claude 1")!;
   assert.deepEqual([unreadable.state, unreadable.reply?.verdictLine], ["unreadable", "No verdict line"]);
 });
+
+test("an unreadable Review answer counts as sat out in the tally and has its notice between the cards", () => {
+  const raw = gateRoom("consensus");
+  const transcript = raw.transcript as { kind: string; phase?: string; seatId?: string; verdict?: unknown }[];
+  const reply = transcript.find((e) => e.kind === "reply" && e.phase === "review" && e.seatId === "seat-1")!;
+  reply.verdict = null;
+  const items = streamCards(parseRoom(raw));
+  assert.equal(card(items, "Round 1 · Review").tally?.satOut, 1);
+  const after = items.slice(items.findIndex((item) => item.key === card(items, "Round 1 · Review").key) + 1);
+  assert.deepEqual(
+    after.filter((item) => item.kind === "notice").map((item) => (item.kind === "notice" ? item.text : "")),
+    ["Claude 1 sat out Round 1 · Review: its answer had no verdict line."],
+  );
+});
