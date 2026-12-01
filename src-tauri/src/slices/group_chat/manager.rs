@@ -353,8 +353,10 @@ impl Inner {
         let now = (self.clock)();
         for (id, run) in &granted {
             let Some(room) = rooms.get_mut(id) else { continue };
-            // A run at the gate, the work order drafting turn, belongs to no turn of the phase
-            let in_phase = matches!(room.state.status, RoomStatus::Running | RoomStatus::Paused);
+            // A run at the gate, the work order drafting turn, belongs to no turn of the phase, even
+            // once the room has left the gate for another round
+            let in_phase = matches!(room.state.status, RoomStatus::Running | RoomStatus::Paused)
+                && (run.phase, run.round) == (room.state.phase, room.state.round);
             if let Some(turn) = room.state.turns.iter_mut().find(|t| in_phase && t.seat_id == run.seat_id) {
                 turn.state = TurnState::Running;
                 // The turn's time starts here, never while it waited for its slot
