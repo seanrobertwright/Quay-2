@@ -5,20 +5,20 @@
 //! Where a phase ends with too little to go on (fewer than 2 participants answered, or the
 //! Synthesizer's turn failed) the room rests: it stays Running and starts no turn.
 
-use super::super::consensus::reaches_consensus;
-use super::super::prompts::{review_prompt, synthesis_prompt, Labelled};
-use super::super::replies::{parse_draft, parse_verdict, Verdict};
-use super::super::room::{
-    Entry, Facts, Gate, GateResult, Phase, RoomState, RoomStatus, RoomView, SeatVerdict, Turn, TurnState,
+use super::adapters::ParsedReply;
+use super::consensus::reaches_consensus;
+use super::manager::kept_reply;
+use super::prompts::{review_prompt, synthesis_prompt, Labelled};
+use super::replies::{parse_draft, parse_verdict, Verdict};
+use super::room::{
+    Cli, Entry, Facts, Gate, GateResult, Phase, RoomState, RoomStatus, RoomView, SeatVerdict, Turn, TurnState,
     SYNTHESIZER_ID,
 };
-use super::super::seat_runner::SeatRunRequest;
-use super::kept_reply;
-use crate::slices::group_chat::adapters::ParsedReply;
+use super::seat_runner::SeatRunRequest;
 
 /// The most rounds a room runs before it goes to the gate without consensus. Fixed until the
 /// round cap becomes a setting of the room.
-pub const ROUND_CAP: u32 = 3;
+pub(super) const ROUND_CAP: u32 = 3;
 
 /// The fewest participants who must answer a phase for the room to go on from it.
 const FEWEST_ANSWERS: usize = 2;
@@ -42,12 +42,7 @@ pub(super) fn record_turn(
         Ok(reply) => reply,
         Err(reason) => return (failed(reason), TurnState::Failed, None),
     };
-    let seat = if seat_id == SYNTHESIZER_ID {
-        Some(&mut state.synthesizer)
-    } else {
-        state.seats.iter_mut().find(|s| s.id == seat_id)
-    };
-    if let Some(seat) = seat {
+    if let Some(seat) = state.seat_mut(seat_id) {
         seat.session_id = Some(reply.session_id.clone());
     }
     if phase == Phase::Synthesis {
@@ -202,6 +197,6 @@ fn go_to_gate(state: &mut RoomState, result: GateResult, at_ms: i64) {
     state.status_since_ms = at_ms;
 }
 
-fn request(state: &RoomState, cli: super::super::room::Cli, resume: Option<String>, prompt: &str) -> SeatRunRequest {
+fn request(state: &RoomState, cli: Cli, resume: Option<String>, prompt: &str) -> SeatRunRequest {
     SeatRunRequest { cli, folder: state.folder.clone().into(), prompt: prompt.to_string(), resume }
 }

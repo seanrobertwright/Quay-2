@@ -321,6 +321,16 @@ pub struct RoomState {
     pub tree_snapshot: TreeSnapshot,
 }
 
+impl RoomState {
+    /// The seat `seat_id` names: a participant, or the Synthesizer.
+    pub fn seat_mut(&mut self, seat_id: &str) -> Option<&mut Seat> {
+        if seat_id == SYNTHESIZER_ID {
+            return Some(&mut self.synthesizer);
+        }
+        self.seats.iter_mut().find(|s| s.id == seat_id)
+    }
+}
+
 /// A room as the tab draws it: its state and its whole transcript.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

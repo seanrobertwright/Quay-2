@@ -10,6 +10,7 @@ pub mod manager;
 pub mod prompts;
 pub mod replies;
 pub mod room;
+mod rounds;
 pub mod seat_runner;
 pub mod store;
 pub mod tree_check;

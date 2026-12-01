@@ -21,6 +21,7 @@ use super::room::{
     parse_setup, seats_for, synthesizer_cli, synthesizer_seat, Entry, Phase, RoomId, RoomState, RoomStatus, RoomView,
     SetupInput, Turn, TurnState,
 };
+use super::rounds;
 use super::seat_runner::{SeatRunRequest, SeatRunner};
 use super::store::RoomStore;
 use super::tree_check::WorkingTreeCheck;
@@ -250,7 +251,7 @@ fn spawn_runs(inner: &Arc<Inner>, id: RoomId, phase: Phase, round: u32, runs: Ve
 }
 
 /// The part of `text` Quay keeps: all of it, or its first `MAX_REPLY_BYTES` and the truncated marker.
-fn kept_reply(mut text: String) -> (String, bool) {
+pub(super) fn kept_reply(mut text: String) -> (String, bool) {
     if text.len() <= MAX_REPLY_BYTES {
         return (text, false);
     }
@@ -262,11 +263,6 @@ fn kept_reply(mut text: String) -> (String, bool) {
     text.push_str(&truncated_marker());
     (text, true)
 }
-
-#[path = "rounds.rs"]
-mod rounds;
-
-pub use rounds::ROUND_CAP;
 
 #[cfg(test)]
 #[path = "manager_tests.rs"]
