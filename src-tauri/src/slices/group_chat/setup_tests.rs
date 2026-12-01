@@ -79,13 +79,19 @@ fn each_seat_runs_on_its_own_cli_and_flags_and_proposes_from_its_perspective() {
     assert!(seat_prompt("seat-3").expect("Testing's own prompt").contains("Your perspective: Testing."));
     assert_eq!(seat_prompt("seat-2"), None, "a generalist gets the phase's prompt");
 
-    // The Synthesizer's turn comes once the proposals are in
-    wait_for(&changes, |view| view.state.phase == Phase::Synthesis);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let mut runs: Vec<(Cli, Vec<String>, bool, bool)> = runner
-        .requests
-        .lock()
-        .unwrap()
+    // The Synthesizer's turn comes once the proposals are in. Its scripted reply is no draft, so
+    // the room records something of its first run, whatever comes after
+    wait_for(&changes, |view| {
+        view.transcript.iter().any(|e| match e {
+            Entry::Failed { seat_id, .. } | Entry::Reprompt { seat_id, .. } | Entry::Reply { seat_id, .. } => seat_id == "synthesizer",
+            Entry::Draft { .. } => true,
+            _ => false,
+        })
+    });
+    let requests = runner.requests.lock().unwrap().clone();
+    let (proposals, synthesis): (Vec<_>, Vec<_>) =
+        requests.iter().partition(|r| r.prompt.starts_with("You are a participant"));
+    let mut runs: Vec<(Cli, Vec<String>, bool, bool)> = proposals
         .iter()
         .map(|r| (r.cli, r.flags.clone(), r.prompt.contains("perspective: Security"), r.prompt.contains("perspective: Testing")))
         .collect();
@@ -95,10 +101,14 @@ fn each_seat_runs_on_its_own_cli_and_flags_and_proposes_from_its_perspective() {
         (Cli::Claude, strings(&["--model", "opus"]), true, false),
         (Cli::Codex, strings(&[]), false, false),
         (Cli::Claude, strings(&[]), false, true),
-        (Cli::Codex, strings(&["-m", "o3"]), false, false),
     ];
     want.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
     assert_eq!(runs, want);
+    // Every Synthesizer run, its re-prompt included, is on its own CLI and flags
+    assert!(!synthesis.is_empty());
+    for run in synthesis {
+        assert_eq!((run.cli, run.flags.clone()), (Cli::Codex, strings(&["-m", "o3"])));
+    }
 }
 
 #[test]
