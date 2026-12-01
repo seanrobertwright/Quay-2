@@ -5,10 +5,12 @@
 //! A snapshot counts tracked files changed in the working tree or the index, and untracked files
 //! that are not ignored, since a seat creating a file is a write. Ignored files, such as build
 //! output, never count. It also keeps the commit HEAD names, so a commit, checkout or reset that
-//! leaves the tree clean is a change too.
+//! leaves the tree clean is a change too, and a hash of each file in the repository's hooks folder
+//! and of the repository's config, which git keeps outside the working tree: a seat that got past
+//! its CLI's read-only mode could change them to run code later.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -20,7 +22,9 @@ use serde::{Deserialize, Serialize};
 pub struct TreeSnapshot {
     /// Each path in the folder that differs from HEAD or is untracked and not ignored, relative to
     /// the folder with `/` separators, and a fingerprint of its state: git's status record for it
-    /// and the hash of its content in the working tree.
+    /// and the hash of its content in the working tree. Each file in the repository's hooks folder
+    /// is here too, as `(git hooks)/` and its name, and the repository's config as `(git config)`,
+    /// each with the hash of its content.
     #[serde(default)]
     pub fingerprints: BTreeMap<String, String>,
     /// The commit HEAD named, or none in a repository with no commit yet.
@@ -38,14 +42,18 @@ pub struct TreeDiff {
 }
 
 impl TreeSnapshot {
-    /// What changed between `before` and this snapshot.
+    /// What changed between `before` and this snapshot. A `before` saved by a Quay that didn't read
+    /// the repository's hooks and config has no record of them, so they are compared only when it
+    /// has: a snapshot of a repository always holds its config.
     pub fn changes_since(&self, before: &TreeSnapshot) -> TreeDiff {
         let paths: std::collections::BTreeSet<&String> =
             self.fingerprints.keys().chain(before.fingerprints.keys()).collect();
+        let compares_repository = before.fingerprints.contains_key(CONFIG_NAME);
         TreeDiff {
             head_moved: self.head != before.head,
             paths: paths
                 .into_iter()
+                .filter(|path| compares_repository || !is_repository_file(path))
                 .filter(|path| self.fingerprints.get(*path) != before.fingerprints.get(*path))
                 .cloned()
                 .collect(),
@@ -109,15 +117,71 @@ impl WorkingTreeCheck for GitTreeCheck {
             }
             hashes.extend(hashed.iter().copied().zip(lines.into_iter().map(str::to_string)));
         }
-        let fingerprints = records
+        let mut fingerprints: BTreeMap<String, String> = records
             .iter()
             .map(|(path, record)| {
                 let content = hashes.get(path).map(String::as_str).unwrap_or("-");
                 (path.clone(), format!("{record} {content}"))
             })
             .collect();
+        fingerprints.extend(repository_files(folder).map_err(not_checked)?);
         Ok(TreeSnapshot { fingerprints, head })
     }
+}
+
+/// The name a tree change gives the repository's config, and what each hook's name starts with.
+const CONFIG_NAME: &str = "(git config)";
+const HOOKS_PREFIX: &str = "(git hooks)/";
+
+/// Whether `name` is a file git keeps outside the working tree that the snapshot records: a hook
+/// or the config.
+fn is_repository_file(name: &str) -> bool {
+    name == CONFIG_NAME || name.starts_with(HOOKS_PREFIX)
+}
+
+/// The most hook files a snapshot hashes. Past it a hook is named with no hash, so a change to
+/// its content goes unseen.
+const MAX_HOOK_FILES: usize = 200;
+
+/// The files git keeps outside the working tree that a seat could change to run code later, each
+/// by the name a tree change gives it, with the hash of its content: every file in the
+/// repository's hooks folder (`core.hooksPath` when it is set) and the repository's config.
+fn repository_files(folder: &Path) -> Result<Vec<(String, String)>, String> {
+    let git_path = |name: &str| -> Result<PathBuf, String> {
+        let printed = git(folder, &["rev-parse", "--path-format=absolute", "--git-path", name], None)?;
+        Ok(PathBuf::from(printed.trim_end_matches(['\r', '\n'])))
+    };
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    let hooks = git_path("hooks")?;
+    if let Ok(entries) = std::fs::read_dir(&hooks) {
+        let mut hook_files: Vec<(String, PathBuf)> = entries
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
+            .filter_map(|entry| Some((format!("{HOOKS_PREFIX}{}", entry.file_name().to_str()?), entry.path())))
+            .collect();
+        hook_files.sort();
+        files.extend(hook_files);
+    }
+    let config = git_path("config")?;
+    if config.is_file() {
+        files.push((CONFIG_NAME.to_string(), config));
+    }
+    let (hashed, named): (Vec<_>, Vec<_>) = files
+        .into_iter()
+        .enumerate()
+        .partition(|(at, (_, path))| *at < MAX_HOOK_FILES && !path.to_string_lossy().contains(['\n', '\r']));
+    let mut out: Vec<(String, String)> = named.into_iter().map(|(_, (name, _))| (name, "-".to_string())).collect();
+    if hashed.is_empty() {
+        return Ok(out);
+    }
+    let input: String = hashed.iter().map(|(_, (_, path))| format!("{}\n", path.display())).collect();
+    let printed = git(folder, &["hash-object", "--no-filters", "--stdin-paths"], Some(input.into_bytes()))?;
+    let lines: Vec<&str> = printed.lines().collect();
+    if lines.len() != hashed.len() {
+        return Err("git hashed a different number of files than it was given".to_string());
+    }
+    out.extend(hashed.into_iter().zip(lines).map(|((_, (name, _)), hash)| (name, hash.to_string())));
+    Ok(out)
 }
 
 /// Reads `git status --porcelain=v2 -z --branch` run in a folder `prefix` below the repository's
@@ -168,3 +232,7 @@ fn git(folder: &Path, args: &[&str], input: Option<Vec<u8>>) -> Result<String, S
 #[cfg(test)]
 #[path = "tree_check_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tree_check_hooks_tests.rs"]
+mod hooks_tests;
