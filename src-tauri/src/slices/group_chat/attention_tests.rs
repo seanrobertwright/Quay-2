@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use crate::slices::group_chat::adapters::{ParsedReply, Usage};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
-use crate::slices::group_chat::room::{RoomStatus, RoomView, SetupInput};
+use crate::slices::group_chat::room::{PauseReason, RoomStatus, RoomView, SetupInput};
 use crate::slices::group_chat::waiting::{Waiting, WaitingReason};
 use crate::test_support::TempDir;
 
@@ -119,6 +119,16 @@ fn a_room_paused_by_the_operator_does_not_wait_nor_does_a_stopped_one() {
     assert_eq!(paused.state.status, RoomStatus::Paused);
     assert_eq!(paused.waiting(), None, "a room paused by the operator has no item");
     assert_eq!(reported(&paused), serde_json::Value::Null);
+
+    // Any other pause waits on the operator: the same paused room, with each reason a failed phase gives it
+    for (reason, waits_for) in [
+        (PauseReason::TooFewAnswers, WaitingReason::TooFewAnswered),
+        (PauseReason::SynthesizerFailed, WaitingReason::SynthesizerFailed),
+    ] {
+        let mut failed = paused.clone();
+        failed.state.pause_reason = Some(reason);
+        assert_eq!(failed.waiting(), Some(Waiting { reason: waits_for, since_ms: failed.state.status_since_ms }));
+    }
 
     rooms.stop(&id).unwrap();
     held.0.store(true, Ordering::SeqCst);

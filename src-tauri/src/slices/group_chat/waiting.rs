@@ -56,6 +56,8 @@ pub fn waiting_of(state: &RoomState) -> Option<Waiting> {
         },
         RoomStatus::Paused => match state.pause_reason? {
             PauseReason::Operator => return None,
+            PauseReason::TooFewAnswers => WaitingReason::TooFewAnswered,
+            PauseReason::SynthesizerFailed => WaitingReason::SynthesizerFailed,
         },
         RoomStatus::Running | RoomStatus::Discarded | RoomStatus::Stopped => return None,
     };
