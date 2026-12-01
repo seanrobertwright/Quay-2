@@ -6,6 +6,9 @@
 /** The line that opens the Reservations section. */
 const HEADING = "## Reservations";
 
+/** A line that is exactly the heading, give or take trailing spaces, with the newline before it. */
+const HEADING_LINE = new RegExp(String.raw`(?:^|\n)${HEADING}[ \t]*(?=\r?\n|$)`, "g");
+
 /** A plan split for the editor: the text the operator edits, and the Reservations section from its heading on, or null when the plan has none. */
 export interface PlanReservations {
   editable: string;
@@ -20,7 +23,7 @@ export interface PlanReservations {
  */
 export function splitReservations(plan: string): PlanReservations {
   let at = -1;
-  for (const match of plan.matchAll(/(?:^|\n)## Reservations[ \t]*(?=\r?\n|$)/g)) {
+  for (const match of plan.matchAll(HEADING_LINE)) {
     at = match.index + (match[0].startsWith("\n") ? 1 : 0);
   }
   if (at < 0) return { editable: plan, reservations: null };
@@ -36,5 +39,5 @@ export function joinReservations(editable: string, reservations: string | null):
 
 /** The text under the section's heading, for showing it beside the editor. */
 export function reservationsBody(reservations: string): string {
-  return reservations.slice(HEADING.length).replace(/^[ \t]*\r?\n/, "").replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
+  return reservations.slice(HEADING.length).replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
 }
