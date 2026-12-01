@@ -88,14 +88,25 @@ function wholeIn(text: string, min: number, max: number): number | null {
 }
 
 /**
- * The budget `text` sets: null for No budget when it is empty, a number in its range, or undefined
- * when it is neither. It is read by the tab's budget editor's rule, `parseBudgetText`.
+ * The room budget `text` sets, read by the tab's budget editor's rule, `parseBudgetText`: null
+ * for No budget when it is empty, or a dollar amount above $0 and at most `MAX_BUDGET`. Any other
+ * text is refused with the reason to show.
  */
-export function budgetOf(text: string): number | null | undefined {
-  if (text.trim() === "") return null;
+function readBudget(text: string): { ok: true; usd: number | null } | { ok: false; reason: string } {
+  if (text.trim() === "") return { ok: true, usd: null };
   const parsed = parseBudgetText(text);
-  if (!parsed.ok) return undefined;
-  return parsed.usd > 0 && parsed.usd <= MAX_BUDGET ? parsed.usd : undefined;
+  if (!parsed.ok) return parsed;
+  if (parsed.usd > 0 && parsed.usd <= MAX_BUDGET) return parsed;
+  return {
+    ok: false,
+    reason: `The room budget is more than $0 and at most $${MAX_BUDGET.toLocaleString("en-US")}, or empty for No budget.`,
+  };
+}
+
+/** The budget `text` sets: null for No budget, a number in its range, or undefined when `readBudget` refuses it. */
+export function budgetOf(text: string): number | null | undefined {
+  const read = readBudget(text);
+  return read.ok ? read.usd : undefined;
 }
 
 function dollars(n: number): string {
@@ -157,10 +168,8 @@ export function startBlocker(form: SetupForm, installed: ReadonlySet<SeatCli>): 
     return `The round cap is a whole number of rounds from ${MIN_ROUND_CAP} to ${MAX_ROUND_CAP}.`;
   if (wholeIn(form.turnTimeout, MIN_TURN_TIMEOUT, MAX_TURN_TIMEOUT) === null)
     return `The turn timeout is a whole number of minutes from ${MIN_TURN_TIMEOUT} to ${MAX_TURN_TIMEOUT}.`;
-  const budget = form.budget.trim() === "" ? null : parseBudgetText(form.budget);
-  if (budget && !budget.ok) return budget.reason;
-  if (budgetOf(form.budget) === undefined)
-    return `The room budget is more than $0 and at most $${MAX_BUDGET.toLocaleString("en-US")}, or empty for No budget.`;
+  const budget = readBudget(form.budget);
+  if (!budget.ok) return budget.reason;
   const missing = (cli: SeatCli, where: string) => `${seatCliLabel(cli)} isn't installed: pick another ${where}.`;
   if (!installed.has(form.teamCli)) return missing(form.teamCli, "team CLI");
   const seat = form.seats.findIndex((s) => s.cli !== "team" && !installed.has(s.cli));
