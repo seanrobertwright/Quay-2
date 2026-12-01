@@ -23,7 +23,18 @@ test("the roster lists every participant seat, then the Synthesizer, each with i
   assert.equal(view.heading, "Seats · 2 and the Synthesizer");
 });
 
-test("a row's state follows the seat's turn: working, queued, held while paused, sat out, done", () => {
+test("a row's state follows the seat's turn: working, queued, held while paused, sat out, done, waiting", () => {
+  const opening = parseRoom(rawRoom(OPENING, [["seat-1", "queued"], ["seat-2", "queued"]]));
+  assert.deepEqual(
+    rosterView(opening).rows.map((r) => [r.state, r.stateText]),
+    [
+      ["queued", "Queued"],
+      ["queued", "Queued"],
+      ["waiting", "Waiting"],
+    ],
+    "a seat with no turn yet waits; it is not done",
+  );
+
   const running = parseRoom(
     rawRoom([...OPENING, ...satOutEntries("seat-2", "It timed out.")], [
       ["seat-1", "running"],
@@ -32,7 +43,7 @@ test("a row's state follows the seat's turn: working, queued, held while paused,
   );
   assert.deepEqual([row(running, "seat-1").state, row(running, "seat-1").stateText], ["working", "Working"]);
   assert.deepEqual([row(running, "seat-2").state, row(running, "seat-2").stateText], ["satOut", "Sat out"]);
-  assert.deepEqual([row(running, "synthesizer").state, row(running, "synthesizer").stateText], ["done", "Done"]);
+  assert.deepEqual([row(running, "synthesizer").state, row(running, "synthesizer").stateText], ["waiting", "Waiting"]);
 
   const queued = parseRoom(rawRoom(OPENING, [["seat-1", "queued"], ["seat-2", "answered"]]));
   assert.deepEqual([row(queued, "seat-1").state, row(queued, "seat-1").stateText], ["queued", "Queued"]);

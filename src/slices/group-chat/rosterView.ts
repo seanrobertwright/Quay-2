@@ -5,11 +5,11 @@
 import { streamCards, type PhaseCard, type SeatTile, type TileState } from "./phaseCards.ts";
 import { seatColour } from "./seatColours.ts";
 import { seatCliLabel } from "./seatClis.ts";
-import { formatUsd } from "./spendView.ts";
+import { formatTokens, formatUsd } from "./spendView.ts";
 import type { Room } from "./roomTypes.ts";
 
 /** Where a seat's turn stands, as the roster shows it. */
-export type RosterState = "working" | "queued" | "held" | "satOut" | "done" | "benched";
+export type RosterState = "working" | "queued" | "held" | "satOut" | "done" | "benched" | "waiting";
 
 /** A participant's verdict in one Review round. A round it hasn't answered yet has no square. */
 export interface VerdictSquare {
@@ -21,14 +21,18 @@ export interface VerdictSquare {
   text: string;
 }
 
-export interface RosterRow {
-  /** Unique within the roster: the seat's id. */
-  key: string;
+/** Who a seat is, as the roster and its record both draw it. */
+export interface SeatIdentity {
   seatId: string;
   name: string;
   cli: string;
   /** The seat's colour, as a CSS colour. Its name is always drawn beside it. */
   colour: string;
+}
+
+export interface RosterRow extends SeatIdentity {
+  /** Unique within the roster: the seat's id. */
+  key: string;
   /** The Synthesizer's row: it drafts and never votes, so it has no squares. */
   synthesizer: boolean;
   state: RosterState;
@@ -58,35 +62,46 @@ const ROSTER_STATES: Record<TileState, [RosterState, string]> = {
   answered: ["done", "Done"],
 };
 
+/** A seat with no turn in any phase yet: every seat before Proposals starts, the Synthesizer until it drafts. */
+const WAITING: [RosterState, string] = ["waiting", "Waiting"];
+
 const SQUARE_WORDS: Record<VerdictSquare["verdict"], string> = { agreed: "agreed", objected: "objected", satOut: "sat out" };
 
+type Seat = Room["seats"][number];
+
 /** A seat's spend: its dollars, or its tokens marked unpriced when its CLI reports none. */
-export function spendText(spend: Room["seats"][number]["spend"]): string {
+function spendText(spend: Seat["spend"]): string {
   if (spend.costUsd !== null) return formatUsd(spend.costUsd);
-  return `${(spend.inputTokens + spend.outputTokens).toLocaleString("en-US")} tokens · unpriced`;
+  return `${formatTokens(spend.inputTokens + spend.outputTokens)} · unpriced`;
+}
+
+function identity(room: Room, seat: Seat): SeatIdentity {
+  return { seatId: seat.id, name: seat.name, cli: seatCliLabel(seat.cli), colour: seatColour(room, seat.id) };
+}
+
+/** The stream's phase cards, without the notices between them. */
+function phaseCardsOf(room: Room): PhaseCard[] {
+  return streamCards(room).filter((item): item is PhaseCard => item.kind === "card");
 }
 
 /** `seatId`'s tile in `card`, or null when the seat has none in that phase. */
-export function tileOf(card: PhaseCard, seatId: string): SeatTile | null {
+function tileOf(card: PhaseCard, seatId: string): SeatTile | null {
   if (card.synthesizer?.seatId === seatId) return card.synthesizer;
   return card.tiles.find((tile) => tile.seatId === seatId) ?? null;
 }
 
 /** The roster of `room`: its participant seats in seat order, then the Synthesizer. */
 export function rosterView(room: Room): RosterView {
-  const cards = streamCards(room).filter((item): item is PhaseCard => item.kind === "card");
+  const cards = phaseCardsOf(room);
   const rows = [...room.seats, room.synthesizer].map((seat): RosterRow => {
     const synthesizer = seat.id === room.synthesizer.id;
     const latest = cards.map((card) => tileOf(card, seat.id)).filter((tile) => tile !== null).pop();
     const benched = !synthesizer && seat.benched;
-    const [state, stateText] = benched ? ROSTER_STATES.benched : latest ? ROSTER_STATES[latest.state] : ROSTER_STATES.answered;
+    const [state, stateText] = benched ? ROSTER_STATES.benched : latest ? ROSTER_STATES[latest.state] : WAITING;
     const squares = synthesizer ? [] : cards.filter((card) => card.phase === "review").flatMap((card) => square(card, seat.id));
     return {
       key: seat.id,
-      seatId: seat.id,
-      name: seat.name,
-      cli: seatCliLabel(seat.cli),
-      colour: seatColour(room, seat.id),
+      ...identity(room, seat),
       synthesizer,
       state,
       stateText,
@@ -122,11 +137,7 @@ export interface RecordRow {
 }
 
 /** What picking a seat on the roster shows: the whole of inspecting it, since a seat has no terminal. */
-export interface SeatRecord {
-  seatId: string;
-  name: string;
-  cli: string;
-  colour: string;
+export interface SeatRecord extends SeatIdentity {
   /** Its perspective, or what the Synthesizer does. */
   about: string;
   rows: RecordRow[];
@@ -143,8 +154,7 @@ export function seatRecord(room: Room, seatId: string): SeatRecord | null {
   const synthesizer = seatId === room.synthesizer.id;
   const seat = synthesizer ? room.synthesizer : room.seats.find((s) => s.id === seatId);
   if (!seat) return null;
-  const cards = streamCards(room).filter((item): item is PhaseCard => item.kind === "card");
-  const rows = cards.flatMap((card): RecordRow[] => {
+  const rows = phaseCardsOf(room).flatMap((card): RecordRow[] => {
     const tile = tileOf(card, seatId);
     if (!tile) return [];
     return [
@@ -158,13 +168,10 @@ export function seatRecord(room: Room, seatId: string): SeatRecord | null {
       },
     ];
   });
-  const tokens = `${(seat.spend.inputTokens + seat.spend.outputTokens).toLocaleString("en-US")} tokens`;
+  const tokens = formatTokens(seat.spend.inputTokens + seat.spend.outputTokens);
   const dollars = seat.spend.costUsd === null ? "unpriced: its CLI reports no dollars, so it doesn't count against the room budget" : formatUsd(seat.spend.costUsd);
   return {
-    seatId,
-    name: seat.name,
-    cli: seatCliLabel(seat.cli),
-    colour: seatColour(room, seatId),
+    ...identity(room, seat),
     about: synthesizer
       ? "The Synthesizer: it drafts the plan and never votes."
       : `Perspective: ${seat.perspective?.trim() ? seat.perspective.trim() : "none, a generalist"}`,

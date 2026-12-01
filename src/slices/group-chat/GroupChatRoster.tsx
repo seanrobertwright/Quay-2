@@ -13,6 +13,7 @@ const STATE_STYLES: Record<RosterState, string> = {
   satOut: "text-[#ff7b72]",
   done: "text-[#8b949e]",
   benched: "text-[#ff7b72]",
+  waiting: "text-[#8b949e]",
 };
 
 /** A verdict square's colour and the mark drawn in it, so the square never rests on colour alone. */
@@ -38,22 +39,22 @@ export function GroupChatRoster({ room, inspected, onInspect }: RosterProps) {
   const headingId = useId();
   const record = inspected === null ? null : seatRecord(room, inspected);
   // Where focus goes after the rail swaps: the record's way back, or the row it was opened from
-  const [focusTo, setFocusTo] = useState<"back" | string | null>(null);
+  const [focusTo, setFocusTo] = useState<{ to: "back" } | { to: "row"; seatId: string } | null>(null);
   const back = useRef<HTMLButtonElement>(null);
   const rows = useRef(new Map<string, HTMLButtonElement>());
 
   useEffect(() => {
     if (focusTo === null) return;
-    (focusTo === "back" ? back.current : rows.current.get(focusTo))?.focus();
+    (focusTo.to === "back" ? back.current : rows.current.get(focusTo.seatId))?.focus();
     setFocusTo(null);
   }, [focusTo]);
 
   const open = (seatId: string) => {
     onInspect(seatId);
-    setFocusTo("back");
+    setFocusTo({ to: "back" });
   };
   const close = () => {
-    if (inspected !== null) setFocusTo(inspected);
+    if (inspected !== null) setFocusTo({ to: "row", seatId: inspected });
     onInspect(null);
   };
 
