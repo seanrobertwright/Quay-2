@@ -318,6 +318,38 @@ pub enum PauseReason {
     TooFewAnswers,
     /// The Synthesizer's turn failed twice. Resume runs it again.
     SynthesizerFailed,
+    /// The room was Running when Quay stopped, closed or crashed. Resume checks the working tree
+    /// against the saved snapshot, then runs again only the turns Quay stopping cut off.
+    Interrupted,
+    /// The room's folder wasn't there when Quay started. Resume is refused until it is back, and
+    /// then takes the room back to what it was, in `resume_to`. Stop works.
+    FolderNotFound,
+    /// Saving the room failed. Running turns finish and their replies are held in memory, and no
+    /// new turn starts. Resume is Try again: it saves the room, then takes it back to what it was.
+    SaveFailed,
+}
+
+/// What a room paused as Folder not found, or for a failed save, goes back to once Resume clears
+/// that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum ResumeTo {
+    /// The room was At the gate.
+    AtTheGate,
+    /// The room was paused for `reason`: Interrupted when it was Running.
+    Paused { reason: PauseReason },
+}
+
+impl ResumeTo {
+    /// What a room in `state` goes back to once a pause on top of it clears: none for a Running
+    /// room, which goes back to Running.
+    pub fn from_state(state: &RoomState) -> Option<ResumeTo> {
+        match state.status {
+            RoomStatus::Running => None,
+            RoomStatus::Paused => Some(ResumeTo::Paused { reason: state.pause_reason.unwrap_or(PauseReason::Operator) }),
+            _ => Some(ResumeTo::AtTheGate),
+        }
+    }
 }
 
 /// Where a room the operator sent to the gate early, from the budget pause, is on its way.
@@ -436,6 +468,14 @@ pub struct Turn {
 }
 
 impl Turn {
+    /// Undoes the start of the turn's run, which never ran: the turn is queued again, and the run
+    /// doesn't count against its run budget.
+    pub fn un_start(&mut self) {
+        self.state = TurnState::Queued;
+        self.started_at_ms = None;
+        self.runs = self.runs.saturating_sub(1);
+    }
+
     /// `seat_id`'s turn in a phase that is starting: queued for a slot, with its whole run budget.
     pub fn queued(seat_id: &str) -> Self {
         Turn {
@@ -560,6 +600,10 @@ pub struct Facts {
     /// The ids of the benched participant seats, in seat order.
     #[serde(default)]
     pub benched: Vec<String>,
+    /// How many turns Quay stopping cut off. A cut-off run never reported its usage, so the
+    /// room's totals can be short by those turns.
+    #[serde(default)]
+    pub cut_off_turns: u32,
 }
 
 /// What a room at its gate shows: the gate plan, word for word, and the facts panel.
@@ -607,7 +651,8 @@ pub struct RoomState {
     #[serde(default)]
     pub exported_paths: Vec<String>,
     /// What the check found that paused the room: set while it is paused for a tree change, and
-    /// only then.
+    /// only then, or while a room paused for one is paused as Folder not found or for a failed save
+    /// on top of it.
     #[serde(default)]
     pub tree_change: Option<TreeChange>,
     /// Why the room is paused: set while its status is Paused, and only then.
@@ -624,6 +669,21 @@ pub struct RoomState {
     /// the order they were sent.
     #[serde(default)]
     pub pending_interjections: Vec<String>,
+    /// How many turns Quay stopping cut off: turns whose run was in progress when Quay closed or
+    /// crashed. A cut-off run never reported its usage.
+    #[serde(default)]
+    pub cut_off_turns: u32,
+    /// The seats whose turns Quay stopping cut off in the current phase, in seat order. A seat
+    /// leaves the list when its turn's run starts again.
+    #[serde(default)]
+    pub cut_off_seat_ids: Vec<String>,
+    /// Why the room's last save failed: set while it is paused for a failed save, and only then.
+    #[serde(default)]
+    pub save_error: Option<String>,
+    /// What the room goes back to once what paused it is cleared: set while it is paused as Folder
+    /// not found or for a failed save, and only then. None, for a failed save, is back to Running.
+    #[serde(default)]
+    pub resume_to: Option<ResumeTo>,
     /// The room budget in dollars, counted from its priced seats, or none for No budget. It is the
     /// one setting that can change after the room starts.
     #[serde(default = "default_budget")]

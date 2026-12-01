@@ -71,6 +71,10 @@ fn room(transcript: Vec<Entry>) -> RoomView {
             budget_usd: None,
             budget_notice: false,
             going_to_gate: None,
+            cut_off_turns: 0,
+            cut_off_seat_ids: Vec::new(),
+            save_error: None,
+            resume_to: None,
         },
         transcript,
     }
@@ -119,6 +123,7 @@ fn gate_room(second: Verdict) -> RoomView {
                 SeatVerdict { seat_id: "seat-2".into(), verdict: Some(second) },
             ],
             benched: Vec::new(),
+            cut_off_turns: 0,
         },
         deadlock: (second == Verdict::Object).then(|| DeadlockSummary {
             leading_draft: plan("Cache the index."),
@@ -320,6 +325,7 @@ fn the_transcript_shows_quays_notices_in_order_and_a_room_with_no_draft_says_so(
         Entry::SatOut { at_ms: 3, phase: proposals, round: 0, seat_id: "seat-2".into(), reason: "[no answer](x)".into() },
         Entry::Benched { at_ms: 3, phase: review, round: 1, seat_id: "seat-2".into() },
         Entry::Paused { at_ms: 4, phase: review, round: 1, reason: PauseReason::TooFewAnswers },
+        Entry::Paused { at_ms: 4, phase: review, round: 1, reason: PauseReason::Interrupted },
         Entry::TreeChange {
             at_ms: 5,
             change: TreeChange {
@@ -338,7 +344,10 @@ fn the_transcript_shows_quays_notices_in_order_and_a_room_with_no_draft_says_so(
         Entry::BudgetSet { at_ms: 9, budget_usd: None },
         Entry::GoingToGate { at_ms: 10 },
     ];
-    let markdown = transcript_markdown(&room(transcript), DEC_1);
+    let mut interrupted = room(transcript);
+    interrupted.state.cut_off_turns = 2;
+    let markdown = transcript_markdown(&interrupted, DEC_1);
+    assert!(markdown.contains("- **Turns cut off when Quay stopped:** 2\n"), "{markdown}");
     let expected_in_order = [
         "## Proposals\n\n> **Notice:** Claude 2's run in Proposals failed: The run timed out. Quay retries it at 2026-12-01T15:30:00.000Z.\n\n",
         "> **Notice:** Quay couldn't read Claude 1's reply in Round 1: Review and asked once more:\n>\n> End with a verdict.\n\n",
@@ -346,6 +355,7 @@ fn the_transcript_shows_quays_notices_in_order_and_a_room_with_no_draft_says_so(
         "> **Notice:** Claude 2 sat out Proposals: \\[no answer\\]\\(x\\).\n\n",
         "> **Notice:** Claude 2 is benched after sitting out two phases in a row, the second Round 1: Review.\n\n",
         "> **Notice:** Quay paused the room after Round 1: Review: fewer than 2 participants answered.\n\n",
+        "> **Notice:** Quay paused the room after Round 1: Review: Quay stopped while the room was running.\n\n",
         "> **Notice:** The working tree changed during Round 1: Review, and Quay paused the room.\n> - HEAD names another commit.\n> - `src/main.rs`\n> - and 2 more\n\n",
         "> **Notice:** Spend reached 80% of the budget: $8.00 of $10.00.\n\n",
         "> **Notice:** The budget was reached, and Quay paused the room: $10.13 of $10.00.\n\n",

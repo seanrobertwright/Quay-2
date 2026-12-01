@@ -7,7 +7,7 @@ const phase = z.enum(["opening", "proposals", "synthesis", "review", "deadlock"]
 const verdict = z.enum(["agree", "object"]);
 const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().nullable() });
 
-const pauseReason = z.enum(["operator", "budget", "treeChange", "tooFewAnswers", "synthesizerFailed"]);
+const pauseReason = z.enum(["operator", "budget", "treeChange", "tooFewAnswers", "synthesizerFailed", "interrupted", "folderNotFound", "saveFailed"]);
 
 const deadlockOption = z.object({ number: z.number(), title: z.string(), text: z.string(), backers: z.array(z.string()) });
 
@@ -92,6 +92,8 @@ const gate = z.object({
     finalVerdicts: z.array(z.object({ seatId: z.string(), verdict: verdict.nullable() })),
     /** The benched participant seats. */
     benched: z.array(z.string()).default([]),
+    /** How many turns Quay stopping cut off: their runs never reported their usage. */
+    cutOffTurns: z.number().default(0),
   }),
   // At a No-consensus gate: the leading draft, the competing options and the open objections
   deadlock: z
@@ -134,6 +136,10 @@ const room = z.object({
   stopping: z.boolean().default(false),
   /** The process trees still alive when the room was Stopped. */
   strays: z.array(z.object({ seatId: z.string(), pid: z.number() })).default([]),
+  /** The seats whose turns Quay stopping cut off in the current phase, until each runs again. */
+  cutOffSeatIds: z.array(z.string()).default([]),
+  /** Why the room's last save failed, while it is paused for that. */
+  saveError: z.string().nullable().default(null),
   statusSinceMs: z.number(),
   /** Set while the room waits on the operator, and only then: why, and since when. */
   waiting: z.object({ reason: waitingReason, sinceMs: z.number() }).nullable().default(null),

@@ -264,6 +264,9 @@ fn pause_words(reason: PauseReason) -> &'static str {
         PauseReason::Budget => "the room's spend reached its budget.",
         PauseReason::TooFewAnswers => "fewer than 2 participants answered.",
         PauseReason::SynthesizerFailed => "the Synthesizer's turn failed twice.",
+        PauseReason::Interrupted => "Quay stopped while the room was running.",
+        PauseReason::FolderNotFound => "the room's folder couldn't be found.",
+        PauseReason::SaveFailed => "Quay couldn't save the room.",
     }
 }
 
@@ -355,6 +358,10 @@ fn facts(view: &RoomView) -> String {
     }
     let interjections = view.transcript.iter().filter(|e| matches!(e, Entry::Interjection { .. })).count();
     lines.push(format!("**Interjections:** {interjections}"));
+    // A cut-off run never reported its usage, so the totals below can be short by these turns
+    if state.cut_off_turns > 0 {
+        lines.push(format!("**Turns cut off when Quay stopped:** {}", state.cut_off_turns));
+    }
     let spend = Spend::of_room(view);
     lines.push(format!("**Tokens:** {} in, {} out", spend.input_tokens, spend.output_tokens));
     lines.push(format!("**Dollars:** {}", spend.dollars()));
