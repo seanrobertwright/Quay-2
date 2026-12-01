@@ -1,5 +1,5 @@
 //! A Codex seat's run that reaches the turn timeout, through the room manager. Codex runs that start
-//! beside other Codex runs have been seen to give no reply for about nine and a half minutes, just
+//! beside other Codex runs have been seen to give no reply for about `CODEX_STALL_MINUTES` minutes, just
 //! under the default timeout of 10, so the failed turn says so and points at a longer turn timeout.
 //! Built over a fake seat runner whose runs never answer, a fake clock, a fake working-tree check
 //! and a temporary folder, and driven with the commands the tab sends. No test starts a real CLI.

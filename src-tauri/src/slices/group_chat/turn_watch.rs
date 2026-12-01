@@ -18,9 +18,11 @@ use crate::slices::group_chat::run_tie::RunTie;
 /// clock, in real time.
 const POLL: Duration = Duration::from_millis(20);
 
-/// The shortest turn timeout, in minutes, that outlasts the wait Codex runs have been seen to make:
-/// runs that started beside other Codex runs gave no reply for about nine and a half minutes, then
-/// answered. Quay found no cause in how it starts a run (issue 946).
+/// How long, in minutes, Codex runs that started beside other Codex runs have been seen to give no
+/// reply before answering. Quay found no cause in how it starts a run (issue 946).
+const CODEX_STALL_MINUTES: f64 = 9.5;
+
+/// The shortest turn timeout, in minutes, that outlasts `CODEX_STALL_MINUTES`.
 const CODEX_STALL_OUTLASTED_MINUTES: u32 = 12;
 
 /// Why a run that reached the turn timeout of `minutes` failed. A Codex seat's run whose timeout is
@@ -31,8 +33,8 @@ fn timeout_reason(minutes: u32, cli: Option<Cli>) -> String {
         return reason;
     }
     format!(
-        "{reason} Codex runs that start beside other Codex runs have been seen to give no reply for about 9.5 \
-         minutes; a turn timeout of {CODEX_STALL_OUTLASTED_MINUTES} minutes or more gives such a run time to answer."
+        "{reason} Codex runs that start beside other Codex runs have been seen to give no reply for about \
+         {CODEX_STALL_MINUTES} minutes; a turn timeout of {CODEX_STALL_OUTLASTED_MINUTES} minutes or more gives such a run time to answer."
     )
 }
 
