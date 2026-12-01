@@ -33,16 +33,26 @@ pub(crate) fn get_ledger_path() -> Result<PathBuf, String> {
     Ok(crate::slices::workspace::manager::storage_dir().join("token-ledger.json"))
 }
 
-/// Session history: the project's Claude sessions, newest first, leaving out the sessions of
-/// Group chat seats, by the session ids saved in each room's state. A session a handoff resumed in
-/// a terminal is an ordinary terminal session and shows.
+/// The session ids Session history leaves out, asked for on each listing. The app wires it to
+/// Group chat's seat sessions, so this slice needs no knowledge of Group chat.
+pub struct HiddenSessions(Box<dyn Fn() -> HashSet<String> + Send + Sync>);
+
+impl HiddenSessions {
+    pub fn new(ids: impl Fn() -> HashSet<String> + Send + Sync + 'static) -> Self {
+        Self(Box::new(ids))
+    }
+}
+
+/// Session history: the project's Claude sessions, newest first, leaving out every session
+/// `hidden` names (Group chat seats' sessions; a session a handoff resumed in a terminal is an
+/// ordinary terminal session and shows).
 #[tauri::command]
 pub async fn list_claude_sessions(
     project_path: Option<String>,
     limit: Option<usize>,
-    rooms: tauri::State<'_, crate::slices::group_chat::RoomManager>,
+    hidden: tauri::State<'_, HiddenSessions>,
 ) -> Result<Vec<ClaudeSessionSummary>, String> {
-    let hidden = rooms.seat_session_ids();
+    let hidden = (hidden.0)();
     tokio::task::spawn_blocking(move || list_claude_sessions_sync(project_path, limit, &hidden))
         .await
         .map_err(|e| format!("Session scan task panicked: {}", e))?
