@@ -290,6 +290,17 @@ impl RoomStatus {
     pub fn is_final(self) -> bool {
         matches!(self, RoomStatus::Discarded | RoomStatus::Stopped)
     }
+
+    /// The status in lowercase words, for use mid-sentence: "at the gate".
+    pub fn words(self) -> &'static str {
+        match self {
+            RoomStatus::Running => "running",
+            RoomStatus::Paused => "paused",
+            RoomStatus::AtTheGate => "at the gate",
+            RoomStatus::Discarded => "discarded",
+            RoomStatus::Stopped => "stopped",
+        }
+    }
 }
 
 /// Why a room is paused. A paused room has exactly one.

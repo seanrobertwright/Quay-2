@@ -232,11 +232,5 @@ fn status_words(state: &RoomState) -> &'static str {
     if state.stopping {
         return "stopping";
     }
-    match state.status {
-        RoomStatus::Running => "running",
-        RoomStatus::Paused => "paused",
-        RoomStatus::AtTheGate => "at the gate",
-        RoomStatus::Discarded => "discarded",
-        RoomStatus::Stopped => "stopped",
-    }
+    state.status.words()
 }

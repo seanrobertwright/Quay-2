@@ -49,6 +49,9 @@ trash = "5.2.9"
 # FSEvents, which suits the recursive worktree watch, and turning them off without `macos_kqueue` does
 # not compile there. Windows uses ReadDirectoryChangesW and Linux inotify either way.
 notify = "8"
+# The native save dialog Group chat's exports go through (#894). Only the backend opens it; no
+# capability lets the webview call it.
+tauri-plugin-dialog = "2.8.4"
 # Reads the one Windows sandbox mode a Group chat Codex seat takes from the operator's Codex config (#928).
 toml = "1.1.8"
 
