@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseRoom, type Room } from "./roomTypes.ts";
 import { streamRows } from "./streamView.ts";
-import { gateRoom, OPENING, plan, PROBLEM, PROMPT, rawRoom, replyEntry, reviewEntry } from "./roomFixtures.ts";
+import { deadlockGateRoom, gateRoom, OPENING, plan, PROBLEM, PROMPT, rawRoom, replyEntry, reviewEntry, SUMMARY_TEXT } from "./roomFixtures.ts";
 
 function room(transcript: unknown[], turns: [string, string][]): Room {
   return parseRoom(rawRoom(transcript, turns));
@@ -144,4 +144,28 @@ test("a PiG seat's reply shows under its name, with the tokens and dollars it re
   const row = streamRows(parsed).find((r) => r.kind === "reply");
   assert.equal(row?.speaker, "PiG");
   assert.equal(row?.text, "Read the lockfile first.");
+});
+
+test("the deadlock summary shows in full as the Synthesizer's, after Quay's prompt for it", () => {
+  const rows = streamRows(parseRoom(deadlockGateRoom(3)));
+  assert.deepEqual(
+    rows.slice(-2).map(({ key, speaker, kind, heading, text }) => ({ key, speaker, kind, heading, text })),
+    [
+      { key: "prompt:deadlock:3:", speaker: "Quay", kind: "prompt", heading: "Round 3 · Deadlock summary", text: "Write the deadlock summary." },
+      { key: "deadlock:3", speaker: "Synthesizer", kind: "deadlock", heading: "Round 3 · Deadlock summary", text: SUMMARY_TEXT },
+    ],
+  );
+});
+
+test("the Synthesizer writing the deadlock summary shows as writing it", () => {
+  const raw = { ...deadlockGateRoom(2), status: "running", gate: null, turns: [{ seatId: "synthesizer", state: "running", verdict: null }] };
+  raw.transcript = raw.transcript.filter((entry) => (entry as { kind: string }).kind !== "deadlock");
+  const rows = streamRows(parseRoom(raw));
+  const last = rows[rows.length - 1];
+  assert.deepEqual(last && { speaker: last.speaker, kind: last.kind, heading: last.heading, text: last.text }, {
+    speaker: "Synthesizer",
+    kind: "writing",
+    heading: "Round 2 · Deadlock summary",
+    text: "Writing the deadlock summary…",
+  });
 });

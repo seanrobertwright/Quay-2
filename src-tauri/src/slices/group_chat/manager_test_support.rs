@@ -1,14 +1,16 @@
 //! What the room manager's tests share: a manager over a temporary folder with a working tree
-//! that is always clean, the room changes it reports, and a wait for one of them.
+//! that is always clean, the room changes it reports, a wait for one of them, and a scripted seat
+//! runner that answers each run by what Quay's prompt asked.
 
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::{Clock, RoomManager};
-use crate::slices::group_chat::room::RoomView;
-use crate::slices::group_chat::seat_runner::SeatRunner;
+use crate::slices::group_chat::adapters::{ParsedReply, Usage};
+use crate::slices::group_chat::room::{RoomView, SeatInput, SetupInput};
+use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
 use super::test_fakes::CleanTree;
 
 /// A manager over `storage` that runs seats with `runner` and reads `clock`, and the room changes
@@ -33,5 +35,87 @@ pub(super) fn wait_for(changes: &Receiver<RoomView>, done: impl Fn(&RoomView) ->
         if done(&view) {
             return view;
         }
+    }
+}
+
+pub(super) const PROBLEM: &str = "Why is the build slow?";
+
+/// A room of `count` Claude participants on `PROBLEM`, with the default round cap.
+pub(super) fn claude_seats(count: usize) -> SetupInput {
+    SetupInput {
+        problem: PROBLEM.to_string(),
+        participants: (0..count).map(|_| SeatInput { cli: "claude".into() }).collect(),
+        synthesizer: None,
+        round_cap: None,
+    }
+}
+
+/// What a run was asked for, read from Quay's prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Asked {
+    Proposal,
+    Synthesis(u32),
+    Review(u32),
+    Deadlock,
+}
+
+fn asked(prompt: &str) -> Asked {
+    let round = || {
+        let at = prompt.find("This is round ").expect("a round prompt names its round") + "This is round ".len();
+        prompt[at..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
+    };
+    if prompt.contains("this is your deadlock summary") {
+        Asked::Deadlock
+    } else if prompt.starts_with("You are the Synthesizer") {
+        Asked::Synthesis(round())
+    } else if prompt.contains("'s Review: answer") {
+        Asked::Review(round())
+    } else {
+        Asked::Proposal
+    }
+}
+
+type Script = dyn Fn(Asked, usize) -> String + Send + Sync;
+
+/// A seat runner that answers each run with `script`, given what the run was asked and its place
+/// among the runs of its room asked the same. An empty answer is a failed run. A first run gets a
+/// session of its own; a resumed run keeps its session.
+pub(super) struct Scripted {
+    script: Box<Script>,
+    runs: Mutex<Vec<(Asked, SeatRunRequest, String)>>,
+}
+
+impl Scripted {
+    pub(super) fn new(script: impl Fn(Asked, usize) -> String + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Scripted { script: Box::new(script), runs: Mutex::new(Vec::new()) })
+    }
+
+    /// Every run so far: what it was asked, its request and the session it answered in.
+    pub(super) fn runs(&self) -> Vec<(Asked, SeatRunRequest, String)> {
+        self.runs.lock().unwrap().clone()
+    }
+
+    /// What each run of the room in `folder` was asked, in the order the runs started.
+    pub(super) fn asked_in(&self, folder: &Path) -> Vec<Asked> {
+        self.runs.lock().unwrap().iter().filter(|(_, r, _)| r.folder == folder).map(|(a, _, _)| *a).collect()
+    }
+}
+
+impl SeatRunner for Scripted {
+    fn run(&self, request: SeatRunRequest) -> Result<ParsedReply, String> {
+        let what = asked(&request.prompt);
+        let (n, session) = {
+            let mut runs = self.runs.lock().unwrap();
+            let n = runs.iter().filter(|(a, r, _)| *a == what && r.folder == request.folder).count();
+            let session =
+                request.resume.clone().unwrap_or_else(|| format!("{:08x}-0000-4000-8000-000000000000", runs.len() + 1));
+            runs.push((what, request.clone(), session.clone()));
+            (n, session)
+        };
+        let text = (self.script)(what, n);
+        if text.is_empty() {
+            return Err("The run failed.".to_string());
+        }
+        Ok(ParsedReply { text, session_id: session, usage: Usage { input_tokens: 10, output_tokens: 2, cost_usd: Some(0.01) } })
     }
 }
