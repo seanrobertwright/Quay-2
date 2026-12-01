@@ -23,6 +23,7 @@ pub mod reservations;
 pub mod room;
 pub mod run_tie;
 mod rounds;
+pub mod run_failure;
 pub mod seat_runner;
 pub mod seat_setup;
 pub mod spend;
