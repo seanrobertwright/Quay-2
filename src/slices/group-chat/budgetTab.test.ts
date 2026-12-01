@@ -1,6 +1,7 @@
 /// <reference types="node" />
-// The spend readout and the budget control on a room's stage tab: the tab shows the spend against
-// the budget, sends the budget the operator sets or clears, and offers the budget pause's ways on.
+// The spend readout and the budget control on a room's stage tab: the spend meter's editor shows the
+// spend against the budget and sends the budget the operator sets or clears, and the budget pause's
+// band offers the ways on.
 // Only Tauri's `invoke` is faked.
 import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
@@ -62,6 +63,11 @@ async function click(target: HTMLElement | undefined) {
   await act(async () => target.click());
 }
 
+/** Opens the spend meter's budget editor. */
+async function openMeter(container: HTMLElement) {
+  await click(container.querySelector<HTMLButtonElement>("button[data-bar-part=meter]") ?? undefined);
+}
+
 function budgetField(container: HTMLElement): HTMLInputElement {
   const field = [...container.querySelectorAll("input")].find((input) => input.labels?.[0]?.textContent === "Room budget in dollars");
   assert.ok(field, "the budget field has a programmatic label");
@@ -71,6 +77,7 @@ function budgetField(container: HTMLElement): HTMLInputElement {
 test("the tab reads out the spend against the budget and the unpriced seats' tokens", async () => {
   recordCommands();
   const tab = await render(room());
+  await openMeter(tab);
   const text = tab.textContent ?? "";
   assert.ok(text.includes("Spend: $2.50 of the $10.00 budget (25%) · 360 tokens"), text);
   assert.ok(text.includes("Unpriced, not counted against the budget: Codex · 120 tokens"), text);
@@ -79,8 +86,10 @@ test("the tab reads out the spend against the budget and the unpriced seats' tok
 test("the operator sets the budget, or clears it to No budget", async () => {
   const calls = recordCommands();
   const tab = await render(room());
+  await openMeter(tab);
   await act(async () => typeInto(budgetField(tab), "15.50"));
   await click(button(tab, "Set budget"));
+  await openMeter(tab);
   await click(button(tab, "Clear budget"));
   assert.deepEqual(calls, [
     ["group_chat_set_budget", { roomId: ROOM_ID, budget: 15.5 }],
@@ -91,18 +100,19 @@ test("the operator sets the budget, or clears it to No budget", async () => {
 test("a budget that isn't dollars is refused in the tab and not sent", async () => {
   const calls = recordCommands();
   const tab = await render(room());
+  await openMeter(tab);
   await act(async () => typeInto(budgetField(tab), "lots"));
   await click(button(tab, "Set budget"));
   assert.deepEqual(calls, []);
   assert.ok(tab.querySelector("[role=alert]")?.textContent?.includes("Write the budget in dollars"));
 });
 
-test("the budget pause offers Raise the budget by 50% and Go to the gate now, and no plain Resume", async () => {
+test("the budget pause's band offers Raise the budget by 50%, naming the new amount, and Go to the gate now, and no plain Resume", async () => {
   const calls = recordCommands();
   const tab = await render(room({ status: "paused", pauseReason: "budget" }));
   assert.ok(tab.textContent?.includes("Paused: budget reached"));
   assert.equal(button(tab, "Resume"), undefined);
-  await click(button(tab, "Raise the budget by 50%"));
+  await click(button(tab, "Raise the budget by 50%, to $15.00"));
   await click(button(tab, "Go to the gate now"));
   assert.deepEqual(calls, [
     ["group_chat_raise_budget", { roomId: ROOM_ID }],
@@ -110,10 +120,11 @@ test("the budget pause offers Raise the budget by 50% and Go to the gate now, an
   ]);
 });
 
-test("a room that is over keeps its readout and offers no budget control", async () => {
+test("a room that is over keeps its meter and offers no budget control", async () => {
   recordCommands();
   const tab = await render(gateRoom("consensus", "discarded"));
-  assert.ok(tab.textContent?.includes("Spend: $0.00 of the $10.00 budget (0%)"));
+  assert.ok(tab.querySelector("[data-bar-part=meter]")?.textContent?.includes("$0.00 of $10.00"));
+  assert.equal(tab.querySelector("button[data-bar-part=meter]"), null);
   assert.equal(button(tab, "Set budget"), undefined);
-  assert.equal(button(tab, "Raise the budget by 50%"), undefined);
+  assert.equal(button(tab, "Raise the budget by 50%, to $15.00"), undefined);
 });

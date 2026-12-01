@@ -1,6 +1,7 @@
 // A tree change in words, the one home of its wording: the notice between the cards, and what the
 // pause says with the phase, the seats whose turns ran in it and the changed files, or why the
 // working tree couldn't be checked.
+import { listed } from "./roomLabels.ts";
 import type { TreeChange } from "./roomTypes.ts";
 
 export interface TreeChangeView {
@@ -11,11 +12,6 @@ export interface TreeChangeView {
 
 /** How many changed paths a tree change's notice names. */
 const NOTICE_FILES = 5;
-
-/** "A", "A and B", "A, B and C". */
-function listed(names: string[]): string {
-  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
 
 /** How many changed paths `change` holds beyond the first `shown` of its files. */
 const unlisted = (change: TreeChange, shown: number) => Math.max(0, change.files.length - shown) + change.moreFiles;
