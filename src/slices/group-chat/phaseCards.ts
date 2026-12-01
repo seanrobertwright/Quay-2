@@ -429,6 +429,14 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
   return card;
 }
 
+/** What a benched seat's tile says. */
+const BENCHED_TEXT = "Benched: it sat out two phases in a row";
+
+/** What a turn that failed for good is called: the Synthesizer's failed, a participant sat out. */
+function failedWord(room: Room, seatId: string): "Failed" | "Sat out" {
+  return seatId === room.synthesizer.id ? "Failed" : "Sat out";
+}
+
 /** `seatId`'s tile in a phase: its reply when it has one, or where its turn stands. */
 function seatTile(room: Room, seatId: string, phase: Phase, entries: RoomEntry[], running: boolean): SeatTile {
   const seat = seatId === room.synthesizer.id ? room.synthesizer : room.seats.find((s) => s.id === seatId);
@@ -471,12 +479,11 @@ function seatTile(room: Room, seatId: string, phase: Phase, entries: RoomEntry[]
       },
     };
   }
-  const synthesizer = seatId === room.synthesizer.id;
   const failed = lastOf(entries.filter((e) => e.kind === "failed" && e.seatId === seatId));
-  if (failed?.kind === "failed") return { ...base, state: "satOut", stateText: `${synthesizer ? "Failed" : "Sat out"}: ${failed.reason}` };
-  const benched: SeatTile = { ...base, state: "benched", stateText: "Benched: it sat out two phases in a row" };
+  if (failed?.kind === "failed") return { ...base, state: "satOut", stateText: `${failedWord(room, seatId)}: ${failed.reason}` };
+  const benched: SeatTile = { ...base, state: "benched", stateText: BENCHED_TEXT };
   if (running && turn?.state === "benched") return benched;
-  if (seat?.benched && !synthesizer) return benched;
+  if (seat?.benched && seatId !== room.synthesizer.id) return benched;
   if (!running) return { ...base, state: "satOut", stateText: "Sat out" };
   return liveTile(room, base, turn, entries);
 }
@@ -492,12 +499,12 @@ function liveTile(room: Room, base: Omit<SeatTile, "state" | "stateText">, turn:
       return { ...base, state: "retrying", stateText: failed?.kind === "failed" ? `${when}: ${failed.reason}` : when };
     }
     case "failed":
-      return { ...base, state: "satOut", stateText: turn.seatId === room.synthesizer.id ? "Failed" : "Sat out" };
+      return { ...base, state: "satOut", stateText: failedWord(room, turn.seatId) };
     case "unreadable":
     case "satOut":
       return { ...base, state: "satOut", stateText: "Sat out" };
     case "benched":
-      return { ...base, state: "benched", stateText: "Benched: it sat out two phases in a row" };
+      return { ...base, state: "benched", stateText: BENCHED_TEXT };
     case "answered":
       return { ...base, state: "answered", stateText: "Answered" };
     case undefined:
