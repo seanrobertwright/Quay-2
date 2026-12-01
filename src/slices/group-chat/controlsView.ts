@@ -7,8 +7,8 @@ import { cardTitle } from "./phaseCards.ts";
 import { treeChangeView, type TreeChangeView } from "./treeChangeView.ts";
 
 export interface ControlsView {
-  status: "Running" | "Paused by you" | "Paused: the working tree changed" | "Paused: too few answers" | "Paused: the Synthesizer failed" | "Stopping…" | "Stopped" | "At the gate" | "Discarded";
-  /** Which of Pause and Resume the tab offers, if either. */
+  status: "Running" | "Paused by you" | "Paused: budget reached" | "Paused: the working tree changed" | "Paused: too few answers" | "Paused: the Synthesizer failed" | "Stopping…" | "Stopped" | "At the gate" | "Discarded";
+  /** Which of Pause and Resume the tab offers, if either. A room paused at its budget goes on through the budget's own actions. */
   pause: "pause" | "resume" | null;
   /** Stop applies to a running or paused room, never at the gate. */
   canStop: boolean;
@@ -30,6 +30,7 @@ const STATUS: Record<Room["status"], ControlsView["status"]> = {
 /** A paused room's status, by why it paused. */
 const PAUSED: Record<PauseReason, ControlsView["status"]> = {
   operator: "Paused by you",
+  budget: "Paused: budget reached",
   treeChange: "Paused: the working tree changed",
   tooFewAnswers: "Paused: too few answers",
   synthesizerFailed: "Paused: the Synthesizer failed",
@@ -58,11 +59,14 @@ function nextPhase(phase: Phase, round: number, roundCap: number): [Phase, numbe
 export function controlsView(room: Room): ControlsView {
   // Pause, Resume, Stop and interjections apply to a running or paused room that isn't stopping
   const controllable = (room.status === "running" || room.status === "paused") && !room.stopping;
+  const budgetPaused = room.status === "paused" && room.pauseReason === "budget";
   const joins = nextPhase(room.phase, room.round, room.setup.roundCap);
   // After a Review the room may go to its gate instead, and then the message joins no phase
   const unlessGate = room.phase === "review" ? ", if the room goes on. If it goes to its gate instead, no seat gets it." : ".";
   const hint = controllable
-    ? joins
+    ? room.goingToGate !== null
+      ? "Off while the room goes to its gate."
+      : joins
       ? `Joins ${cardTitle(...joins)}, at the start of every prompt${unlessGate}`
       : "Off during the deadlock summary: the room goes to its gate next."
     : room.stopping
@@ -75,9 +79,9 @@ export function controlsView(room: Room): ControlsView {
   const treeChange = treeChangePause ? room.treeChange : null;
   return {
     status: room.stopping ? "Stopping…" : room.status === "paused" ? PAUSED[room.pauseReason ?? "operator"] : STATUS[room.status],
-    pause: !controllable ? null : room.status === "paused" ? "resume" : "pause",
+    pause: !controllable || budgetPaused ? null : room.status === "paused" ? "resume" : "pause",
     canStop: controllable,
-    interject: { enabled: controllable && joins !== null, hint },
+    interject: { enabled: controllable && joins !== null && room.goingToGate === null, hint },
     strays: room.strays.map(({ seatId, pid }) => `${seatName(room, seatId)}'s run, process id ${pid}, was still alive when the room stopped waiting for it after Stop.`),
     treeChange: room.stopping || treeChange === null ? null : treeChangeView(treeChange, cardTitle(treeChange.phase, treeChange.round), treeChange.seatIds.map((id) => seatName(room, id))),
   };

@@ -55,6 +55,7 @@ fn an_antigravity_seat_runs_tied_to_the_room_s_own_folder_and_reports_tokens_and
         participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "antigravity".into() }],
         synthesizer: None,
         round_cap: None,
+        budget: None,
         turn_timeout_minutes: None,
     };
 
@@ -80,4 +81,7 @@ fn an_antigravity_seat_runs_tied_to_the_room_s_own_folder_and_reports_tokens_and
         _ => None,
     });
     assert_eq!(usage, Some(Usage { input_tokens: 28718, output_tokens: 66, cost_usd: None }));
+    // An unpriced seat: its tokens are totalled, and it counts nothing against the room budget
+    assert_eq!((seat.spend.input_tokens, seat.spend.cost_usd), (28718, None));
+    assert_eq!(view.state.spent_usd(), 0.01, "the Claude seat's proposal alone");
 }

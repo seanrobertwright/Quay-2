@@ -4,6 +4,7 @@
 // summary card holds the Synthesizer's summary. An interjection sits after the card of the phase it
 // was sent in, labelled with the phase it joins.
 import { formatClock } from "../../lib/dates.ts";
+import { budgetNoticeText, isBudgetEntry, type BudgetEntry } from "./budgetNotices.ts";
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { Phase, Room, RoomEntry } from "./roomTypes.ts";
 import { seatCliLabel } from "./seatClis.ts";
@@ -158,8 +159,8 @@ const cardKey = (phase: Phase, round: number) => `card:${phase}:${round}`;
 /** A phase's name, with its round once rounds have begun: "Proposals", "Round 2 · Review". */
 export const cardTitle = (phase: Phase, round: number) => (round > 0 ? `Round ${round} · ${PHASE_NAMES[phase]}` : PHASE_NAMES[phase]);
 
-/** A transcript entry that belongs to a card. Interjections and tree changes show between the cards instead. */
-type CardEntry = Exclude<RoomEntry, { kind: "interjection" | "treeChange" }>;
+/** A transcript entry that belongs to a card. Interjections, tree changes and the budget's entries show between the cards instead. */
+type CardEntry = Exclude<RoomEntry, { kind: "interjection" | "treeChange" } | BudgetEntry>;
 
 /** The phase and round an entry belongs to. An interjection belongs to the phase it was sent in, not this one. */
 function phaseOf(entry: CardEntry): { phase: Phase; round: number } {
@@ -258,12 +259,19 @@ export function streamCards(room: Room): StreamItem[] {
     }
     return key;
   };
-  for (const entry of room.transcript) {
+  // A room the operator sent to the gate from its budget pause didn't reach its round cap
+  const wentEarly = room.transcript.some((entry) => entry.kind === "goingToGate");
+  room.transcript.forEach((entry, index) => {
+    if (isBudgetEntry(entry)) {
+      const key = lastOf(order)?.key ?? add("opening", 0);
+      after.set(key, [...(after.get(key) ?? []), { kind: "notice", key: `notice:${entry.kind}:${index}`, text: budgetNoticeText(entry) }]);
+      return;
+    }
     if (entry.kind === "treeChange") {
       // After the card of the phase it was found in
       const key = add(entry.change.phase, entry.change.round);
       after.set(key, [...(after.get(key) ?? []), { kind: "notice", key: `notice:tree-change:${entry.atMs}`, text: treeChangeNotice(entry.change, cardTitle(entry.change.phase, entry.change.round)) }]);
-      continue;
+      return;
     }
     if (entry.kind === "interjection") {
       interjections += 1;
@@ -273,7 +281,7 @@ export function streamCards(room: Room): StreamItem[] {
       const heading = missed ? `Interjection · the room went to its gate instead of ${joins}, so no seat got it` : `Interjection · joins ${joins}`;
       const key = lastOf(order)?.key ?? add("opening", 0);
       after.set(key, [...(after.get(key) ?? []), { kind: "interjection", key: `interjection:${entry.atMs}:${interjections}`, heading, text: entry.text }]);
-      continue;
+      return;
     }
     const { phase, round } = phaseOf(entry);
     const key = add(phase, round);
@@ -286,7 +294,7 @@ export function streamCards(room: Room): StreamItem[] {
       noticeCounts.set(base, seen);
       after.set(key, [...(after.get(key) ?? []), { ...notice, key: `${base}:${seen}` }]);
     }
-  }
+  });
   if (runningKey && room.phase !== "opening") add(room.phase, room.round);
 
   const drafts = room.transcript.filter((e): e is Extract<RoomEntry, { kind: "draft" }> => e.kind === "draft");
@@ -297,10 +305,10 @@ export function streamCards(room: Room): StreamItem[] {
     const result = at < order.length - 1 ? "No consensus" : room.gate ? (room.gate.facts.result === "consensus" ? "Consensus" : "No consensus") : null;
     const card = buildCard(room, phase, round, entries.get(key) ?? [], key === runningKey, { drafts, latestDraftRound, result });
     // The round cap is what leads to a deadlock summary, so its notice sits before that card
-    if (phase === "deadlock") items.push(roundCapNotice(round));
+    if (phase === "deadlock" && !wentEarly) items.push(roundCapNotice(round));
     items.push(card, ...(after.get(key) ?? []));
   });
-  if (room.gate?.facts.result === "noConsensus" && !order.some(({ phase }) => phase === "deadlock")) {
+  if (room.gate?.facts.result === "noConsensus" && !wentEarly && !order.some(({ phase }) => phase === "deadlock")) {
     items.push(roundCapNotice(room.gate.facts.roundsRun));
   }
   return items;

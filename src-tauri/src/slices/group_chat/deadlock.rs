@@ -1,7 +1,8 @@
-//! The deadlock summary: what a room that reached its round cap without consensus takes to its
-//! No-consensus gate. The Synthesizer's one closing turn names the competing options and the seats
-//! that back each; Quay adds the leading draft and the final round's open objections word for word
-//! from its own record, so no model can reword either.
+//! The deadlock summary: what a room that reached its round cap without consensus, or that the
+//! operator sent to the gate from its budget pause, takes to its No-consensus gate. The
+//! Synthesizer's one closing turn names the competing options and the seats that back each; Quay
+//! adds the leading draft and the final round's open objections word for word from its own record,
+//! so no model can reword either.
 
 use serde::{Deserialize, Serialize};
 
@@ -66,12 +67,31 @@ pub struct DeadlockSummary {
 /// `answers` are the final Review's answers that gave a verdict, and `seats` the participants whose
 /// names an option may give as its backers.
 pub fn deadlock_prompt(rounds: u32, answers: &[Labelled], seats: &[Seat]) -> String {
-    let names: Vec<&str> = seats.iter().map(|s| s.name.as_str()).collect();
     let rounds_word = if rounds == 1 { "round" } else { "rounds" };
+    let why = format!("The room has run its round cap of {rounds} {rounds_word} without consensus");
+    summary_prompt(&why, &format!("The answers to your draft in round {rounds}'s Review"), answers, seats)
+}
+
+/// What the Synthesizer is asked for the deadlock summary when the room reached its budget and the
+/// operator chose Go to the gate now. `round` is the round of the latest draft, and `answers` are
+/// its Review's answers so far that gave a verdict, which may be none.
+pub fn gate_now_prompt(round: u32, answers: &[Labelled], seats: &[Seat]) -> String {
+    let why = "The room reached its budget, and the operator chose to go to the gate now without consensus";
+    let heading = if answers.is_empty() {
+        format!("Your draft in round {round} has had no Review answers yet. The answers so far")
+    } else {
+        format!("The answers so far to your draft in round {round}'s Review")
+    };
+    summary_prompt(why, &heading, answers, seats)
+}
+
+/// The deadlock summary prompt: `why` the room is at its end, the task, then `answers` under
+/// `answers_heading`.
+fn summary_prompt(why: &str, answers_heading: &str, answers: &[Labelled], seats: &[Seat]) -> String {
+    let names: Vec<&str> = seats.iter().map(|s| s.name.as_str()).collect();
     format!(
-        "You are the Synthesizer in a Group chat. The room has run its round cap of {rounds} \
-         {rounds_word} without consensus, so this is your deadlock summary, the last turn before the \
-         operator decides.\n\n\
+        "You are the Synthesizer in a Group chat. {why}, so this is your deadlock summary, the last \
+         turn before the operator decides.\n\n\
          {READ_ONLY}\n\n\
          Quay shows the operator your latest draft plan as the leading draft, and the final \
          round's objections word for word. Don't repeat either. Your task is to list the competing \
@@ -82,7 +102,7 @@ pub fn deadlock_prompt(rounds: u32, answers: &[Labelled], seats: &[Seat]) -> Str
          starts `{BACKED_BY}` followed by the names of the seats that back it, separated by \
          commas. Use only these seat names: {}. If no seat backs any option other than the \
          leading draft, write None under the heading. Write nothing after the options.\n\n\
-         The answers to your draft in round {rounds}'s Review, word for word:\n\n{}",
+         {answers_heading}, word for word:\n\n{}",
         names.join(", "),
         labelled(answers, REVIEW_WORDS, true),
     )
