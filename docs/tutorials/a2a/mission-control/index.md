@@ -132,6 +132,10 @@ The PowerShell terminal from step 1 is still open. Close `pwsh` as in Do 1, so o
 - **Waiting on you** lists each of the three agents as `ready for your next prompt`.
 :::
 
+::: may
+- The waited time on each **Waiting on you** row, and the order of the three rows.
+:::
+
 ::: ifnot an agent reads claude · listener
 Quay isn't hearing from that agent's event-bridge plugin, so it can't see the agent's turns end. Do step 2's fix for the plugin hint in that agent's pane. Its row then reads `claude · full peer`.
 :::
