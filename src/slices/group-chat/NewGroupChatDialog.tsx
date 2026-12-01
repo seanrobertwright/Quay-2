@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isSamePath } from "../../utils/paths.ts";
-import { useOverlay } from "../overlay/useOverlay.ts";
+import { useOverlay, useTabTrap } from "../overlay/useOverlay.ts";
 import { CodexSandboxChoice } from "./CodexSandboxChoice.tsx";
 import { BUTTON_FOCUS, FIELD, LABEL } from "./dialogStyles.ts";
-import { useTabTrap } from "./dialogTabTrap.ts";
 import { GroupChatPresets } from "./GroupChatPresets.tsx";
 import { installedSeatClis, liveRoomIn, startRoom } from "./groupChatApi.ts";
 import { formFromPreset } from "./presets.ts";
