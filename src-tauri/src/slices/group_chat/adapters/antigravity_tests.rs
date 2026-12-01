@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use super::super::{CliCommand, RunInput};
+use super::super::{CliCommand, LaunchFile, RunInput};
 use super::{command, parse, settings_file, SETTINGS_FILE};
 
 const FIRST: &str = include_str!("../fixtures/antigravity/first.json");
@@ -72,7 +72,7 @@ fn no_run_skips_permissions_or_relies_on_plan_mode_or_the_sandbox_whatever_the_p
 
 #[test]
 fn the_settings_file_lives_in_the_room_s_folder_and_denies_writes_and_mcp() {
-    let (path, body) = settings_file(room_dir());
+    let LaunchFile { path, body } = settings_file(room_dir());
     assert_eq!(path, room_dir().join(SETTINGS_FILE));
     let settings: serde_json::Value = serde_json::from_str(&body).unwrap();
     let deny: Vec<&str> = settings["permissions"]["deny"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
@@ -82,7 +82,7 @@ fn the_settings_file_lives_in_the_room_s_folder_and_denies_writes_and_mcp() {
 
 #[test]
 fn the_settings_allow_read_only_git_commands_by_explicit_rule_and_nothing_that_writes() {
-    let (_, body) = settings_file(room_dir());
+    let body = settings_file(room_dir()).body;
     let settings: serde_json::Value = serde_json::from_str(&body).unwrap();
     let allow: Vec<&str> = settings["permissions"]["allow"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
     assert!(!allow.is_empty());

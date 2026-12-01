@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::{canonical_session_id, quote_error, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
+use super::{canonical_session_id, quote_error, CliAdapter, CliCommand, LaunchFile, ParsedReply, RunInput, Usage};
 
 /// The settings file's name in the room's folder.
 pub const SETTINGS_FILE: &str = "antigravity-settings.json";
@@ -25,10 +25,11 @@ pub const SETTINGS_FILE: &str = "antigravity-settings.json";
 const READ_ONLY_GIT: &str = "command(regex:git (log|show|diff|status|blame|ls-files)( [^>|;&$<`\\r\\n]*)?)";
 
 /// Antigravity as a seat runs it.
-pub const ADAPTER: CliAdapter = CliAdapter { id: "antigravity", display_name: "Antigravity", command, parse };
+pub const ADAPTER: CliAdapter =
+    CliAdapter { id: "antigravity", display_name: "Antigravity", launch_files, command, parse };
 
-/// The command for one run of an Antigravity seat. The settings file it names is written by the
-/// seat runner from `settings_file` before the run starts.
+/// The command for one run of an Antigravity seat. The settings file it names is one of the run's
+/// `launch_files`, which the seat runner writes before the run starts.
 pub fn command(input: &RunInput) -> CliCommand {
     let settings = settings_path(input.launch_dir).to_string_lossy().into_owned();
     let mut args: Vec<String> =
@@ -47,16 +48,21 @@ fn settings_path(launch_dir: &Path) -> PathBuf {
     launch_dir.join(SETTINGS_FILE)
 }
 
+/// The files every run is launched with: its settings file alone.
+fn launch_files(launch_dir: &Path) -> Vec<LaunchFile> {
+    vec![settings_file(launch_dir)]
+}
+
 /// The settings file every run is launched with: its path in `launch_dir`, the room's own folder,
 /// and its contents. Deny wins over allow in Antigravity, so no allow rule can reopen a write.
-pub fn settings_file(launch_dir: &Path) -> (PathBuf, String) {
+pub fn settings_file(launch_dir: &Path) -> LaunchFile {
     let settings = serde_json::json!({
         "permissions": {
             "deny": ["write_file(*)", "mcp(*)"],
             "allow": [READ_ONLY_GIT],
         }
     });
-    (settings_path(launch_dir), serde_json::to_string_pretty(&settings).unwrap_or_default())
+    LaunchFile { path: settings_path(launch_dir), body: serde_json::to_string_pretty(&settings).unwrap_or_default() }
 }
 
 /// The JSON envelope `--output-format json` prints once, on one line, as far as Quay reads it.

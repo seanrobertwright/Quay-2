@@ -33,27 +33,21 @@ impl Cli {
         }
     }
 
-    /// The files a run on this CLI needs written into `launch_dir`, the room's own folder, before it
-    /// starts: each one's path and contents.
-    pub fn launch_files(self, launch_dir: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
-        match self {
-            Cli::Antigravity => vec![antigravity::settings_file(launch_dir)],
-            _ => Vec::new(),
-        }
-    }
-
     /// The CLI the tab names `id`, if a seat can run on it.
     pub fn from_id(id: &str) -> Option<Cli> {
         Cli::ALL.into_iter().find(|cli| cli.adapter().id == id)
     }
 }
 
-/// One CLI a seat can run on: its names, the command for a run, and the parse of what it printed.
+/// One CLI a seat can run on: its names, the files a run needs, the command for a run, and the parse
+/// of what it printed.
 pub struct CliAdapter {
     /// The name the tab sends and a saved room stores: the `Cli` value as JSON.
     pub id: &'static str,
     /// The name a seat on this CLI is given.
     pub display_name: &'static str,
+    /// The files a run needs written into `launch_dir`, the room's own folder, before it starts.
+    pub launch_files: fn(launch_dir: &std::path::Path) -> Vec<LaunchFile>,
     pub command: fn(&RunInput) -> CliCommand,
     /// Reads what a run printed into its reply, or says why it has none.
     pub parse: fn(&[u8]) -> Result<ParsedReply, String>,
@@ -66,6 +60,18 @@ pub struct RunInput<'a> {
     pub resume: Option<&'a str>,
     /// The room's own storage folder, where a run's launch files go. Never the project.
     pub launch_dir: &'a std::path::Path,
+}
+
+/// A file a run needs before it starts, such as its settings: where it goes and what it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchFile {
+    pub path: std::path::PathBuf,
+    pub body: String,
+}
+
+/// The launch files of a CLI whose runs need none.
+fn no_launch_files(_launch_dir: &std::path::Path) -> Vec<LaunchFile> {
+    Vec::new()
 }
 
 /// How to start a run: a program and its argument list, never a shell string, and what goes to its
@@ -121,6 +127,12 @@ fn canonical_session_id(raw: &str, cli_name: &str) -> Result<String, String> {
         .map(|id| id.hyphenated().to_string())
         .filter(|id| id == raw)
         .ok_or_else(|| format!("{cli_name}'s reply carried a session id that isn't one."))
+}
+
+/// A run's input in the adapter tests: `prompt`, resuming `resume`, launched from a room folder.
+#[cfg(test)]
+fn test_input<'a>(prompt: &'a str, resume: Option<&'a str>) -> RunInput<'a> {
+    RunInput { prompt, resume, launch_dir: std::path::Path::new("room") }
 }
 
 #[cfg(test)]
