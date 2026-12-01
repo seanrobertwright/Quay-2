@@ -47,7 +47,7 @@ test("a row's spend is dollars, or tokens marked unpriced when its CLI reports n
   raw.seats = [
     { ...raw.seats[0], spend: { inputTokens: 1000, outputTokens: 234, costUsd: 0.125 } },
     { ...raw.seats[1], cli: "codex", spend: { inputTokens: 1500, outputTokens: 500, costUsd: null } },
-  ] as typeof raw.seats;
+  ] as unknown as typeof raw.seats;
   const room = parseRoom(raw);
   assert.equal(row(room, "seat-1").spend, "$0.13");
   assert.equal(row(room, "seat-2").spend, "2,000 tokens · unpriced");
@@ -79,7 +79,7 @@ test("each Review round gives a participant one verdict square, in text as well:
 
 test("a benched seat's row is marked Benched", () => {
   const raw = rawRoom([...OPENING, replyEntry("seat-1", "Proposal one.")], [["seat-1", "answered"], ["seat-2", "benched"]]);
-  raw.seats = [raw.seats[0], { ...raw.seats[1], benched: true }] as typeof raw.seats;
+  raw.seats = [raw.seats[0], { ...raw.seats[1], benched: true }] as unknown as typeof raw.seats;
   const benched = row(parseRoom(raw), "seat-2");
   assert.deepEqual([benched.benched, benched.state, benched.stateText], [true, "benched", "Benched"]);
   assert.equal(row(parseRoom(raw), "seat-1").benched, false);
@@ -87,7 +87,7 @@ test("a benched seat's row is marked Benched", () => {
 
 test("a seat's record gives its perspective and CLI, one row per phase, its totals, and no benched note", () => {
   const raw = gateRoom("noConsensus");
-  raw.seats = [{ ...raw.seats[0], perspective: "Security", spend: { inputTokens: 20, outputTokens: 4, costUsd: 0.02 } }, raw.seats[1]] as typeof raw.seats;
+  raw.seats = [{ ...raw.seats[0], perspective: "Security", spend: { inputTokens: 20, outputTokens: 4, costUsd: 0.02 } }, raw.seats[1]] as unknown as typeof raw.seats;
   const record = seatRecord(parseRoom(raw), "seat-1")!;
   assert.deepEqual([record.name, record.cli, record.about], ["Claude 1", "Claude", "Perspective: Security"]);
   assert.deepEqual(
@@ -103,7 +103,7 @@ test("a seat's record gives its perspective and CLI, one row per phase, its tota
 
 test("a seat's record says when it has no perspective, when its turn sat out, and when it is unpriced", () => {
   const raw = rawRoom([...OPENING, ...satOutEntries("seat-2", "It timed out.")], [["seat-1", "running"], ["seat-2", "satOut"]]);
-  raw.seats = [raw.seats[0], { ...raw.seats[1], cli: "codex", spend: { inputTokens: 30, outputTokens: 5, costUsd: null } }] as typeof raw.seats;
+  raw.seats = [raw.seats[0], { ...raw.seats[1], cli: "codex", spend: { inputTokens: 30, outputTokens: 5, costUsd: null } }] as unknown as typeof raw.seats;
   const room = parseRoom(raw);
   const record = seatRecord(room, "seat-2")!;
   assert.equal(record.about, "Perspective: none, a generalist");
@@ -120,7 +120,7 @@ test("the Synthesizer's record has its drafts and says it never votes", () => {
 
 test("a benched seat's record carries a note, and an unknown seat has no record", () => {
   const raw = rawRoom([...OPENING, replyEntry("seat-1", "Proposal one.")], [["seat-1", "answered"], ["seat-2", "benched"]]);
-  raw.seats = [raw.seats[0], { ...raw.seats[1], benched: true }] as typeof raw.seats;
+  raw.seats = [raw.seats[0], { ...raw.seats[1], benched: true }] as unknown as typeof raw.seats;
   const room = parseRoom(raw);
   assert.equal(seatRecord(room, "seat-2")!.benchedNote, "Benched after sitting out two phases in a row. It gets no more turns, and it still counts in the quorum.");
   assert.equal(seatRecord(room, "seat-9"), null);
