@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 const { CommandPalette } = await import("../command-palette/CommandPalette.tsx");
 const { NewGroupChatDialog } = await import("./NewGroupChatDialog.tsx");
 const { useGroupChatTabs } = await import("./useGroupChatTabs.tsx");
-const { OPENING, PROBLEM, PROMPT, rawRoom, replyEntry, gateRoom, plan, ROOM_ID } = await import("./roomFixtures.ts");
+const { OPENING, OBJECTION, PROBLEM, PROMPT, rawRoom, replyEntry, gateRoom, deadlockGateRoom, plan, ROOM_ID } = await import("./roomFixtures.ts");
 const { GroupChatTab } = await import("./GroupChatTab.tsx");
 const { parseRoom } = await import("./roomTypes.ts");
 
@@ -250,7 +250,6 @@ test("a Discard the room manager refuses says why", async () => {
 });
 
 test("a room at its No-consensus gate shows the leading draft, the competing options with their backers and the open objections, as text", async () => {
-  const { deadlockGateRoom, OBJECTION } = await import("./roomFixtures.ts");
   const container = await render(createElement(GroupChatTab, { room: parseRoom(deadlockGateRoom()) }));
   assert.ok((container.querySelector("[role=status]")?.textContent ?? "").includes("At the gate · No consensus"));
   assert.equal(container.querySelector("[aria-label='Leading draft']")?.textContent, plan());
@@ -259,7 +258,7 @@ test("a room at its No-consensus gate shows the leading draft, the competing opt
   assert.ok(options[0].includes("Option 1: Rebuild nightly") && options[0].includes("Rebuild once a day.") && options[0].includes("Backed by Claude 2"));
   assert.ok(options[1].includes("Backed by Claude 1, Claude 2"));
   const objections = [...container.querySelectorAll("[aria-label='Open objections'] li")].map((li) => li.textContent ?? "");
-  assert.deepEqual(objections.length, 1);
+  assert.equal(objections.length, 1);
   assert.ok(objections[0].includes("Claude 2") && objections[0].includes(OBJECTION), "the objection is drawn word for word, as text");
   assert.equal(container.querySelector("[aria-label='Open objections'] b"), null, "markup in a reply is never drawn as markup");
 });
