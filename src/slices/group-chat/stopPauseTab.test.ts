@@ -160,7 +160,8 @@ test("switching to another folder and back restores the stream's scroll position
   try {
     const views = new Map();
     const container = await render({ room: parseRoom(RUNNING()), views });
-    const scroller = container.firstElementChild as HTMLElement;
+    // The stream scrolls in the first column of the tab, beside the roster rail
+    const scroller = container.firstElementChild?.firstElementChild as HTMLElement;
     scroller.scrollTop = 300;
     scroller.dispatchEvent(new Event("scroll"));
 
@@ -169,7 +170,7 @@ test("switching to another folder and back restores the stream's scroll position
     mounted = null;
     height = 0;
     const again = await render({ room: parseRoom(RUNNING()), views });
-    const shownAgain = again.firstElementChild as HTMLElement;
+    const shownAgain = again.firstElementChild?.firstElementChild as HTMLElement;
     shownAgain.scrollTop = 0;
     // Its tab is picked: the panel is shown
     height = 400;

@@ -13,6 +13,7 @@ const STATE_STYLES: Record<RosterState, string> = {
   satOut: "text-[#ff7b72]",
   done: "text-[#8b949e]",
   benched: "text-[#ff7b72]",
+  stopped: "text-[#8b949e]",
   waiting: "text-[#8b949e]",
 };
 

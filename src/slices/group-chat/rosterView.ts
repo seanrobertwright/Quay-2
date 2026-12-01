@@ -9,7 +9,7 @@ import { formatTokens, formatUsd } from "./spendView.ts";
 import type { Room } from "./roomTypes.ts";
 
 /** Where a seat's turn stands, as the roster shows it. */
-export type RosterState = "working" | "queued" | "held" | "satOut" | "done" | "benched" | "waiting";
+export type RosterState = "working" | "queued" | "held" | "satOut" | "done" | "benched" | "stopped" | "waiting";
 
 /** A participant's verdict in one Review round. A round it hasn't answered yet has no square. */
 export interface VerdictSquare {
@@ -60,6 +60,8 @@ const ROSTER_STATES: Record<TileState, [RosterState, string]> = {
   unreadable: ["satOut", "Sat out"],
   benched: ["benched", "Benched"],
   answered: ["done", "Done"],
+  // A turn Stop killed is not sat out
+  stopped: ["stopped", "Stopped"],
 };
 
 /** A seat with no turn in any phase yet: every seat before Proposals starts, the Synthesizer until it drafts. */

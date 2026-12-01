@@ -185,7 +185,7 @@ impl SeatRunner for Live {
 fn pig_seats(count: usize, round_cap: Value, budget: Value, turn_timeout_minutes: Value) -> SetupInput {
     SetupInput {
         problem: "Why is the build slow?".to_string(),
-        participants: (0..count).map(|_| SeatInput { cli: "pig".into() }).collect(),
+        participants: (0..count).map(|_| SeatInput { cli: "pig".into(), ..Default::default() }).collect(),
         synthesizer: None,
         round_cap: Some(round_cap),
         budget: Some(budget),
