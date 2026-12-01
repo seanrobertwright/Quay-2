@@ -361,3 +361,7 @@ mod rounds_tests;
 #[cfg(test)]
 #[path = "pool_tests.rs"]
 mod pool_tests;
+
+#[cfg(test)]
+#[path = "round_cap_tests.rs"]
+mod round_cap_tests;

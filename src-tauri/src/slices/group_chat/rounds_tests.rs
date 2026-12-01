@@ -29,6 +29,7 @@ enum Asked {
     Proposal,
     Synthesis(u32),
     Review(u32),
+    Deadlock,
 }
 
 fn asked(prompt: &str) -> Asked {
@@ -36,7 +37,9 @@ fn asked(prompt: &str) -> Asked {
         let at = prompt.find("This is round ").expect("a round prompt names its round") + "This is round ".len();
         prompt[at..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
     };
-    if prompt.starts_with("You are the Synthesizer") {
+    if prompt.contains("this is your deadlock summary") {
+        Asked::Deadlock
+    } else if prompt.starts_with("You are the Synthesizer") {
         Asked::Synthesis(round())
     } else if prompt.contains("'s Review: answer") {
         Asked::Review(round())
@@ -96,6 +99,7 @@ fn claude_seats(count: usize) -> SetupInput {
         problem: PROBLEM.to_string(),
         participants: (0..count).map(|_| SeatInput { cli: "claude".into() }).collect(),
         synthesizer: None,
+        round_cap: None,
     }
 }
 
@@ -126,8 +130,12 @@ fn room_script(review: impl Fn(u32, usize) -> String + Send + Sync + 'static) ->
         Asked::Proposal => format!("PROPOSAL-{n}"),
         Asked::Synthesis(round) => draft(round),
         Asked::Review(round) => review(round, n),
+        Asked::Deadlock => NO_OPTIONS.to_string(),
     })
 }
+
+/// A deadlock summary that names no competing option.
+const NO_OPTIONS: &str = "## Competing options\n\nNone.";
 
 fn at_the_gate(view: &RoomView) -> bool {
     view.state.status == RoomStatus::AtTheGate
@@ -350,7 +358,7 @@ fn a_review_reply_without_its_verdict_line_is_an_unreadable_turn_shown_in_full()
 }
 
 #[test]
-fn a_room_that_has_not_agreed_after_3_rounds_goes_to_the_gate_marked_no_consensus_with_its_last_draft() {
+fn a_room_that_has_not_agreed_after_3_rounds_runs_one_deadlock_summary_and_goes_to_the_gate_marked_no_consensus_with_its_last_draft() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");
     let runner = room_script(|_, n| if n == 0 { "No.\nVERDICT: OBJECT".to_string() } else { "Yes.\nVERDICT: AGREE".to_string() });
@@ -365,8 +373,10 @@ fn a_room_that_has_not_agreed_after_3_rounds_goes_to_the_gate_marked_no_consensu
     let mut verdicts: Vec<Option<Verdict>> = gate.facts.final_verdicts.iter().map(|v| v.verdict).collect();
     verdicts.sort_by_key(|v| format!("{v:?}"));
     assert_eq!(verdicts, [Some(Verdict::Agree), Some(Verdict::Object)]);
-    // 2 proposals, then a Synthesis and 2 Reviews in each of 3 rounds; no further turn
-    no_more_runs_after(&runner, 2 + 3 * 3);
+    // 2 proposals, then a Synthesis and 2 Reviews in each of 3 rounds, then the deadlock summary;
+    // no further turn
+    assert_eq!(runner.runs().last().map(|r| r.0), Some(Asked::Deadlock));
+    no_more_runs_after(&runner, 2 + 3 * 3 + 1);
 }
 
 #[test]
@@ -377,6 +387,7 @@ fn a_draft_with_a_heading_missing_is_a_failed_turn_and_no_review_starts() {
         Asked::Proposal => format!("PROPOSAL-{n}"),
         Asked::Synthesis(round) => draft(round).replace("## Rationale", "Rationale"),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
+        Asked::Deadlock => NO_OPTIONS.to_string(),
     });
     let (rooms, changes) = manager(&storage, runner.clone(), Arc::new(AtomicI64::new(NOW)));
     rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap();
@@ -409,6 +420,7 @@ fn a_reply_over_its_cap_is_shown_in_full_relayed_cut_and_its_verdict_read_before
         Asked::Proposal => proposal.clone(),
         Asked::Synthesis(_) => plan.clone(),
         Asked::Review(_) => answer.clone(),
+        Asked::Deadlock => NO_OPTIONS.to_string(),
     });
     let (rooms, changes) = manager(&storage, runner.clone(), Arc::new(AtomicI64::new(NOW)));
     rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap();

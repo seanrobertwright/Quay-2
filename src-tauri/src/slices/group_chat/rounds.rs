@@ -1,12 +1,15 @@
 //! The phase machine after Proposals: rounds of Synthesis and Review until a Review reaches
-//! consensus or the room has run its rounds, then the gate. Quay alone moves the room on; the
-//! Synthesizer only drafts, and each participant only answers.
+//! consensus or the room has run its round cap, then the gate. A room that reaches its round cap
+//! without consensus first runs one deadlock summary turn, then goes to a No-consensus gate. Quay
+//! alone moves the room on; the Synthesizer only drafts and summarises, and each participant only
+//! answers.
 //!
 //! Where a phase ends with too little to go on (fewer than 2 participants answered, or the
 //! Synthesizer's turn failed) the room rests: it stays Running and starts no turn.
 
 use super::adapters::ParsedReply;
 use super::consensus::reaches_consensus;
+use super::deadlock::{deadlock_prompt, parse_options, DeadlockSummary, Objection};
 use super::manager::kept_reply;
 use super::prompts::{review_prompt, synthesis_prompt, Labelled};
 use super::replies::{parse_draft, parse_verdict, Verdict};
@@ -16,10 +19,6 @@ use super::room::{
 };
 use super::seat_runner::SeatRunRequest;
 
-/// The most rounds a room runs before it goes to the gate without consensus. Fixed until the
-/// round cap becomes a setting of the room.
-pub(super) const ROUND_CAP: u32 = 3;
-
 /// The fewest participants who must answer a phase for the room to go on from it.
 const FEWEST_ANSWERS: usize = 2;
 
@@ -28,8 +27,8 @@ pub(super) type Run = (String, SeatRunRequest);
 
 /// Records how `seat_id`'s turn in the room's current phase ended: the entry the stream shows,
 /// the turn's new state and its verdict. A Synthesis reply must parse as a draft and a Review
-/// reply ends in a verdict line; the parse reads the whole reply, before Quay keeps only part of a
-/// reply over 1 MB.
+/// reply ends in a verdict line, and a deadlock summary names its competing options; the parse
+/// reads the whole reply, before Quay keeps only part of a reply over 1 MB.
 pub(super) fn record_turn(
     state: &mut RoomState,
     at_ms: i64,
@@ -62,6 +61,17 @@ pub(super) fn record_turn(
             Err(reason) => (failed(reason), TurnState::Failed, None),
         };
     }
+    if phase == Phase::Deadlock {
+        return match parse_options(&reply.text, &state.seats) {
+            Ok(options) => {
+                let (text, truncated) = kept_reply(reply.text);
+                let seat_id = seat_id.to_string();
+                let entry = Entry::Deadlock { at_ms, round, seat_id, text, truncated, usage: reply.usage, options };
+                (entry, TurnState::Answered, None)
+            }
+            Err(reason) => (failed(reason), TurnState::Failed, None),
+        };
+    }
     let verdict = if phase == Phase::Review { parse_verdict(&reply.text) } else { None };
     let turn_state = if phase == Phase::Review && verdict.is_none() { TurnState::Unreadable } else { TurnState::Answered };
     let (text, truncated) = kept_reply(reply.text);
@@ -82,12 +92,16 @@ pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
             let answers: Vec<Option<Verdict>> = state.turns.iter().map(|t| t.verdict).collect();
             if reaches_consensus(&answers, state.seats.len()) {
                 go_to_gate(&mut view.state, GateResult::Consensus, at_ms);
-            } else if state.round >= ROUND_CAP {
-                go_to_gate(&mut view.state, GateResult::NoConsensus, at_ms);
+            } else if state.round >= state.setup.round_cap {
+                return start_deadlock(view, at_ms);
             } else {
                 let next = state.round + 1;
                 return start_synthesis(view, next, at_ms);
             }
+            (Vec::new(), Vec::new())
+        }
+        Phase::Deadlock if answered == 1 => {
+            go_to_no_consensus_gate(view, at_ms);
             (Vec::new(), Vec::new())
         }
         _ => (Vec::new(), Vec::new()),
@@ -201,7 +215,73 @@ fn go_to_gate(state: &mut RoomState, result: GateResult, at_ms: i64) {
             verdict: state.turns.iter().find(|t| t.seat_id == seat.id).and_then(|t| t.verdict),
         })
         .collect();
-    state.gate = Some(Gate { plan: draft.plan.clone(), facts: Facts { result, rounds_run: state.round, final_verdicts } });
+    state.gate = Some(Gate {
+        plan: draft.plan.clone(),
+        facts: Facts { result, rounds_run: state.round, final_verdicts },
+        deadlock: None,
+    });
+    state.status = RoomStatus::AtTheGate;
+    state.status_since_ms = at_ms;
+}
+
+/// The deadlock summary turn of a room that ran its round cap without consensus: the Synthesizer
+/// gets the final Review's answers word for word and names the competing options.
+fn start_deadlock(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
+    let round = view.state.round;
+    let answers: Vec<Labelled> =
+        replies_of(view, Phase::Review, round).into_iter().map(|(_, a)| a).filter(|a| a.verdict.is_some()).collect();
+    let prompt = deadlock_prompt(round, &answers, &view.state.seats);
+    let state = &mut view.state;
+    state.phase = Phase::Deadlock;
+    state.turns = vec![Turn {
+        seat_id: SYNTHESIZER_ID.to_string(),
+        state: TurnState::Queued,
+        verdict: None,
+        started_at_ms: None,
+    }];
+    let synthesizer = &state.synthesizer;
+    let run = request(state, synthesizer.cli, synthesizer.session_id.clone(), &prompt);
+    let entry = Entry::Prompt { at_ms, phase: Phase::Deadlock, round, seat_id: None, text: prompt };
+    (vec![entry], vec![(SYNTHESIZER_ID.to_string(), run)])
+}
+
+/// Takes a room whose deadlock summary is in to its No-consensus gate. The gate plan and the
+/// summary's leading draft are the latest draft, word for word; the options are the ones Quay read
+/// from the summary, and the final verdicts and open objections are the final Review's, from the
+/// room's own record.
+fn go_to_no_consensus_gate(view: &mut RoomView, at_ms: i64) {
+    let round = view.state.round;
+    let last = replies_of(view, Phase::Review, round);
+    let final_verdicts = view
+        .state
+        .seats
+        .iter()
+        .map(|seat| SeatVerdict {
+            seat_id: seat.id.clone(),
+            verdict: last.iter().find(|(id, _)| *id == seat.id).and_then(|(_, a)| a.verdict),
+        })
+        .collect();
+    let objections = last
+        .iter()
+        .filter(|(_, a)| a.verdict == Some(Verdict::Object))
+        .map(|(id, a)| Objection { seat_id: id.to_string(), text: a.text.to_string() })
+        .collect();
+    let options = view
+        .transcript
+        .iter()
+        .rev()
+        .find_map(|entry| match entry {
+            Entry::Deadlock { round: r, options, .. } if *r == round => Some(options.clone()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let state = &mut view.state;
+    let Some(draft) = state.draft.as_ref() else { return };
+    state.gate = Some(Gate {
+        plan: draft.plan.clone(),
+        facts: Facts { result: GateResult::NoConsensus, rounds_run: round, final_verdicts },
+        deadlock: Some(DeadlockSummary { leading_draft: draft.plan.clone(), options, objections }),
+    });
     state.status = RoomStatus::AtTheGate;
     state.status_since_ms = at_ms;
 }
