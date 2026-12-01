@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { isSamePath } from "../../utils/paths.ts";
 import { useOverlay } from "../overlay/useOverlay.ts";
-import { startRoom, TEAM } from "./groupChatApi.ts";
+import { liveRoomIn, startRoom, TEAM } from "./groupChatApi.ts";
 import type { Room } from "./roomTypes.ts";
 import { SEAT_CLIS, teamLine, type SeatCli } from "./seatClis.ts";
 
@@ -11,14 +12,17 @@ interface NewGroupChatDialogProps {
   onClose: () => void;
   /** Called with the room once it has started. */
   onStarted: (room: Room) => void;
+  /** Opens the tab of the folder's live room, when the operator takes the offer of it. Without it the dialog makes no offer. */
+  onOpenRoom?: (room: Room) => void;
 }
 
 /**
  * New Group chat, opened from the palette: the problem, and a team of two participant seats, each
  * on the CLI chosen for it (Claude to start with). Start creates the room for the selected folder;
- * Start is the confirmation.
+ * Start is the confirmation. A folder has one live room: when the room manager refuses a start
+ * because of it, the dialog offers to open that room.
  */
-export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted }: NewGroupChatDialogProps) => {
+export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted, onOpenRoom }: NewGroupChatDialogProps) => {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const { backdropProps, panelProps } = useOverlay({ isOpen, onClose, initialFocusRef: fieldRef });
   const titleId = useId();
@@ -28,6 +32,8 @@ export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted }: NewGr
   const [clis, setClis] = useState<SeatCli[]>(() => [...TEAM]);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The folder's live room, offered when a start is refused
+  const [liveRoom, setLiveRoom] = useState<Room | null>(null);
   // A start that answers after the dialog has gone sets nothing in it
   const live = useRef(true);
   useEffect(() => {
@@ -43,6 +49,7 @@ export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted }: NewGr
     if (!problem.trim() || starting) return;
     setStarting(true);
     setError(null);
+    setLiveRoom(null);
     try {
       const room = await startRoom(folder, problem, clis);
       onStarted(room);
@@ -50,7 +57,11 @@ export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted }: NewGr
       setProblem("");
       onClose();
     } catch (err) {
-      if (live.current) setError(err instanceof Error ? err.message : String(err));
+      if (!live.current) return;
+      setError(err instanceof Error ? err.message : String(err));
+      // The room manager refuses a second room in a folder; the dialog offers the one there is
+      const there = await liveRoomIn(folder).catch(() => null);
+      if (live.current && there && isSamePath(there.folder, folder)) setLiveRoom(there);
     } finally {
       if (live.current) setStarting(false);
     }
@@ -128,6 +139,20 @@ export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted }: NewGr
           <p role="alert" className="text-[11px] text-[#f85149] whitespace-pre-wrap">
             {error}
           </p>
+        )}
+        {onOpenRoom && liveRoom && isSamePath(liveRoom.folder, folder) && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenRoom(liveRoom);
+                onClose();
+              }}
+              className="h-8 px-3 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d]"
+            >
+              Open the live Group chat
+            </button>
+          </div>
         )}
       </div>
     </div>

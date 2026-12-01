@@ -410,6 +410,8 @@ pub fn run() {
             group_chat_resume,
             group_chat_stop,
             group_chat_interject,
+            slices::group_chat::commands::group_chat_live_room,
+            slices::group_chat::commands::group_chat_stop_rooms_in,
             praxis_binding_suggestions,
             praxis_changes,
             praxis_check_binding,

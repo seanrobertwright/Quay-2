@@ -51,7 +51,9 @@ import { messageEntryId } from "./slices/companion/activity";
 import { AgentsPanel, type SessionHistoryRequest } from "./slices/agents/AgentsPanel";
 import { useTrailMessages } from "./slices/orchestrator/trailMessages";
 import { BroadcastDialog } from "./slices/orchestrator/BroadcastDialog";
+import { GroupChatNotice } from "./slices/group-chat/GroupChatNotice";
 import { NewGroupChatDialog } from "./slices/group-chat/NewGroupChatDialog";
+import { removalWords } from "./slices/group-chat/roomFolders";
 import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
 import type { AttentionItem } from "./slices/attention/attentionQueue";
 import type { TicketActions, TicketToStart } from "./slices/companion/TicketView";
@@ -1345,6 +1347,7 @@ export function App() {
               onOpenSwarm={openSwarmBuilder}
               onOpenNewWorktree={(repoPath) => openNewWorktreeModal(repoPath)}
               onRemoveWorktree={handleRemoveWorktree}
+              removalNote={(folders) => removalWords(groupChatTabs.liveRoomsIn(folders))}
               onOpenTopos={openToposView}
               onOpenInVsCode={handleOpenInVsCode}
               onRelaunchTerminal={relaunchTerminal}
@@ -1654,7 +1657,9 @@ export function App() {
         folder={activeProject}
         onClose={() => setIsNewGroupChatOpen(false)}
         onStarted={groupChatTabs.open}
+        onOpenRoom={groupChatTabs.open}
       />
+      <GroupChatNotice text={groupChatTabs.notice} />
 
       {/* Open Project Dialog */}
       <OpenProjectDialog
