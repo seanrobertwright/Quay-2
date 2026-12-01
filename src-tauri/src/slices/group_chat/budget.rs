@@ -26,8 +26,24 @@ pub fn parse_budget(value: &serde_json::Value) -> Result<Option<f64>, String> {
     }
     value.as_f64().filter(|usd| usd.is_finite() && *usd > 0.0 && *usd <= MAX_BUDGET_USD).map(Some).ok_or_else(|| {
         let shown: String = value.to_string().chars().take(40).collect();
-        format!("The budget is an amount in dollars above $0 and at most $10,000, or none. {shown} is not.")
+        format!(
+            "The budget is an amount in dollars above $0 and at most {}, or none. {shown} is not.",
+            whole_dollars(MAX_BUDGET_USD)
+        )
     })
+}
+
+/// `usd` as whole dollars with thousands separators, such as $10,000.
+fn whole_dollars(usd: f64) -> String {
+    let digits = format!("{usd:.0}");
+    let mut grouped = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    format!("${grouped}")
 }
 
 /// The budget a room's setup sets: the default when it names none, as the tab sent it otherwise.

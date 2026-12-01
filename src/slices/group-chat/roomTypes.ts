@@ -76,8 +76,8 @@ const room = z.object({
   status: z.enum(["running", "paused", "atTheGate", "discarded", "stopped"]),
   /** Set while the room is paused, and only then. */
   pauseReason: z.enum(["operator", "budget"]).nullable().default(null),
-  /** The room budget in dollars, or null for No budget. A room saved without one has the default. */
-  budgetUsd: z.number().nullable().default(10),
+  /** The room budget in dollars, or null for No budget. The backend always sends it and owns its default. */
+  budgetUsd: z.number().nullable(),
   /** Set while a room the operator sent to the gate from its budget pause is on its way there. */
   goingToGate: z.enum(["afterRunningTurns", "closingTurn"]).nullable().default(null),
   /** Stop was asked for and the room waits for its process trees to go. */

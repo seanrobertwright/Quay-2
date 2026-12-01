@@ -29,6 +29,7 @@ export function rawRoom(transcript: unknown[], turns: [string, string][], folder
     phase: "proposals",
     round: 0,
     setup: { problem: PROBLEM, roundCap: 3 },
+    budgetUsd: 10,
     seats: [
       { id: "seat-1", name: "Claude 1", cli: "claude", sessionId: null },
       { id: "seat-2", name: "Claude 2", cli: "claude", sessionId: null },

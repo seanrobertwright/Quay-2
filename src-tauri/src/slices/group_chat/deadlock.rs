@@ -1,7 +1,8 @@
 //! The deadlock summary: what a room that reached its round cap without consensus, or that the
-//! operator sent to the gate from its budget pause, takes to its No-consensus gate. The Synthesizer's one closing turn names the competing options and the seats
-//! that back each; Quay adds the leading draft and the final round's open objections word for word
-//! from its own record, so no model can reword either.
+//! operator sent to the gate from its budget pause, takes to its No-consensus gate. The
+//! Synthesizer's one closing turn names the competing options and the seats that back each; Quay
+//! adds the leading draft and the final round's open objections word for word from its own record,
+//! so no model can reword either.
 
 use serde::{Deserialize, Serialize};
 
