@@ -13,6 +13,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
@@ -126,7 +127,7 @@ impl RoomManager {
             round: 0,
             turns: seats
                 .iter()
-                .map(|s| Turn { seat_id: s.id.clone(), state: TurnState::Queued, verdict: None, started_at_ms: None })
+                .map(|s| Turn::queued(&s.id))
                 .collect(),
             seats,
             synthesizer: synthesizer_seat(synthesizer),
@@ -256,6 +257,7 @@ impl Inner {
                 turn.state = TurnState::Running;
                 // The turn's time starts here, never while it waited for its slot
                 turn.started_at_ms = Some(now);
+                turn.runs += 1;
             }
             if !changed.contains(id) {
                 changed.push(*id);
@@ -271,12 +273,27 @@ impl Inner {
         for (id, SeatRun { seat_id, phase, round, request }) in granted {
             let tie = Arc::new(RunTie::new());
             self.ties.lock().entry(id).or_default().push((seat_id.clone(), tie.clone()));
+            // The run ends once: by itself, or at its turn timeout, whichever comes first
+            let over = Arc::new(AtomicBool::new(false));
+            if let Some(room) = rooms.get(&id) {
+                let minutes = room.state.setup.turn_timeout_minutes;
+                self.watch_timeout(id, seat_id.clone(), phase, round, now, minutes, tie.clone(), over.clone());
+            }
             let inner = self.clone();
             std::thread::spawn(move || {
                 let result = inner.runner.run_tied(request, &tie);
+                if over.swap(true, Ordering::SeqCst) {
+                    // The turn timeout ended the turn and freed the slot already
+                    return;
+                }
+                let failed = result.is_err();
                 // A killed run's reply, whole or partial, is thrown away
                 if !tie.is_killed() {
                     inner.end_turn(id, &seat_id, phase, round, result);
+                }
+                // A run that failed, such as one Quay couldn't tie to itself, is never left running
+                if failed && tie.alive_pid().is_some() {
+                    tie.kill();
                 }
                 drop(tie);
                 inner.free_slot(id);
@@ -319,15 +336,18 @@ impl Inner {
         }
         let at_ms = (self.clock)();
         let (entry, turn_state, verdict) = rounds::record_turn(&mut room.state, at_ms, seat_id, result);
-        if let Some(turn) = room.state.turns.iter_mut().find(|t| t.seat_id == seat_id) {
-            turn.state = turn_state;
-            turn.verdict = verdict;
+        let (entries, next) = failed_turns::settle(&mut room.state, at_ms, seat_id, entry, turn_state, verdict);
+        self.keep(room, entries);
+        match next {
+            failed_turns::Next::Done => {}
+            failed_turns::Next::Retry => self.wait_to_retry(id, seat_id.to_string(), phase, round),
+            failed_turns::Next::Reprompt(run) => {
+                self.queue_runs(&mut rooms, id, phase, round, vec![run]);
+                return;
+            }
         }
-        self.keep(room, vec![entry]);
         // A paused room starts no new phase until Resume
-        if room.state.status == RoomStatus::Paused
-            || room.state.turns.iter().any(|t| matches!(t.state, TurnState::Queued | TurnState::Running))
-        {
+        if room.state.status == RoomStatus::Paused || room.state.turns.iter().any(|t| t.state.is_open()) {
             return;
         }
         self.go_on(&mut rooms, id, at_ms);
@@ -339,6 +359,7 @@ impl Inner {
         let Some(room) = rooms.get_mut(&id) else { return };
         let status = room.state.status;
         let (mut entries, mut runs) = rounds::advance(room, at_ms);
+        failed_turns::bench_turns(&mut room.state, &mut runs);
         controls::join_interjections(&mut room.state, &mut entries, &mut runs);
         if !entries.is_empty() || room.state.status != status {
             self.keep(room, entries);
@@ -381,6 +402,9 @@ pub(super) fn kept_reply(mut text: String) -> (String, bool) {
 #[path = "controls.rs"]
 mod controls;
 
+#[path = "failed_turns.rs"]
+pub mod failed_turns;
+
 #[cfg(test)]
 #[path = "manager_test_support.rs"]
 mod test_support;
@@ -408,3 +432,7 @@ mod controls_tests;
 #[cfg(test)]
 #[path = "round_cap_tests.rs"]
 mod round_cap_tests;
+
+#[cfg(test)]
+#[path = "failed_turns_tests.rs"]
+mod failed_turns_tests;

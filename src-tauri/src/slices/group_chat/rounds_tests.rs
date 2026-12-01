@@ -302,7 +302,7 @@ fn a_room_that_has_not_agreed_after_3_rounds_runs_one_deadlock_summary_and_goes_
 }
 
 #[test]
-fn a_draft_with_a_heading_missing_is_a_failed_turn_and_no_review_starts() {
+fn a_draft_with_a_heading_missing_gets_one_reprompt_then_pauses_the_room_and_no_review_starts() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");
     let runner = Scripted::new(|what, n| match what {
@@ -313,9 +313,13 @@ fn a_draft_with_a_heading_missing_is_a_failed_turn_and_no_review_starts() {
     });
     let (rooms, changes) = manager(&storage, runner.clone(), Arc::new(AtomicI64::new(NOW)));
     rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap();
-    let view = wait_for(&changes, |v| v.state.phase == Phase::Synthesis && at_rest(v));
+    let view = wait_for(&changes, |v| v.state.phase == Phase::Synthesis && v.state.status == RoomStatus::Paused);
 
+    // The draft gets one re-prompt, which this script answers with no draft either, so the
+    // Synthesizer's turn has failed and the room pauses
     assert_eq!(view.state.turns.iter().map(|t| t.state).collect::<Vec<_>>(), [TurnState::Failed]);
+    assert_eq!(view.state.pause_reason, Some(crate::slices::group_chat::room::PauseReason::SynthesizerFailed));
+    assert_eq!(view.transcript.iter().filter(|e| matches!(e, Entry::Reprompt { phase: Phase::Synthesis, .. })).count(), 1);
     let reasons: Vec<&String> = view
         .transcript
         .iter()
@@ -324,10 +328,10 @@ fn a_draft_with_a_heading_missing_is_a_failed_turn_and_no_review_starts() {
             _ => None,
         })
         .collect();
-    assert_eq!(reasons.len(), 1);
+    assert_eq!(reasons.len(), 2);
     assert!(reasons[0].contains("no Rationale heading"), "{}", reasons[0]);
     assert!(view.state.draft.is_none());
-    no_more_runs_after(&runner, 3);
+    no_more_runs_after(&runner, 4);
 }
 
 #[test]

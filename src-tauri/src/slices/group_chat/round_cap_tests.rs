@@ -206,17 +206,19 @@ fn a_round_cap_out_of_its_range_is_refused_and_starts_no_room() {
 }
 
 #[test]
-fn a_deadlock_summary_without_its_shape_is_a_failed_turn_and_the_room_does_not_reach_the_gate() {
+fn a_deadlock_summary_without_its_shape_gets_one_reprompt_then_pauses_the_room_short_of_the_gate() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");
     let runner = split_room("Everyone disagrees.");
     let (rooms, changes) = manager(&storage, runner.clone());
     rooms.start(project.to_str().unwrap(), &capped_seats(2, Some(serde_json::json!(1)))).unwrap();
     let view = wait_for(&changes, |v| {
-        v.state.phase == Phase::Deadlock && v.state.turns.iter().all(|t| t.state == TurnState::Failed)
+        v.state.phase == Phase::Deadlock && v.state.status == RoomStatus::Paused
     });
 
-    assert_eq!(view.state.status, RoomStatus::Running);
+    // The summary gets one re-prompt, which this script answers with no summary either
+    assert_eq!(view.state.status, RoomStatus::Paused);
+    assert_eq!(view.state.pause_reason, Some(crate::slices::group_chat::room::PauseReason::SynthesizerFailed));
     assert!(view.state.gate.is_none());
     let reasons: Vec<&String> = view
         .transcript
@@ -226,7 +228,7 @@ fn a_deadlock_summary_without_its_shape_is_a_failed_turn_and_the_room_does_not_r
             _ => None,
         })
         .collect();
-    assert_eq!(reasons.len(), 1);
+    assert_eq!(reasons.len(), 2);
     assert!(reasons[0].contains("no Competing options heading"), "{}", reasons[0]);
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(runner.asked_in(&project).iter().filter(|a| **a == Asked::Deadlock).count(), 1);
