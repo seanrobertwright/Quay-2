@@ -19,14 +19,18 @@ pub fn parse_interjection(text: &str) -> Result<String, String> {
     Ok(text.to_string())
 }
 
-/// The phase, and its round, that follows `phase` in `round`: the one an interjection sent now
-/// joins, unless the room goes to its gate instead.
-pub fn next_phase(phase: Phase, round: u32) -> (Phase, u32) {
+/// The phase, and its round, that follows `phase` in `round` in a room whose round cap is
+/// `round_cap`: the one an interjection sent now joins, unless the room goes to its gate instead.
+/// After the Review of the capped round that is the deadlock summary. None during the deadlock
+/// summary, which only the gate follows.
+pub fn next_phase(phase: Phase, round: u32, round_cap: u32) -> Option<(Phase, u32)> {
     match phase {
-        Phase::Opening => (Phase::Proposals, 0),
-        Phase::Proposals => (Phase::Synthesis, 1),
-        Phase::Synthesis => (Phase::Review, round),
-        Phase::Review => (Phase::Synthesis, round + 1),
+        Phase::Opening => Some((Phase::Proposals, 0)),
+        Phase::Proposals => Some((Phase::Synthesis, 1)),
+        Phase::Synthesis => Some((Phase::Review, round)),
+        Phase::Review if round >= round_cap => Some((Phase::Deadlock, round)),
+        Phase::Review => Some((Phase::Synthesis, round + 1)),
+        Phase::Deadlock => None,
     }
 }
 
@@ -65,14 +69,16 @@ mod tests {
     #[test]
     fn an_interjection_joins_the_phase_that_follows() {
         let table = [
-            ((Phase::Opening, 0), (Phase::Proposals, 0)),
-            ((Phase::Proposals, 0), (Phase::Synthesis, 1)),
-            ((Phase::Synthesis, 1), (Phase::Review, 1)),
-            ((Phase::Review, 1), (Phase::Synthesis, 2)),
-            ((Phase::Synthesis, 3), (Phase::Review, 3)),
+            ((Phase::Opening, 0), Some((Phase::Proposals, 0))),
+            ((Phase::Proposals, 0), Some((Phase::Synthesis, 1))),
+            ((Phase::Synthesis, 1), Some((Phase::Review, 1))),
+            ((Phase::Review, 1), Some((Phase::Synthesis, 2))),
+            ((Phase::Synthesis, 3), Some((Phase::Review, 3))),
+            ((Phase::Review, 3), Some((Phase::Deadlock, 3))),
+            ((Phase::Deadlock, 3), None),
         ];
         for ((phase, round), expected) in table {
-            assert_eq!(next_phase(phase, round), expected, "after {phase:?} {round}");
+            assert_eq!(next_phase(phase, round, 3), expected, "after {phase:?} {round}");
         }
     }
 

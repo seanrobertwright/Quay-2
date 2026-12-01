@@ -89,10 +89,14 @@ impl Gated {
 
 /// What a run answers, read from Quay's prompt.
 fn answer(prompt: &str) -> String {
-    if prompt.contains("You are the Synthesizer") {
+    if prompt.contains("this is your deadlock summary") {
+        "## Competing options\n\nNone".to_string()
+    } else if prompt.contains("You are the Synthesizer") {
         "## Problem\n\np\n\n## Agreed approach\n\nDRAFT\n\n## Rationale\n\nr\n\n## Work breakdown\n\n1. Do it.\n\n\
          ## Risks and open questions\n\nk\n\n## Reservations\n\nnone\n\n## Open disagreements\n\n- none"
             .to_string()
+    } else if prompt.contains("'s Review: answer") && prompt.contains("PLEASE OBJECT.") {
+        "No.\nVERDICT: OBJECT".to_string()
     } else if prompt.contains("'s Review: answer") {
         "Fine.\nVERDICT: AGREE".to_string()
     } else {
@@ -141,6 +145,7 @@ fn two_seats() -> SetupInput {
         problem: PROBLEM.to_string(),
         participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "claude".into() }],
         synthesizer: None,
+        round_cap: None,
     }
 }
 
@@ -432,4 +437,35 @@ fn an_interjection_sent_during_a_review_that_reaches_consensus_reaches_no_prompt
     assert_eq!(view.state.gate.as_ref().unwrap().facts.rounds_run, 1, "the tab reads this to say no seat got it");
     assert!(runner.requests().iter().all(|r| !r.prompt.contains("MIND THE TESTS")));
     assert_eq!(runner.requests().len(), 5, "no run starts at the gate");
+}
+
+#[test]
+fn an_interjection_sent_during_the_capped_review_joins_the_deadlock_summary_and_none_is_taken_during_it() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = Gated::new();
+    let (rooms, changes) = manager(&storage, runner.clone(), Arc::new(AtomicI64::new(NOW)));
+    let setup = SetupInput { round_cap: Some(serde_json::json!(1)), ..two_seats() };
+    let id = rooms.start(project.to_str().unwrap(), &setup).unwrap().state.id.to_string();
+    // The proposals answer; the Synthesis holds. Both Review answers of round 1 will object.
+    runner.let_through(2);
+    runner.wait_for_runs(3);
+    rooms.interject(&id, "PLEASE OBJECT.").unwrap();
+    // The Synthesis answers; the Reviews of the room's last round hold
+    runner.let_through(3);
+    runner.wait_for_runs(5);
+
+    let sent = rooms.interject(&id, "MIND THE TESTS.").unwrap();
+    assert_eq!(interjections(&sent)[1], (Phase::Deadlock, 1, "MIND THE TESTS.".to_string()));
+    // The Reviews answer; the deadlock summary holds
+    runner.let_through(5);
+    runner.wait_for_runs(6);
+    let err = rooms.interject(&id, "Late.").unwrap_err();
+    assert!(err.contains("deadlock summary"), "{err}");
+    runner.open_gate();
+    let view = wait_for(&changes, |v| v.state.status == RoomStatus::AtTheGate);
+
+    let summary = &runner.requests()[5].prompt;
+    assert!(summary.contains("this is your deadlock summary") && summary.starts_with(MARKED), "{summary}");
+    assert_eq!(interjections(&view).len(), 2, "the refused one isn't shown");
 }

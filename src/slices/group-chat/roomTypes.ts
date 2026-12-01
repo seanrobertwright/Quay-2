@@ -72,7 +72,7 @@ const room = z.object({
   statusSinceMs: z.number(),
   phase,
   round: z.number(),
-  setup: z.object({ problem: z.string() }),
+  setup: z.object({ problem: z.string(), roundCap: z.number() }),
   seats: z.array(seat),
   synthesizer: seat,
   gate: gate.nullable(),

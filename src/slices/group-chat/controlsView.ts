@@ -24,8 +24,12 @@ const STATUS: Record<Room["status"], ControlsView["status"]> = {
   stopped: "Stopped",
 };
 
-/** The phase, and its round, that follows `phase` in `round`: the one a message sent now joins. */
-function nextPhase(phase: Phase, round: number): [Phase, number] {
+/**
+ * The phase, and its round, that follows `phase` in `round` in a room whose round cap is
+ * `roundCap`: the one a message sent now joins. After the Review of the capped round that is the
+ * deadlock summary. Null during the deadlock summary, which only the gate follows.
+ */
+function nextPhase(phase: Phase, round: number, roundCap: number): [Phase, number] | null {
   switch (phase) {
     case "opening":
       return ["proposals", 0];
@@ -34,17 +38,22 @@ function nextPhase(phase: Phase, round: number): [Phase, number] {
     case "synthesis":
       return ["review", round];
     case "review":
-      return ["synthesis", round + 1];
+      return round >= roundCap ? ["deadlock", round] : ["synthesis", round + 1];
+    case "deadlock":
+      return null;
   }
 }
 
 export function controlsView(room: Room): ControlsView {
   // Pause, Resume, Stop and interjections apply to a running or paused room that isn't stopping
   const controllable = (room.status === "running" || room.status === "paused") && !room.stopping;
+  const joins = nextPhase(room.phase, room.round, room.setup.roundCap);
   // After a Review the room may go to its gate instead, and then the message joins no phase
   const unlessGate = room.phase === "review" ? ", if the room goes on. If it goes to its gate instead, no seat gets it." : ".";
   const hint = controllable
-    ? `Joins ${phaseHeading(...nextPhase(room.phase, room.round))}, at the start of every prompt${unlessGate}`
+    ? joins
+      ? `Joins ${phaseHeading(...joins)}, at the start of every prompt${unlessGate}`
+      : "Off during the deadlock summary: the room goes to its gate next."
     : room.stopping
       ? "Off while the room stops."
       : room.status === "atTheGate"
@@ -54,7 +63,7 @@ export function controlsView(room: Room): ControlsView {
     status: room.stopping ? "Stopping…" : STATUS[room.status],
     pause: !controllable ? null : room.status === "paused" ? "resume" : "pause",
     canStop: controllable,
-    interject: { enabled: controllable, hint },
+    interject: { enabled: controllable && joins !== null, hint },
     strays: room.strays.map(({ seatId, pid }) => `${seatName(room, seatId)}'s run, process id ${pid}, was still alive when the room stopped waiting for it after Stop.`),
   };
 }

@@ -111,7 +111,8 @@ impl RoomManager {
 
     /// Sends `text` to the whole room `id`: it shows in the stream at once, labelled with the
     /// phase it will join, and starts every prompt of that phase, the next one. Running turns
-    /// finish undisturbed. Refused at the gate and on a room that is over.
+    /// finish undisturbed. Refused during the deadlock summary, at the gate and on a room that is
+    /// over.
     pub fn interject(&self, id: &str, text: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
         let text = parse_interjection(text)?;
@@ -124,7 +125,9 @@ impl RoomManager {
                 status_words(&room.state)
             ));
         }
-        let (phase, round) = next_phase(room.state.phase, room.state.round);
+        let Some((phase, round)) = next_phase(room.state.phase, room.state.round, room.state.setup.round_cap) else {
+            return Err("A message can't be sent during the deadlock summary: the room goes to its gate next.".to_string());
+        };
         room.state.pending_interjections.push(text.clone());
         let entry = Entry::Interjection { at_ms: (inner.clock)(), phase, round, text };
         inner.keep(room, vec![entry]);

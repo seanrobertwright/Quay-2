@@ -39,6 +39,8 @@ export function streamRows(room: Room): StreamRow[] {
   const nameOf = (seatId: string) => seatName(room, seatId);
   // An interjection's key is its time and its place among the room's interjections
   let interjections = 0;
+  // The phases that started: an interjection joins one of these, or, once the room is at its gate, none
+  const started = new Set(room.transcript.flatMap((entry) => (entry.kind === "prompt" ? [`${entry.phase}:${entry.round}`] : [])));
   const rows = room.transcript.map((entry): StreamRow => {
     switch (entry.kind) {
       case "problem":
@@ -79,7 +81,7 @@ export function streamRows(room: Room): StreamRow[] {
         interjections += 1;
         const joins = phaseHeading(entry.phase, entry.round);
         // One sent during a Review that took the room to its gate joins no phase
-        const missed = room.gate !== null && entry.round > room.gate.facts.roundsRun;
+        const missed = room.gate !== null && !started.has(`${entry.phase}:${entry.round}`);
         const heading = missed ? `Interjection · the room went to its gate instead of ${joins}, so no seat got it` : `Interjection · joins ${joins}`;
         return { key: `interjection:${entry.atMs}:${interjections}`, speaker: "You", kind: "interjection", heading, text: entry.text };
       }

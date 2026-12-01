@@ -177,6 +177,14 @@ test("an interjection sent during a Review that took the room to its gate says n
   );
 });
 
+test("an interjection sent during the capped Review says it joins the deadlock summary, or that no seat got it at a Consensus gate", () => {
+  const sent = { kind: "interjection", atMs: 4, phase: "deadlock", round: 3, text: "Mind the tests." };
+  const heading = (raw: { transcript: unknown[] }) =>
+    streamRows(parseRoom({ ...raw, transcript: [...raw.transcript, sent] })).find((row) => row.kind === "interjection")?.heading;
+  assert.equal(heading(deadlockGateRoom(3)), "Interjection · joins Round 3 · Deadlock summary");
+  assert.equal(heading(gateRoom("consensus", "atTheGate", 3)), "Interjection · the room went to its gate instead of Round 3 · Deadlock summary, so no seat got it");
+});
+
 test("the deadlock summary shows in full as the Synthesizer's, after Quay's prompt for it", () => {
   const rows = streamRows(parseRoom(deadlockGateRoom(3)));
   assert.deepEqual(
