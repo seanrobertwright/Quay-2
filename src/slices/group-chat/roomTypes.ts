@@ -116,6 +116,26 @@ const gate = z.object({
     cutOffTurns: z.number().default(0),
     /** Where the plan came from; null at a No-consensus gate until the operator picks. */
     plan: planSource.nullable().default(null),
+    /** The participants that sat out a phase, apart from the benched ones, each with the phases it sat out; null for a gate saved before Quay wrote it. */
+    satOut: z
+      .array(z.object({ seatId: z.string(), phases: z.array(z.object({ phase, round: z.number() })) }))
+      .nullable()
+      .default(null),
+    /** The operator's interjections word for word, with the phase each joined, in the order sent; null for a gate saved before Quay wrote them. */
+    interjections: z
+      .array(z.object({ phase, round: z.number(), text: z.string() }))
+      .nullable()
+      .default(null),
+    /** The room's token and dollar totals, by the spend meter's sums, and the unpriced seats' tokens; null for a gate saved before Quay wrote them. */
+    spend: z
+      .object({
+        inputTokens: z.number(),
+        outputTokens: z.number(),
+        costUsd: z.number(),
+        unpriced: z.array(z.object({ seatId: z.string(), inputTokens: z.number(), outputTokens: z.number() })),
+      })
+      .nullable()
+      .default(null),
   }),
   // At a No-consensus gate: the leading draft, the competing options and the open objections
   deadlock: z
