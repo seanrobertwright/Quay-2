@@ -59,7 +59,7 @@ fn start_closing_turn(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
     state.going_to_gate = Some(GoingToGate::ClosingTurn);
     state.turns = vec![Turn::queued(SYNTHESIZER_ID)];
     let synthesizer = &state.synthesizer;
-    let run = request(state, synthesizer.cli, synthesizer.session_id.clone(), &prompt);
+    let run = request(state, synthesizer, &prompt);
     let entry = Entry::Prompt { at_ms, phase: Phase::Deadlock, round, seat_id: None, text: prompt };
     (vec![entry], vec![(SYNTHESIZER_ID.to_string(), run)])
 }

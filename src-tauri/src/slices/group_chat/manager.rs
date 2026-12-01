@@ -36,14 +36,15 @@ use super::codex_sandbox::{self, WindowsSandbox};
 use super::failed_turns;
 use super::gate_plan::{chosen_plan, PICK_FIRST};
 use super::pool::WorkerPool;
-use super::prompts::proposals_prompt;
+use super::prompts::{perspective_prompt, proposals_prompt};
 use super::room::{
-    parse_setup, seats_for, synthesizer_cli, synthesizer_seat, Entry, Phase, RoomId, RoomState, RoomStatus, RoomView,
+    parse_setup, Entry, Phase, RoomId, RoomState, RoomStatus, RoomView,
     SetupInput, Turn, TurnState,
 };
 use super::rounds;
 use super::run_tie::RunTie;
 use super::seat_runner::{SeatRunRequest, SeatRunner};
+use super::seat_setup::seats_from_setup;
 use super::store::{RoomStore, UnreadableRoom};
 use super::tree_check::WorkingTreeCheck;
 use turn_watch::TurnOf;
@@ -167,17 +168,19 @@ impl RoomManager {
         // Held until the room is live in the manager, so a second start in the folder is refused
         let _claim = self.inner.claim_folder(folder)?;
         let (parsed, clis) = parse_setup(setup)?;
-        let synthesizer = synthesizer_cli(setup, &clis)?;
+        let (seats, synthesizer) = seats_from_setup(setup, &clis)?;
         let budget_usd = setup_budget(setup.budget.as_ref())?;
         let setup = parsed;
         let tree_snapshot = self.inner.tree_check.snapshot(folder_path)?;
         // Only a room with a Codex seat reads the operator's Codex configuration
-        let has_codex = clis.contains(&Cli::Codex) || synthesizer == Cli::Codex;
+        let has_codex = seats.iter().chain([&synthesizer]).any(|seat| seat.cli == Cli::Codex);
         let codex_windows_sandbox = if has_codex { self.codex_windows_sandbox() } else { None };
         let now = (self.inner.clock)();
         let id = RoomId::new();
-        let seats = seats_for(&clis);
         let prompt = proposals_prompt(&setup.problem);
+        // A seat with a perspective gets the phase's prompt with its perspective added, as its own
+        let prompts: Vec<Option<String>> =
+            seats.iter().map(|s| s.perspective.as_deref().map(|p| perspective_prompt(&prompt, p))).collect();
         let state = RoomState {
             id,
             folder: folder.to_string(),
@@ -191,7 +194,7 @@ impl RoomManager {
                 .map(|s| Turn::queued(&s.id))
                 .collect(),
             seats,
-            synthesizer: synthesizer_seat(synthesizer),
+            synthesizer,
             draft: None,
             gate: None,
             tree_snapshot,
@@ -214,10 +217,16 @@ impl RoomManager {
             tree_change: None,
             codex_windows_sandbox,
         };
-        let transcript = vec![
+        let mut transcript = vec![
             Entry::Problem { at_ms: now, text: setup.problem.clone() },
             Entry::Prompt { at_ms: now, phase: Phase::Proposals, round: 0, seat_id: None, text: prompt.clone() },
         ];
+        for (seat, own) in state.seats.iter().zip(&prompts) {
+            if let Some(text) = own {
+                let seat_id = Some(seat.id.clone());
+                transcript.push(Entry::Prompt { at_ms: now, phase: Phase::Proposals, round: 0, seat_id, text: text.clone() });
+            }
+        }
         let store = &self.inner.store;
         store.create(&id)?;
         store.save_state(&state)?;
@@ -229,7 +238,8 @@ impl RoomManager {
             .state
             .seats
             .iter()
-            .map(|seat| (seat.id.clone(), rounds::request(&view.state, seat.cli, seat.session_id.clone(), &prompt)))
+            .zip(&prompts)
+            .map(|(seat, own)| (seat.id.clone(), rounds::request(&view.state, seat, own.as_deref().unwrap_or(&prompt))))
             .collect();
         {
             let mut rooms = self.inner.rooms.lock();
@@ -619,6 +629,10 @@ mod gate_actions_tests;
 #[cfg(test)]
 #[path = "export_room_tests.rs"]
 mod export_room_tests;
+#[cfg(test)]
+#[path = "setup_tests.rs"]
+mod setup_tests;
+
 #[cfg(test)]
 #[path = "codex_sandbox_room_tests.rs"]
 mod codex_sandbox_room_tests;

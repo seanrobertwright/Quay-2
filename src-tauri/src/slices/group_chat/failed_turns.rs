@@ -50,16 +50,16 @@ pub(super) fn settle(
 ) -> (Vec<Entry>, Next) {
     let (phase, round) = (state.phase, state.round);
     let participant = seat_id != state.synthesizer.id;
-    let resume = state.seat(seat_id).map(|s| (s.cli, s.session_id.clone()));
+    let seat = state.seat(seat_id).cloned();
     let last_runs = state.going_to_gate == Some(GoingToGate::AfterRunningTurns);
     let Some(turn) = state.turns.iter_mut().find(|t| t.seat_id == seat_id) else { return (vec![entry], Next::Done) };
     turn.verdict = verdict;
     let runs_left = turn.runs < MAX_RUNS_PER_TURN && !last_runs;
-    if let (TurnState::Unreadable, false, true, Some((cli, session))) = (ended, turn.reprompted, runs_left, resume) {
+    if let (TurnState::Unreadable, false, true, Some(seat)) = (ended, turn.reprompted, runs_left, seat) {
         turn.reprompted = true;
         turn.state = TurnState::Queued;
         let text = reprompt_prompt(phase, &reason_of(&entry));
-        let request = rounds::request(state, cli, session, &text);
+        let request = rounds::request(state, &seat, &text);
         let reprompt = Entry::Reprompt { at_ms, phase, round, seat_id: seat_id.to_string(), text };
         return (vec![entry, reprompt], Next::Reprompt((seat_id.to_string(), request)));
     }
@@ -162,6 +162,6 @@ pub(super) fn run_again(view: &RoomView, seat_id: &str) -> Option<Run> {
     };
     let prompt = prompt_to(Some(seat_id)).or_else(|| prompt_to(None))?;
     let seat = state.seat(seat_id)?;
-    let request = rounds::request(state, seat.cli, seat.session_id.clone(), &prompt);
+    let request = rounds::request(state, seat, &prompt);
     Some((seat_id.to_string(), request))
 }

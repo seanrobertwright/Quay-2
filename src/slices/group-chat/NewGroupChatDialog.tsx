@@ -1,15 +1,37 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isSamePath } from "../../utils/paths.ts";
 import { useOverlay } from "../overlay/useOverlay.ts";
 import { CodexSandboxChoice } from "./CodexSandboxChoice.tsx";
-import { liveRoomIn, startRoom, TEAM } from "./groupChatApi.ts";
+import { installedSeatClis, liveRoomIn, startRoom } from "./groupChatApi.ts";
 import type { Room } from "./roomTypes.ts";
-import { SEAT_CLIS, teamLine, type SeatCli } from "./seatClis.ts";
+import { SEAT_CLIS, seatCliLabel, type SeatCli } from "./seatClis.ts";
+import { participantColour } from "./seatColours.ts";
+import {
+  cliOf,
+  formFromRoom,
+  limitsLine,
+  MAX_BUDGET,
+  MAX_PERSPECTIVE_CHARS,
+  MAX_ROUND_CAP,
+  MAX_SEATS,
+  MAX_TURN_TIMEOUT,
+  MIN_ROUND_CAP,
+  MIN_SEATS,
+  MIN_TURN_TIMEOUT,
+  newForm,
+  resizeSeats,
+  setupOf,
+  startBlocker,
+  type SeatChoice,
+  type SetupForm,
+} from "./setupForm.ts";
 
 interface NewGroupChatDialogProps {
   isOpen: boolean;
   /** The selected folder, which the room belongs to and its seats run in. */
   folder: string;
+  /** A room's record to fill the dialog in from, for New Group chat from this record. Read each time the dialog opens. */
+  from?: Room | null;
   onClose: () => void;
   /** Called with the room once it has started. */
   onStarted: (room: Room) => void;
@@ -17,21 +39,109 @@ interface NewGroupChatDialogProps {
   onOpenRoom?: (room: Room) => void;
 }
 
+const FIELD =
+  "h-8 px-2 rounded-md border border-[#30363d] bg-[#0d1117] text-xs text-white placeholder-[#8b949e] focus:border-(--quay-accent) focus:outline-hidden disabled:opacity-50";
+const LABEL = "block text-xs font-medium text-[#c9d1d9]";
+const BUTTON_FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--quay-accent)";
+
+/** Every seat CLI as an option, a CLI that isn't installed listed and off. */
+const CliOptions = ({ installed }: { installed: ReadonlySet<SeatCli> | null }) =>
+  SEAT_CLIS.map((cli) => {
+    const off = installed !== null && !installed.has(cli.id);
+    return (
+      <option key={cli.id} value={cli.id} disabled={off}>
+        {off ? `${cli.label} (Not installed)` : cli.label}
+      </option>
+    );
+  });
+
+/** A select of the team default and every seat CLI. */
+const ChoiceSelect = ({
+  id,
+  label,
+  value,
+  teamCli,
+  installed,
+  onChange,
+}: {
+  id?: string;
+  label?: string;
+  value: SeatChoice;
+  teamCli: SeatCli;
+  installed: ReadonlySet<SeatCli> | null;
+  onChange: (choice: SeatChoice) => void;
+}) => (
+  <select
+    id={id}
+    aria-label={label}
+    value={value}
+    onChange={(e) => {
+      const picked = e.target.value === "team" ? "team" : SEAT_CLIS.find((c) => c.id === e.target.value)?.id;
+      if (picked) onChange(picked);
+    }}
+    className={`${FIELD} w-full`}
+  >
+    <option value="team">Team default ({seatCliLabel(teamCli)})</option>
+    <CliOptions installed={installed} />
+  </select>
+);
+
+const Field = ({ id, label, children, className = "" }: { id: string; label: string; children: ReactNode; className?: string }) => (
+  <div className={`space-y-1 ${className}`}>
+    <label htmlFor={id} className={LABEL}>
+      {label}
+    </label>
+    {children}
+  </div>
+);
+
 /**
- * New Group chat, opened from the palette: the problem, and a team of two participant seats, each
- * on the CLI chosen for it (Claude to start with). Once a seat is on Codex, it says which Windows
- * sandbox mode Codex seats would run under. Start creates the room for the selected folder;
- * Start is the confirmation. A folder has one live room: when the room manager refuses a start
- * because of it, the dialog offers to open that room.
+ * New Group chat, opened from the Agents panel or the palette, for the selected folder: the
+ * problem; the team CLI, its flags and the Synthesizer's CLI; the seat count; one row per seat with
+ * its perspective and its CLI, the team default or an override with its own flags; and the round
+ * cap, the turn timeout and the room budget. The footer's limits line shows the worst case as the
+ * form changes. Start is the confirmation, for a room of any size. A folder has one live room: when
+ * the room manager refuses a start because of it, the dialog offers to open that room. A CLI that
+ * isn't installed is listed and off. Once a seat, the Synthesizer included, is on Codex, it says
+ * which Windows sandbox mode Codex seats would run under.
  */
-export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted, onOpenRoom }: NewGroupChatDialogProps) => {
+export const NewGroupChatDialog = (props: NewGroupChatDialogProps) => {
+  // Each opening from a record fills a new form in from it. A new team's form is kept between
+  // openings, so a Cancel by mistake loses nothing.
+  const [opening, setOpening] = useState(0);
+  const [wasOpen, setWasOpen] = useState(props.isOpen);
+  if (props.isOpen !== wasOpen) {
+    setWasOpen(props.isOpen);
+    if (props.isOpen && props.from) setOpening((before) => before + 1);
+  }
+  return <NewGroupChatForm key={props.from ? `${props.from.id} ${opening}` : "new"} {...props} />;
+};
+
+/** The dialog's form, which lives as long as its key: one opening from a record, or every opening for a new team. */
+const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom }: NewGroupChatDialogProps) => {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const { backdropProps, panelProps } = useOverlay({ isOpen, onClose, initialFocusRef: fieldRef });
-  const titleId = useId();
-  const fieldId = useId();
-  const seatFieldId = useId();
-  const [problem, setProblem] = useState("");
-  const [clis, setClis] = useState<SeatCli[]>(() => [...TEAM]);
+  const idBase = useId();
+  const ids = {
+    title: `${idBase}-title`,
+    problem: `${idBase}-problem`,
+    teamCli: `${idBase}-team-cli`,
+    teamFlags: `${idBase}-team-flags`,
+    synthesizer: `${idBase}-synthesizer`,
+    synthesizerFlags: `${idBase}-synthesizer-flags`,
+    seatCount: `${idBase}-seat-count`,
+    roundCap: `${idBase}-round-cap`,
+    turnTimeout: `${idBase}-turn-timeout`,
+    budget: `${idBase}-budget`,
+    limits: `${idBase}-limits`,
+    blocker: `${idBase}-blocker`,
+  };
+  // Each seat row's key, which names it for React and never changes
+  const rows = useRef(0);
+  const newKey = () => `${idBase}-seat-${(rows.current += 1)}`;
+  const [form, setForm] = useState<SetupForm>(() => (from ? formFromRoom(from, newKey) : newForm("claude", newKey)));
+  // The CLIs found installed, or null until they are known; until then none is marked off
+  const [installed, setInstalled] = useState<ReadonlySet<SeatCli> | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The folder's live room, offered when a start is refused
@@ -44,19 +154,38 @@ export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted, onOpenR
       live.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (!isOpen) return;
+    let current = true;
+    installedSeatClis().then(
+      (found) => {
+        if (current) setInstalled(found);
+      },
+      // Not knowing which CLIs are installed marks none off; a seat on a missing one fails its turn
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [isOpen]);
   if (!isOpen) return null;
+
+  const update = (change: Partial<SetupForm>) => setForm((before) => ({ ...before, ...change }));
+  const updateSeat = (key: string, change: Partial<SetupForm["seats"][number]>) =>
+    setForm((before) => ({ ...before, seats: before.seats.map((s) => (s.key === key ? { ...s, ...change } : s)) }));
+  const blocker = startBlocker(form, installed ?? new Set(SEAT_CLIS.map((c) => c.id)));
 
   const start = async (e: FormEvent) => {
     e.preventDefault();
-    if (!problem.trim() || starting) return;
+    if (blocker || starting) return;
     setStarting(true);
     setError(null);
     setLiveRoom(null);
     try {
-      const room = await startRoom(folder, problem, clis);
+      const room = await startRoom(folder, setupOf(form));
       onStarted(room);
       if (!live.current) return;
-      setProblem("");
+      setForm(newForm(form.teamCli, newKey));
       onClose();
     } catch (err) {
       if (!live.current) return;
@@ -70,73 +199,193 @@ export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted, onOpenR
   };
 
   return (
-    <div {...backdropProps} className="fixed inset-0 z-50 flex items-start justify-center pt-24 bg-black/60 p-4">
+    <div {...backdropProps} className="fixed inset-0 z-50 flex items-start justify-center pt-16 bg-black/60 p-4">
       <div
         {...panelProps}
-        aria-labelledby={titleId}
-        className="focus:outline-hidden w-full max-w-lg bg-[#161b22] border border-[#30363d] rounded-lg shadow-2xl p-4 space-y-3 text-[#c9d1d9]"
+        aria-labelledby={ids.title}
+        className="focus:outline-hidden w-full max-w-3xl max-h-[calc(100vh-6rem)] overflow-y-auto bg-[#161b22] border border-[#30363d] rounded-lg shadow-2xl p-4 space-y-3 text-[#c9d1d9]"
       >
-        <h2 id={titleId} className="text-sm font-semibold text-white">
+        <h2 id={ids.title} className="text-sm font-semibold text-white">
           New Group chat
         </h2>
         <p className="text-xs text-[#8b949e] font-mono truncate" title={folder}>
           {folder}
         </p>
         <form onSubmit={start} className="space-y-3">
-          <label htmlFor={fieldId} className="block text-xs font-medium text-[#c9d1d9]">
-            Problem
-          </label>
-          <textarea
-            id={fieldId}
-            ref={fieldRef}
-            value={problem}
-            onChange={(e) => setProblem(e.target.value)}
-            rows={6}
-            placeholder="What should the room work on?"
-            className="w-full px-2 py-1.5 rounded-md border border-[#30363d] bg-[#0d1117] text-xs text-white placeholder-[#8b949e] focus:border-(--quay-accent) focus:outline-hidden"
-          />
-          <div className="flex gap-3">
-            {clis.map((cli, seat) => {
-              // A seat's place in the team is its identity, as the room manager numbers its seats
-              const seatId = `seat-${seat + 1}`;
+          <Field id={ids.problem} label="Problem">
+            <textarea
+              id={ids.problem}
+              ref={fieldRef}
+              value={form.problem}
+              onChange={(e) => update({ problem: e.target.value })}
+              rows={4}
+              placeholder="What should the room work on?"
+              className={`${FIELD} h-auto w-full py-1.5`}
+            />
+          </Field>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Field id={ids.teamCli} label="Team CLI">
+              <select
+                id={ids.teamCli}
+                value={form.teamCli}
+                onChange={(e) => {
+                  const picked = SEAT_CLIS.find((c) => c.id === e.target.value)?.id;
+                  if (picked) update({ teamCli: picked });
+                }}
+                className={`${FIELD} w-full`}
+              >
+                <CliOptions installed={installed} />
+              </select>
+            </Field>
+            <Field id={ids.teamFlags} label="Team flags">
+              <input
+                id={ids.teamFlags}
+                type="text"
+                value={form.teamFlags}
+                onChange={(e) => update({ teamFlags: e.target.value })}
+                placeholder="e.g. --model opus"
+                spellCheck={false}
+                className={`${FIELD} w-full font-mono`}
+              />
+            </Field>
+            <Field id={ids.synthesizer} label="Synthesizer CLI">
+              <ChoiceSelect
+                id={ids.synthesizer}
+                value={form.synthesizer.cli}
+                teamCli={form.teamCli}
+                installed={installed}
+                onChange={(cli) => update({ synthesizer: { ...form.synthesizer, cli } })}
+              />
+            </Field>
+            {form.synthesizer.cli !== "team" && (
+              <Field id={ids.synthesizerFlags} label="Synthesizer flags">
+                <input
+                  id={ids.synthesizerFlags}
+                  type="text"
+                  value={form.synthesizer.flags}
+                  onChange={(e) => update({ synthesizer: { ...form.synthesizer, flags: e.target.value } })}
+                  spellCheck={false}
+                  className={`${FIELD} w-full font-mono`}
+                />
+              </Field>
+            )}
+          </div>
+          <Field id={ids.seatCount} label={`Participant seats (${MIN_SEATS} to ${MAX_SEATS}), plus the Synthesizer`}>
+            <select
+              id={ids.seatCount}
+              value={form.seats.length}
+              onChange={(e) => setForm((before) => resizeSeats(before, Number(e.target.value), newKey))}
+              className={`${FIELD} w-24`}
+            >
+              {Array.from({ length: MAX_SEATS - MIN_SEATS + 1 }, (_, i) => MIN_SEATS + i).map((count) => (
+                <option key={count} value={count}>
+                  {count}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <ol aria-label="Seats" className="space-y-1.5">
+            {form.seats.map((seat, at) => {
+              const n = at + 1;
               return (
-                <div key={seatId} className="flex-1 space-y-1">
-                  <label htmlFor={`${seatFieldId}-${seatId}`} className="block text-xs font-medium text-[#c9d1d9]">
-                    Seat {seat + 1} CLI
-                  </label>
-                  <select
-                    id={`${seatFieldId}-${seatId}`}
-                    value={cli}
-                    onChange={(e) => {
-                      const chosen = SEAT_CLIS.find((c) => c.id === e.target.value)?.id;
-                      if (chosen) setClis((current) => current.map((c, i) => (i === seat ? chosen : c)));
-                    }}
-                    className="w-full h-8 px-2 rounded-md border border-[#30363d] bg-[#0d1117] text-xs text-white focus:border-(--quay-accent) focus:outline-hidden"
-                  >
-                    {SEAT_CLIS.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <li key={seat.key} className="grid grid-cols-[1.5rem_1fr_11rem_10rem] items-center gap-2">
+                  <span className="flex items-center gap-1 text-xs text-[#8b949e]">
+                    <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: participantColour(at) }} />
+                    {n}
+                  </span>
+                  <input
+                    type="text"
+                    aria-label={`Perspective for seat ${n}`}
+                    value={seat.perspective}
+                    onChange={(e) => updateSeat(seat.key, { perspective: e.target.value })}
+                    placeholder={`Generalist, named ${seatCliLabel(cliOf(form, seat.cli))}`}
+                    maxLength={MAX_PERSPECTIVE_CHARS}
+                    className={`${FIELD} w-full`}
+                  />
+                  <ChoiceSelect
+                    label={`CLI for seat ${n}`}
+                    value={seat.cli}
+                    teamCli={form.teamCli}
+                    installed={installed}
+                    onChange={(cli) => updateSeat(seat.key, { cli })}
+                  />
+                  {seat.cli === "team" ? (
+                    <span className="text-[11px] text-[#8b949e]">Team flags</span>
+                  ) : (
+                    <input
+                      type="text"
+                      aria-label={`Flags for seat ${n}`}
+                      value={seat.flags}
+                      onChange={(e) => updateSeat(seat.key, { flags: e.target.value })}
+                      spellCheck={false}
+                      className={`${FIELD} w-full font-mono`}
+                    />
+                  )}
+                </li>
               );
             })}
+          </ol>
+          <div className="grid grid-cols-3 gap-3">
+            <Field id={ids.roundCap} label={`Round cap (${MIN_ROUND_CAP} to ${MAX_ROUND_CAP})`}>
+              <input
+                id={ids.roundCap}
+                type="number"
+                min={MIN_ROUND_CAP}
+                max={MAX_ROUND_CAP}
+                step={1}
+                value={form.roundCap}
+                onChange={(e) => update({ roundCap: e.target.value })}
+                className={`${FIELD} w-full`}
+              />
+            </Field>
+            <Field id={ids.turnTimeout} label={`Turn timeout, minutes (${MIN_TURN_TIMEOUT} to ${MAX_TURN_TIMEOUT})`}>
+              <input
+                id={ids.turnTimeout}
+                type="number"
+                min={MIN_TURN_TIMEOUT}
+                max={MAX_TURN_TIMEOUT}
+                step={1}
+                value={form.turnTimeout}
+                onChange={(e) => update({ turnTimeout: e.target.value })}
+                className={`${FIELD} w-full`}
+              />
+            </Field>
+            <Field id={ids.budget} label="Room budget, $ (empty for No budget)">
+              <input
+                id={ids.budget}
+                type="number"
+                min={0.01}
+                max={MAX_BUDGET}
+                step="any"
+                value={form.budget}
+                onChange={(e) => update({ budget: e.target.value })}
+                className={`${FIELD} w-full`}
+              />
+            </Field>
           </div>
-          <p className="text-xs text-[#8b949e]">{teamLine(clis)}</p>
-          <CodexSandboxChoice clis={clis} />
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="h-8 px-3 rounded-md text-xs text-[#c9d1d9] hover:bg-[#21262d]">
+          <p className="text-[11px] text-[#8b949e]">Every seat is read-only while the room deliberates.</p>
+          <CodexSandboxChoice clis={[...form.seats.map((seat) => cliOf(form, seat.cli)), cliOf(form, form.synthesizer.cli)]} />
+          <div className="flex flex-wrap items-center gap-2 border-t border-[#30363d] pt-3">
+            <p id={ids.limits} aria-live="polite" className="min-w-0 flex-1 font-mono text-[11px] text-[#c9d1d9]">
+              {limitsLine(form)}
+            </p>
+            <button type="button" onClick={onClose} className={`h-8 px-3 rounded-md text-xs text-[#c9d1d9] hover:bg-[#21262d] ${BUTTON_FOCUS}`}>
               Cancel
             </button>
             <button
               type="submit"
-              disabled={starting || !problem.trim()}
-              className="h-8 px-3 rounded-md border border-[#1f6feb] bg-[#1f6feb] text-xs font-medium text-white enabled:hover:bg-[#388bfd] disabled:opacity-50"
+              disabled={starting || blocker !== null}
+              aria-describedby={blocker ? `${ids.limits} ${ids.blocker}` : ids.limits}
+              className={`h-8 px-3 rounded-md border border-[#1f6feb] bg-[#1f6feb] text-xs font-medium text-white enabled:hover:bg-[#388bfd] disabled:opacity-50 ${BUTTON_FOCUS}`}
             >
               Start Group chat
             </button>
           </div>
+          {blocker && (
+            <p id={ids.blocker} className="text-[11px] text-[#8b949e]">
+              {blocker}
+            </p>
+          )}
         </form>
         {error && (
           <p role="alert" className="text-[11px] text-[#f85149] whitespace-pre-wrap">
@@ -151,7 +400,7 @@ export const NewGroupChatDialog = ({ isOpen, folder, onClose, onStarted, onOpenR
                 onOpenRoom(liveRoom);
                 onClose();
               }}
-              className="h-8 px-3 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d]"
+              className={`h-8 px-3 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] ${BUTTON_FOCUS}`}
             >
               Open the live Group chat
             </button>

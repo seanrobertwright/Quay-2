@@ -55,7 +55,7 @@ pub(super) const PROBLEM: &str = "Why is the build slow?";
 pub(super) fn claude_seats(count: usize) -> SetupInput {
     SetupInput {
         problem: PROBLEM.to_string(),
-        participants: (0..count).map(|_| SeatInput { cli: "claude".into() }).collect(),
+        participants: (0..count).map(|_| SeatInput { cli: "claude".into(), ..Default::default() }).collect(),
         synthesizer: None,
         round_cap: None,
         budget: None,

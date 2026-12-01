@@ -2,18 +2,27 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { parseRoom, parseWindowsSandboxMode, type Room, type WindowsSandboxMode } from "./roomTypes.ts";
-import type { SeatCli } from "./seatClis.ts";
+import { SEAT_CLI_IDS, type SeatCli } from "./seatClis.ts";
+import type { SetupPayload } from "./setupForm.ts";
 
 /** The event each room change arrives on, with the room whole. */
 export const ROOM_CHANGED_EVENT = "group-chat-room-changed";
 
-/** The New Group chat dialog's default team, before a seat's CLI is changed: two participant seats on Claude. */
-export const TEAM: readonly SeatCli[] = ["claude", "claude"];
+/** Creates a room for `folder` from `setup` and starts it. The room manager parses every value against its range. */
+export async function startRoom(folder: string, setup: SetupPayload): Promise<Room> {
+  return parseRoom(await invoke("group_chat_start", { folder, setup }));
+}
 
-/** Creates a room for `folder` on `problem`, with one participant seat on each of `clis`, and starts it. */
-export async function startRoom(folder: string, problem: string, clis: readonly SeatCli[]): Promise<Room> {
-  const participants = clis.map((cli) => ({ cli }));
-  return parseRoom(await invoke("group_chat_start", { folder, setup: { problem, participants } }));
+/** The seat CLIs whose program Quay finds on its PATH. */
+export async function installedSeatClis(): Promise<ReadonlySet<SeatCli>> {
+  const listed = await invoke<unknown>("group_chat_seat_clis");
+  const found = new Set<SeatCli>();
+  if (!Array.isArray(listed)) return found;
+  for (const cli of listed) {
+    const id = (SEAT_CLI_IDS as readonly unknown[]).find((known) => known === (cli as { id?: unknown })?.id) as SeatCli | undefined;
+    if (id && (cli as { installed?: unknown }).installed === true) found.add(id);
+  }
+  return found;
 }
 
 /** The Windows sandbox mode a room started now would run its Codex seats under, from the operator's Codex configuration; null for none. */

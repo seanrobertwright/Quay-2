@@ -88,7 +88,7 @@ fn manager(storage: &Path, runner: Arc<FakeRunner>) -> (RoomManager, Receiver<Ro
 fn two_claude_seats(problem: &str) -> SetupInput {
     SetupInput {
         problem: problem.to_string(),
-        participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "claude".into() }],
+        participants: vec![SeatInput { cli: "claude".into(), ..Default::default() }, SeatInput { cli: "claude".into(), ..Default::default() }],
         synthesizer: None,
         round_cap: None,
         budget: None,
@@ -307,7 +307,7 @@ fn a_setup_or_folder_the_room_manager_refuses_starts_no_run_and_saves_nothing() 
 
     let missing = project.join("not-here");
     assert!(rooms.start(missing.to_str().unwrap(), &two_claude_seats("A problem.")).unwrap_err().contains("couldn't be found"));
-    let one_seat = SetupInput { problem: "A problem.".into(), participants: vec![SeatInput { cli: "claude".into() }], synthesizer: None, round_cap: None, budget: None, turn_timeout_minutes: None };
+    let one_seat = SetupInput { problem: "A problem.".into(), participants: vec![SeatInput { cli: "claude".into(), ..Default::default() }], synthesizer: None, round_cap: None, budget: None, turn_timeout_minutes: None };
     assert!(rooms.start(project.to_str().unwrap(), &one_seat).is_err());
     assert!(rooms.start(project.to_str().unwrap(), &two_claude_seats("  ")).is_err());
 
@@ -331,7 +331,7 @@ fn a_pig_seat_runs_on_pig_and_its_reply_carries_the_tokens_and_dollars_pig_repor
     let (rooms, changes) = manager(&storage, runner.clone());
     let setup = SetupInput {
         problem: "Pick a cache design.".to_string(),
-        participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "pig".into() }],
+        participants: vec![SeatInput { cli: "claude".into(), ..Default::default() }, SeatInput { cli: "pig".into(), ..Default::default() }],
         synthesizer: None,
         round_cap: None,
         budget: None,
@@ -371,8 +371,11 @@ fn an_opencode_seat_and_synthesizer_run_on_opencode_and_keep_the_session_and_dol
     let (rooms, changes) = manager(&storage, runner.clone());
     let setup = SetupInput {
         problem: "Pick a cache design.".to_string(),
-        participants: vec![SeatInput { cli: "opencode".into() }, SeatInput { cli: "claude".into() }],
-        synthesizer: Some(SeatInput { cli: "opencode".into() }),
+        participants: vec![
+            SeatInput { cli: "opencode".into(), ..Default::default() },
+            SeatInput { cli: "claude".into(), ..Default::default() },
+        ],
+        synthesizer: Some(SeatInput { cli: "opencode".into(), ..Default::default() }),
         round_cap: None,
         turn_timeout_minutes: None,
         budget: None,

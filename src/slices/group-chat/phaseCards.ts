@@ -8,6 +8,7 @@ import { budgetNoticeText, isBudgetEntry, type BudgetEntry } from "./budgetNotic
 import { OPERATOR_ID, seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { PauseReason, Phase, Room, RoomEntry } from "./roomTypes.ts";
 import { seatCliLabel } from "./seatClis.ts";
+import { formatTokens } from "./spendView.ts";
 import { treeChangeNotice } from "./treeChangeView.ts";
 import { seatColour } from "./seatColours.ts";
 
@@ -237,7 +238,7 @@ export function draftView(plan: string, disagreements: string, previous: { round
   return { sections, disagreements, changedSince: previous?.round ?? null };
 }
 
-const usageTokens = (usage: { inputTokens: number; outputTokens: number }) => `${(usage.inputTokens + usage.outputTokens).toLocaleString("en-US")} tokens`;
+const usageTokens = (usage: { inputTokens: number; outputTokens: number }) => formatTokens(usage.inputTokens + usage.outputTokens);
 const usageCost = (usage: { costUsd: number | null }) => (usage.costUsd === null ? "unpriced" : `$${usage.costUsd.toFixed(2)}`);
 
 /** The stream of `room`: its phase cards in the order the room ran them, with the notices between them. */
