@@ -117,7 +117,7 @@ fn wait_for(changes: &Receiver<RoomView>, done: impl Fn(&RoomView) -> bool) -> R
 }
 
 fn proposals_in(view: &RoomView) -> bool {
-    view.state.turns.iter().all(|t| t.state != TurnState::Running)
+    view.state.turns.iter().all(|t| matches!(t.state, TurnState::Answered | TurnState::Failed))
 }
 
 fn replies(view: &RoomView) -> Vec<String> {

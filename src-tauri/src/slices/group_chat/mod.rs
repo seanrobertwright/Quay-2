@@ -6,6 +6,7 @@
 pub mod adapters;
 pub mod commands;
 pub mod manager;
+pub mod pool;
 pub mod prompts;
 pub mod room;
 pub mod seat_runner;
