@@ -2,7 +2,7 @@
 // The spend readout and the budget control on a room's stage tab: the tab shows the spend against
 // the budget, sends the budget the operator sets or clears, and offers the budget pause's ways on.
 // Only Tauri's `invoke` is faked.
-import { fakeInvoke } from "../../test-support/dom.ts";
+import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -68,14 +68,6 @@ function budgetField(container: HTMLElement): HTMLInputElement {
   return field;
 }
 
-async function typeInto(field: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!;
-  await act(async () => {
-    setter.call(field, value);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
-
 test("the tab reads out the spend against the budget and the unpriced seats' tokens", async () => {
   recordCommands();
   const tab = await render(room());
@@ -87,7 +79,7 @@ test("the tab reads out the spend against the budget and the unpriced seats' tok
 test("the operator sets the budget, or clears it to No budget", async () => {
   const calls = recordCommands();
   const tab = await render(room());
-  await typeInto(budgetField(tab), "15.50");
+  await act(async () => typeInto(budgetField(tab), "15.50"));
   await click(button(tab, "Set budget"));
   await click(button(tab, "Clear budget"));
   assert.deepEqual(calls, [
@@ -99,7 +91,7 @@ test("the operator sets the budget, or clears it to No budget", async () => {
 test("a budget that isn't dollars is refused in the tab and not sent", async () => {
   const calls = recordCommands();
   const tab = await render(room());
-  await typeInto(budgetField(tab), "lots");
+  await act(async () => typeInto(budgetField(tab), "lots"));
   await click(button(tab, "Set budget"));
   assert.deepEqual(calls, []);
   assert.ok(tab.querySelector("[role=alert]")?.textContent?.includes("Write the budget in dollars"));

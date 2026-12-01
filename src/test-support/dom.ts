@@ -95,3 +95,9 @@ export function fakeInvoke(impl: Invoke): void {
 export function emitEvent(event: string, payload: unknown): void {
   for (const [id, listener] of [...listeners]) if (listener.event === event) listener.callback({ event, id, payload });
 }
+
+/** Types `value` into `field` as the operator would: sets its value past React's tracker and fires the input event React listens for. Call it inside `act`. */
+export function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}

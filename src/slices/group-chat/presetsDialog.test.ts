@@ -2,7 +2,7 @@
 // The New Group chat dialog's presets column: the built-in presets, then the operator's own, and
 // Save this team as a preset. Only Tauri's `invoke` is faked; the preset store's rules are its own
 // tests' business.
-import { fakeInvoke } from "../../test-support/dom.ts";
+import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -79,13 +79,6 @@ const byLabel = (name: string) => {
   return document.getElementById(label.htmlFor) as HTMLInputElement;
 };
 
-async function typeInto(field: HTMLInputElement, value: string) {
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
-
 test("the column lists the built-in presets, then the operator's own, with Save this team as a preset", async () => {
   backend([OURS]);
   await open();
@@ -127,8 +120,8 @@ test("Save this team as a preset sends the team under its name, and the preset j
   await act(async () => toggle.click());
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
   assert.ok(document.getElementById(toggle.getAttribute("aria-controls")!));
-  await typeInto(byLabel("Preset name"), "Design crew");
-  await typeInto(byLabel("Description"), "Weighs our designs");
+  await act(async () => typeInto(byLabel("Preset name"), "Design crew"));
+  await act(async () => typeInto(byLabel("Description"), "Weighs our designs"));
   await act(async () => button("Save preset", column())!.click());
 
   const saved = calls.find((c) => c.cmd === "group_chat_save_preset")?.args.draft as Record<string, unknown>;
@@ -138,7 +131,7 @@ test("Save this team as a preset sends the team under its name, and the preset j
     (saved.seats as { perspective: string }[]).map((s) => s.perspective),
     ["Simplicity", "Scalability", "Failure modes", "Migration path"],
   );
-  assert.equal("problem" in saved, false);
+  assert.equal(Object.prototype.hasOwnProperty.call(saved, "problem"), false);
   const titles = [...column().querySelectorAll("li b")].map((b) => b.textContent);
   assert.deepEqual(titles.slice(3), ["Design crew"]);
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
@@ -148,11 +141,11 @@ test("a name the store refuses is shown, and a built-in title is held back befor
   const calls = backend([], "Something went wrong saving.");
   await open();
   await act(async () => button("Save this team as a preset", column())!.click());
-  await typeInto(byLabel("Preset name"), "bug triage");
+  await act(async () => typeInto(byLabel("Preset name"), "bug triage"));
   assert.equal(button("Save preset", column())!.disabled, true);
   assert.match(column().textContent ?? "", /is a built-in preset/);
 
-  await typeInto(byLabel("Preset name"), "Ours");
+  await act(async () => typeInto(byLabel("Preset name"), "Ours"));
   await act(async () => button("Save preset", column())!.click());
   assert.ok(calls.some((c) => c.cmd === "group_chat_save_preset"));
   assert.equal(column().querySelector("[role=alert]")?.textContent, "Something went wrong saving.");
