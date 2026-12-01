@@ -35,12 +35,31 @@ enum Event {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Message {
-    role: String,
+    role: Role,
     #[serde(default)]
     content: serde_json::Value,
     usage: Option<MessageUsage>,
-    stop_reason: Option<String>,
+    stop_reason: Option<StopReason>,
     error_message: Option<String>,
+}
+
+/// Who wrote a message. Only the assistant's are read.
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Role {
+    Assistant,
+    #[serde(other)]
+    Other,
+}
+
+/// Why an assistant message ended. A run that ended in an error or was aborted has no reply.
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum StopReason {
+    Error,
+    Aborted,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Deserialize)]
@@ -66,9 +85,18 @@ struct MessageCost {
 #[derive(Deserialize)]
 struct Part {
     #[serde(rename = "type")]
-    kind: String,
+    kind: PartKind,
     #[serde(default)]
     text: String,
+}
+
+/// The kind of a content part. Every kind but text is skipped.
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum PartKind {
+    Text,
+    #[serde(other)]
+    Other,
 }
 
 /// Reads what a PiG run printed: one JSON event per line, the session id from the `session` event
@@ -93,15 +121,15 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
     }
     let messages = messages.ok_or_else(|| "PiG's output ended before its reply did.".to_string())?;
     let session_id = session_id.ok_or_else(|| "PiG's output carried no session id.".to_string())?;
-    let assistant: Vec<&Message> = messages.iter().filter(|m| m.role == "assistant").collect();
+    let assistant: Vec<&Message> = messages.iter().filter(|m| m.role == Role::Assistant).collect();
     let last = assistant.last().ok_or_else(|| "PiG returned an empty reply.".to_string())?;
-    if matches!(last.stop_reason.as_deref(), Some("error" | "aborted")) {
+    if matches!(last.stop_reason, Some(StopReason::Error | StopReason::Aborted)) {
         return Err(format!("PiG reported an error: {}", quote_error(last.error_message.as_deref().unwrap_or(""))));
     }
     let session_id = canonical_session_id(&session_id, "PiG")?;
     let parts: Vec<Part> = serde_json::from_value(last.content.clone())
         .map_err(|e| format!("PiG's reply couldn't be read: {e}"))?;
-    let reply: String = parts.into_iter().filter(|p| p.kind == "text").map(|p| p.text).collect();
+    let reply: String = parts.into_iter().filter(|p| p.kind == PartKind::Text).map(|p| p.text).collect();
     if reply.trim().is_empty() {
         return Err("PiG returned an empty reply.".to_string());
     }
