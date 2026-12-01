@@ -7,8 +7,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use super::adapters::{claude, CliCommand, ParsedReply, RunInput};
-use super::room::Cli;
+use super::adapters::{Cli, CliCommand, ParsedReply, RunInput};
 use crate::spawn::{hidden_command, spawn_tree_tied, ProcessTree};
 
 /// One run a seat is asked for.
@@ -39,22 +38,11 @@ const AFTER_REPLY_PATIENCE: Duration = Duration::from_secs(60);
 /// The seat runner that starts the real CLIs.
 pub struct CliSeatRunner;
 
-fn command_for(request: &SeatRunRequest) -> CliCommand {
-    let input = RunInput { prompt: &request.prompt, resume: request.resume.as_deref() };
-    match request.cli {
-        Cli::Claude => claude::command(&input),
-    }
-}
-
-fn parse_for(cli: Cli, stdout: &[u8]) -> Result<ParsedReply, String> {
-    match cli {
-        Cli::Claude => claude::parse(stdout),
-    }
-}
-
 impl SeatRunner for CliSeatRunner {
     fn run(&self, request: SeatRunRequest) -> Result<ParsedReply, String> {
-        let command = command_for(&request);
+        let adapter = request.cli.adapter();
+        let input = RunInput { prompt: &request.prompt, resume: request.resume.as_deref() };
+        let command = (adapter.command)(&input);
         let mut cmd = hidden_command(command.program);
         cmd.args(&command.args)
             .current_dir(&request.folder)
@@ -65,7 +53,7 @@ impl SeatRunner for CliSeatRunner {
             .stderr(Stdio::null());
         let mut tree = spawn_tree_tied(&mut cmd)
             .map_err(|e| format!("{} couldn't be started: {e}", command.program))?;
-        let result = answer(&mut tree, &command, request.cli);
+        let result = answer(&mut tree, &command, adapter.parse);
         // A tree that answered is left a while to finish by itself; one that didn't is killed now
         match result {
             Ok(_) => {
@@ -78,7 +66,11 @@ impl SeatRunner for CliSeatRunner {
 }
 
 /// Writes the prompt and reads the reply, which counts as soon as what was printed parses.
-fn answer(tree: &mut ProcessTree, command: &CliCommand, cli: Cli) -> Result<ParsedReply, String> {
+fn answer(
+    tree: &mut ProcessTree,
+    command: &CliCommand,
+    parse: fn(&[u8]) -> Result<ParsedReply, String>,
+) -> Result<ParsedReply, String> {
     let program = command.program;
     if let Some(mut stdin) = tree.child().stdin.take() {
         stdin
@@ -99,13 +91,13 @@ fn answer(tree: &mut ProcessTree, command: &CliCommand, cli: Cli) -> Result<Pars
         }
         // The JSON reply is printed whole and ends its line; the process may live on a while
         if buf[..n].contains(&b'\n') {
-            if let Ok(reply) = parse_for(cli, &out) {
+            if let Ok(reply) = parse(&out) {
                 return Ok(reply);
             }
         }
     }
     let status = tree.child().wait().map_err(|e| format!("{program} couldn't be waited on: {e}"))?;
-    match parse_for(cli, &out) {
+    match parse(&out) {
         Ok(reply) => Ok(reply),
         Err(e) if status.success() => Err(e),
         Err(e) => Err(format!("{program} exited with {status}. {e}")),

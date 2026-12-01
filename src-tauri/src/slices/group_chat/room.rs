@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub use super::adapters::Cli;
 use super::adapters::Usage;
 use super::tree_check::TreeSnapshot;
 
@@ -47,22 +48,6 @@ impl<'de> Deserialize<'de> for RoomId {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
         RoomId::parse(&text).map_err(serde::de::Error::custom)
-    }
-}
-
-/// A CLI a seat can run on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Cli {
-    Claude,
-}
-
-impl Cli {
-    /// The name a seat on this CLI is given.
-    pub fn display_name(self) -> &'static str {
-        match self {
-            Cli::Claude => "Claude",
-        }
     }
 }
 
@@ -115,12 +100,15 @@ pub fn parse_setup(input: &SetupInput) -> Result<(RoomSetup, Vec<Cli>), String> 
     let clis = input
         .participants
         .iter()
-        .map(|seat| match seat.cli.as_str() {
-            "claude" => Ok(Cli::Claude),
-            other => Err(format!(
-                "\"{}\" can't run a seat yet: only Claude seats can.",
-                other.chars().take(40).collect::<String>()
-            )),
+        .map(|seat| {
+            Cli::from_id(&seat.cli).ok_or_else(|| {
+                let can: Vec<&str> = Cli::ALL.iter().map(|cli| cli.adapter().display_name).collect();
+                format!(
+                    "\"{}\" can't run a seat yet: only {} seats can.",
+                    seat.cli.chars().take(40).collect::<String>(),
+                    can.join(", ")
+                )
+            })
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok((RoomSetup { problem: problem.to_string() }, clis))
@@ -145,9 +133,10 @@ pub fn seats_for(clis: &[Cli]) -> Vec<Seat> {
         .map(|(i, &cli)| {
             let shared = clis.iter().filter(|&&other| other == cli).count() > 1;
             let number = clis[..=i].iter().filter(|&&other| other == cli).count();
+            let display_name = cli.adapter().display_name;
             Seat {
                 id: format!("seat-{}", i + 1),
-                name: if shared { format!("{} {number}", cli.display_name()) } else { cli.display_name().to_string() },
+                name: if shared { format!("{} {number}", display_name) } else { display_name.to_string() },
                 cli,
                 session_id: None,
             }

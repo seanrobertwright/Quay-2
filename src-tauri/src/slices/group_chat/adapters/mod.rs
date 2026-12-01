@@ -1,7 +1,45 @@
-//! The CLI adapters: for each CLI a seat can run, the command for a run and the parse of what the
-//! run printed. Both are pure functions.
+//! The CLI adapters: for each CLI a seat can run, its names, the command for a run and the parse
+//! of what the run printed. The command and the parse are pure functions. Each CLI has one
+//! `CliAdapter`, and `Cli::adapter` is the one place a CLI is matched to it.
+
+use serde::{Deserialize, Serialize};
 
 pub mod claude;
+
+/// A CLI a seat can run on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cli {
+    Claude,
+}
+
+impl Cli {
+    /// Every CLI a seat can run on.
+    pub const ALL: [Cli; 1] = [Cli::Claude];
+
+    /// What Quay knows about running a seat on this CLI.
+    pub fn adapter(self) -> &'static CliAdapter {
+        match self {
+            Cli::Claude => &claude::ADAPTER,
+        }
+    }
+
+    /// The CLI the tab names `id`, if a seat can run on it.
+    pub fn from_id(id: &str) -> Option<Cli> {
+        Cli::ALL.into_iter().find(|cli| cli.adapter().id == id)
+    }
+}
+
+/// One CLI a seat can run on: its names, the command for a run, and the parse of what it printed.
+pub struct CliAdapter {
+    /// The name the tab sends and a saved room stores: the `Cli` value as JSON.
+    pub id: &'static str,
+    /// The name a seat on this CLI is given.
+    pub display_name: &'static str,
+    pub command: fn(&RunInput) -> CliCommand,
+    /// Reads what a run printed into its reply, or says why it has none.
+    pub parse: fn(&[u8]) -> Result<ParsedReply, String>,
+}
 
 /// What a seat run is asked to do: answer `prompt`, in the session `resume` when it has one.
 pub struct RunInput<'a> {
@@ -35,4 +73,19 @@ pub struct Usage {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cost_usd: Option<f64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_cli_has_one_adapter_named_as_the_cli_is_saved() {
+        for cli in Cli::ALL {
+            let saved = serde_json::to_value(cli).unwrap();
+            assert_eq!(saved, serde_json::Value::from(cli.adapter().id));
+            assert_eq!(Cli::from_id(cli.adapter().id), Some(cli));
+        }
+        assert_eq!(Cli::from_id("codex"), None);
+    }
 }
