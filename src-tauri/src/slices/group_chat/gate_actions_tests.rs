@@ -43,6 +43,22 @@ fn kept(approach: &str) -> String {
     )
 }
 
+/// The gate plan of a Consensus gate for that draft: Quay fills Reservations with the reason each
+/// of the two seats gave with its Agree in `agreeing()`'s Review.
+fn agreed(approach: &str) -> String {
+    kept(approach).replace("## Reservations
+
+none", "## Reservations
+
+### Claude 1
+
+Yes.
+
+### Claude 2
+
+Yes.")
+}
+
 const SUMMARY: &str = "## Competing options\n\n### Option 1: Rebuild nightly\n\nRebuild once a day.\n\nBacked by: Claude 1";
 
 /// A room whose every Review agrees.
@@ -114,7 +130,7 @@ fn another_round_turns_the_answer_into_an_interjection_and_runs_one_synthesis_an
     let gate = view.state.gate.clone().unwrap();
     assert_eq!(gate.facts.result, GateResult::Consensus);
     assert_eq!(gate.facts.rounds_run, 2);
-    assert_eq!(gate.plan, kept("DRAFT-ROUND-2"));
+    assert_eq!(gate.plan, agreed("DRAFT-ROUND-2"));
     assert_eq!(view.state.extra_rounds, 1);
     // The room waits at its gate again, and no turn runs
     std::thread::sleep(Duration::from_millis(100));
@@ -289,7 +305,7 @@ fn the_plan_edit_is_saved_with_the_room_and_kept_when_quay_stops_while_the_agree
         wait_for(&changes, at_gate_after(&id, 1));
         let edited = rooms.save_plan_edit(&id, "Half an edit").unwrap();
         assert_eq!(edited.state.plan_edit.as_deref(), Some("Half an edit"));
-        assert_eq!(edited.state.gate.unwrap().plan, kept("DRAFT-ROUND-1"));
+        assert_eq!(edited.state.gate.unwrap().plan, agreed("DRAFT-ROUND-1"));
         id
     };
     // A manager made again over the same folder, as when Quay starts again
@@ -297,12 +313,12 @@ fn the_plan_edit_is_saved_with_the_room_and_kept_when_quay_stops_while_the_agree
     let back = rooms.room(&id).unwrap();
     assert_eq!(back.state.status, RoomStatus::AtTheGate);
     assert_eq!(back.state.plan_edit.as_deref(), Some("Half an edit"));
-    assert_eq!(back.state.gate.unwrap().plan, kept("DRAFT-ROUND-1"));
+    assert_eq!(back.state.gate.unwrap().plan, agreed("DRAFT-ROUND-1"));
 
     // Throw it away
     let thrown = rooms.throw_away_plan_edit(&id).unwrap();
     assert_eq!(thrown.state.plan_edit, None);
-    assert_eq!(thrown.state.gate.unwrap().plan, kept("DRAFT-ROUND-1"));
+    assert_eq!(thrown.state.gate.unwrap().plan, agreed("DRAFT-ROUND-1"));
 }
 
 #[test]

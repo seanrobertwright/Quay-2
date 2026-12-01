@@ -7,7 +7,7 @@ use crate::slices::group_chat::budget::{level, raised, BudgetLevel};
 use crate::slices::group_chat::room::{
     Entry, GoingToGate, PauseReason, Phase, RoomId, RoomStatus, RoomView, TurnState,
 };
-use crate::slices::group_chat::rounds::closes_next;
+use crate::slices::group_chat::rounds::{closes_next, stuck_at_cap};
 
 /// Why a room paused at its budget can't simply resume.
 pub(super) const BUDGET_HOLDS: &str =
@@ -104,7 +104,8 @@ impl Inner {
                 entries.push(Entry::BudgetNotice { at_ms, spent_usd, budget_usd });
             }
         }
-        let holds = budget_holds(room);
+        // A capped Review that ended with too few answers pauses for them first; `closes_next` says why
+        let holds = budget_holds(room) && !stuck_at_cap(room);
         match (room.state.status, room.state.pause_reason) {
             (RoomStatus::Running, _) if holds => entries.push(self.pause_for_budget(room, at_ms)),
             (RoomStatus::Paused, Some(PauseReason::Budget)) if !holds => room.state.run_again(at_ms),

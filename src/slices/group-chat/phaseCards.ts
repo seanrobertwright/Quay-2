@@ -13,7 +13,7 @@ import { treeChangeNotice } from "./treeChangeView.ts";
 import { seatColour } from "./seatColours.ts";
 
 /** What a seat's turn in a phase came to, or where it stands while it hasn't answered. */
-export type TileState = "answered" | "unreadable" | "working" | "queued" | "held" | "retrying" | "satOut" | "benched";
+export type TileState = "answered" | "unreadable" | "working" | "queued" | "held" | "retrying" | "satOut" | "benched" | "stopped";
 
 /** A seat's reply, opened in place at the card's full width. */
 export interface ReplyDetail {
@@ -77,7 +77,16 @@ export interface Tally {
   agree: number;
   object: number;
   satOut: number;
+  /** Turns Stop killed, or that never ran because the room was stopped. They aren't sat out. */
+  stopped: number;
 }
+
+/** "N stopped" as a part of a summary when `stopped` is above zero, and no part otherwise. */
+const stoppedPart = (stopped: number) => (stopped > 0 ? [`${stopped} stopped`] : []);
+
+/** A Review's tally in words: "2 agree · 0 object · 0 sat out", and its stopped turns when it has any. */
+export const tallyText = (tally: Tally) =>
+  [`${tally.agree} agree · ${tally.object} object · ${tally.satOut} sat out`, ...stoppedPart(tally.stopped)].join(" · ");
 
 export interface SeatPrompt {
   key: string;
@@ -96,6 +105,8 @@ export interface PhaseCard {
   title: string;
   /** The phase the room is running now. */
   running: boolean;
+  /** What the running card's header says of the room: Running, or Paused while the room is paused. Null on every other card. */
+  statusText: "Running" | "Paused" | null;
   /** Whether the card opens unless the operator opened or folded it: the running phase and the latest finished draft. */
   open: boolean;
   /** The folded card's one line. */
@@ -347,11 +358,17 @@ function roundCapNotice(rounds: number, extra: boolean): StreamNotice {
   return { kind: "notice", key: `notice:round-cap:${rounds}`, text };
 }
 
-/** The notice for a pause Quay stopping or a failed save left the room in, whatever phase it was in. */
-const PAUSE_NOTICES: Partial<Record<PauseReason, string>> = {
-  interrupted: "The room paused: it was running when Quay stopped. Resume checks the working tree, then runs again only the turns that were cut off.",
-  folderNotFound: "The room paused: its folder wasn't there when Quay started. Resume works once the folder is back; Stop works now.",
-  saveFailed: "The room paused: Quay couldn't save it. Replies that finish are held until Try again saves them; no new turn starts.",
+/**
+ * The notice for a pause with no seat to name, given the title of the card it follows. Quay
+ * records a tree-change or budget pause with an entry of its own, which shows as its own notice;
+ * a paused entry for either reads the same way.
+ */
+const PAUSE_NOTICES: Partial<Record<PauseReason, (title: string) => string>> = {
+  interrupted: () => "The room paused: it was running when Quay stopped. Resume checks the working tree, then runs again only the turns that were cut off.",
+  folderNotFound: () => "The room paused: its folder wasn't there when Quay started. Resume works once the folder is back; Stop works now.",
+  saveFailed: () => "The room paused: Quay couldn't save it. Replies that finish are held until Try again saves them; no new turn starts.",
+  treeChange: (title) => `The room paused: the working tree changed during ${title}. Resume takes the tree as it is now.`,
+  budget: (title) => `The room paused: its spend reached the room budget after ${title}.`,
 };
 
 /** What Quay re-prompts a seat for in each phase, as a notice names it. */
@@ -383,7 +400,7 @@ function noticeOf(room: Room, entry: CardEntry): Omit<StreamNotice, "key"> | nul
           ? `The room paused: ${seatName(room, room.synthesizer.id)}'s turn in ${title} failed twice. Resume runs it again.`
           : entry.reason === "tooFewAnswers"
             ? `The room paused: fewer than 2 participants answered ${title}. Resume runs their failed turns again.`
-            : (PAUSE_NOTICES[entry.reason] ?? `The room paused after ${title}.`),
+            : (PAUSE_NOTICES[entry.reason]?.(title) ?? `The room paused after ${title}.`),
       );
     default:
       return null;
@@ -407,6 +424,7 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     round,
     title: cardTitle(phase, round),
     running,
+    statusText: running ? (room.status === "paused" ? "Paused" : "Running") : null,
     open: running,
     summary: "",
     problem: null,
@@ -437,7 +455,7 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     const draft = entries.find((e) => e.kind === "draft");
     // A draft the operator edited and sent to Review is that round's draft, and the operator wrote it
     const byOperator = draft?.seatId === OPERATOR_ID;
-    const synthesizer = seatTile(room, byOperator ? OPERATOR_ID : room.synthesizer.id, phase, entries, running);
+    const synthesizer = seatTile(room, byOperator ? OPERATOR_ID : room.synthesizer.id, phase, round, entries, running);
     card.synthesizer = synthesizer;
     if (draft) {
       const previous = lastOf(context.drafts.filter((d) => d.round < round));
@@ -452,7 +470,7 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     return card;
   }
   if (phase === "deadlock") {
-    const synthesizer = seatTile(room, room.synthesizer.id, phase, entries, running);
+    const synthesizer = seatTile(room, room.synthesizer.id, phase, round, entries, running);
     card.tiles = [synthesizer];
     const summary = entries.find((e) => e.kind === "deadlock");
     const options = summary?.kind === "deadlock" ? summary.options.length : 0;
@@ -463,12 +481,17 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
         : `${synthesizer.name}: ${synthesizer.stateText}`;
     return card;
   }
-  const tiles = room.seats.map((seat) => seatTile(room, seat.id, phase, entries, running));
+  const tiles = room.seats.map((seat) => seatTile(room, seat.id, phase, round, entries, running));
   if (phase === "proposals") {
     card.tiles = tiles;
     const answered = tiles.filter((t) => t.state === "answered").length;
     const satOut = tiles.filter((t) => t.state === "satOut").length;
-    card.summary = [`${answered} ${answered === 1 ? "proposal" : "proposals"}`, ...(satOut > 0 ? [`${satOut} sat out`] : [])].join(" · ");
+    const stopped = tiles.filter((t) => t.state === "stopped").length;
+    card.summary = [
+      `${answered} ${answered === 1 ? "proposal" : "proposals"}`,
+      ...(satOut > 0 ? [`${satOut} sat out`] : []),
+      ...stoppedPart(stopped),
+    ].join(" · ");
     return card;
   }
   const rank = (tile: SeatTile) => (tile.verdict === "Object" ? 0 : tile.verdict === "Agree" ? 1 : 2);
@@ -477,10 +500,11 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     agree: tiles.filter((t) => t.verdict === "Agree").length,
     object: tiles.filter((t) => t.verdict === "Object").length,
     satOut: tiles.filter((t) => t.state === "satOut" || t.state === "unreadable" || t.state === "benched").length,
+    stopped: tiles.filter((t) => t.state === "stopped").length,
   };
   card.tally = tally;
   card.result = running ? null : context.result;
-  card.summary = [`${tally.agree} agree · ${tally.object} object · ${tally.satOut} sat out`, ...(card.result ? [card.result] : [])].join(" · ");
+  card.summary = [tallyText(tally), ...(card.result ? [card.result] : [])].join(" · ");
   return card;
 }
 
@@ -492,8 +516,37 @@ function failedWord(room: Room, seatId: string): "Failed" | "Sat out" {
   return seatId === room.synthesizer.id ? "Failed" : "Sat out";
 }
 
-/** `seatId`'s tile in a phase: its reply when it has one, or where its turn stands. */
-function seatTile(room: Room, seatId: string, phase: Phase, entries: RoomEntry[], running: boolean): SeatTile {
+/** What a turn that Stop ended says. */
+const STOPPED_TEXT = "Stopped: the room was stopped before this turn answered";
+
+/** Whether `turn` hasn't ended yet: it waits for a slot, runs, or waits for its retry. */
+const isOpen = (turn: Room["turns"][number]) => turn.state === "queued" || turn.state === "running" || turn.state === "retrying";
+
+/** Whether Stop ended `turn`: the room marks it stopped, or a room saved by an earlier Quay left it open. */
+const stoppedTurn = (room: Room, turn: Room["turns"][number] | undefined) =>
+  turn !== undefined && (turn.state === "stopped" || (room.status === "stopped" && isOpen(turn)));
+
+/** A reply's first `PREVIEW_LINES` lines that aren't blank: what its tile shows while it is folded. */
+const previewOf = (text: string) =>
+  text
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .slice(0, PREVIEW_LINES)
+    .join("\n");
+
+/**
+ * A Review reply with its last line, the verdict line Quay read, taken off the part that ends it,
+ * so an opened reply shows the verdict line once, under the reply. A reply with no verdict keeps
+ * every line.
+ */
+function withoutVerdictLine(parts: { shared: string; pastCut: string | null }, hasVerdict: boolean): { shared: string; pastCut: string | null } {
+  if (!hasVerdict) return parts;
+  const strip = (text: string) => text.replace(/\s*VERDICT: (AGREE|OBJECT)\s*$/, "");
+  return parts.pastCut === null ? { shared: strip(parts.shared), pastCut: null } : { shared: parts.shared, pastCut: strip(parts.pastCut) };
+}
+
+/** `seatId`'s tile in `phase` of `round`: its reply when it has one, or where its turn stands. */
+function seatTile(room: Room, seatId: string, phase: Phase, round: number, entries: RoomEntry[], running: boolean): SeatTile {
   const seat = seatId === room.synthesizer.id ? room.synthesizer : room.seats.find((s) => s.id === seatId);
   const base = {
     key: `tile:${seatId}`,
@@ -507,7 +560,9 @@ function seatTile(room: Room, seatId: string, phase: Phase, entries: RoomEntry[]
   };
   const turn = room.turns.find((t) => t.seatId === seatId);
   // A turn still under way, as after a re-prompt or while it waits for its retry, shows where it stands
-  if (running && turn && (turn.state === "queued" || turn.state === "running" || turn.state === "retrying")) return liveTile(room, base, turn, entries);
+  if (running && turn && isOpen(turn)) return liveTile(room, base, turn, entries);
+  // A turn Stop ended in the room's last phase says so, whatever the phase held of it before
+  if (room.phase === phase && room.round === round && stoppedTurn(room, turn)) return { ...base, state: "stopped", stateText: STOPPED_TEXT };
   // The seat's latest outcome in the phase: a reply, or that it sat out
   const reply = lastOf(entries.filter((e) => (e.kind === "reply" || e.kind === "draft" || e.kind === "deadlock" || e.kind === "satOut") && e.seatId === seatId));
   if (reply?.kind === "satOut") return { ...base, state: "satOut", stateText: `Sat out: ${reply.reason}` };
@@ -515,14 +570,14 @@ function seatTile(room: Room, seatId: string, phase: Phase, entries: RoomEntry[]
     const text = reply.kind === "draft" ? reply.plan : reply.text;
     const verdict = reply.kind === "reply" && reply.verdict ? VERDICT_WORDS[reply.verdict] : null;
     const unreadable = phase === "review" && verdict === null;
-    const { shared, pastCut } = sharedCut(text, SHARED_WORD_LIMITS[phase]);
+    const { shared, pastCut } = withoutVerdictLine(sharedCut(text, SHARED_WORD_LIMITS[phase]), verdict !== null);
     const truncated = reply.kind !== "draft" && reply.truncated;
     return {
       ...base,
       state: unreadable ? "unreadable" : "answered",
       stateText: unreadable ? "Unreadable: no verdict line, so it counts as no answer" : verdict ?? "Answered",
       verdict,
-      preview: text.split("\n").filter((line) => line.trim() !== "").slice(0, PREVIEW_LINES).join("\n"),
+      preview: previewOf(withoutVerdictLine({ shared: text, pastCut: null }, verdict !== null).shared),
       reply: {
         shared,
         pastCut,
@@ -562,6 +617,8 @@ function liveTile(room: Room, base: Omit<SeatTile, "state" | "stateText">, turn:
       return { ...base, state: "benched", stateText: BENCHED_TEXT };
     case "answered":
       return { ...base, state: "answered", stateText: "Answered" };
+    case "stopped":
+      return { ...base, state: "stopped", stateText: STOPPED_TEXT };
     case undefined:
       return { ...base, state: "satOut", stateText: "No turn in this phase" };
     case "queued":

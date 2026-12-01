@@ -1,6 +1,6 @@
 import { Fragment, useId } from "react";
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
-import type { DraftView, PhaseCard, ReplyDetail, SeatTile, StreamItem, Tally } from "./phaseCards.ts";
+import { tallyText, type DraftView, type PhaseCard, type ReplyDetail, type SeatTile, type StreamItem, type Tally } from "./phaseCards.ts";
 
 /**
  * What the operator opened and folded in a Group chat tab, by key: a card's, a tile's, a card's
@@ -21,6 +21,7 @@ const STATE_STYLES: Record<SeatTile["state"], string> = {
   retrying: "text-[#d29922]",
   satOut: "text-[#ff7b72]",
   benched: "text-[#ff7b72]",
+  stopped: "text-[#8b949e]",
 };
 const VERDICT_STYLES = { Agree: "text-[#3fb950]", Object: "text-[#ff7b72]" } as const;
 
@@ -99,10 +100,11 @@ function Card({ card, toggles, id }: { card: PhaseCard; toggles: Toggles; id: st
           <span id={`${bodyId}-title`} data-card-title="" className="font-semibold text-[#c9d1d9]">
             {card.title}
           </span>
-          {card.running && <span className="text-[#58a6ff]">Running</span>}
+          {card.statusText && <span className={card.statusText === "Paused" ? "text-[#d29922]" : "text-[#58a6ff]"}>{card.statusText}</span>}
           {card.tally && <TallyBar tally={card.tally} />}
           {card.result && <span className={card.result === "Consensus" ? "text-[#3fb950]" : "text-[#d29922]"}>{card.result}</span>}
-          {!open && <span className="min-w-0 flex-1 truncate text-[#8b949e]">{card.summary}</span>}
+          {/* A Review's header already shows its tally and result, which are its folded summary */}
+          {!open && !card.tally && <span className="min-w-0 flex-1 truncate text-[#8b949e]">{card.summary}</span>}
         </button>
       </h3>
       <div id={bodyId} hidden={!open} className="space-y-2 px-3 pb-3">
@@ -123,9 +125,7 @@ function TallyBar({ tally }: { tally: Tally }) {
         <span className="bg-[#ff7b72]" style={{ width: share(tally.object) }} />
         <span className="bg-[#8b949e]" style={{ width: share(tally.satOut) }} />
       </span>
-      <span className="text-[#8b949e]">
-        {tally.agree} agree · {tally.object} object · {tally.satOut} sat out
-      </span>
+      <span className="text-[#8b949e]">{tallyText(tally)}</span>
     </span>
   );
 }
@@ -138,7 +138,8 @@ function CardBody({ card, toggles }: { card: PhaseCard; toggles: Toggles }) {
       {card.synthesizer && card.synthesizer.state !== "answered" && <SeatStateLine tile={card.synthesizer} />}
       {card.draft && <Draft cardKey={card.key} draft={card.draft} toggles={toggles} />}
       {card.tiles.length > 0 && (
-        <ul aria-label={`${card.title} seats`} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        // Dense packing lets the next tile fill the row beside an opened one, whose reply takes the next row
+        <ul aria-label={`${card.title} seats`} className="grid grid-flow-row-dense grid-cols-1 gap-2 sm:grid-cols-2">
           {card.tiles.map((tile) => (
             <Tile key={tile.key} cardKey={card.key} tile={tile} toggles={toggles} />
           ))}
@@ -201,7 +202,11 @@ function Tile({ cardKey, tile, toggles }: { cardKey: string; tile: SeatTile; tog
         {tile.state === "working" && <ThinkingOrb design="weaving" size="small" />}
         <span className={tile.verdict ? `font-semibold ${VERDICT_STYLES[tile.verdict]}` : STATE_STYLES[tile.state]}>{tile.stateText}</span>
       </span>
-      {tile.preview && <span className="mt-1 line-clamp-3 block whitespace-pre-wrap break-words text-[#c9d1d9]">{tile.preview}</span>}
+      {tile.preview && (
+        <span data-preview="" className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-[#c9d1d9]">
+          {tile.preview}
+        </span>
+      )}
     </>
   );
   const box = "block w-full rounded border border-[#30363d] bg-[#0d1117] p-2 text-left text-xs";

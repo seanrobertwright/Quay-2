@@ -184,7 +184,7 @@ const room = z.object({
   turns: z.array(
     z.object({
       seatId: z.string(),
-      state: z.enum(["queued", "running", "answered", "failed", "unreadable", "retrying", "satOut", "benched"]),
+      state: z.enum(["queued", "running", "answered", "failed", "unreadable", "retrying", "satOut", "benched", "stopped"]),
       verdict: verdict.nullable(),
       /** When a retrying turn's retry may start. */
       retryAtMs: z.number().nullable().default(null),
