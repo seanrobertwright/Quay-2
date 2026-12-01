@@ -264,7 +264,8 @@ _Avoid_: brand, highlight
 
 ## Group chat
 
-The terms of the Group chat spec. The feature is not built yet.
+The terms of the Group chat spec. The feature is being built: so far a room runs Opening and
+Proposals.
 
 **Group chat**:
 An orchestrated deliberation in a stage tab: the operator states a problem, a team of agents proposes
