@@ -40,7 +40,7 @@ fn a_setup_is_parsed_against_the_ranges_a_room_allows() {
         (input(&"x".repeat(MAX_PROBLEM_CHARS + 1), &["claude", "claude"]), "at most 20000"),
         (input("x", &["claude"]), "2 to 9 participant seats, not 1"),
         (input("x", &["claude"; 10]), "not 10"),
-        (input("x", &["claude", "codex"]), "\"codex\" can't run a seat yet"),
+        (input("x", &["claude", "opencode"]), "\"opencode\" can't run a seat yet"),
         (input("x", &["claude", "claude --dangerously-skip-permissions"]), "can't run a seat yet"),
     ];
     for (bad, says) in refused {
@@ -55,6 +55,14 @@ fn seats_are_named_after_their_cli_and_numbered_when_they_share_it() {
     assert_eq!(names, ["Claude 1", "Claude 2"]);
     let ids: Vec<String> = seats_for(&[Cli::Claude, Cli::Claude]).into_iter().map(|s| s.id).collect();
     assert_eq!(ids, ["seat-1", "seat-2"]);
+}
+
+#[test]
+fn a_seat_can_run_on_codex() {
+    let (_, clis) = parse_setup(&input("x", &["codex", "claude", "codex"])).unwrap();
+    assert_eq!(clis, [Cli::Codex, Cli::Claude, Cli::Codex]);
+    let names: Vec<String> = seats_for(&clis).into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["Codex 1", "Claude", "Codex 2"]);
 }
 
 #[test]
