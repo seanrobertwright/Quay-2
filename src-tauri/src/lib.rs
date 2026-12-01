@@ -417,6 +417,7 @@ pub fn run() {
             slices::group_chat::commands::group_chat_live_room,
             slices::group_chat::commands::group_chat_codex_windows_sandbox,
             slices::group_chat::commands::group_chat_stop_rooms_in,
+            slices::group_chat::commands::group_chat_unreadable_rooms,
             praxis_binding_suggestions,
             praxis_changes,
             praxis_check_binding,
