@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::codex_sandbox::WindowsSandbox;
+
 pub mod claude;
 pub mod codex;
 pub mod pig;
@@ -52,6 +54,9 @@ pub struct RunInput<'a> {
     pub prompt: &'a str,
     /// The seat's session id from its last run, already checked to be one.
     pub resume: Option<&'a str>,
+    /// The Windows sandbox mode the seat's room runs Codex seats under, if the operator has set
+    /// one up for Codex. Only the Codex adapter reads it.
+    pub windows_sandbox: Option<WindowsSandbox>,
 }
 
 /// How to start a run: a program and its argument list, never a shell string, and the prompt,

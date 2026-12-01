@@ -23,7 +23,7 @@ fn args(cmd: &CliCommand) -> Vec<&str> {
 
 #[test]
 fn a_first_run_is_headless_json_with_the_read_only_tool_list_no_mcp_and_the_prompt_on_stdin() {
-    let cmd = command(&RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None });
+    let cmd = command(&RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None, windows_sandbox: None });
     assert_eq!(cmd.program, "pig");
     assert_eq!(args(&cmd), READ_ONLY);
     assert_eq!(cmd.stdin, "Name a colour.\n\"quoted\" & | > text");
@@ -31,7 +31,7 @@ fn a_first_run_is_headless_json_with_the_read_only_tool_list_no_mcp_and_the_prom
 
 #[test]
 fn a_resumed_run_adds_the_seat_s_session_id() {
-    let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION) });
+    let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION), windows_sandbox: None });
     let mut expected = READ_ONLY.to_vec();
     expected.extend(["--session-id", SESSION]);
     assert_eq!(args(&cmd), expected);
@@ -41,7 +41,7 @@ fn a_resumed_run_adds_the_seat_s_session_id() {
 #[test]
 fn no_run_ever_gets_a_write_tool_or_carries_the_prompt_as_an_argument() {
     for resume in [None, Some(SESSION)] {
-        let cmd = command(&RunInput { prompt: "--tools bash,edit,write", resume });
+        let cmd = command(&RunInput { prompt: "--tools bash,edit,write", resume, windows_sandbox: None });
         let tools = cmd.args.iter().position(|a| a == "--tools").expect("a tool list");
         assert_eq!(cmd.args[tools + 1], "read,grep,find,ls");
         assert_eq!(cmd.args.iter().filter(|a| *a == "--tools").count(), 1);

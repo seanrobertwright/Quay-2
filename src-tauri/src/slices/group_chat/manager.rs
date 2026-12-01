@@ -1,6 +1,8 @@
 //! The room manager: the deep module of Group chat and its one test seam. It owns every room and
 //! runs each one's phase machine. Its interface is the room commands and a stream of room changes;
-//! the seat runner, the clock, the working-tree check and the storage folder are its parameters.
+//! the seat runner, the clock, the working-tree check, the storage folder and the Codex
+//! configuration file a room with a Codex seat reads its Windows sandbox mode from are its
+//! parameters.
 //!
 //! A room runs Opening, which posts the operator's problem, then Proposals, in which every
 //! participant answers the same prompt in parallel and blind, each turn one seat run on a thread
@@ -20,7 +22,8 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
-use super::adapters::ParsedReply;
+use super::adapters::{Cli, ParsedReply};
+use super::codex_sandbox;
 use super::failed_turns;
 use super::pool::WorkerPool;
 use super::prompts::proposals_prompt;
@@ -80,6 +83,9 @@ struct Inner {
     /// The folders a room is being started in, by folder key. Locked only with `rooms` already
     /// held, or alone.
     starting: Mutex<Vec<String>>,
+    /// The operator's Codex configuration, which a room with a Codex seat reads its Windows sandbox
+    /// mode from when it starts. Without one, no room has a mode.
+    codex_config: Option<PathBuf>,
 }
 
 impl RoomManager {
@@ -102,8 +108,16 @@ impl RoomManager {
                 ties: Mutex::new(HashMap::new()),
                 held: Mutex::new(HashMap::new()),
                 starting: Mutex::new(Vec::new()),
+                codex_config: None,
             }),
         }
+    }
+
+    /// This manager, with its rooms reading their Codex seats' Windows sandbox mode from the Codex
+    /// configuration at `path`. Called on a manager just made, before it is shared.
+    pub fn with_codex_config(mut self, path: PathBuf) -> Self {
+        Arc::get_mut(&mut self.inner).expect("a manager just made is not yet shared").codex_config = Some(path);
+        self
     }
 
     /// Reports every change to a room, the room whole, in the order the changes happened.
@@ -125,6 +139,13 @@ impl RoomManager {
         let synthesizer = synthesizer_cli(setup, &clis)?;
         let setup = parsed;
         let tree_snapshot = self.inner.tree_check.snapshot(folder_path)?;
+        // Only a room with a Codex seat reads the operator's Codex configuration
+        let codex_windows_sandbox = match self.inner.codex_config.as_deref() {
+            Some(config) if clis.contains(&Cli::Codex) || synthesizer == Cli::Codex => {
+                codex_sandbox::read_config(config)
+            }
+            _ => None,
+        };
         let now = (self.inner.clock)();
         let id = RoomId::new();
         let seats = seats_for(&clis);
@@ -153,6 +174,7 @@ impl RoomManager {
             pending_interjections: Vec::new(),
             exported_paths: Vec::new(),
             tree_change: None,
+            codex_windows_sandbox,
         };
         let transcript = vec![
             Entry::Problem { at_ms: now, text: setup.problem.clone() },
@@ -175,6 +197,7 @@ impl RoomManager {
                     folder: folder_path.to_path_buf(),
                     prompt: prompt.clone(),
                     resume: seat.session_id.clone(),
+                    windows_sandbox: view.state.codex_windows_sandbox,
                 };
                 (seat.id.clone(), request)
             })
@@ -473,3 +496,7 @@ mod folders_tests;
 #[cfg(test)]
 #[path = "attention_tests.rs"]
 mod attention_tests;
+
+#[cfg(test)]
+#[path = "codex_sandbox_room_tests.rs"]
+mod codex_sandbox_room_tests;

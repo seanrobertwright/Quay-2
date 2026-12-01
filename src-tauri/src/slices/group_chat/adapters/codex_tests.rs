@@ -4,7 +4,8 @@
 //! captured first run with its message emptied and cut short.
 
 use super::super::{CliCommand, RunInput};
-use super::{command, parse};
+use super::{command, command_for, parse};
+use crate::slices::group_chat::codex_sandbox::WindowsSandbox;
 
 const FIRST: &str = include_str!("../fixtures/codex/first.jsonl");
 const RESUMED: &str = include_str!("../fixtures/codex/resumed.jsonl");
@@ -14,51 +15,103 @@ const COMMAND: &str = include_str!("../fixtures/codex/command.jsonl");
 
 const SESSION: &str = "01a22f19-0017-7572-be17-4ab8519247f1";
 
-/// Without a Windows sandbox, a read-only run rejects every command before it starts.
-const WINDOWS_SANDBOX: &str = "windows.sandbox=\"unelevated\"";
-
 fn args(cmd: &CliCommand) -> Vec<&str> {
     cmd.args.iter().map(String::as_str).collect()
 }
 
-#[test]
-fn a_first_run_is_headless_json_in_the_read_only_sandbox_with_the_prompt_on_stdin() {
-    let cmd = command(&RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None });
-    assert_eq!(cmd.program, "codex");
-    assert_eq!(
-        args(&cmd),
-        ["exec", "--json", "--sandbox", "read-only", "--ignore-user-config", "-c", WINDOWS_SANDBOX, "-"]
-    );
-    assert_eq!(cmd.stdin, "Name a colour.\n\"quoted\" & | > text");
+/// The Windows sandbox override each mode gives, as Codex reads it from `-c`.
+const MODES: [(WindowsSandbox, &str); 3] = [
+    (WindowsSandbox::Elevated, "windows.sandbox=\"elevated\""),
+    (WindowsSandbox::Unelevated, "windows.sandbox=\"unelevated\""),
+    (WindowsSandbox::Mxc, "windows.sandbox=\"mxc\""),
+];
+
+fn first(mode: Option<WindowsSandbox>) -> RunInput<'static> {
+    RunInput { prompt: "Name a colour.
+\"quoted\" & | > text", resume: None, windows_sandbox: mode }
+}
+
+fn resumed(mode: Option<WindowsSandbox>) -> RunInput<'static> {
+    RunInput { prompt: "Again.", resume: Some(SESSION), windows_sandbox: mode }
 }
 
 #[test]
-fn a_resumed_run_is_exec_resume_with_its_session_and_the_sandbox_still_read_only() {
-    let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION) });
+fn a_first_run_on_windows_is_headless_json_in_the_read_only_sandbox_under_the_room_s_mode() {
+    for (mode, sandbox) in MODES {
+        let cmd = command_for(&first(Some(mode)), true);
+        assert_eq!(cmd.program, "codex");
+        assert_eq!(
+            args(&cmd),
+            ["exec", "--json", "--sandbox", "read-only", "--ignore-user-config", "-c", sandbox, "-"]
+        );
+        assert_eq!(cmd.stdin, "Name a colour.
+\"quoted\" & | > text");
+    }
+}
+
+#[test]
+fn a_resumed_run_on_windows_keeps_its_session_the_read_only_sandbox_and_the_room_s_mode() {
+    for (mode, sandbox) in MODES {
+        let cmd = command_for(&resumed(Some(mode)), true);
+        assert_eq!(
+            args(&cmd),
+            [
+                "exec",
+                "resume",
+                "--json",
+                "--ignore-user-config",
+                "-c",
+                "sandbox_mode=\"read-only\"",
+                "-c",
+                sandbox,
+                SESSION,
+                "-"
+            ]
+        );
+        assert_eq!(cmd.stdin, "Again.");
+    }
+}
+
+#[test]
+fn a_room_with_no_mode_passes_no_windows_sandbox_override() {
     assert_eq!(
-        args(&cmd),
-        [
-            "exec",
-            "resume",
-            "--json",
-            "--ignore-user-config",
-            "-c",
-            "sandbox_mode=\"read-only\"",
-            "-c",
-            WINDOWS_SANDBOX,
-            SESSION,
-            "-"
-        ]
+        args(&command_for(&first(None), true)),
+        ["exec", "--json", "--sandbox", "read-only", "--ignore-user-config", "-"]
     );
-    assert_eq!(cmd.stdin, "Again.");
+    assert_eq!(
+        args(&command_for(&resumed(None), true)),
+        ["exec", "resume", "--json", "--ignore-user-config", "-c", "sandbox_mode=\"read-only\"", SESSION, "-"]
+    );
+}
+
+#[test]
+fn off_windows_no_run_passes_a_windows_sandbox_override_whatever_the_room_s_mode() {
+    for mode in [None, Some(WindowsSandbox::Elevated), Some(WindowsSandbox::Unelevated), Some(WindowsSandbox::Mxc)] {
+        assert_eq!(
+            args(&command_for(&first(mode), false)),
+            ["exec", "--json", "--sandbox", "read-only", "--ignore-user-config", "-"]
+        );
+        let resumed = command_for(&resumed(mode), false);
+        assert!(resumed.args.iter().all(|a| !a.contains("windows")), "{:?}", resumed.args);
+    }
+}
+
+#[test]
+fn the_command_a_seat_runs_takes_the_platform_quay_runs_on() {
+    let cmd = command(&first(Some(WindowsSandbox::Elevated)));
+    assert_eq!(cmd.args.iter().any(|a| a.starts_with("windows.sandbox=")), cfg!(windows));
 }
 
 #[test]
 fn no_run_ever_bypasses_the_sandbox_or_carries_the_prompt_as_an_argument() {
     for resume in [None, Some(SESSION)] {
-        let cmd = command(&RunInput { prompt: "--dangerously-bypass-approvals-and-sandbox", resume });
-        assert!(cmd.args.iter().all(|a| !a.contains("dangerously") && !a.contains("bypass")));
-        assert!(!cmd.args.iter().any(|a| a.contains("workspace-write") || a.contains("danger-full-access")));
+        for mode in [None, Some(WindowsSandbox::Unelevated)] {
+            let input = RunInput { prompt: "--dangerously-bypass-approvals-and-sandbox", resume, windows_sandbox: mode };
+            let cmd = command_for(&input, true);
+            assert!(cmd.args.iter().all(|a| !a.contains("dangerously") && !a.contains("bypass")));
+            assert!(!cmd.args.iter().any(|a| a.contains("workspace-write") || a.contains("danger-full-access")));
+            assert!(cmd.args.contains(&"--ignore-user-config".to_string()));
+        }
     }
 }
 

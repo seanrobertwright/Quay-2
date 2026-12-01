@@ -295,5 +295,11 @@ fn go_to_no_consensus_gate(view: &mut RoomView, at_ms: i64) {
 }
 
 fn request(state: &RoomState, cli: Cli, resume: Option<String>, prompt: &str) -> SeatRunRequest {
-    SeatRunRequest { cli, folder: state.folder.clone().into(), prompt: prompt.to_string(), resume }
+    SeatRunRequest {
+        cli,
+        folder: state.folder.clone().into(),
+        prompt: prompt.to_string(),
+        resume,
+        windows_sandbox: state.codex_windows_sandbox,
+    }
 }

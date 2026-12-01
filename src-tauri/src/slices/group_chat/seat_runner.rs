@@ -12,6 +12,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 
 use super::adapters::{Cli, CliCommand, ParsedReply, RunInput};
+use super::codex_sandbox::WindowsSandbox;
 use super::run_tie::{RunProcess, RunTie};
 use crate::spawn::{hidden_command, spawn_tree_tied_or_refuse, ProcessTree};
 
@@ -24,6 +25,8 @@ pub struct SeatRunRequest {
     pub prompt: String,
     /// The seat's session to resume, once it has one.
     pub resume: Option<String>,
+    /// The Windows sandbox mode the room runs its Codex seats under.
+    pub windows_sandbox: Option<WindowsSandbox>,
 }
 
 /// Runs seat runs. The room manager takes one as a parameter and calls it from a thread of the
@@ -57,7 +60,7 @@ impl SeatRunner for CliSeatRunner {
 
     fn run_tied(&self, request: SeatRunRequest, tie: &RunTie) -> Result<ParsedReply, String> {
         let adapter = request.cli.adapter();
-        let input = RunInput { prompt: &request.prompt, resume: request.resume.as_deref() };
+        let input = RunInput { prompt: &request.prompt, resume: request.resume.as_deref(), windows_sandbox: request.windows_sandbox };
         let command = (adapter.command)(&input);
         let mut cmd = hidden_command(command.program);
         cmd.args(&command.args)
