@@ -10,6 +10,7 @@ import {
   formFromRoom,
   limitsLine,
   MAX_BUDGET,
+  MAX_PERSPECTIVE_CHARS,
   MAX_ROUND_CAP,
   MAX_SEATS,
   MAX_TURN_TIMEOUT,
@@ -283,7 +284,7 @@ export const NewGroupChatDialog = ({ isOpen, folder, from, onClose, onStarted, o
                     value={seat.perspective}
                     onChange={(e) => updateSeat(seat.key, { perspective: e.target.value })}
                     placeholder={`Generalist, named ${seatCliLabel(cliOf(form, seat.cli))}`}
-                    maxLength={80}
+                    maxLength={MAX_PERSPECTIVE_CHARS}
                     className={`${FIELD} w-full`}
                   />
                   <ChoiceSelect

@@ -32,6 +32,8 @@ export interface SetupForm {
 /** The fewest and the most participant seats a room has. */
 export const MIN_SEATS = 2;
 export const MAX_SEATS = 9;
+/** The longest perspective a seat takes, in characters, as the backend's `MAX_PERSPECTIVE_CHARS`. */
+export const MAX_PERSPECTIVE_CHARS = 80;
 /** The round cap's default and range. */
 export const DEFAULT_ROUND_CAP = 3;
 export const MIN_ROUND_CAP = 1;
