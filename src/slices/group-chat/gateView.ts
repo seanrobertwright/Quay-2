@@ -1,21 +1,34 @@
 // What a Group chat room's gate shows, worked out from the room alone: the gate plan word for word
 // and the facts panel Quay wrote, which no model touches: the result, the rounds run, each seat's
-// final verdict, the seats that sat out and the seats that were benched when there were any, the
-// operator's interjections word for word, when Quay stopping cut off turns how many, and the token
-// and dollar totals. At a No-consensus gate the plan is the leading draft, and the gate also shows the
+// final verdict, the seats that were benched when there were any, the seats that sat out and the
+// phases they sat out, how many interjections the operator sent with each word for word, when Quay
+// stopping cut off turns how many, and the token and dollar totals with the unpriced seats' tokens.
+// The room manager computes those from the room's record; for a gate saved before it did, they are
+// worked out here from the same record, by the same rules. At a No-consensus gate the plan is the leading draft, and the gate also shows the
 // deadlock summary's competing options with the seats that back each, and the open objections word
 // for word. Both gates offer the same actions; Approve and start work opens the handoff picker. At a
 // No-consensus gate the operator first picks the leading draft or an option, and the actions apply
 // to that pick.
 import { seatName, STATUS_WORDS, VERDICT_WORDS } from "./roomLabels.ts";
 import type { PlanSource, Room } from "./roomTypes.ts";
-import { formatTokens, formatUsd, spendTotals } from "./spendView.ts";
+import { cardTitle } from "./phaseCards.ts";
+import { formatCount, formatTokens, formatUsd } from "./spendView.ts";
 
 export interface GateFact {
   /** Unique within the facts. */
   key: string;
   label: string;
   value: string;
+}
+
+/** One of the operator's interjections, as the gate lists it. */
+export interface GateInterjection {
+  /** Unique within the interjections. */
+  key: string;
+  /** "N · For <the phase it joined>". */
+  label: string;
+  /** The operator's message word for word, drawn as plain text. */
+  text: string;
 }
 
 export interface GateOption {
@@ -80,6 +93,8 @@ export interface GateView {
   /** The plan the actions apply to, drawn as plain text: the draft came from a model. */
   plan: string;
   facts: GateFact[];
+  /** Each interjection word for word, in the order sent. */
+  interjections: GateInterjection[];
   /** The deadlock summary's options and objections at a No-consensus gate, otherwise null. */
   deadlock: { options: GateOption[]; objections: GateObjection[] } | null;
   /** What the operator can pick at a No-consensus gate while the room waits there, otherwise null. */
@@ -129,31 +144,81 @@ function agreedApproach(draft: string): string {
   return gatePlanParts(draft).sections.find((section) => section.heading === "Agreed approach")?.text ?? draft;
 }
 
-/** The seats of `room` that sat out a turn, each once, in the order they first did. */
-function satOut(room: Room): string[] {
-  return [...new Set(room.transcript.flatMap((entry) => (entry.kind === "satOut" ? [entry.seatId] : [])))];
+type Facts = NonNullable<Room["gate"]>["facts"];
+type RecordFacts = { [K in "satOut" | "interjections" | "spend"]: NonNullable<Facts[K]> };
+
+/**
+ * The facts the room manager computes from the room's record: who sat out, the interjections and the
+ * spend totals. A gate saved before it wrote them gets them worked out from the same record by the
+ * same rules (`gate_facts.rs`): participants apart from the benched ones, in seat order; the
+ * interjections in the order sent; every seat's spend, the Synthesizer's included.
+ */
+function recordFacts(room: Room, facts: Facts): RecordFacts {
+  const seats = [...room.seats, room.synthesizer];
+  return {
+    satOut:
+      facts.satOut ??
+      room.seats
+        .filter((seat) => !seat.benched)
+        .map((seat) => ({
+          seatId: seat.id,
+          phases: room.transcript.flatMap((entry) => (entry.kind === "satOut" && entry.seatId === seat.id ? [{ phase: entry.phase, round: entry.round }] : [])),
+        }))
+        .filter(({ phases }) => phases.length > 0),
+    interjections:
+      facts.interjections ??
+      room.transcript.flatMap((entry) => (entry.kind === "interjection" ? [{ phase: entry.phase, round: entry.round, text: entry.text }] : [])),
+    spend: facts.spend ?? {
+      inputTokens: seats.reduce((sum, seat) => sum + seat.spend.inputTokens, 0),
+      outputTokens: seats.reduce((sum, seat) => sum + seat.spend.outputTokens, 0),
+      costUsd: seats.reduce((sum, seat) => sum + (seat.spend.costUsd ?? 0), 0),
+      unpriced: seats
+        .filter((seat) => seat.spend.costUsd === null)
+        .map((seat) => ({ seatId: seat.id, inputTokens: seat.spend.inputTokens, outputTokens: seat.spend.outputTokens })),
+    },
+  };
 }
 
-/** The operator's interjections in `room`, word for word, each keyed by where it is in the transcript. */
-function interjections(room: Room): GateFact[] {
-  return room.transcript.flatMap((entry, at) => (entry.kind === "interjection" ? [{ key: `interjection:${at}`, label: "Interjection", value: entry.text }] : []));
+/** The seats that sat out, each with the phases it sat out, or one line that says none did: no other seat when some were benched, since those have their own line. */
+function satOutFacts(room: Room, { satOut }: RecordFacts, benched: string[]): GateFact[] {
+  if (satOut.length === 0) return [{ key: "satOut", label: "Sat out", value: benched.length > 0 ? "No other seat" : "No seat" }];
+  return satOut.map(({ seatId, phases }) => ({
+    key: `satOut:${seatId}`,
+    label: "Sat out",
+    value: `${seatName(room, seatId)}, in ${phases.map(({ phase, round }) => cardTitle(phase, round)).join(" and ")}`,
+  }));
 }
 
-/** The token and dollar totals, naming the seats whose dollars aren't known. */
-function spendFacts(room: Room): GateFact[] {
-  const { dollars, tokens, unpricedSeats } = spendTotals(room);
-  const unpriced = unpricedSeats.map((seat) => seatName(room, seat.id));
-  const everyone = room.seats.length + 1;
-  const value =
-    unpriced.length === everyone
-      ? "Not known: no seat's CLI reports dollars"
-      : unpriced.length === 0
-        ? formatUsd(dollars)
-        : `${formatUsd(dollars)}, not counting ${unpriced.join(", ")}, whose CLI${unpriced.length === 1 ? " reports" : "s report"} no dollars`;
-  return [
-    { key: "tokens", label: "Tokens", value: formatTokens(tokens) },
-    { key: "dollars", label: "Dollars", value },
+/** How many interjections the operator sent. */
+function interjectionCount({ interjections }: RecordFacts): GateFact {
+  return { key: "interjections", label: "Interjections", value: interjections.length === 0 ? "None" : String(interjections.length) };
+}
+
+/**
+ * Each interjection word for word, numbered in the order sent, with the phase it joined. Its key is
+ * the phase, the round and where it comes among that phase's interjections, never its place in the list.
+ */
+function interjectionList({ interjections }: RecordFacts): GateInterjection[] {
+  const perPhase = new Map<string, number>();
+  return interjections.map(({ phase, round, text }, at) => {
+    const joined = `${phase}:${round}`;
+    const nth = (perPhase.get(joined) ?? 0) + 1;
+    perPhase.set(joined, nth);
+    return { key: `interjection:${joined}:${nth}`, label: `${at + 1} · For ${cardTitle(phase, round)}`, text };
+  });
+}
+
+/** The room's tokens in and out and its dollars, and the unpriced seats' tokens, which the dollars leave out. */
+function spendFacts(room: Room, { spend }: RecordFacts): GateFact[] {
+  const out: GateFact[] = [
+    { key: "tokens", label: "Tokens", value: `${formatCount(spend.inputTokens)} in, ${formatCount(spend.outputTokens)} out` },
+    { key: "dollars", label: "Dollars", value: formatUsd(spend.costUsd) },
   ];
+  if (spend.unpriced.length > 0) {
+    const seats = spend.unpriced.map(({ seatId, inputTokens, outputTokens }) => `${seatName(room, seatId)}, ${formatTokens(inputTokens + outputTokens)}`);
+    out.push({ key: "unpriced", label: "Unpriced", value: `${seats.join("; ")}; not counted in the dollars` });
+  }
+  return out;
 }
 
 /** The gate of `room`, or null while it has none. */
@@ -169,7 +234,7 @@ export function gateView(room: Room): GateView | null {
   const unpicked = gate.facts.result === "noConsensus" && source === null;
   const gated = unpicked ? off(PICK_FIRST) : on;
   const spending = unpicked ? off(PICK_FIRST) : room.budgetReached ? off(BUDGET_REACHED) : on;
-  const satOutSeats = satOut(room);
+  const recorded = recordFacts(room, gate.facts);
   return {
     status: room.status === "planSaved" || room.status === "discarded" || room.status === "handedOff" ? STATUS_WORDS[room.status] : "At the gate",
     heading: room.status === "handedOff" ? "Approved plan" : origin.label,
@@ -185,16 +250,17 @@ export function gateView(room: Room): GateView | null {
         label: seatName(room, seatId),
         value: verdict ? VERDICT_WORDS[verdict] : "No answer",
       })),
-      ...(satOutSeats.length > 0 ? [{ key: "satOut", label: "Sat out", value: satOutSeats.map((seatId) => seatName(room, seatId)).join(", ") }] : []),
       ...(gate.facts.benched.length > 0
         ? [{ key: "benched", label: "Benched", value: gate.facts.benched.map((seatId) => seatName(room, seatId)).join(", ") }]
         : []),
-      ...interjections(room),
+      ...satOutFacts(room, recorded, gate.facts.benched),
+      interjectionCount(recorded),
       ...(gate.facts.cutOffTurns > 0
         ? [{ key: "cutOff", label: "Cut off when Quay stopped", value: `${gate.facts.cutOffTurns} ${gate.facts.cutOffTurns === 1 ? "turn" : "turns"}` }]
         : []),
-      ...spendFacts(room),
+      ...spendFacts(room, recorded),
     ],
+    interjections: interjectionList(recorded),
     deadlock: gate.deadlock && {
       options: gate.deadlock.options.map((option) => ({
         key: `option:${option.number}`,

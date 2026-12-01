@@ -18,8 +18,11 @@ export interface SpendView {
 /** `usd` as dollars to the cent: "$3.75". */
 export const formatUsd = (usd: number) => `$${usd.toFixed(2)}`;
 
+/** `n` as a count: "3,600". */
+export const formatCount = (n: number) => n.toLocaleString("en-US");
+
 /** `tokens` as a count: "3,600 tokens". */
-export const formatTokens = (tokens: number) => `${tokens.toLocaleString("en-US")} tokens`;
+export const formatTokens = (tokens: number) => `${formatCount(tokens)} tokens`;
 
 type Seat = Room["seats"][number];
 

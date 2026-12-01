@@ -12,6 +12,7 @@ use super::adapters::{ParsedReply, Usage};
 use super::consensus::reaches_consensus;
 use super::deadlock::{deadlock_prompt, extra_round_deadlock_prompt, parse_options, DeadlockOption, DeadlockSummary, Objection};
 use super::failed_turns::pause_stuck;
+use super::gate_facts;
 use super::gate_plan::PlanSource;
 use super::manager::kept_reply;
 use super::prompts::{review_prompt, synthesis_prompt, Labelled};
@@ -268,7 +269,7 @@ fn go_to_consensus_gate(view: &mut RoomView, at_ms: i64) {
             verdict: state.turns.iter().find(|t| t.seat_id == seat.id).and_then(|t| t.verdict),
         })
         .collect();
-    open_gate(state, final_verdicts, None, at_ms);
+    open_gate(state, &view.transcript, final_verdicts, None, at_ms);
     if let Some(gate) = state.gate.as_mut() {
         gate.plan = with_reservations(&gate.plan, &reasons);
     }
@@ -276,11 +277,12 @@ fn go_to_consensus_gate(view: &mut RoomView, at_ms: i64) {
 
 /// Takes the room to its gate with the latest draft as the gate plan, word for word (a Consensus
 /// gate then has Quay fill its Reservations section), and the facts Quay writes from the room's
-/// own record. A room that brings its competing options and open objections gets a No-consensus
-/// gate whose deadlock summary leads with that same draft; any other gets a Consensus gate. No
-/// turn runs at the gate.
+/// own record: its state and `transcript`. A room that brings its competing options and open
+/// objections gets a No-consensus gate whose deadlock summary leads with that same draft; any other
+/// gets a Consensus gate. No turn runs at the gate.
 fn open_gate(
     state: &mut RoomState,
+    transcript: &[Entry],
     final_verdicts: Vec<SeatVerdict>,
     deadlock: Option<(Vec<DeadlockOption>, Vec<Objection>)>,
     at_ms: i64,
@@ -302,6 +304,9 @@ fn open_gate(
             cut_off_turns: state.cut_off_turns,
             // The agreed plan as it stands; at a No-consensus gate the operator picks first
             plan: (result == GateResult::Consensus).then_some(PlanSource::AsAgreed),
+            sat_out: Some(gate_facts::sat_out(&state.seats, transcript)),
+            interjections: Some(gate_facts::interjections(transcript)),
+            spend: Some(gate_facts::spend_totals(state.seats.iter().chain([&state.synthesizer]))),
         },
         deadlock,
     });
@@ -360,7 +365,7 @@ fn go_to_no_consensus_gate(view: &mut RoomView, at_ms: i64) {
             _ => None,
         })
         .unwrap_or_default();
-    open_gate(&mut view.state, final_verdicts, Some((options, objections)), at_ms);
+    open_gate(&mut view.state, &view.transcript, final_verdicts, Some((options, objections)), at_ms);
 }
 
 /// The run of `seat` in the room: every request the room makes is built here, so the seat's own
