@@ -395,7 +395,8 @@ _Avoid_: stalemate report
 
 **Gate plan**:
 The plan the gate shows, in six fixed sections. At a Consensus gate it is the draft the seats agreed
-to, word for word.
+to, word for word, except Reservations, which Quay fills with the reasons the seats gave with their
+Agree in the final Review, word for word under each seat's name.
 _Avoid_: final plan, summary
 
 **Facts panel**:

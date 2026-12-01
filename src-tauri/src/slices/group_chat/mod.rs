@@ -18,6 +18,7 @@ pub mod pool;
 pub mod presets;
 pub mod prompts;
 pub mod replies;
+pub mod reservations;
 pub mod room;
 pub mod run_tie;
 mod rounds;

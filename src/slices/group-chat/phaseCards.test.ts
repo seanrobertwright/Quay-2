@@ -72,7 +72,7 @@ test("an opened tile has the whole reply, its verdict line, time, tokens, and do
   const priced = card(streamCards(parseRoom(gateRoom("noConsensus"))), "Round 1 · Review").tiles.find((t) => t.name === "Claude 2")!;
   assert.deepEqual(
     { ...priced.reply, time: undefined },
-    { shared: "No tests.\nVERDICT: OBJECT", pastCut: null, verdictLine: "VERDICT: OBJECT", time: undefined, tokens: "12 tokens", cost: "$0.01", note: null },
+    { shared: "No tests.", pastCut: null, verdictLine: "VERDICT: OBJECT", time: undefined, tokens: "12 tokens", cost: "$0.01", note: null },
   );
   assert.ok(priced.reply?.time.length, "the reply has its time");
   const unpriced = { ...replyEntry("seat-1", "Mine."), usage: { inputTokens: 1000, outputTokens: 500, costUsd: null } };
@@ -98,7 +98,7 @@ test("a Review card tallies agree, object and sat out, says Consensus or No cons
   const raw = gateRoom("noConsensus");
   raw.seats = [...raw.seats, { id: "seat-3", name: "Claude 3", cli: "claude", sessionId: null }];
   const review = card(streamCards(parseRoom(raw)), "Round 1 · Review");
-  assert.deepEqual(review.tally, { agree: 1, object: 1, satOut: 1 });
+  assert.deepEqual(review.tally, { agree: 1, object: 1, satOut: 1, stopped: 0 });
   assert.equal(review.result, "No consensus");
   assert.deepEqual(review.tiles.map((t) => `${t.name} ${t.stateText}`), ["Claude 2 Object", "Claude 1 Agree", "Claude 3 Sat out"]);
   assert.equal(card(streamCards(parseRoom(gateRoom("consensus"))), "Round 1 · Review").result, "Consensus");

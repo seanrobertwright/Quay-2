@@ -53,6 +53,12 @@ test("a row's state follows the seat's turn: working, queued, held while paused,
   assert.deepEqual([row(paused, "seat-1").state, row(paused, "seat-1").stateText], ["held", "Held"]);
 });
 
+test("a seat whose turn Stop killed reads Stopped on the roster, not sat out", () => {
+  const stopped = parseRoom({ ...rawRoom([...OPENING, replyEntry("seat-1", "One.")], [["seat-1", "answered"], ["seat-2", "stopped"]]), status: "stopped" });
+  assert.deepEqual([row(stopped, "seat-2").state, row(stopped, "seat-2").stateText], ["stopped", "Stopped"]);
+  assert.deepEqual([row(stopped, "seat-1").state, row(stopped, "seat-1").stateText], ["done", "Done"]);
+});
+
 test("a row's spend is dollars, or tokens marked unpriced when its CLI reports no dollars", () => {
   const raw = rawRoom(OPENING, []);
   raw.seats = [

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
-use super::adapters::{Cli, CliCommand, LaunchFile, ParsedReply, RunInput};
+use super::adapters::{pig, Cli, CliCommand, LaunchFile, ParsedReply, RunInput, Usage};
 use super::codex_sandbox::WindowsSandbox;
 use super::run_tie::{RunProcess, RunTie};
 use super::seat_setup::seat_command;
@@ -45,6 +45,13 @@ pub trait SeatRunner: Send + Sync {
         let _ = tie;
         self.run(request)
     }
+
+    /// Runs `request` as `run_tied` does, and with a run that failed, also returns what it spent
+    /// when its CLI still reported it. The room manager calls this one. A runner whose failed runs
+    /// report nothing needn't override it.
+    fn run_tied_with_spend(&self, request: SeatRunRequest, tie: &RunTie) -> (Result<ParsedReply, String>, Option<Usage>) {
+        (self.run_tied(request, tie), None)
+    }
 }
 
 /// The most a run may print before Quay stops it and fails the turn. It is well over the 1 MB of a
@@ -64,51 +71,69 @@ impl SeatRunner for CliSeatRunner {
     }
 
     fn run_tied(&self, request: SeatRunRequest, tie: &RunTie) -> Result<ParsedReply, String> {
-        let adapter = request.cli.adapter();
-        let launch_dir = tie
-            .room_dir()
-            .ok_or_else(|| format!("{} has no room folder to start from.", adapter.display_name))?;
-        let input = RunInput {
-            prompt: &request.prompt,
-            resume: request.resume.as_deref(),
-            windows_sandbox: request.windows_sandbox,
-            launch_dir,
-        };
-        let command = seat_command(request.cli, &input, &request.flags);
-        let launch = request.cli.launch();
-        write_launch_files(&(adapter.launch_files)(launch_dir))?;
-        let mut cmd = hidden_command(command.program);
-        for name in launch.env_remove {
-            cmd.env_remove(name);
-        }
-        cmd.args(&command.args)
-            .current_dir(&request.folder)
-            // A Claude seat started from inside a Claude session would take itself for a nested one
-            .env_remove("CLAUDECODE")
-            .envs(launch.env.iter().copied())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        // A run that can't be tied to Quay never runs: it is a failed turn
-        let mut tree = spawn_tree_tied_or_refuse(&mut cmd)
-            .map_err(|e| format!("{} couldn't be started: {e}", command.program))?;
-        let stdin = tree.child().stdin.take();
-        let stdout = tree.child().stdout.take();
-        let tree = Arc::new(TiedTree { pid: tree.child().id(), tree: Mutex::new(tree) });
-        if !tie.hold(tree.clone()) {
-            return Err(format!("The room was stopped before {} could answer.", command.program));
-        }
-        let result = answer(stdin, stdout, &tree, &command, adapter.parse, launch.read_to_the_end);
-        // A tree that answered is left a while to finish by itself, unless its CLI never exits by
-        // itself; one that didn't answer, or that Stop killed, is killed now
-        match result {
-            Ok(_) if !tie.is_killed() && launch.read_to_the_end.is_none() => {
-                std::thread::spawn(move || finish(&tree));
-            }
-            _ => tree.kill(),
-        }
-        result
+        self.run_tied_with_spend(request, tie).0
     }
+
+    fn run_tied_with_spend(&self, request: SeatRunRequest, tie: &RunTie) -> (Result<ParsedReply, String>, Option<Usage>) {
+        let cli = request.cli;
+        let mut out = Vec::new();
+        let result = start_and_answer(request, tie, &mut out);
+        // A failed run whose output still reports what it spent is counted
+        let spent = match (&result, cli) {
+            (Err(_), Cli::Pig) => pig::spent_on_failure(&out),
+            _ => None,
+        };
+        (result, spent)
+    }
+}
+
+/// Starts the run `request` asks for, tied through `tie`, and reads its reply, keeping what it
+/// printed in `out`.
+fn start_and_answer(request: SeatRunRequest, tie: &RunTie, out: &mut Vec<u8>) -> Result<ParsedReply, String> {
+    let adapter = request.cli.adapter();
+    let launch_dir = tie
+        .room_dir()
+        .ok_or_else(|| format!("{} has no room folder to start from.", adapter.display_name))?;
+    let input = RunInput {
+        prompt: &request.prompt,
+        resume: request.resume.as_deref(),
+        windows_sandbox: request.windows_sandbox,
+        launch_dir,
+    };
+    let command = seat_command(request.cli, &input, &request.flags);
+    let launch = request.cli.launch();
+    write_launch_files(&(adapter.launch_files)(launch_dir))?;
+    let mut cmd = hidden_command(command.program);
+    for name in launch.env_remove {
+        cmd.env_remove(name);
+    }
+    cmd.args(&command.args)
+        .current_dir(&request.folder)
+        // A Claude seat started from inside a Claude session would take itself for a nested one
+        .env_remove("CLAUDECODE")
+        .envs(launch.env.iter().copied())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    // A run that can't be tied to Quay never runs: it is a failed turn
+    let mut tree = spawn_tree_tied_or_refuse(&mut cmd)
+        .map_err(|e| format!("{} couldn't be started: {e}", command.program))?;
+    let stdin = tree.child().stdin.take();
+    let stdout = tree.child().stdout.take();
+    let tree = Arc::new(TiedTree { pid: tree.child().id(), tree: Mutex::new(tree) });
+    if !tie.hold(tree.clone()) {
+        return Err(format!("The room was stopped before {} could answer.", command.program));
+    }
+    let result = answer(stdin, stdout, &tree, &command, adapter.parse, launch.read_to_the_end, out);
+    // A tree that answered is left a while to finish by itself, unless its CLI never exits by
+    // itself; one that didn't answer, or that Stop killed, is killed now
+    match result {
+        Ok(_) if !tie.is_killed() && launch.read_to_the_end.is_none() => {
+            std::thread::spawn(move || finish(&tree));
+        }
+        _ => tree.kill(),
+    }
+    result
 }
 
 /// Writes each launch file a run needs, such as Antigravity's deny settings, into the room's own
@@ -161,8 +186,9 @@ impl RunProcess for TiedTree {
     }
 }
 
-/// Writes the prompt and reads the reply, which counts as soon as what was printed parses. Once
-/// `read_to_the_end` says what was printed is all Quay reads, a failed parse is final too.
+/// Writes the prompt and reads the reply into `out`, which counts as soon as what was printed
+/// parses. Once `read_to_the_end` says what was printed is all Quay reads, a failed parse is final
+/// too.
 fn answer(
     stdin: Option<ChildStdin>,
     stdout: Option<ChildStdout>,
@@ -170,6 +196,7 @@ fn answer(
     command: &CliCommand,
     parse: fn(&[u8]) -> Result<ParsedReply, String>,
     read_to_the_end: Option<fn(&[u8]) -> bool>,
+    out: &mut Vec<u8>,
 ) -> Result<ParsedReply, String> {
     let program = command.program;
     if let Some(mut stdin) = stdin {
@@ -178,7 +205,6 @@ fn answer(
             .map_err(|e| format!("The prompt couldn't be sent to {program}: {e}"))?;
     }
     let mut stdout = stdout.ok_or_else(|| format!("{program}'s output couldn't be read."))?;
-    let mut out = Vec::new();
     let mut buf = [0u8; 8192];
     loop {
         let n = stdout.read(&mut buf).map_err(|e| format!("{program}'s output couldn't be read: {e}"))?;
@@ -191,15 +217,15 @@ fn answer(
         }
         // The JSON reply is printed whole and ends its line; the process may live on a while
         if buf[..n].contains(&b'\n') {
-            match parse(&out) {
+            match parse(out) {
                 Ok(reply) => return Ok(reply),
-                Err(e) if read_to_the_end.is_some_and(|done| done(&out)) => return Err(e),
+                Err(e) if read_to_the_end.is_some_and(|done| done(out)) => return Err(e),
                 Err(_) => {}
             }
         }
     }
     let status = tree.wait().map_err(|e| format!("{program} couldn't be waited on: {e}"))?;
-    match parse(&out) {
+    match parse(out) {
         Ok(reply) => Ok(reply),
         Err(e) if status.success() => Err(e),
         Err(e) => Err(format!("{program} exited with {status}. {e}")),
