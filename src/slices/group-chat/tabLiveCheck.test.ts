@@ -43,12 +43,12 @@ test("while a room is paused its held turns are counted as held on the turns lin
         ]),
       )
     ).textContent ?? "";
-  assert.ok(text.includes("0 turns working · 2 held"), text);
+  assert.ok(text.includes("0 turns finishing · 2 held"), text);
   assert.ok(!text.includes("queued"), text);
   assert.ok(text.includes("Held while the room is paused"), text);
 });
 
-test("a paused room with a turn still finishing counts it working and the rest held", async () => {
+test("a paused room with a turn still finishing counts it finishing and the rest held", async () => {
   const text =
     (
       await render(
@@ -58,7 +58,7 @@ test("a paused room with a turn still finishing counts it working and the rest h
         ]),
       )
     ).textContent ?? "";
-  assert.ok(text.includes("1 turn working · 1 held"), text);
+  assert.ok(text.includes("1 turn finishing · 1 held"), text);
 });
 
 test("a running room still counts its waiting turns as queued", async () => {
@@ -97,5 +97,9 @@ test("a Review prompt that leaves out a seat's own objection still says so", asy
   const shared = transcript.findIndex((e) => e.kind === "prompt" && e.phase === "review");
   transcript.splice(shared + 1, 0, { kind: "prompt", atMs: 3, phase: "review", round: 1, seatId: "seat-2", text: "Claude 2's Review." } as never);
   const container = await render(raw);
+  // At the gate the plan takes the stream's place; the Transcript switch shows the stream again.
+  const transcriptSwitch = [...container.querySelectorAll("button")].find((b) => b.textContent === "Transcript");
+  assert.ok(transcriptSwitch, "the gate offers its Transcript switch");
+  await act(async () => transcriptSwitch.click());
   assert.deepEqual(await seatPromptCaptions(container), ["Sent to Claude 2 only, without its own objection."]);
 });
