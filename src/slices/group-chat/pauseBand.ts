@@ -8,7 +8,6 @@ import { seatName } from "./roomLabels.ts";
 import type { PauseReason, Room } from "./roomTypes.ts";
 import { spendMeter } from "./spendMeter.ts";
 import { formatUsd } from "./spendView.ts";
-import { treeChangeView } from "./treeChangeView.ts";
 
 export type BandActionKind =
   | "resume"
@@ -97,8 +96,7 @@ function pausedBand(room: Room, reason: PauseReason): PauseBand {
         [action("resume")],
       );
     case "treeChange": {
-      const change = room.treeChange;
-      const view = change && treeChangeView(change, cardTitle(change.phase, change.round), change.seatIds.map((id) => seatName(room, id)));
+      const view = controlsView(room).treeChange;
       return band(
         "red",
         "Paused: the working tree changed.",

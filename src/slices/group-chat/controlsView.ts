@@ -22,7 +22,7 @@ export interface ControlsView {
     | "At the gate"
     | "Plan saved"
     | "Discarded";
-  /** Which of Pause and Resume the tab offers, if either. A room paused at its budget goes on through the budget's own actions. */
+  /** Which of Pause and Resume applies, if either. A room paused at its budget goes on through the budget's own actions. The control bar offers Resume only for a pause by the operator; any other pause goes on from its band. */
   pause: "pause" | "resume" | null;
   /** Stop applies to a running or paused room, never at the gate. */
   canStop: boolean;
