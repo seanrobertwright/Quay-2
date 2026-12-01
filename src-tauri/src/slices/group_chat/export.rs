@@ -217,7 +217,7 @@ fn spend_table(view: &RoomView) -> String {
         );
         out.push_str(&row(&inline(&seat.name), seat.cli.adapter().display_name, &spend));
     }
-    let all = Spend::of(view.transcript.iter().filter_map(entry_usage).map(|(_, usage)| usage));
+    let all = Spend::of_room(view);
     out.push_str(&row("All seats", "", &all));
     out.push('\n');
     out
@@ -336,7 +336,7 @@ fn facts(view: &RoomView) -> String {
     }
     let interjections = view.transcript.iter().filter(|e| matches!(e, Entry::Interjection { .. })).count();
     lines.push(format!("**Interjections:** {interjections}"));
-    let spend = Spend::of(view.transcript.iter().filter_map(entry_usage).map(|(_, usage)| usage));
+    let spend = Spend::of_room(view);
     lines.push(format!("**Tokens:** {} in, {} out", spend.input_tokens, spend.output_tokens));
     lines.push(format!("**Dollars:** {}", spend.dollars()));
     lines.iter().map(|line| format!("- {line}\n")).collect()
@@ -401,6 +401,11 @@ impl Spend {
         })
     }
 
+    /// Every seat's runs in the room together.
+    fn of_room(view: &RoomView) -> Self {
+        Spend::of(view.transcript.iter().filter_map(entry_usage).map(|(_, usage)| usage))
+    }
+
     /// The dollars, and how many runs reported none.
     fn dollars(&self) -> String {
         if self.runs > 0 && self.no_cost == self.runs {
@@ -424,14 +429,11 @@ fn seat_name(view: &RoomView, seat_id: &str) -> String {
     view.state.seat(seat_id).map(|seat| seat.name.clone()).unwrap_or_else(|| seat_id.to_string())
 }
 
-fn status_words(status: RoomStatus) -> &'static str {
-    match status {
-        RoomStatus::Running => "Running",
-        RoomStatus::Paused => "Paused",
-        RoomStatus::AtTheGate => "At the gate",
-        RoomStatus::Discarded => "Discarded",
-        RoomStatus::Stopped => "Stopped",
-    }
+/// The room's status in words, capitalised to open a header line: "At the gate".
+fn status_words(status: RoomStatus) -> String {
+    let words = status.words();
+    let mut chars = words.chars();
+    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
 fn result_words(result: GateResult) -> &'static str {
