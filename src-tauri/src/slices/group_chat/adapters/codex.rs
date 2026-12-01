@@ -20,10 +20,11 @@
 
 use serde::Deserialize;
 
-use super::{canonical_session_id, quote_error, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
+use super::{canonical_session_id, no_launch_files, quote_error, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
 
 /// Codex as a seat runs it.
-pub const ADAPTER: CliAdapter = CliAdapter { id: "codex", display_name: "Codex", command, parse };
+pub const ADAPTER: CliAdapter =
+    CliAdapter { id: "codex", display_name: "Codex", launch_files: no_launch_files, command, parse };
 
 /// The Windows sandbox a seat runs commands in; see the module comment for why it is set.
 const WINDOWS_SANDBOX: &str = "windows.sandbox=\"unelevated\"";
