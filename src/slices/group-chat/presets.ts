@@ -13,6 +13,11 @@ import {
   type SetupForm,
 } from "./setupForm.ts";
 
+/** The longest preset name, in characters, as the preset store's `MAX_TITLE_CHARS`; `length_limits_match_the_dialog` fails when they drift apart. */
+export const MAX_PRESET_TITLE_CHARS = 80;
+/** The longest preset description, in characters, as the preset store's `MAX_DESCRIPTION_CHARS`. */
+export const MAX_PRESET_DESCRIPTION_CHARS = 200;
+
 /** One participant seat of a preset: its perspective, blank for a generalist, and its CLI, the team default or an override with its own flags. */
 export interface PresetSeat {
   perspective: string;

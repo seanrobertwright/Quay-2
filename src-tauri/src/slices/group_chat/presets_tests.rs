@@ -112,6 +112,21 @@ fn builtin_titles_match_the_dialog() {
 }
 
 #[test]
+fn length_limits_match_the_dialog() {
+    let source_path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/slices/group-chat/presets.ts");
+    let source = std::fs::read_to_string(&source_path).unwrap();
+    let limit = |name: &str| -> usize {
+        let prefix = format!("export const {name} = ");
+        let line = source.lines().find_map(|line| line.trim().strip_prefix(prefix.as_str()));
+        line.unwrap_or_else(|| panic!("presets.ts has no {name}")).trim_end_matches(';').parse().unwrap()
+    };
+
+    assert_eq!(limit("MAX_PRESET_TITLE_CHARS"), MAX_TITLE_CHARS);
+    assert_eq!(limit("MAX_PRESET_DESCRIPTION_CHARS"), MAX_DESCRIPTION_CHARS);
+}
+
+#[test]
 fn an_empty_roster_is_refused() {
     let (store, path, _dir) = temp_store();
 

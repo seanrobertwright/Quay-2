@@ -74,7 +74,9 @@ pub struct PresetDraft {
 /// file, so none can be removed. `builtin_titles_match_the_dialog` fails when the two lists drift apart.
 pub const BUILTIN_PRESET_TITLES: &[&str] = &["Codebase Review", "Architecture Review", "Bug Triage"];
 
-/// The longest name and description a preset takes, in characters.
+/// The longest name and description a preset takes, in characters, mirrored in `presets.ts` as
+/// `MAX_PRESET_TITLE_CHARS` and `MAX_PRESET_DESCRIPTION_CHARS`; `length_limits_match_the_dialog`
+/// fails when they drift apart.
 pub const MAX_TITLE_CHARS: usize = 80;
 pub const MAX_DESCRIPTION_CHARS: usize = 200;
 

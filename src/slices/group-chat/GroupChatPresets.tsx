@@ -1,6 +1,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { BUTTON_FOCUS, FIELD, LABEL } from "./dialogStyles.ts";
-import { BUILTIN_PRESETS, presetDraftOf, saveBlocker, type GroupChatPreset } from "./presets.ts";
+import {
+  BUILTIN_PRESETS,
+  MAX_PRESET_DESCRIPTION_CHARS,
+  MAX_PRESET_TITLE_CHARS,
+  presetDraftOf,
+  saveBlocker,
+  type GroupChatPreset,
+} from "./presets.ts";
 import { listPresets, removePreset, savePreset } from "./presetsApi.ts";
 import type { SetupForm } from "./setupForm.ts";
 
@@ -136,7 +143,7 @@ export const GroupChatPresets = ({ form, onApply }: { form: SetupForm; onApply: 
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              maxLength={80}
+              maxLength={MAX_PRESET_TITLE_CHARS}
               className={`${FIELD} w-full`}
             />
           </div>
@@ -149,7 +156,7 @@ export const GroupChatPresets = ({ form, onApply }: { form: SetupForm; onApply: 
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              maxLength={200}
+              maxLength={MAX_PRESET_DESCRIPTION_CHARS}
               className={`${FIELD} w-full`}
             />
           </div>
