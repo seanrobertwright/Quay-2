@@ -3,7 +3,7 @@ export type WorktreeRemovalResult = { status: "removed" } | { status: "blocked";
 export interface WorktreeRemovalSteps {
   /** Git's refusal when the worktree has uncommitted changes, or null when clean. */
   checkClean: () => Promise<string | null>;
-  /** Stops the worktree's live Group chats, and resolves once each shows Stopped. */
+  /** Stops the worktree's live Group chats, and resolves once each shows Stopped or a bounded wait ends. */
   stopRooms?: () => Promise<void>;
   closeTerminals: () => Promise<void>;
   remove: (force: boolean) => Promise<void>;

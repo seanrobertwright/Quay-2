@@ -76,7 +76,7 @@ export async function liveRoomIn(folder: string): Promise<Room | null> {
 
 /**
  * Stops every live room in `folders` or inside one, because they are being removed, and resolves
- * once each shows Stopped. Each room's record is kept.
+ * once each shows Stopped, or after a bounded wait. Each room's record is kept.
  */
 export async function stopRoomsIn(folders: readonly string[]): Promise<void> {
   await invoke("group_chat_stop_rooms_in", { folders });

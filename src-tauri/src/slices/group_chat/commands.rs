@@ -74,7 +74,7 @@ pub fn group_chat_live_room(folder: String, rooms: State<'_, RoomManager>) -> Op
 }
 
 /// Stops every live room in `folders` or inside one, because the folders are being removed, and
-/// answers once each shows Stopped. Each room's record is kept.
+/// answers once each shows Stopped, or after a bounded wait. Each room's record is kept.
 #[tauri::command]
 pub async fn group_chat_stop_rooms_in(
     folders: Vec<String>,

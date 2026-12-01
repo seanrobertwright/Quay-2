@@ -76,9 +76,9 @@ impl RoomManager {
     }
 
     /// Stops every live room whose folder is one of `folders` or sits inside one, because the
-    /// folder is being removed, and returns once each shows Stopped. A Running or Paused room stops
-    /// as Stop stops it; a room at the gate ends as Stopped at once. Each room's record is kept.
-    /// Returns the rooms it stopped, as they ended.
+    /// folder is being removed, and returns once each shows Stopped, or after `STOP_WAIT` in real
+    /// time. A Running or Paused room stops as Stop stops it; a room at the gate ends as Stopped at
+    /// once. Each room's record is kept. Returns the rooms that have ended as Stopped.
     pub fn stop_rooms_in(&self, folders: &[String]) -> Result<Vec<RoomView>, String> {
         let keys: Vec<String> = folders.iter().map(|f| folder_key(f)).collect();
         if keys.iter().any(String::is_empty) {
