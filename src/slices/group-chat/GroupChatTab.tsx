@@ -1,22 +1,22 @@
-import { memo } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { gateView } from "./gateView.ts";
 import { GroupChatGate } from "./GroupChatGate.tsx";
+import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
+import { latestReply, streamCards } from "./phaseCards.ts";
 import type { Room } from "./roomTypes.ts";
-import { streamRows, type StreamRow } from "./streamView.ts";
 import { turnsLine } from "./turnsLine.ts";
 
-/** A turn not yet in: still writing, or queued for a slot. */
-const PENDING_STYLE = "border-dashed border-[#30363d] bg-transparent text-[#8b949e]";
+/**
+ * What a Group chat tab shows of its room beyond the room itself: what the operator opened and
+ * folded, and where the stream was scrolled. It lasts while the tab is open in this run of Quay
+ * and is never saved.
+ */
+export interface TabView {
+  toggled: Toggled;
+  scrollTop: number | null;
+}
 
-const SPEAKER_STYLES: Record<StreamRow["kind"], string> = {
-  problem: "border-[#30363d] bg-[#161b22]",
-  prompt: "border-[#30363d] bg-[#161b22]",
-  reply: "border-[#30363d] bg-[#0d1117]",
-  draft: "border-[#58a6ff]/40 bg-[#0d1117]",
-  failed: "border-[#f85149]/40 bg-[#f85149]/10",
-  writing: PENDING_STYLE,
-  queued: PENDING_STYLE,
-};
+const FRESH_VIEW: TabView = { toggled: new Map(), scrollTop: null };
 
 /** How many of the room's turns are working and queued, while any are. */
 const TurnsLine = ({ room }: { room: Room }) => {
@@ -24,38 +24,57 @@ const TurnsLine = ({ room }: { room: Room }) => {
   return line && <p className="mx-auto mb-3 w-full max-w-3xl text-xs text-[#8b949e]">{line}</p>;
 };
 
+interface GroupChatTabProps {
+  room: Room;
+  /** Each open tab's view, by room id, kept while the tab is open so a tab drawn again opens as it was left. */
+  views?: Map<string, TabView>;
+}
+
 /**
  * A Group chat room's stage tab: the room's status, how many turns are working and queued, the
- * gate once the room has reached it, then the stream of what Quay and each seat said, drawn as
- * plain text.
+ * gate once the room has reached it, then the stream: one card per phase, with a tile per seat in
+ * Proposals and Review and the draft in Synthesis. A new reply is announced without moving focus.
  */
-export const GroupChatTab = memo(({ room }: { room: Room }) => {
+export const GroupChatTab = memo(({ room, views }: GroupChatTabProps) => {
   const gate = gateView(room);
+  const idBase = useId();
+  const [view] = useState<TabView>(() => views?.get(room.id) ?? FRESH_VIEW);
+  const [toggled, setToggled] = useState<Toggled>(view.toggled);
+  const scroller = useRef<HTMLDivElement>(null);
+  const scrollTop = useRef(view.scrollTop);
+  const items = streamCards(room);
+
+  useEffect(() => {
+    views?.set(room.id, { toggled, scrollTop: scrollTop.current });
+  }, [views, room.id, toggled]);
+
+  // Shown again, the tab opens where it was left; shown first, where the room is now
+  const runningKey = items.find((item) => item.kind === "card" && item.running)?.key ?? null;
+  const firstRunningKey = useRef(runningKey);
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    if (view.scrollTop !== null) element.scrollTop = view.scrollTop;
+    else if (firstRunningKey.current) document.getElementById(cardId(idBase, firstRunningKey.current))?.scrollIntoView?.({ block: "start" });
+  }, [view, idBase]);
+
+  const onScroll = () => {
+    scrollTop.current = scroller.current?.scrollTop ?? null;
+    views?.set(room.id, { toggled, scrollTop: scrollTop.current });
+  };
+  const onToggle = useCallback((key: string, open: boolean) => setToggled((before) => new Map(before).set(key, open)), []);
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-auto p-4 select-text">
+    <div ref={scroller} onScroll={onScroll} className="flex min-h-0 flex-1 flex-col overflow-auto p-4 select-text">
       <p role="status" className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e]">
         {gate ? `${gate.status} · ${gate.result}` : "Running"}
       </p>
+      <p aria-live="polite" className="sr-only">
+        {latestReply(room) ?? ""}
+      </p>
       <TurnsLine room={room} />
       {gate && <GroupChatGate roomId={room.id} view={gate} />}
-      <ol aria-label="Group chat stream" className="mx-auto w-full max-w-3xl space-y-3">
-        {streamRows(room).map((row) => (
-          <li key={row.key} className={`rounded-md border p-3 ${SPEAKER_STYLES[row.kind]}`}>
-            <p className="mb-1 text-xs text-[#8b949e]">
-              <span className="font-semibold text-[#c9d1d9]">{row.speaker}</span> · {row.heading}
-              {row.verdict && <span className="ml-1 font-semibold text-[#c9d1d9]">· {row.verdict}</span>}
-            </p>
-            <p className={`whitespace-pre-wrap break-words text-xs ${row.kind === "failed" ? "text-[#ff7b72]" : "text-[#c9d1d9]"}`}>{row.text}</p>
-            {row.disagreements !== undefined && (
-              <div className="mt-2 rounded border border-[#30363d] p-2">
-                <p className="mb-1 text-[11px] text-[#8b949e]">Open disagreements</p>
-                <p className="whitespace-pre-wrap break-words text-xs text-[#c9d1d9]">{row.disagreements || "None listed."}</p>
-              </div>
-            )}
-            {row.note && <p className="mt-1 text-[11px] text-[#d29922]">{row.note}</p>}
-          </li>
-        ))}
-      </ol>
+      <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />
     </div>
   );
 });

@@ -1,11 +1,11 @@
 // The stage tabs of the open Group chat rooms, one per room the operator opened. Closing a tab only
 // closes the view: the room goes on in the backend, which owns it.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MessagesSquare } from "lucide-react";
 import { isSamePath } from "../../utils/paths.ts";
 import type { StageTool } from "../stage/stageTools.ts";
 import { followRooms, listRooms } from "./groupChatApi.ts";
-import { GroupChatTab } from "./GroupChatTab.tsx";
+import { GroupChatTab, type TabView } from "./GroupChatTab.tsx";
 import type { Room } from "./roomTypes.ts";
 
 const PREFIX = "group-chat:";
@@ -38,6 +38,8 @@ export interface GroupChatTabs {
 export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatTabsOptions): GroupChatTabs {
   const [rooms, setRooms] = useState<ReadonlyMap<string, Room>>(new Map());
   const [openIds, setOpenIds] = useState<readonly string[]>([]);
+  // Each open tab's view, which lasts until its tab is closed and is never saved
+  const views = useRef(new Map<string, TabView>()).current;
 
   const keep = useCallback((room: Room) => setRooms((before) => new Map(before).set(room.id, room)), []);
   useEffect(() => {
@@ -85,6 +87,7 @@ export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatT
   const close = (id: string): boolean => {
     if (!id.startsWith(PREFIX)) return false;
     setOpenIds((before) => before.filter((roomId) => groupChatTabId(roomId) !== id));
+    views.delete(id.slice(PREFIX.length));
     return true;
   };
 
@@ -94,7 +97,7 @@ export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatT
       label: "Group chat",
       name: `Group chat: ${room.setup.problem.slice(0, NAME_CHARS)}`,
       icon: <MessagesSquare className="h-3.5 w-3.5 text-[#58a6ff]" />,
-      content: <GroupChatTab room={room} />,
+      content: <GroupChatTab room={room} views={views} />,
     }),
   );
   return { tools, open, select, close };

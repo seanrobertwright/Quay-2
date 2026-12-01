@@ -118,10 +118,11 @@ test("Start creates a room for the selected folder, with two Claude seats, and o
 
   assert.deepEqual(sent, [{ folder: FOLDER, setup: { problem: PROBLEM, participants: [{ cli: "claude" }, { cli: "claude" }] } }]);
   assert.equal(text("[data-tabs]"), "Group chat");
+  assert.ok(text("[data-front]").includes(PROBLEM), "the Opening shows the problem");
+  await act(async () => button("Show Quay's prompt")!.click());
   const stream = text("[data-front]");
-  assert.ok(stream.includes(PROBLEM), "the Opening shows the problem");
   assert.ok(stream.includes(PROMPT), "Quay's prompt shows word for word");
-  assert.ok(stream.includes("Writing a proposal…"));
+  assert.ok(stream.includes("Working"));
 });
 
 test("each seat's CLI is chosen in the dialog, Codex and PiG among them, and Start sends it", async () => {
@@ -179,8 +180,8 @@ test("the tab shows each reply as it arrives, and a failed run as failed", async
   const failed = { kind: "failed", atMs: 3, phase: "proposals", round: 0, seatId: "seat-1", reason: "Claude returned an empty reply." };
   await act(async () => emitEvent("group-chat-room-changed", room([...OPENING, reply, failed], [["seat-1", "failed"], ["seat-2", "answered"]])));
   const stream = text("[data-front]");
-  assert.ok(stream.includes("Turn failed") && stream.includes("Claude returned an empty reply."));
-  assert.ok(!stream.includes("Writing a proposal…"));
+  assert.ok(stream.includes("Claude 1 sat out Proposals: Claude returned an empty reply."));
+  assert.ok(!stream.includes("Working"));
 });
 
 test("a room's tab shows only while its folder is selected", async () => {

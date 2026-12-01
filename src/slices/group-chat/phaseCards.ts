@@ -376,10 +376,27 @@ function seatTile(room: Room, seatId: string, phase: Phase, entries: RoomEntry[]
     case "failed":
     case "unreadable":
       return { ...base, state: "satOut", stateText: "Sat out" };
-    default:
+    case "answered":
+      return { ...base, state: "answered", stateText: "Answered" };
+    case undefined:
+      return { ...base, state: "satOut", stateText: "No turn in this phase" };
+    case "queued":
       // A turn waiting for a slot while the room isn't running is held until it runs again
       return room.status === "running"
         ? { ...base, state: "queued", stateText: "Queued for a pool slot" }
         : { ...base, state: "held", stateText: "Held while the room is paused" };
   }
+}
+
+/** What the newest reply in `room` says to a screen reader: who gave it, in which phase, and its verdict. Null before the first reply. */
+export function latestReply(room: Room): string | null {
+  for (let at = room.transcript.length - 1; at >= 0; at -= 1) {
+    const entry = room.transcript[at];
+    if (entry.kind === "draft") return `${seatName(room, entry.seatId)} drafted ${cardTitle("synthesis", entry.round)}.`;
+    if (entry.kind === "reply") {
+      const verdict = entry.verdict ? `: ${VERDICT_WORDS[entry.verdict]}` : "";
+      return `${seatName(room, entry.seatId)} answered ${cardTitle(entry.phase, entry.round)}${verdict}.`;
+    }
+  }
+  return null;
 }

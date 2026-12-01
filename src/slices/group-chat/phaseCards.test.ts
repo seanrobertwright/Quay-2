@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseRoom } from "./roomTypes.ts";
-import { streamCards, type PhaseCard, type StreamItem } from "./phaseCards.ts";
+import { latestReply, streamCards, type PhaseCard, type StreamItem } from "./phaseCards.ts";
 import { draftEntry, gateRoom, OPENING, PROBLEM, PROMPT, rawRoom, replyEntry } from "./roomFixtures.ts";
 
 const cards = (items: StreamItem[]) => items.filter((item): item is PhaseCard => item.kind === "card");
@@ -136,4 +136,27 @@ test("a seat that sat out and the round cap show as notices between the cards", 
 test("Quay's prompt for each phase is on its card, word for word", () => {
   const items = streamCards(parseRoom(gateRoom("consensus")));
   assert.deepEqual(cards(items).map((c) => c.prompt), [null, PROMPT, "You are the Synthesizer.", "Review the draft."]);
+});
+
+test("the newest reply is announced by who gave it and in which phase", () => {
+  assert.equal(latestReply(parseRoom(rawRoom(OPENING, []))), null);
+  assert.equal(latestReply(parseRoom(gateRoom("noConsensus"))), "Claude 2 answered Round 1 · Review: Object.");
+  assert.equal(latestReply(parseRoom(rawRoom([...OPENING, replyEntry("seat-1", "A.")], []))), "Claude 1 answered Proposals.");
+  const drafted = parseRoom({ ...gateRoom("noConsensus"), transcript: [...OPENING, draftEntry(1)] });
+  assert.equal(latestReply(drafted), "Synthesizer drafted Round 1 · Synthesis.");
+});
+
+test("a turn the room reports answered or failed is never shown as waiting", () => {
+  const tiles = card(streamCards(parseRoom(rawRoom(OPENING, [["seat-1", "answered"], ["seat-2", "failed"]]))), "Proposals").tiles;
+  assert.deepEqual(tiles.map((t) => t.stateText), ["Answered", "Sat out"]);
+});
+
+test("a Review prompt sent to one seat only is on its card with the seat it went to, and an unreadable answer says so", () => {
+  const raw = gateRoom("consensus", "atTheGate", 2);
+  (raw.transcript as unknown[]).push({ kind: "prompt", atMs: 5, phase: "review", round: 2, seatId: "seat-2", text: "Claude 2's Review." });
+  (raw.transcript as unknown[]).splice(2, 0, { kind: "reply", atMs: 4, phase: "review", round: 1, seatId: "seat-1", text: "I think so.", truncated: false, usage: { inputTokens: 1, outputTokens: 1, costUsd: 0 }, verdict: null });
+  const items = streamCards(parseRoom(raw));
+  assert.deepEqual(card(items, "Round 2 · Review").seatPrompts.map(({ to, text }) => ({ to, text })), [{ to: "Claude 2", text: "Claude 2's Review." }]);
+  const unreadable = card(items, "Round 1 · Review").tiles.find((t) => t.name === "Claude 1")!;
+  assert.deepEqual([unreadable.state, unreadable.reply?.verdictLine], ["unreadable", "No verdict line"]);
 });
