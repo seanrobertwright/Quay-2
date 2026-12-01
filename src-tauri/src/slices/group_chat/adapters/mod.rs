@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod opencode;
@@ -18,11 +19,12 @@ pub enum Cli {
     Pig,
     #[serde(rename = "opencode")]
     OpenCode,
+    Antigravity,
 }
 
 impl Cli {
     /// Every CLI a seat can run on.
-    pub const ALL: [Cli; 4] = [Cli::Claude, Cli::Codex, Cli::Pig, Cli::OpenCode];
+    pub const ALL: [Cli; 5] = [Cli::Claude, Cli::Codex, Cli::Pig, Cli::OpenCode, Cli::Antigravity];
 
     /// What Quay knows about running a seat on this CLI.
     pub fn adapter(self) -> &'static CliAdapter {
@@ -31,13 +33,14 @@ impl Cli {
             Cli::Codex => &codex::ADAPTER,
             Cli::Pig => &pig::ADAPTER,
             Cli::OpenCode => &opencode::ADAPTER,
+            Cli::Antigravity => &antigravity::ADAPTER,
         }
     }
 
     /// What a run on this CLI needs besides its command.
     pub fn launch(self) -> Launch {
         match self {
-            Cli::Claude | Cli::Codex | Cli::Pig => Launch::PLAIN,
+            Cli::Claude | Cli::Codex | Cli::Pig | Cli::Antigravity => Launch::PLAIN,
             Cli::OpenCode => opencode::LAUNCH,
         }
     }
@@ -48,12 +51,15 @@ impl Cli {
     }
 }
 
-/// One CLI a seat can run on: its names, the command for a run, and the parse of what it printed.
+/// One CLI a seat can run on: its names, the files a run needs, the command for a run, and the parse
+/// of what it printed.
 pub struct CliAdapter {
     /// The name the tab sends and a saved room stores: the `Cli` value as JSON.
     pub id: &'static str,
     /// The name a seat on this CLI is given.
     pub display_name: &'static str,
+    /// The files a run needs written into `launch_dir`, the room's own folder, before it starts.
+    pub launch_files: fn(launch_dir: &std::path::Path) -> Vec<LaunchFile>,
     pub command: fn(&RunInput) -> CliCommand,
     /// Reads what a run printed into its reply, or says why it has none.
     pub parse: fn(&[u8]) -> Result<ParsedReply, String>,
@@ -64,10 +70,24 @@ pub struct RunInput<'a> {
     pub prompt: &'a str,
     /// The seat's session id from its last run, already checked to be one.
     pub resume: Option<&'a str>,
+    /// The room's own storage folder, where a run's launch files go. Never the project.
+    pub launch_dir: &'a std::path::Path,
 }
 
-/// How to start a run: a program and its argument list, never a shell string, and the prompt,
-/// which goes to its standard input.
+/// A file a run needs before it starts, such as its settings: where it goes and what it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchFile {
+    pub path: std::path::PathBuf,
+    pub body: String,
+}
+
+/// The launch files of a CLI whose runs need none.
+fn no_launch_files(_launch_dir: &std::path::Path) -> Vec<LaunchFile> {
+    Vec::new()
+}
+
+/// How to start a run: a program and its argument list, never a shell string, and what goes to its
+/// standard input: the prompt, for a CLI that reads it there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliCommand {
     pub program: &'static str,
@@ -137,6 +157,12 @@ fn canonical_session_id(raw: &str, cli_name: &str) -> Result<String, String> {
         .map(|id| id.hyphenated().to_string())
         .filter(|id| id == raw)
         .ok_or_else(|| format!("{cli_name}'s reply carried a session id that isn't one."))
+}
+
+/// A run's input in the adapter tests: `prompt`, resuming `resume`, launched from a room folder.
+#[cfg(test)]
+fn test_input<'a>(prompt: &'a str, resume: Option<&'a str>) -> RunInput<'a> {
+    RunInput { prompt, resume, launch_dir: std::path::Path::new("room") }
 }
 
 #[cfg(test)]

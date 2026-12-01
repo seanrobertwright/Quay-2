@@ -88,6 +88,16 @@ fn a_seat_can_run_on_pig() {
 }
 
 #[test]
+fn a_seat_and_the_synthesizer_can_run_on_antigravity() {
+    let (_, clis) = parse_setup(&input("x", &["antigravity", "claude"])).unwrap();
+    assert_eq!(clis, [Cli::Antigravity, Cli::Claude]);
+    let names: Vec<String> = seats_for(&[Cli::Antigravity, Cli::Antigravity]).into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["Antigravity 1", "Antigravity 2"]);
+    let own = SetupInput { synthesizer: Some(SeatInput { cli: "antigravity".into() }), ..input("x", &["claude", "claude"]) };
+    assert_eq!(synthesizer_cli(&own, &[Cli::Claude, Cli::Claude]), Ok(Cli::Antigravity));
+}
+
+#[test]
 fn the_round_cap_defaults_to_3_and_is_parsed_from_1_to_5() {
     let with_cap = |cap: Option<serde_json::Value>| SetupInput { round_cap: cap, ..input("x", &["claude", "claude"]) };
     assert_eq!(parse_setup(&with_cap(None)).unwrap().0.round_cap, 3);

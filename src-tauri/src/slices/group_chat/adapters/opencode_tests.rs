@@ -6,7 +6,7 @@
 //! broken JSON is the captured first run cut off partway through its `step_finish` line, and the
 //! error is a captured run that loaded the operator's plugins and failed with a server error.
 
-use super::super::{Cli, CliCommand, RunInput};
+use super::super::{test_input, Cli, CliCommand};
 use super::{command, parse, read_to_the_end, CONFIG};
 
 const FIRST: &str = include_str!("../fixtures/opencode/first.jsonl");
@@ -26,7 +26,7 @@ fn args(cmd: &CliCommand) -> Vec<&str> {
 
 #[test]
 fn a_first_run_is_headless_json_in_the_plan_agent_with_the_prompt_on_stdin() {
-    let cmd = command(&RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None });
+    let cmd = command(&test_input("Name a colour.\n\"quoted\" & | > text", None));
     assert_eq!(cmd.program, "opencode");
     assert_eq!(args(&cmd), READ_ONLY);
     assert_eq!(cmd.stdin, "Name a colour.\n\"quoted\" & | > text");
@@ -34,7 +34,7 @@ fn a_first_run_is_headless_json_in_the_plan_agent_with_the_prompt_on_stdin() {
 
 #[test]
 fn a_resumed_run_adds_the_seat_s_session_id() {
-    let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION) });
+    let cmd = command(&test_input("Again.", Some(SESSION)));
     let mut expected = READ_ONLY.to_vec();
     expected.extend(["-s", SESSION]);
     assert_eq!(args(&cmd), expected);
@@ -194,7 +194,7 @@ fn a_cost_that_is_not_a_dollar_figure_is_refused() {
 #[test]
 fn no_run_gets_a_shell_a_permission_bypass_or_the_prompt_as_an_argument() {
     for resume in [None, Some(SESSION)] {
-        let cmd = command(&RunInput { prompt: "--agent build --auto", resume });
+        let cmd = command(&test_input("--agent build --auto", resume));
         assert_eq!(cmd.args.iter().filter(|a| *a == "--agent").count(), 1);
         assert!(cmd.args.iter().all(|a| a != "--auto" && a != "build" && !a.contains("dangerously")));
         assert!(cmd.args.iter().all(|a| !a.contains("--agent build")));

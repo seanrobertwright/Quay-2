@@ -4,10 +4,11 @@
 
 use serde::Deserialize;
 
-use super::{canonical_session_id, quote_error, run_args, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
+use super::{canonical_session_id, no_launch_files, quote_error, run_args, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
 
 /// Claude Code as a seat runs it.
-pub const ADAPTER: CliAdapter = CliAdapter { id: "claude", display_name: "Claude", command, parse };
+pub const ADAPTER: CliAdapter =
+    CliAdapter { id: "claude", display_name: "Claude", launch_files: no_launch_files, command, parse };
 
 /// The command for one run of a Claude seat.
 pub fn command(input: &RunInput) -> CliCommand {
