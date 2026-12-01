@@ -43,7 +43,7 @@ fn a_setup_is_parsed_against_the_ranges_a_room_allows() {
         (input(&"x".repeat(MAX_PROBLEM_CHARS + 1), &["claude", "claude"]), "at most 20000"),
         (input("x", &["claude"]), "2 to 9 participant seats, not 1"),
         (input("x", &["claude"; 10]), "not 10"),
-        (input("x", &["claude", "opencode"]), "\"opencode\" can't run a seat yet"),
+        (input("x", &["claude", "gemini"]), "\"gemini\" can't run a seat yet"),
         (input("x", &["claude", "claude --dangerously-skip-permissions"]), "can't run a seat yet"),
     ];
     for (bad, says) in refused {
