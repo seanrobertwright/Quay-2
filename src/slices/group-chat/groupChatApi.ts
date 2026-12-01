@@ -67,3 +67,17 @@ export async function stopRoom(roomId: string): Promise<Room> {
 export async function interject(roomId: string, text: string): Promise<Room> {
   return parseRoom(await invoke("group_chat_interject", { roomId, text }));
 }
+
+/** The live room of `folder`, or null when it has none. */
+export async function liveRoomIn(folder: string): Promise<Room | null> {
+  const room = await invoke<unknown>("group_chat_live_room", { folder });
+  return room == null ? null : parseRoom(room);
+}
+
+/**
+ * Stops every live room in `folders` or inside one, because they are being removed, and resolves
+ * once each shows Stopped. Each room's record is kept.
+ */
+export async function stopRoomsIn(folders: readonly string[]): Promise<void> {
+  await invoke("group_chat_stop_rooms_in", { folders });
+}

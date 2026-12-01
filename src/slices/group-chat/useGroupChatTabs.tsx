@@ -6,6 +6,7 @@ import { isSamePath } from "../../utils/paths.ts";
 import type { StageTool } from "../stage/stageTools.ts";
 import { followRooms, listRooms } from "./groupChatApi.ts";
 import { GroupChatTab, type TabView } from "./GroupChatTab.tsx";
+import { closeNotice, liveRoomsIn } from "./roomFolders.ts";
 import type { Room } from "./roomTypes.ts";
 
 const PREFIX = "group-chat:";
@@ -15,6 +16,9 @@ export const groupChatTabId = (roomId: string) => `${PREFIX}${roomId}`;
 
 /** How many characters of the problem a tab's name carries. */
 const NAME_CHARS = 80;
+
+/** How long the notice for closing a running room's tab shows, in milliseconds. */
+const NOTICE_MS = 6000;
 
 interface GroupChatTabsOptions {
   /** The selected folder: only its rooms' tabs show. */
@@ -33,6 +37,10 @@ export interface GroupChatTabs {
   select: (id: string) => boolean;
   /** Closes the tab `id`; the room goes on. `false` when it is no room's tab. */
   close: (id: string) => boolean;
+  /** The one-line notice for a running room whose tab was just closed, or null. */
+  notice: string | null;
+  /** The live rooms in `folders` or inside one, which removing those folders stops. */
+  liveRoomsIn: (folders: readonly string[]) => Room[];
 }
 
 export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatTabsOptions): GroupChatTabs {
@@ -40,6 +48,12 @@ export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatT
   const [openIds, setOpenIds] = useState<readonly string[]>([]);
   // Each open tab's view, which lasts until its tab is closed and is never saved
   const views = useRef(new Map<string, TabView>()).current;
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const keep = useCallback((room: Room) => setRooms((before) => new Map(before).set(room.id, room)), []);
   useEffect(() => {
@@ -87,7 +101,10 @@ export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatT
   const close = (id: string): boolean => {
     if (!id.startsWith(PREFIX)) return false;
     setOpenIds((before) => before.filter((roomId) => groupChatTabId(roomId) !== id));
-    views.delete(id.slice(PREFIX.length));
+    const roomId = id.slice(PREFIX.length);
+    views.delete(roomId);
+    // Closing asks nothing: a running room goes on, and the notice says where to find it again
+    setNotice(closeNotice(rooms.get(roomId)));
     return true;
   };
 
@@ -100,5 +117,5 @@ export function useGroupChatTabs({ activeProject, frontId, onFront }: GroupChatT
       content: <GroupChatTab room={room} views={views} />,
     }),
   );
-  return { tools, open, select, close };
+  return { tools, open, select, close, notice, liveRoomsIn: (folders) => liveRoomsIn(rooms.values(), folders) };
 }

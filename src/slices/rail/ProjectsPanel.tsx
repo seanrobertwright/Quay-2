@@ -56,6 +56,11 @@ interface ProjectsPanelProps {
   onOpenSwarm?: () => void;
   onOpenNewWorktree?: (repoPath: string) => void;
   onRemoveWorktree?: (repoPath: string, wtPath: string) => void;
+  /**
+   * What removing `folders` also stops, said as a sentence the removal's confirmation ends with, or
+   * "". Removing a project or a worktree stops its live Group chats, and the operator is asked once.
+   */
+  removalNote?: (folders: readonly string[]) => string;
   /** Opens Topos on the active project. */
   onOpenTopos?: () => void;
   onOpenTokenSpend?: () => void;
@@ -103,6 +108,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   onOpenSwarm,
   onOpenNewWorktree,
   onRemoveWorktree,
+  removalNote,
   onOpenTopos,
   onOpenTokenSpend,
   onOpenInVsCode,
@@ -141,14 +147,17 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   // Removing a workspace or a worktree asks first. The trash buttons and the row menus both
   // remove through these, so the question is asked in one place.
   const removeProject = async (proj: Project) => {
-    if (!window.confirm(`Remove workspace "${proj.name}"? Any active terminals in this workspace will be closed.`)) return;
+    const worktrees = (projectWorktrees?.[proj.path] ?? []).map((wt) => wt.path).filter((path) => !isSamePath(path, proj.path));
+    const note = removalNote?.([proj.path, ...worktrees]) ?? "";
+    if (!window.confirm(`Remove workspace "${proj.name}"? Any active terminals in this workspace will be closed.${note}`)) return;
     setRemoveError(null);
     if ((await onRemoveProject(proj.path)) === false) setRemoveError(`Couldn't remove ${proj.name}. Nothing was changed.`);
   };
 
   const removeWorktree = async (repoPath: string, wt: GitWorktree) => {
     if (!onRemoveWorktree) return;
-    if (!window.confirm(`Remove worktree "${worktreeRowName(wt)}"? Any active terminals in this worktree will be closed.`)) return;
+    const note = removalNote?.([wt.path]) ?? "";
+    if (!window.confirm(`Remove worktree "${worktreeRowName(wt)}"? Any active terminals in this worktree will be closed.${note}`)) return;
     try {
       await onRemoveWorktree(repoPath, wt.path);
     } catch (err) {
