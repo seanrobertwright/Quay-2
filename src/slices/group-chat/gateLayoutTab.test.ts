@@ -118,3 +118,18 @@ test("an action that is off shows its reason beside it", async () => {
   assert.equal(reason?.textContent?.includes("reached its budget"), true, "the reason is tied to the button");
   assert.equal(reason?.parentElement === another?.parentElement, true, "and sits beside it");
 });
+
+test("Edit shows the Markdown editor with Approve as edited, Send to Review and Cancel in the action bar", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render(gateRoom("consensus"));
+  await click(button(tab, "Edit"));
+  const editor = () => [...tab.querySelectorAll("textarea")].find((area) => area.labels?.[0]?.textContent === "Edit the plan in Markdown");
+  assert.equal(editor() !== undefined, true, "the editor has a programmatic label");
+  assert.deepEqual(namesIn(tab.querySelector<HTMLElement>("[aria-label='Edit actions']")), ["Approve as edited", "Send to Review", "Cancel"]);
+  assert.equal(bar(tab) === null, true, "the five actions give way to the edit's own");
+  await click(button(tab, "Cancel"));
+  // Cancel first saves what was typed with the room, then closes the editor
+  await act(async () => undefined);
+  assert.equal(editor() === undefined, true, "the editor is closed");
+  assert.deepEqual(namesIn(bar(tab)), ["Approve and start work", "Edit", "Another round", "Save plan", "Discard"]);
+});

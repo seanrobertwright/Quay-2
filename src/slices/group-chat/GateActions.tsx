@@ -11,7 +11,7 @@ const DANGER =
   "rounded border border-[#f85149]/60 px-2 py-1 text-[#ff7b72] hover:bg-[#f85149]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
 
 /** The gate's action bar, pinned along the bottom of the tab while the plan above it scrolls. */
-const PINNED = "sticky bottom-0 z-10 -mx-3 -mb-3 mt-3 flex flex-col gap-2 border-t border-[#30363d] bg-[#161b22] px-3 py-2 text-xs";
+const PINNED = "sticky bottom-0 z-10 -mx-3 -mb-3 flex md:col-span-2 flex-col gap-2 border-t border-[#30363d] bg-[#161b22] px-3 py-2 text-xs";
 
 /**
  * Runs the room commands of one part of the gate: one at a time, keeping only the latest one's
@@ -96,9 +96,11 @@ export function PlanPick({ roomId, choices }: { roomId: string; choices: GateCho
 }
 
 /**
- * The plan as a Markdown editor. The edit is saved with the room about a second after typing
- * stops, before it is sent, when the editor closes, and when the tab closes. Send to Review puts it
- * straight into a Review; Approve as edited is off until handoff is built.
+ * The plan as a Markdown editor in the plan's place, with its own actions in the pinned bar in the
+ * place of the gate's: Approve as edited, Send to Review and Cancel. The edit is saved with the room
+ * about a second after typing stops, before it is sent, when Cancel closes the editor, and when the
+ * tab closes; Cancel keeps it as an unfinished edit. Send to Review puts it straight into a Review;
+ * Approve as edited is off until handoff is built. It is drawn inside the gate's grid.
  */
 export function PlanEditor({ roomId, initial, actions, onClose }: { roomId: string; initial: string; actions: Actions; onClose: () => void }) {
   const fieldId = useId();
@@ -132,37 +134,41 @@ export function PlanEditor({ roomId, initial, actions, onClose }: { roomId: stri
   };
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-2 text-xs">
-      <label htmlFor={fieldId} className="text-[#8b949e]">
-        Edit the plan in Markdown
-      </label>
-      <textarea
-        id={fieldId}
-        value={text}
-        onChange={(e) => onChange(e.target.value)}
-        rows={18}
-        className="w-full rounded border border-[#30363d] bg-[#0d1117] p-2 font-mono text-xs text-[#c9d1d9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]"
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <ActionButton
-          label="Send to Review"
-          action={actions.sendToReview}
-          busy={busy}
-          onClick={() =>
-            void run(async () => {
-              pending.current ??= text;
-              await flush();
-              await sendToReview(roomId);
-            })
-          }
+    <>
+      <div className="flex min-w-0 flex-col gap-2 text-xs md:col-start-1 md:row-start-1">
+        <label htmlFor={fieldId} className="text-[#8b949e]">
+          Edit the plan in Markdown
+        </label>
+        <textarea
+          id={fieldId}
+          value={text}
+          onChange={(e) => onChange(e.target.value)}
+          rows={18}
+          className="w-full rounded border border-[#30363d] bg-[#0d1117] p-2 font-mono text-xs text-[#c9d1d9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]"
         />
-        <ActionButton label="Approve as edited" action={actions.approveEdited} onClick={() => undefined} />
-        <button type="button" disabled={busy} onClick={() => void run(flush, onClose)} className={BUTTON}>
-          Stop editing
-        </button>
       </div>
-      <Alert error={error} />
-    </div>
+      <div data-gate-bar="" className={PINNED}>
+        <div role="group" aria-label="Edit actions" className="flex flex-wrap items-center gap-2">
+          <ActionButton label="Approve as edited" action={actions.approveEdited} onClick={() => undefined} />
+          <ActionButton
+            label="Send to Review"
+            action={actions.sendToReview}
+            busy={busy}
+            onClick={() =>
+              void run(async () => {
+                pending.current ??= text;
+                await flush();
+                await sendToReview(roomId);
+              })
+            }
+          />
+          <button type="button" disabled={busy} onClick={() => void run(flush, onClose)} className={BUTTON}>
+            Cancel
+          </button>
+        </div>
+        <Alert error={error} />
+      </div>
+    </>
   );
 }
 

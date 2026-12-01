@@ -147,7 +147,7 @@ test("reopening the gate with an unfinished edit offers Continue editing or Thro
   assert.equal(field(tab, "Edit the plan in Markdown").value, "Half an edit");
 
   await rerender({ ...gateRoom("consensus"), planEdit: "Half an edit" });
-  await click(button(tab, "Stop editing"));
+  await click(button(tab, "Cancel"));
   await click(button(tab, "Throw it away"));
   assert.deepEqual(calls, [["group_chat_throw_away_plan_edit", { roomId: ROOM_ID }]]);
 });

@@ -47,13 +47,13 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
       <h2 id={headingId} className="mb-2 text-sm font-semibold text-[#c9d1d9]">
         {view.planLabel}
       </h2>
-      <div className="flex flex-col gap-3 md:flex-row">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_16rem]">
         {editorOpen ? (
           <PlanEditor roomId={roomId} initial={view.planEdit ?? view.plan} actions={actions} onClose={() => setEditing(false)} />
         ) : (
           <GatePlan label={view.planLabel} plan={view.plan} />
         )}
-        <div aria-label="Facts" role="group" className="w-full shrink-0 border-[#30363d] md:w-64 md:border-l md:pl-3">
+        <div aria-label="Facts" role="group" className="border-[#30363d] md:col-start-2 md:row-start-1 md:border-l md:pl-3">
           <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#8b949e]">Facts · written by Quay, not by a model</h3>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
             {view.facts.map((fact) => (
@@ -64,12 +64,12 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
             ))}
           </dl>
         </div>
+        {actions && !editorOpen && (
+          <GateActions roomId={roomId} actions={actions} planEdit={view.planEdit} editing={editorOpen} onEdit={() => setEditing(true)} onSaved={setSavedTo} />
+        )}
       </div>
       {view.deadlock && <DeadlockSummary options={view.deadlock.options} objections={view.deadlock.objections} />}
       {view.pick && <PlanPick roomId={roomId} choices={view.pick} />}
-      {actions && (
-        <GateActions roomId={roomId} actions={actions} planEdit={view.planEdit} editing={editorOpen} onEdit={() => setEditing(true)} onSaved={setSavedTo} />
-      )}
       {savedTo && (
         <p role="status" className="mt-2 text-xs text-[#8b949e]">
           Saved {savedTo}.
@@ -126,7 +126,7 @@ function DeadlockSummary({ options, objections }: { options: GateOption[]; objec
 function GatePlan({ label, plan }: { label: string; plan: string }) {
   const { preamble, sections } = gatePlanParts(plan);
   return (
-    <section aria-label={label} className="min-w-0 flex-1 space-y-3 text-xs text-[#c9d1d9]">
+    <section aria-label={label} className="min-w-0 space-y-3 text-xs text-[#c9d1d9] md:col-start-1 md:row-start-1">
       {preamble && <p className="whitespace-pre-wrap break-words">{preamble}</p>}
       {sections.map((section) => (
         <div key={section.key}>
