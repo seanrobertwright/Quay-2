@@ -29,6 +29,19 @@ pub struct DeadlockOption {
     pub backers: Vec<String>,
 }
 
+#[cfg(test)]
+impl DeadlockOption {
+    /// Option `number`, titled `title`, backed by the seats with ids `backers`.
+    pub(crate) fn new(number: u32, title: &str, text: &str, backers: &[&str]) -> Self {
+        DeadlockOption {
+            number,
+            title: title.to_string(),
+            text: text.to_string(),
+            backers: backers.iter().map(|b| b.to_string()).collect(),
+        }
+    }
+}
+
 /// One participant's objection in the final round's Review, word for word.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

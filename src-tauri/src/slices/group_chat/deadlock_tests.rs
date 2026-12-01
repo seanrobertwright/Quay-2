@@ -13,15 +13,6 @@ fn seats() -> Vec<Seat> {
     vec![seat("seat-1", "Security"), seat("seat-2", "Testing"), seat("seat-3", "Speed, then cost"), seat("seat-4", "Speed")]
 }
 
-fn option(number: u32, title: &str, text: &str, backers: &[&str]) -> DeadlockOption {
-    DeadlockOption {
-        number,
-        title: title.to_string(),
-        text: text.to_string(),
-        backers: backers.iter().map(|b| b.to_string()).collect(),
-    }
-}
-
 #[test]
 fn a_summary_reads_as_its_options_each_with_the_seats_that_back_it() {
     let reply = "Here is my summary.\n\n## Competing options\n\n\
@@ -30,8 +21,8 @@ fn a_summary_reads_as_its_options_each_with_the_seats_that_back_it() {
     assert_eq!(
         parse_options(reply, &seats()).unwrap(),
         [
-            option(1, "Cache the index", "Keep a warm cache.\nIt is fast.", &["seat-1", "seat-2"]),
-            option(2, "Rebuild nightly", "Rebuild once a day.", &["seat-3", "seat-4"]),
+            DeadlockOption::new(1, "Cache the index", "Keep a warm cache.\nIt is fast.", &["seat-1", "seat-2"]),
+            DeadlockOption::new(2, "Rebuild nightly", "Rebuild once a day.", &["seat-3", "seat-4"]),
         ]
     );
 }
@@ -39,7 +30,7 @@ fn a_summary_reads_as_its_options_each_with_the_seats_that_back_it() {
 #[test]
 fn an_option_with_no_title_is_named_by_its_number_and_options_are_numbered_in_order() {
     let reply = "## Competing options:\n#### **Option 7**\nDo less.\nBacked by: Testing\n## Notes\nIgnored.";
-    assert_eq!(parse_options(reply, &seats()).unwrap(), [option(1, "Option 1", "Do less.", &["seat-2"])]);
+    assert_eq!(parse_options(reply, &seats()).unwrap(), [DeadlockOption::new(1, "Option 1", "Do less.", &["seat-2"])]);
 }
 
 #[test]

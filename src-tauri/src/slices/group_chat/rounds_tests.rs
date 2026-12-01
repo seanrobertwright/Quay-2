@@ -6,101 +6,23 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
-use crate::slices::group_chat::adapters::{ParsedReply, Usage};
 use crate::slices::group_chat::replies::Verdict;
 use crate::slices::group_chat::room::{
-    Entry, GateResult, Phase, RoomStatus, RoomView, SeatInput, SetupInput, TurnState,
+    Entry, GateResult, Phase, RoomStatus, RoomView, TurnState,
 };
-use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
+use crate::slices::group_chat::seat_runner::SeatRunRequest;
 use crate::test_support::TempDir;
 
 use super::test_fakes::NOW;
-use super::test_support::{wait_for, watched_manager};
+use super::test_support::{claude_seats, wait_for, watched_manager, Asked, Scripted, PROBLEM};
 use super::RoomManager;
-
-const PROBLEM: &str = "Why is the build slow?";
-
-/// Which phase a run was asked for, read from Quay's prompt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Asked {
-    Proposal,
-    Synthesis(u32),
-    Review(u32),
-    Deadlock,
-}
-
-fn asked(prompt: &str) -> Asked {
-    let round = || {
-        let at = prompt.find("This is round ").expect("a round prompt names its round") + "This is round ".len();
-        prompt[at..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
-    };
-    if prompt.contains("this is your deadlock summary") {
-        Asked::Deadlock
-    } else if prompt.starts_with("You are the Synthesizer") {
-        Asked::Synthesis(round())
-    } else if prompt.contains("'s Review: answer") {
-        Asked::Review(round())
-    } else {
-        Asked::Proposal
-    }
-}
-
-type Script = dyn Fn(Asked, usize) -> String + Send + Sync;
-
-/// A seat runner that answers each run with `script`, given what the run was asked and its place
-/// among that phase's runs. A first run gets a session of its own; a resumed run keeps its session.
-struct Scripted {
-    script: Box<Script>,
-    runs: Mutex<Vec<(Asked, SeatRunRequest, String)>>,
-    counts: Mutex<HashMap<Asked, usize>>,
-}
-
-impl Scripted {
-    fn new(script: impl Fn(Asked, usize) -> String + Send + Sync + 'static) -> Arc<Self> {
-        Arc::new(Scripted { script: Box::new(script), runs: Mutex::new(Vec::new()), counts: Mutex::new(HashMap::new()) })
-    }
-
-    /// Every run so far: what it was asked, its request and the session it answered in.
-    fn runs(&self) -> Vec<(Asked, SeatRunRequest, String)> {
-        self.runs.lock().unwrap().clone()
-    }
-}
-
-impl SeatRunner for Scripted {
-    fn run(&self, request: SeatRunRequest) -> Result<ParsedReply, String> {
-        let what = asked(&request.prompt);
-        let (n, session) = {
-            let mut runs = self.runs.lock().unwrap();
-            let mut counts = self.counts.lock().unwrap();
-            let n = *counts.entry(what).and_modify(|c| *c += 1).or_insert(0);
-            let session =
-                request.resume.clone().unwrap_or_else(|| format!("{:08x}-0000-4000-8000-000000000000", runs.len() + 1));
-            runs.push((what, request.clone(), session.clone()));
-            (n, session)
-        };
-        let text = (self.script)(what, n);
-        if text.is_empty() {
-            return Err("The run failed.".to_string());
-        }
-        Ok(ParsedReply { text, session_id: session, usage: Usage { input_tokens: 10, output_tokens: 2, cost_usd: Some(0.01) } })
-    }
-}
 
 /// A manager over `storage` whose clock reads `clock`, and the room changes it reports.
 fn manager(storage: &Path, runner: Arc<Scripted>, clock: Arc<AtomicI64>) -> (RoomManager, Receiver<RoomView>) {
     watched_manager(storage, runner, Arc::new(move || clock.load(Ordering::SeqCst)))
-}
-
-fn claude_seats(count: usize) -> SetupInput {
-    SetupInput {
-        problem: PROBLEM.to_string(),
-        participants: (0..count).map(|_| SeatInput { cli: "claude".into() }).collect(),
-        synthesizer: None,
-        round_cap: None,
-    }
 }
 
 fn at_rest(view: &RoomView) -> bool {

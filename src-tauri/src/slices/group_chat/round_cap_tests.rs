@@ -3,100 +3,29 @@
 //! commands the tab sends. No test starts a real CLI.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
-use crate::slices::group_chat::adapters::{ParsedReply, Usage};
 use crate::slices::group_chat::deadlock::{DeadlockOption, Objection};
 use crate::slices::group_chat::replies::Verdict;
 use crate::slices::group_chat::room::{
-    Entry, GateResult, Phase, RoomStatus, RoomView, SeatInput, SetupInput, TurnState,
+    Entry, GateResult, Phase, RoomStatus, RoomView, SetupInput, TurnState,
 };
-use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
 use crate::test_support::TempDir;
 
 use super::test_fakes::NOW;
-use super::test_support::{wait_for, watched_manager};
+use super::test_support::{claude_seats, wait_for, watched_manager, Asked, Scripted, PROBLEM};
 use super::RoomManager;
-
-const PROBLEM: &str = "Why is the build slow?";
-
-/// What a run was asked for, read from Quay's prompt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Asked {
-    Proposal,
-    Synthesis(u32),
-    Review(u32),
-    Deadlock,
-}
-
-fn asked(prompt: &str) -> Asked {
-    let round = || {
-        let at = prompt.find("This is round ").expect("a round prompt names its round") + "This is round ".len();
-        prompt[at..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
-    };
-    if prompt.contains("this is your deadlock summary") {
-        Asked::Deadlock
-    } else if prompt.starts_with("You are the Synthesizer") {
-        Asked::Synthesis(round())
-    } else if prompt.contains("'s Review: answer") {
-        Asked::Review(round())
-    } else {
-        Asked::Proposal
-    }
-}
-
-type Script = dyn Fn(Asked, usize) -> String + Send + Sync;
-
-/// A seat runner that answers each run with `script`, given what the run was asked and its place
-/// among the runs of its room asked the same. An empty answer is a failed run.
-struct Scripted {
-    script: Box<Script>,
-    runs: Mutex<Vec<(PathBuf, Asked)>>,
-}
-
-impl Scripted {
-    fn new(script: impl Fn(Asked, usize) -> String + Send + Sync + 'static) -> Arc<Self> {
-        Arc::new(Scripted { script: Box::new(script), runs: Mutex::new(Vec::new()) })
-    }
-
-    /// What each run of the room in `folder` was asked, in the order the runs started.
-    fn asked_in(&self, folder: &Path) -> Vec<Asked> {
-        self.runs.lock().unwrap().iter().filter(|(f, _)| f == folder).map(|(_, a)| *a).collect()
-    }
-}
-
-impl SeatRunner for Scripted {
-    fn run(&self, request: SeatRunRequest) -> Result<ParsedReply, String> {
-        let what = asked(&request.prompt);
-        let (n, session) = {
-            let mut runs = self.runs.lock().unwrap();
-            let n = runs.iter().filter(|(f, a)| *f == request.folder && *a == what).count();
-            runs.push((request.folder.clone(), what));
-            let session = request.resume.clone().unwrap_or_else(|| format!("{:08x}-0000-4000-8000-000000000000", runs.len()));
-            (n, session)
-        };
-        let text = (self.script)(what, n);
-        if text.is_empty() {
-            return Err("The run failed.".to_string());
-        }
-        Ok(ParsedReply { text, session_id: session, usage: Usage { input_tokens: 10, output_tokens: 2, cost_usd: Some(0.01) } })
-    }
-}
 
 fn manager(storage: &Path, runner: Arc<Scripted>) -> (RoomManager, Receiver<RoomView>) {
     watched_manager(storage, runner, Arc::new(|| NOW))
 }
 
-fn claude_seats(count: usize, round_cap: Option<serde_json::Value>) -> SetupInput {
-    SetupInput {
-        problem: PROBLEM.to_string(),
-        participants: (0..count).map(|_| SeatInput { cli: "claude".into() }).collect(),
-        synthesizer: None,
-        round_cap,
-    }
+/// A room of `count` Claude participants whose round cap is `round_cap`, as the tab sends it.
+fn capped_seats(count: usize, round_cap: Option<serde_json::Value>) -> SetupInput {
+    SetupInput { round_cap, ..claude_seats(count) }
 }
 
 /// A draft under the six headings, marked with its round.
@@ -157,7 +86,7 @@ fn criterion_5_a_room_that_reaches_its_round_cap_runs_one_deadlock_summary_turn_
     let runner = split_room(SUMMARY);
     let (rooms, changes) = manager(&storage, runner.clone());
 
-    rooms.start(project.to_str().unwrap(), &claude_seats(2, None)).unwrap();
+    rooms.start(project.to_str().unwrap(), &capped_seats(2, None)).unwrap();
     let view = wait_for(&changes, at_the_gate);
 
     let asked = runner.asked_in(&project);
@@ -190,24 +119,18 @@ fn the_deadlock_summary_holds_the_leading_draft_the_options_with_their_backers_a
     let storage = TempDir::new("gc-storage");
     let (rooms, changes) = manager(&storage, split_room(SUMMARY));
 
-    rooms.start(project.to_str().unwrap(), &claude_seats(2, None)).unwrap();
+    rooms.start(project.to_str().unwrap(), &capped_seats(2, None)).unwrap();
     let view = wait_for(&changes, at_the_gate);
 
     let gate = view.state.gate.clone().unwrap();
     let summary = gate.deadlock.clone().expect("a No-consensus gate has its deadlock summary");
     assert_eq!(summary.leading_draft, kept_plan(3), "the leading draft is the last draft, word for word");
     assert_eq!(gate.plan, kept_plan(3));
-    let option = |number, title: &str, text: &str, backers: &[&str]| DeadlockOption {
-        number,
-        title: title.to_string(),
-        text: text.to_string(),
-        backers: backers.iter().map(|b| b.to_string()).collect(),
-    };
     assert_eq!(
         summary.options,
         [
-            option(1, "Rebuild nightly", "Rebuild once a day.", &["seat-1"]),
-            option(2, "Shard the cache", "Split it.", &["seat-2", "seat-1"]),
+            DeadlockOption::new(1, "Rebuild nightly", "Rebuild once a day.", &["seat-1"]),
+            DeadlockOption::new(2, "Shard the cache", "Split it.", &["seat-2", "seat-1"]),
         ]
     );
     assert_eq!(
@@ -236,7 +159,7 @@ fn a_consensus_gate_has_no_deadlock_summary_and_runs_no_summary_turn() {
         _ => "Yes.\nVERDICT: AGREE".to_string(),
     });
     let (rooms, changes) = manager(&storage, runner.clone());
-    rooms.start(project.to_str().unwrap(), &claude_seats(2, Some(serde_json::json!(1)))).unwrap();
+    rooms.start(project.to_str().unwrap(), &capped_seats(2, Some(serde_json::json!(1)))).unwrap();
     let view = wait_for(&changes, at_the_gate);
     let gate = view.state.gate.unwrap();
     assert_eq!(gate.facts.result, GateResult::Consensus);
@@ -252,7 +175,7 @@ fn the_round_cap_is_set_per_room_when_it_starts_and_saved_with_it() {
     let (rooms, changes) = manager(&storage, runner.clone());
     for cap in [1u32, 5] {
         let project = TempDir::new("gc-project");
-        let started = rooms.start(project.to_str().unwrap(), &claude_seats(2, Some(serde_json::json!(cap)))).unwrap();
+        let started = rooms.start(project.to_str().unwrap(), &capped_seats(2, Some(serde_json::json!(cap)))).unwrap();
         assert_eq!(started.state.setup.round_cap, cap);
         let id = started.state.id;
         let view = wait_for(&changes, |v| v.state.id == id && at_the_gate(v));
@@ -273,7 +196,7 @@ fn a_round_cap_out_of_its_range_is_refused_and_starts_no_room() {
     let runner = split_room(SUMMARY);
     let (rooms, _changes) = manager(&storage, runner.clone());
     for bad in [serde_json::json!(0), serde_json::json!(6), serde_json::json!("3")] {
-        let err = rooms.start(project.to_str().unwrap(), &claude_seats(2, Some(bad))).unwrap_err();
+        let err = rooms.start(project.to_str().unwrap(), &capped_seats(2, Some(bad))).unwrap_err();
         assert!(err.contains("round cap is a whole number of rounds from 1 to 5"), "{err}");
     }
     std::thread::sleep(Duration::from_millis(50));
@@ -288,7 +211,7 @@ fn a_deadlock_summary_without_its_shape_is_a_failed_turn_and_the_room_does_not_r
     let storage = TempDir::new("gc-storage");
     let runner = split_room("Everyone disagrees.");
     let (rooms, changes) = manager(&storage, runner.clone());
-    rooms.start(project.to_str().unwrap(), &claude_seats(2, Some(serde_json::json!(1)))).unwrap();
+    rooms.start(project.to_str().unwrap(), &capped_seats(2, Some(serde_json::json!(1)))).unwrap();
     let view = wait_for(&changes, |v| {
         v.state.phase == Phase::Deadlock && v.state.turns.iter().all(|t| t.state == TurnState::Failed)
     });
@@ -326,7 +249,7 @@ fn criterion_1_a_room_of_p_participants_and_round_cap_r_never_runs_more_than_p_p
     for p in 2..=9usize {
         for r in 1..=5u32 {
             let project = TempDir::new("gc-project");
-            let view = rooms.start(project.to_str().unwrap(), &claude_seats(p, Some(serde_json::json!(r)))).unwrap();
+            let view = rooms.start(project.to_str().unwrap(), &capped_seats(p, Some(serde_json::json!(r)))).unwrap();
             started.insert(view.state.id.to_string(), (project, p, r));
         }
     }
