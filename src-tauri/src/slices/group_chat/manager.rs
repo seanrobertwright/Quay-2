@@ -4,7 +4,9 @@
 //!
 //! A room runs Opening, which posts the operator's problem, then Proposals, in which every
 //! participant answers the same prompt in parallel and blind, each turn one seat run on a thread
-//! of its own. Once every Proposals turn is in, the room rests: no further phase is built yet.
+//! of its own. Every run waits for a slot in the worker pool, which all rooms share; a turn with no
+//! slot shows as queued. Once every Proposals turn is in, the room rests: no further phase is built
+//! yet.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
 //! entry is added to its transcript as it arrives.
 
@@ -15,6 +17,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use super::adapters::ParsedReply;
+use super::pool::WorkerPool;
 use super::prompts::proposals_prompt;
 use super::room::{
     parse_setup, seats_for, Entry, Phase, RoomId, RoomState, RoomStatus, RoomView, SetupInput, Turn, TurnState,
@@ -41,12 +44,20 @@ pub struct RoomManager {
     inner: Arc<Inner>,
 }
 
+/// One seat's run in a room's turn, as it waits in the worker pool.
+struct SeatRun {
+    seat_id: String,
+    request: SeatRunRequest,
+}
+
 struct Inner {
     store: RoomStore,
     runner: Arc<dyn SeatRunner>,
     clock: Clock,
     tree_check: Arc<dyn WorkingTreeCheck>,
     rooms: Mutex<HashMap<RoomId, RoomView>>,
+    /// The worker pool and the runs waiting in it. Locked only with `rooms` already held.
+    pool: Mutex<WorkerPool<SeatRun>>,
     listener: Mutex<Option<Listener>>,
 }
 
@@ -65,6 +76,7 @@ impl RoomManager {
                 clock,
                 tree_check,
                 rooms: Mutex::new(HashMap::new()),
+                pool: Mutex::new(WorkerPool::default()),
                 listener: Mutex::new(None),
             }),
         }
@@ -94,7 +106,7 @@ impl RoomManager {
             status: RoomStatus::Running,
             status_since_ms: now,
             phase: Phase::Proposals,
-            turns: seats.iter().map(|s| Turn { seat_id: s.id.clone(), state: TurnState::Running }).collect(),
+            turns: seats.iter().map(|s| Turn { seat_id: s.id.clone(), state: TurnState::Queued, started_at_ms: None }).collect(),
             seats,
             tree_snapshot,
             setup: setup.clone(),
@@ -109,8 +121,8 @@ impl RoomManager {
         for entry in &transcript {
             store.append(&id, entry)?;
         }
-        let view = RoomView { state, transcript };
-        let runs: Vec<(String, SeatRunRequest)> = view
+        let mut view = RoomView { state, transcript };
+        let runs: Vec<SeatRun> = view
             .state
             .seats
             .iter()
@@ -121,20 +133,22 @@ impl RoomManager {
                     prompt: prompt.clone(),
                     resume: seat.session_id.clone(),
                 };
-                (seat.id.clone(), request)
+                SeatRun { seat_id: seat.id.clone(), request }
             })
             .collect();
         {
             let mut rooms = self.inner.rooms.lock();
             rooms.insert(id, view.clone());
-            self.inner.report(&view);
-        }
-        for (seat_id, request) in runs {
-            let inner = self.inner.clone();
-            std::thread::spawn(move || {
-                let result = inner.runner.run(request);
-                inner.end_turn(id, &seat_id, result);
-            });
+            {
+                let mut pool = self.inner.pool.lock();
+                for run in runs {
+                    pool.queue(id, run);
+                }
+            }
+            if !self.inner.dispatch(&mut rooms).contains(&id) {
+                self.inner.report(&view);
+            }
+            view = rooms[&id].clone();
         }
         Ok(view)
     }
@@ -160,6 +174,55 @@ impl Inner {
         if let Some(listener) = listener {
             listener(view);
         }
+    }
+
+    /// Gives each free pool slot to the next waiting run, marks its turn Running from now, saves
+    /// and reports each room whose turns changed, and starts the runs. Returns the rooms that
+    /// changed. Called with the rooms locked.
+    fn dispatch(self: &Arc<Self>, rooms: &mut HashMap<RoomId, RoomView>) -> Vec<RoomId> {
+        let granted: Vec<(RoomId, SeatRun)> = {
+            let mut pool = self.pool.lock();
+            std::iter::from_fn(|| pool.next()).collect()
+        };
+        let mut changed: Vec<RoomId> = Vec::new();
+        if granted.is_empty() {
+            return changed;
+        }
+        let now = (self.clock)();
+        for (id, run) in &granted {
+            let Some(room) = rooms.get_mut(id) else { continue };
+            if let Some(turn) = room.state.turns.iter_mut().find(|t| t.seat_id == run.seat_id) {
+                turn.state = TurnState::Running;
+                // The turn's time starts here, never while it waited for its slot
+                turn.started_at_ms = Some(now);
+            }
+            if !changed.contains(id) {
+                changed.push(*id);
+            }
+        }
+        for id in &changed {
+            let room = &rooms[id];
+            if let Err(e) = self.store.save_state(&room.state) {
+                tracing::warn!("Group chat room {id}: {e}");
+            }
+            self.report(room);
+        }
+        for (id, SeatRun { seat_id, request }) in granted {
+            let inner = self.clone();
+            std::thread::spawn(move || {
+                let result = inner.runner.run(request);
+                inner.end_turn(id, &seat_id, result);
+                inner.free_slot(id);
+            });
+        }
+        changed
+    }
+
+    /// Frees the pool slot of a run of room `id` that is over, and hands it on.
+    fn free_slot(self: &Arc<Self>, id: RoomId) {
+        let mut rooms = self.rooms.lock();
+        self.pool.lock().finish(id);
+        self.dispatch(&mut rooms);
     }
 
     /// Ends a seat's turn with its reply, or with why it failed, and saves and reports the room.
@@ -206,5 +269,13 @@ fn kept_reply(mut text: String) -> (String, bool) {
 }
 
 #[cfg(test)]
+#[path = "test_fakes.rs"]
+mod test_fakes;
+
+#[cfg(test)]
 #[path = "manager_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "pool_tests.rs"]
+mod pool_tests;

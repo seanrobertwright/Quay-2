@@ -164,6 +164,8 @@ pub enum Phase {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TurnState {
+    /// Waiting for a slot in the worker pool. No run has started.
+    Queued,
     Running,
     Answered,
     Failed,
@@ -175,6 +177,10 @@ pub enum TurnState {
 pub struct Turn {
     pub seat_id: String,
     pub state: TurnState,
+    /// When the turn's run got its pool slot and started, in epoch milliseconds. The turn's time
+    /// counts from here, so time it spent queued for a slot never counts against it.
+    #[serde(default)]
+    pub started_at_ms: Option<i64>,
 }
 
 /// One line of a room's transcript: what the stream shows, in the order it happened.

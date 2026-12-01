@@ -21,13 +21,14 @@ const room = z.object({
   phase,
   setup: z.object({ problem: z.string() }),
   seats: z.array(z.object({ id: z.string(), name: z.string(), cli: z.enum(["claude"]), sessionId: z.string().nullable() })),
-  turns: z.array(z.object({ seatId: z.string(), state: z.enum(["running", "answered", "failed"]) })),
+  turns: z.array(z.object({ seatId: z.string(), state: z.enum(["queued", "running", "answered", "failed"]) })),
   transcript: z.array(entry),
 });
 
 export type Room = z.infer<typeof room>;
 export type RoomEntry = z.infer<typeof entry>;
 export type Phase = z.infer<typeof phase>;
+export type TurnState = Room["turns"][number]["state"];
 
 /** `value` read as a room, or an error that says what in it was wrong. */
 export function parseRoom(value: unknown): Room {
