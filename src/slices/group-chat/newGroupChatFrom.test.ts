@@ -107,3 +107,37 @@ test("New Group chat from this record fills in the problem, the seats, their per
   assert.equal(labelled("Team CLI"), "claude");
   assert.deepEqual([labelled("Round cap (1 to 5)"), labelled("Turn timeout, minutes (2 to 30)"), labelled("Room budget, $ (empty for No budget)")], ["2", "20", "15"]);
 });
+
+test("each opening from a record fills the dialog in again, and a new team's form is kept between openings", async () => {
+  fakeInvoke(async () => [{ id: "claude", installed: true }]);
+  const problem = () => {
+    const label = [...document.querySelectorAll("[role=dialog] label")].find((l) => l.textContent === "Problem") as HTMLLabelElement;
+    return document.getElementById(label.htmlFor) as HTMLTextAreaElement;
+  };
+  const type = async (value: string) => {
+    const field = problem();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const draw = (isOpen: boolean, from: ReturnType<typeof record> | null) =>
+    act(async () => mounted!.root.render(createElement(NewGroupChatDialog, { isOpen, folder: "E:/Projects/alpha", from, onClose: noop, onStarted: noop })));
+
+  await render(createElement(NewGroupChatDialog, { isOpen: true, folder: "E:/Projects/alpha", from: record("stopped"), onClose: noop, onStarted: noop }));
+  await type("Something else");
+  assert.equal(problem().value, "Something else");
+  // Closed and opened from the same record again, the form is the record's, not what was left in it
+  await draw(false, record("stopped"));
+  await draw(true, record("stopped"));
+  assert.equal(problem().value, PROBLEM);
+
+  // A new team's form keeps what was typed when the dialog is closed and opened again
+  await draw(false, null);
+  await draw(true, null);
+  assert.equal(problem().value, "");
+  await type("A new problem");
+  await draw(false, null);
+  await draw(true, null);
+  assert.equal(problem().value, "A new problem");
+});

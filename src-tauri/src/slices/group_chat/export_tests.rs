@@ -5,8 +5,8 @@ use crate::slices::group_chat::adapters::Usage;
 use crate::slices::group_chat::deadlock::{DeadlockOption, DeadlockSummary, Objection};
 use crate::slices::group_chat::replies::{Draft, Verdict};
 use crate::slices::group_chat::room::{
-    seats_for, synthesizer_seat, Cli, Entry, Facts, Gate, GateResult, Phase, RoomId, RoomSetup, RoomState, RoomStatus,
-    PauseReason, RoomView, SeatVerdict, TreeChange,
+    synthesizer_seat, Cli, Entry, Facts, Gate, GateResult, Phase, RoomId, RoomSetup, RoomState, RoomStatus, PauseReason,
+    RoomView, Seat, SeatVerdict, TreeChange,
 };
 use crate::slices::group_chat::tree_check::TreeSnapshot;
 
@@ -56,7 +56,10 @@ fn room(transcript: Vec<Entry>) -> RoomView {
             phase: Phase::Proposals,
             round: 0,
             setup: RoomSetup { problem: PROBLEM.to_string(), round_cap: 3, turn_timeout_minutes: 10 },
-            seats: seats_for(&[Cli::Claude, Cli::Claude]),
+            seats: vec![
+                Seat::new("seat-1".to_string(), "Claude 1".to_string(), Cli::Claude),
+                Seat::new("seat-2".to_string(), "Claude 2".to_string(), Cli::Claude),
+            ],
             synthesizer: synthesizer_seat(Cli::Claude),
             draft: None,
             gate: None,

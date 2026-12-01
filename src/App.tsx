@@ -1702,7 +1702,6 @@ export function App() {
       {/* Broadcast to all agents, from the palette */}
       <BroadcastDialog isOpen={isBroadcastOpen} project={activeProject} onClose={() => setIsBroadcastOpen(false)} />
       <NewGroupChatDialog
-        key={groupChatFrom?.id ?? "new"}
         from={groupChatFrom}
         isOpen={isNewGroupChatOpen}
         folder={activeProject}
