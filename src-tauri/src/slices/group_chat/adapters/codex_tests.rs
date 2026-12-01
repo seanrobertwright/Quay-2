@@ -1,6 +1,7 @@
 //! The Codex adapter against output captured from `codex exec --json --sandbox read-only
-//! --ignore-user-config -` and its resume (Codex CLI 0.172.0). The empty reply and the broken JSON
-//! are the captured first run with its message emptied and cut short.
+//! --ignore-user-config -` and its resume (Codex CLI 0.172.0), and from a first run with the
+//! Windows sandbox set that ran `git log --oneline -3`. The empty reply and the broken JSON are the
+//! captured first run with its message emptied and cut short.
 
 use super::super::{CliCommand, RunInput};
 use super::{command, parse};
@@ -9,8 +10,12 @@ const FIRST: &str = include_str!("../fixtures/codex/first.jsonl");
 const RESUMED: &str = include_str!("../fixtures/codex/resumed.jsonl");
 const EMPTY: &str = include_str!("../fixtures/codex/empty.jsonl");
 const BROKEN: &str = include_str!("../fixtures/codex/broken.jsonl");
+const COMMAND: &str = include_str!("../fixtures/codex/command.jsonl");
 
 const SESSION: &str = "01a22f19-0017-7572-be17-4ab8519247f1";
+
+/// Without a Windows sandbox, a read-only run rejects every command before it starts.
+const WINDOWS_SANDBOX: &str = "windows.sandbox=\"unelevated\"";
 
 fn args(cmd: &CliCommand) -> Vec<&str> {
     cmd.args.iter().map(String::as_str).collect()
@@ -20,7 +25,10 @@ fn args(cmd: &CliCommand) -> Vec<&str> {
 fn a_first_run_is_headless_json_in_the_read_only_sandbox_with_the_prompt_on_stdin() {
     let cmd = command(&RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None });
     assert_eq!(cmd.program, "codex");
-    assert_eq!(args(&cmd), ["exec", "--json", "--sandbox", "read-only", "--ignore-user-config", "-"]);
+    assert_eq!(
+        args(&cmd),
+        ["exec", "--json", "--sandbox", "read-only", "--ignore-user-config", "-c", WINDOWS_SANDBOX, "-"]
+    );
     assert_eq!(cmd.stdin, "Name a colour.\n\"quoted\" & | > text");
 }
 
@@ -29,7 +37,18 @@ fn a_resumed_run_is_exec_resume_with_its_session_and_the_sandbox_still_read_only
     let cmd = command(&RunInput { prompt: "Again.", resume: Some(SESSION) });
     assert_eq!(
         args(&cmd),
-        ["exec", "resume", "--json", "--ignore-user-config", "-c", "sandbox_mode=\"read-only\"", SESSION, "-"]
+        [
+            "exec",
+            "resume",
+            "--json",
+            "--ignore-user-config",
+            "-c",
+            "sandbox_mode=\"read-only\"",
+            "-c",
+            WINDOWS_SANDBOX,
+            SESSION,
+            "-"
+        ]
     );
     assert_eq!(cmd.stdin, "Again.");
 }
@@ -61,6 +80,17 @@ fn a_resumed_run_keeps_its_session() {
     assert_eq!(reply.usage.input_tokens, 55936);
     assert_eq!(reply.usage.output_tokens, 34);
     assert_eq!(reply.usage.cost_usd, None);
+}
+
+#[test]
+fn a_run_that_ran_a_command_replies_with_its_last_message() {
+    let reply = parse(COMMAND.as_bytes()).unwrap();
+    assert!(reply.text.contains("9f3a896 chore: scratch commit two
+f1fc097 chore: scratch commit one"), "{}", reply.text);
+    assert!(!reply.text.contains("quote its output exactly"), "{}", reply.text);
+    assert_eq!(reply.session_id, "01a23047-25da-7133-bbc5-4c794add822a");
+    assert_eq!(reply.usage.input_tokens, 56158);
+    assert_eq!(reply.usage.output_tokens, 177);
 }
 
 #[test]
