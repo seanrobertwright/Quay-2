@@ -70,7 +70,8 @@ impl Inner {
         if room.state.pause_reason != Some(PauseReason::Interrupted) {
             return Ok(None);
         }
-        if self.pause_on_tree_change(room, now, Vec::new()) {
+        if let Some(entry) = self.pause_on_tree_change(room, now, Vec::new()) {
+            self.keep(room, vec![entry]);
             return Ok(Some(room.clone()));
         }
         Ok(None)
