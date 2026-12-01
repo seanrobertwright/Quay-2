@@ -8,6 +8,8 @@
 //! slot shows as queued. Once every turn of a phase is in, the room moves on by itself to rounds of
 //! Synthesis and Review, then to its gate, where it waits for the operator. The operator can pause,
 //! resume and stop a room and send it interjections; those commands are in `controls.rs`.
+//! After every phase the room's working tree is checked against its snapshot, and a change pauses
+//! the room; that check is in `tree_watch.rs`.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
 //! entry is added to its transcript as it arrives.
 
@@ -138,6 +140,8 @@ impl RoomManager {
             stopping: false,
             strays: Vec::new(),
             pending_interjections: Vec::new(),
+            exported_paths: Vec::new(),
+            tree_change: None,
         };
         let transcript = vec![
             Entry::Problem { at_ms: now, text: setup.problem.clone() },
@@ -324,10 +328,12 @@ impl Inner {
             turn.verdict = verdict;
         }
         self.keep(room, vec![entry]);
-        // A paused room starts no new phase until Resume
-        if room.state.status == RoomStatus::Paused
-            || room.state.turns.iter().any(|t| matches!(t.state, TurnState::Queued | TurnState::Running))
-        {
+        if room.state.turns.iter().any(|t| matches!(t.state, TurnState::Queued | TurnState::Running)) {
+            return;
+        }
+        // The phase is over. A change to the working tree pauses the room, and a paused room starts
+        // no new phase until Resume
+        if self.tree_changed(room, at_ms) || room.state.status == RoomStatus::Paused {
             return;
         }
         self.go_on(&mut rooms, id, at_ms);
@@ -381,6 +387,9 @@ pub(super) fn kept_reply(mut text: String) -> (String, bool) {
 #[path = "controls.rs"]
 mod controls;
 
+#[path = "tree_watch.rs"]
+mod tree_watch;
+
 #[cfg(test)]
 #[path = "manager_test_support.rs"]
 mod test_support;
@@ -408,3 +417,7 @@ mod controls_tests;
 #[cfg(test)]
 #[path = "round_cap_tests.rs"]
 mod round_cap_tests;
+
+#[cfg(test)]
+#[path = "tree_change_tests.rs"]
+mod tree_change_tests;

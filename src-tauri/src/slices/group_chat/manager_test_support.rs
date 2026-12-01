@@ -12,6 +12,7 @@ use crate::slices::group_chat::adapters::{ParsedReply, Usage};
 use crate::slices::group_chat::room::{RoomView, SeatInput, SetupInput};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
 use super::test_fakes::CleanTree;
+use crate::slices::group_chat::tree_check::WorkingTreeCheck;
 
 /// A manager over `storage` that runs seats with `runner` and reads `clock`, and the room changes
 /// it reports.
@@ -20,7 +21,17 @@ pub(super) fn watched_manager(
     runner: Arc<dyn SeatRunner>,
     clock: Clock,
 ) -> (RoomManager, Receiver<RoomView>) {
-    let manager = RoomManager::new(storage.to_path_buf(), runner, clock, Arc::new(CleanTree));
+    watched_manager_over(storage, runner, clock, Arc::new(CleanTree))
+}
+
+/// A manager as `watched_manager` makes, whose working-tree check is `tree`.
+pub(super) fn watched_manager_over(
+    storage: &Path,
+    runner: Arc<dyn SeatRunner>,
+    clock: Clock,
+    tree: Arc<dyn WorkingTreeCheck>,
+) -> (RoomManager, Receiver<RoomView>) {
+    let manager = RoomManager::new(storage.to_path_buf(), runner, clock, tree);
     let (tx, rx) = channel();
     manager.on_change(move |view: &RoomView| {
         let _ = tx.send(view.clone());

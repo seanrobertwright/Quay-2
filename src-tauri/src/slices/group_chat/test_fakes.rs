@@ -1,6 +1,7 @@
-//! Fakes that both room manager test files build their manager from.
+//! Fakes that the room manager's test files build their manager from.
 
 use std::path::Path;
+use std::sync::Mutex;
 
 use crate::slices::group_chat::tree_check::{TreeSnapshot, WorkingTreeCheck};
 
@@ -13,5 +14,36 @@ pub struct CleanTree;
 impl WorkingTreeCheck for CleanTree {
     fn snapshot(&self, _folder: &Path) -> Result<TreeSnapshot, String> {
         Ok(TreeSnapshot::default())
+    }
+}
+
+/// A working-tree check over a tree that the test changes by hand, as a seat that writes would,
+/// and that can be made to fail.
+#[derive(Default)]
+pub struct FakeTree {
+    tree: Mutex<TreeSnapshot>,
+    failure: Mutex<Option<String>>,
+}
+
+impl FakeTree {
+    /// Changes the file at `path`, relative to the room's folder.
+    pub fn write(&self, path: &str) {
+        let mut tree = self.tree.lock().unwrap();
+        let writes = tree.fingerprints.len() + 1;
+        tree.fingerprints.insert(path.to_string(), format!("written {writes}"));
+    }
+
+    /// Makes every check from now on fail with `error`.
+    pub fn fail(&self, error: &str) {
+        *self.failure.lock().unwrap() = Some(error.to_string());
+    }
+}
+
+impl WorkingTreeCheck for FakeTree {
+    fn snapshot(&self, _folder: &Path) -> Result<TreeSnapshot, String> {
+        if let Some(error) = self.failure.lock().unwrap().clone() {
+            return Err(error);
+        }
+        Ok(self.tree.lock().unwrap().clone())
     }
 }
