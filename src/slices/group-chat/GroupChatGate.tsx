@@ -2,6 +2,32 @@ import { useId, useState } from "react";
 import { GateActions, PlanEditor, PlanPick } from "./GateActions.tsx";
 import type { GateObjection, GateOption, GateView } from "./gateView.ts";
 
+/** What the tab shows once the room has a gate: the gate itself, or the stream behind it. */
+export type GateShows = "plan" | "transcript";
+
+const SWITCH =
+  "rounded-full border px-3 py-0.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--quay-accent) aria-pressed:border-(--quay-accent) aria-pressed:text-[#c9d1d9]";
+
+/** The Plan and Transcript switch: the gate takes the stream's place, and Transcript brings the stream back. */
+export function GateSwitch({ shows, onShow }: { shows: GateShows; onShow: (shows: GateShows) => void }) {
+  return (
+    <div role="group" aria-label="Show" className="mx-auto mb-3 flex w-full max-w-5xl items-center gap-2 text-xs text-[#8b949e]">
+      <span aria-hidden="true">Show</span>
+      {(["plan", "transcript"] as const).map((which) => (
+        <button
+          key={which}
+          type="button"
+          aria-pressed={shows === which}
+          onClick={() => onShow(which)}
+          className={`${SWITCH} ${shows === which ? "" : "border-[#30363d] text-[#8b949e] hover:bg-[#21262d]"}`}
+        >
+          {which === "plan" ? "Plan" : "Transcript"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * A room's bare gate: the plan the actions apply to, word for word, and the facts Quay wrote. At a
  * No-consensus gate the plan is the leading draft, and the competing options with the seats that

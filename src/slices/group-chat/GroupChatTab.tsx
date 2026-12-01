@@ -5,7 +5,7 @@ import { gateView } from "./gateView.ts";
 import { GroupChatBudget } from "./GroupChatBudget.tsx";
 import { GroupChatControls, GroupChatInterject } from "./GroupChatControls.tsx";
 import { GroupChatExport } from "./GroupChatExport.tsx";
-import { GroupChatGate } from "./GroupChatGate.tsx";
+import { GateSwitch, GroupChatGate, type GateShows } from "./GroupChatGate.tsx";
 import { GroupChatRoster } from "./GroupChatRoster.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { codexSandboxLine } from "./codexSandboxLine.ts";
@@ -28,6 +28,8 @@ export interface TabView {
   scrollTop: number | null;
   /** The seat whose record the roster rail shows in its place, or null for the roster. */
   inspected?: string | null;
+  /** What the tab shows once the room has a gate: the gate, or the stream behind it. */
+  gateShows?: GateShows;
 }
 
 const FRESH_VIEW: TabView = { toggled: new Map(), scrollTop: null, inspected: null };
@@ -82,6 +84,8 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
   const [shownAt] = useState(view.scrollTop);
   const [toggled, setToggled] = useState<Toggled>(view.toggled);
   const [inspected, setInspected] = useState<string | null>(view.inspected ?? null);
+  const [gateShows, setGateShows] = useState<GateShows>(view.gateShows ?? "plan");
+  const showsGate = gate !== null && gateShows === "plan";
   const scroller = useRef<HTMLDivElement>(null);
   const items = streamCards(room);
 
@@ -92,6 +96,10 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
   useEffect(() => {
     view.inspected = inspected;
   }, [view, inspected]);
+
+  useEffect(() => {
+    view.gateShows = gateShows;
+  }, [view, gateShows]);
 
   // Shown again, the tab opens where it was left; shown first, where the room is now
   const runningKey = items.find((item) => item.kind === "card" && item.running)?.key ?? null;
@@ -171,11 +179,11 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
         </p>
         <TurnsLine room={room} />
         <CodexSandboxLine room={room} />
-        {gate && <GroupChatGate roomId={room.id} view={gate} />}
-        <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />
+        {gate && <GateSwitch shows={gateShows} onShow={setGateShows} />}
+        {showsGate ? <GroupChatGate roomId={room.id} view={gate} /> : <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />}
         <GroupChatInterject roomId={room.id} view={controls} />
       </div>
-      <GroupChatRoster room={room} inspected={inspected} onInspect={setInspected} />
+      {!showsGate && <GroupChatRoster room={room} inspected={inspected} onInspect={setInspected} />}
     </div>
   );
 });

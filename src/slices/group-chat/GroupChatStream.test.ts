@@ -38,6 +38,8 @@ const cardButton = (title: string) =>
   [...document.querySelectorAll<HTMLButtonElement>("[data-card] > h3 > button")].find((b) => b.querySelector("[data-card-title]")?.textContent === title)!;
 const cardOf = (title: string) => cardButton(title).closest("[data-card]")!;
 const buttonIn = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(name));
+/** At the gate, the Transcript switch brings the stream back in the gate's place. */
+const showTranscript = () => act(async () => buttonIn(document, "Transcript")!.click());
 
 /** A room in round 2's Synthesis, with round 1 behind it. */
 function midRoom() {
@@ -71,6 +73,7 @@ test("a working seat shows its state in words with a thinking orb", async () => 
 
 test("opening a tile shows the whole reply in place with its verdict line, time, tokens and dollars", async () => {
   await render({ room: parseRoom(gateRoom("noConsensus")) });
+  await showTranscript();
   await act(async () => cardButton("Round 1 · Review").click());
   const review = cardOf("Round 1 · Review");
   assert.ok(review.textContent?.includes("1 agree · 1 object · 0 sat out"));
@@ -109,6 +112,7 @@ test("a draft shows Agreed approach and Work breakdown first, the rest behind Sh
   const raw = gateRoom("noConsensus", "atTheGate", 2);
   (raw.transcript as unknown[]).splice(2, 0, draftEntry(1, "Cache the lockfile."));
   await render({ room: parseRoom(raw) });
+  await showTranscript();
   const card = () => cardOf("Round 2 · Synthesis");
   assert.equal(cardButton("Round 2 · Synthesis").getAttribute("aria-expanded"), "true");
   const headings = () => [...card().querySelectorAll("h4")].map((h) => h.textContent);

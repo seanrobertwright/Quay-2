@@ -52,6 +52,8 @@ test("a paused room's card whose turns have all answered says Paused, not Runnin
 
 test("a folded Review card's text holds its tally once and its result once", async () => {
   await render({ room: parseRoom(gateRoom("consensus")) });
+  // At the gate, the Transcript switch brings the stream back in the gate's place
+  await act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Transcript")!.click());
   const header = cardButton("Round 1 · Review");
   assert.equal(header.getAttribute("aria-expanded"), "false");
   const text = header.textContent ?? "";
