@@ -8,7 +8,7 @@ const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), cost
 
 const entry = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("problem"), atMs: z.number(), text: z.string() }),
-  z.object({ kind: z.literal("prompt"), atMs: z.number(), phase, round: z.number(), text: z.string() }),
+  z.object({ kind: z.literal("prompt"), atMs: z.number(), phase, round: z.number(), seatId: z.string().nullable(), text: z.string() }),
   z.object({
     kind: z.literal("reply"),
     atMs: z.number(),

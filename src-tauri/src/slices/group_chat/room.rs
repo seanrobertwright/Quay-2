@@ -218,12 +218,16 @@ pub struct Turn {
 pub enum Entry {
     /// Opening: Quay posts the operator's problem.
     Problem { at_ms: i64, text: String },
-    /// Quay's prompt for a phase, word for word. `round` is 0 before the first round.
+    /// Quay's prompt for a phase, word for word. `round` is 0 before the first round. `seat_id`
+    /// names the one seat a prompt went to when it differs from the phase's prompt to the rest,
+    /// as a Review prompt to a seat that objected does; it is none for the phase's prompt.
     Prompt {
         at_ms: i64,
         phase: Phase,
         #[serde(default)]
         round: u32,
+        #[serde(default)]
+        seat_id: Option<String>,
         text: String,
     },
     /// A seat's reply, in full. `truncated` says Quay kept only the first part of it. A Review reply

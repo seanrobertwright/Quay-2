@@ -93,7 +93,7 @@ test("rounds show Quay's prompts, the Synthesizer's draft with its open disagree
 test("a Review answer without a verdict line shows as unreadable, and keys stay unique across rounds", () => {
   const raw = gateRoom("consensus", "atTheGate", 2);
   (raw.transcript as unknown[]).push(
-    { kind: "prompt", atMs: 5, phase: "review", round: 1, text: "Round one's Review." },
+    { kind: "prompt", atMs: 5, phase: "review", round: 1, seatId: null, text: "Round one's Review." },
     reviewEntry("seat-1", "I think so.", 1, null),
     { kind: "failed", atMs: 5, phase: "synthesis", round: 1, seatId: "synthesizer", reason: "The draft has no Rationale heading." },
   );
@@ -102,6 +102,18 @@ test("a Review answer without a verdict line shows as unreadable, and keys stay 
   assert.equal(unreadable?.note, "Unreadable: it doesn't end in a verdict line, so it counts as no answer.");
   const failed = rows.find((r) => r.kind === "failed");
   assert.deepEqual([failed?.speaker, failed?.heading], ["Synthesizer", "Turn failed"]);
+  assert.equal(new Set(rows.map((r) => r.key)).size, rows.length);
+});
+
+test("a Review prompt sent to one seat only shows word for word and says which seat it went to", () => {
+  const raw = gateRoom("consensus", "atTheGate", 2);
+  // The fixture already holds round 2's Review prompt to the room, "Review the draft."
+  (raw.transcript as unknown[]).push({ kind: "prompt", atMs: 5, phase: "review", round: 2, seatId: "seat-2", text: "Claude 2's Review." });
+  const rows = streamRows(parseRoom(raw));
+  const own = rows.find((r) => r.text === "Claude 2's Review.");
+  assert.deepEqual([own?.speaker, own?.heading, own?.note], ["Quay", "Round 2 · Review", "Sent to Claude 2 only, without its own objection."]);
+  const shared = rows.find((r) => r.text === "Review the draft.");
+  assert.deepEqual([shared?.heading, shared?.note], ["Round 2 · Review", undefined]);
   assert.equal(new Set(rows.map((r) => r.key)).size, rows.length);
 });
 

@@ -109,7 +109,7 @@ impl RoomManager {
         };
         let transcript = vec![
             Entry::Problem { at_ms: now, text: setup.problem.clone() },
-            Entry::Prompt { at_ms: now, phase: Phase::Proposals, round: 0, text: prompt.clone() },
+            Entry::Prompt { at_ms: now, phase: Phase::Proposals, round: 0, seat_id: None, text: prompt.clone() },
         ];
         let store = &self.inner.store;
         store.create(&id)?;

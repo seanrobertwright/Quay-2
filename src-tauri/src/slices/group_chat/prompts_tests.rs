@@ -35,8 +35,8 @@ fn every_phase_prompt_states_its_reply_cap_in_words_and_that_deliberation_is_rea
         (proposals_prompt("P"), "Use at most 500 words"),
         (synthesis_prompt("P", 1, &[]), "Use at most 1,000 words"),
         (synthesis_prompt("P", 2, &[]), "Use at most 1,000 words"),
-        (review_prompt(1, &draft, &[], 0), "in at most 200 words"),
-        (review_prompt(2, &draft, &[], 2), "in at most 200 words"),
+        (review_prompt(1, &draft, &[], 0, false), "in at most 200 words"),
+        (review_prompt(2, &draft, &[], 2, false), "in at most 200 words"),
     ];
     for (prompt, cap) in table {
         assert!(prompt.contains(cap), "missing {cap:?} in {prompt}");
@@ -116,7 +116,7 @@ fn a_review_prompt_carries_the_draft_the_disagreements_and_the_last_objections()
     let plan = format!("## Problem\n\nP\n\n## Agreed approach\n\n{}", "plan ".repeat(3_000));
     let draft = Draft { plan: plan.clone(), disagreements: "- Hash or normalise?".into() };
     let objections = [Labelled { seat: "Testing", text: "No tests.\nVERDICT: OBJECT", verdict: Some(Verdict::Object) }];
-    let prompt = review_prompt(2, &draft, &objections, 3);
+    let prompt = review_prompt(2, &draft, &objections, 3, false);
     for part in [
         "round 2",
         plan.as_str(),
@@ -133,9 +133,29 @@ fn a_review_prompt_carries_the_draft_the_disagreements_and_the_last_objections()
 #[test]
 fn a_first_review_has_no_last_objections_and_says_when_none_are_listed() {
     let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new() };
-    let first = review_prompt(1, &draft, &[], 0);
+    let first = review_prompt(1, &draft, &[], 0, false);
     assert!(!first.contains("Review, "), "{first}");
     assert!(first.contains("The open disagreements:\n\nNone listed."), "{first}");
-    let one = review_prompt(2, &draft, &[], 1);
+    let one = review_prompt(2, &draft, &[], 1, false);
     assert!(one.contains("In round 1's Review, 1 seat agreed. No seat objected."), "{one}");
+}
+
+#[test]
+fn a_seat_that_objected_gets_only_the_other_seats_objections_since_its_session_holds_its_own() {
+    let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new() };
+    let others = [Labelled { seat: "Testing", text: "No tests.\nVERDICT: OBJECT", verdict: Some(Verdict::Object) }];
+    let table = [
+        (
+            review_prompt(2, &draft, &[], 1, true),
+            "In round 1's Review, 1 seat agreed. Your own objection is in your session. No other seat objected.",
+        ),
+        (
+            review_prompt(2, &draft, &others, 0, true),
+            "In round 1's Review, 0 seats agreed. Your own objection is in your session. The other seats' \
+             objections, word for word:\n\n### Testing\n\nNo tests.",
+        ),
+    ];
+    for (prompt, part) in table {
+        assert!(prompt.contains(part), "missing {part:?} in {prompt}");
+    }
 }

@@ -133,21 +133,27 @@ pub fn synthesis_prompt(problem: &str, round: u32, answers: &[Labelled]) -> Stri
     )
 }
 
-/// What every participant is asked in round `round`'s Review: the current draft, its open
+/// What a participant is asked in round `round`'s Review: the current draft, its open
 /// disagreements and, after round 1, the last Review's objections word for word with the number
-/// of seats that agreed.
-pub fn review_prompt(round: u32, draft: &Draft, objections: &[Labelled], agreements: usize) -> String {
+/// of seats that agreed. A seat that objected in that Review (`objected`) is given only the other
+/// seats' objections, since its resumed session already holds its own, and the prompt says so.
+pub fn review_prompt(round: u32, draft: &Draft, objections: &[Labelled], agreements: usize, objected: bool) -> String {
     let disagreements = if draft.disagreements.trim().is_empty() { "None listed." } else { &draft.disagreements };
     let last_round = if round <= 1 {
         String::new()
     } else {
         let seats = if agreements == 1 { "seat" } else { "seats" };
-        let objected = if objections.is_empty() {
-            "No seat objected.".to_string()
+        let (own, none, these) = if objected {
+            (" Your own objection is in your session.", "No other seat objected.", "The other seats' objections")
         } else {
-            format!("The objections, word for word:\n\n{}", labelled(objections, REVIEW_WORDS, false))
+            ("", "No seat objected.", "The objections")
         };
-        format!("\n\nIn round {}'s Review, {agreements} {seats} agreed. {objected}", round - 1)
+        let listed = if objections.is_empty() {
+            none.to_string()
+        } else {
+            format!("{these}, word for word:\n\n{}", labelled(objections, REVIEW_WORDS, false))
+        };
+        format!("\n\nIn round {}'s Review, {agreements} {seats} agreed.{own} {listed}", round - 1)
     };
     format!(
         "You are a participant in a Group chat. This is round {round}'s Review: answer the \

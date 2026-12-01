@@ -8,7 +8,7 @@ export const PROMPT = `You are a participant in a Group chat.\n\nThe problem:\n\
 /** The transcript a room starts with: the problem, then Quay's Proposals prompt. */
 export const OPENING = [
   { kind: "problem", atMs: 1, text: PROBLEM },
-  { kind: "prompt", atMs: 1, phase: "proposals", round: 0, text: PROMPT },
+  { kind: "prompt", atMs: 1, phase: "proposals", round: 0, seatId: null, text: PROMPT },
 ];
 
 export const USAGE = { inputTokens: 10, outputTokens: 2, costUsd: 0.01 };
@@ -63,9 +63,9 @@ export function gateRoom(result: "consensus" | "noConsensus", status: "atTheGate
     ...OPENING,
     replyEntry("seat-1", "Proposal one."),
     replyEntry("seat-2", "Proposal two."),
-    { kind: "prompt", atMs: 2, phase: "synthesis", round, text: "You are the Synthesizer." },
+    { kind: "prompt", atMs: 2, phase: "synthesis", round, seatId: null, text: "You are the Synthesizer." },
     draftEntry(round),
-    { kind: "prompt", atMs: 3, phase: "review", round, text: "Review the draft." },
+    { kind: "prompt", atMs: 3, phase: "review", round, seatId: null, text: "Review the draft." },
     reviewEntry("seat-1", "Fine.\nVERDICT: AGREE", round, "agree"),
     result === "consensus" ? reviewEntry("seat-2", "Yes.\nVERDICT: AGREE", round, "agree") : reviewEntry("seat-2", "No tests.\nVERDICT: OBJECT", round, "object"),
   ];

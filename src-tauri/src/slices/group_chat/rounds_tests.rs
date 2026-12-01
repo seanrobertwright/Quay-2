@@ -268,7 +268,7 @@ fn each_later_run_resumes_the_seats_own_session_and_is_not_sent_its_own_history_
 }
 
 #[test]
-fn a_review_prompt_carries_the_draft_and_the_last_rounds_objections_by_seat_name() {
+fn a_review_prompt_carries_the_draft_and_the_other_seats_last_objections_by_seat_name() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");
     let runner = room_script(|round, n| match (round, n) {
@@ -288,17 +288,35 @@ fn a_review_prompt_carries_the_draft_and_the_last_rounds_objections_by_seat_name
             _ => None,
         })
         .unwrap();
-    let name = &view.state.seats.iter().find(|s| s.id == objector).unwrap().name;
+    let seat = view.state.seats.iter().find(|s| s.id == objector).unwrap();
+    let name = &seat.name;
     let runs = runner.runs();
     let review_2: Vec<&SeatRunRequest> = runs.iter().filter(|r| r.0 == Asked::Review(2)).map(|r| &r.1).collect();
     assert_eq!(review_2.len(), 3);
-    for request in review_2 {
+    for request in &review_2 {
         assert!(request.prompt.contains(&kept_plan(2)), "the Review carries the current draft");
         assert!(request.prompt.contains("The open disagreements:\n\n- DISAGREEMENT-2"));
-        assert!(request.prompt.contains(&format!("### {name}\n\nOBJECTION-TEXT\nVERDICT: OBJECT")));
         assert!(request.prompt.contains("In round 1's Review, 2 seats agreed."));
         assert!(!request.prompt.contains("AGREEMENT-TEXT"), "agreements are a count");
+        let own = request.resume == seat.session_id;
+        let carries_objection = request.prompt.contains(&format!("### {name}\n\nOBJECTION-TEXT\nVERDICT: OBJECT"));
+        assert_eq!(carries_objection, !own, "only the other seats get the objection; its own session holds it");
+        if own {
+            assert!(request.prompt.contains("No other seat objected."), "{}", request.prompt);
+        }
     }
+    // The stream shows every prompt Quay sent word for word: the room's, and the objector's own
+    let prompts: Vec<(&Option<String>, &String)> = view
+        .transcript
+        .iter()
+        .filter_map(|e| match e {
+            Entry::Prompt { phase: Phase::Review, round: 2, seat_id, text, .. } => Some((seat_id, text)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(prompts.len(), 2);
+    assert!(prompts.iter().any(|(to, text)| to.is_none() && text.contains("OBJECTION-TEXT")));
+    assert!(prompts.iter().any(|(to, text)| **to == Some(objector.clone()) && !text.contains("OBJECTION-TEXT")));
     let (_, synthesis_2, _) = runs.iter().find(|r| r.0 == Asked::Synthesis(2)).unwrap();
     assert!(synthesis_2.prompt.contains(&format!("### {name} (OBJECT)\n\nOBJECTION-TEXT")));
     assert_eq!(synthesis_2.prompt.matches("AGREEMENT-TEXT").count(), 2, "the Synthesizer gets every answer");

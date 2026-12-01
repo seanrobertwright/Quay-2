@@ -98,8 +98,9 @@ pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
     }
 }
 
-/// The replies of `phase` in `round`, in seat order, under their seats' names.
-fn replies_of<'a>(view: &'a RoomView, phase: Phase, round: u32) -> Vec<Labelled<'a>> {
+/// The replies of `phase` in `round`, in seat order, each with its seat's id and under its seat's
+/// name.
+fn replies_of<'a>(view: &'a RoomView, phase: Phase, round: u32) -> Vec<(&'a str, Labelled<'a>)> {
     view.state
         .seats
         .iter()
@@ -108,7 +109,7 @@ fn replies_of<'a>(view: &'a RoomView, phase: Phase, round: u32) -> Vec<Labelled<
                 Entry::Reply { phase: p, round: r, seat_id, text, verdict, .. }
                     if *p == phase && *r == round && *seat_id == seat.id =>
                 {
-                    Some(Labelled { seat: &seat.name, text, verdict: *verdict })
+                    Some((seat.id.as_str(), Labelled { seat: &seat.name, text, verdict: *verdict }))
                 }
                 _ => None,
             })
@@ -120,9 +121,9 @@ fn replies_of<'a>(view: &'a RoomView, phase: Phase, round: u32) -> Vec<Labelled<
 /// Review that gave a verdict, word for word.
 fn start_synthesis(view: &mut RoomView, round: u32, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     let answers: Vec<Labelled> = if round <= 1 {
-        replies_of(view, Phase::Proposals, 0)
+        replies_of(view, Phase::Proposals, 0).into_iter().map(|(_, a)| a).collect()
     } else {
-        replies_of(view, Phase::Review, round - 1).into_iter().filter(|a| a.verdict.is_some()).collect()
+        replies_of(view, Phase::Review, round - 1).into_iter().map(|(_, a)| a).filter(|a| a.verdict.is_some()).collect()
     };
     let prompt = synthesis_prompt(&view.state.setup.problem, round, &answers);
     let state = &mut view.state;
@@ -131,25 +132,57 @@ fn start_synthesis(view: &mut RoomView, round: u32, at_ms: i64) -> (Vec<Entry>, 
     state.turns = vec![Turn { seat_id: SYNTHESIZER_ID.to_string(), state: TurnState::Running, verdict: None }];
     let synthesizer = &state.synthesizer;
     let run = request(state, synthesizer.cli, synthesizer.session_id.clone(), &prompt);
-    let entry = Entry::Prompt { at_ms, phase: Phase::Synthesis, round, text: prompt };
+    let entry = Entry::Prompt { at_ms, phase: Phase::Synthesis, round, seat_id: None, text: prompt };
     (vec![entry], vec![(SYNTHESIZER_ID.to_string(), run)])
 }
 
 /// The current round's Review: every participant gets the draft, its open disagreements, and the
-/// last Review's objections word for word, with its agreements as a count.
+/// last Review's objections word for word, with its agreements as a count. A seat that objected
+/// is not sent its own objection again, so it gets a prompt of its own, which the stream shows
+/// under its seat; the phase's prompt to the rest is shown once.
 fn start_review(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     let round = view.state.round;
     let last = if round > 1 { replies_of(view, Phase::Review, round - 1) } else { Vec::new() };
-    let objections: Vec<Labelled> = last.iter().copied().filter(|a| a.verdict == Some(Verdict::Object)).collect();
-    let agreements = last.iter().filter(|a| a.verdict == Some(Verdict::Agree)).count();
+    let objections: Vec<(&str, Labelled)> =
+        last.iter().copied().filter(|(_, a)| a.verdict == Some(Verdict::Object)).collect();
+    let agreements = last.iter().filter(|(_, a)| a.verdict == Some(Verdict::Agree)).count();
     let Some(draft) = view.state.draft.as_ref() else { return (Vec::new(), Vec::new()) };
-    let prompt = review_prompt(round, draft, &objections, agreements);
+    let all: Vec<Labelled> = objections.iter().map(|(_, a)| *a).collect();
+    let shared = review_prompt(round, draft, &all, agreements, false);
+    // The prompt of each seat that objected: the other seats' objections only
+    let own: Vec<Option<String>> = view
+        .state
+        .seats
+        .iter()
+        .map(|seat| {
+            objections.iter().any(|(id, _)| *id == seat.id).then(|| {
+                let others: Vec<Labelled> =
+                    objections.iter().filter(|(id, _)| *id != seat.id).map(|(_, a)| *a).collect();
+                review_prompt(round, draft, &others, agreements, true)
+            })
+        })
+        .collect();
+    let mut entries = Vec::new();
+    if own.iter().any(Option::is_none) {
+        entries.push(Entry::Prompt { at_ms, phase: Phase::Review, round, seat_id: None, text: shared.clone() });
+    }
+    for (seat, text) in view.state.seats.iter().zip(&own) {
+        if let Some(text) = text {
+            let seat_id = Some(seat.id.clone());
+            entries.push(Entry::Prompt { at_ms, phase: Phase::Review, round, seat_id, text: text.clone() });
+        }
+    }
     let state = &mut view.state;
     state.phase = Phase::Review;
     state.turns =
         state.seats.iter().map(|s| Turn { seat_id: s.id.clone(), state: TurnState::Running, verdict: None }).collect();
-    let runs = state.seats.iter().map(|s| (s.id.clone(), request(state, s.cli, s.session_id.clone(), &prompt))).collect();
-    (vec![Entry::Prompt { at_ms, phase: Phase::Review, round, text: prompt }], runs)
+    let runs = state
+        .seats
+        .iter()
+        .zip(&own)
+        .map(|(s, text)| (s.id.clone(), request(state, s.cli, s.session_id.clone(), text.as_deref().unwrap_or(&shared))))
+        .collect();
+    (entries, runs)
 }
 
 /// Takes the room to its gate with the latest draft as the gate plan, word for word, and the facts

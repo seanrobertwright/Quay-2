@@ -40,8 +40,17 @@ export function streamRows(room: Room): StreamRow[] {
     switch (entry.kind) {
       case "problem":
         return { key: "problem", speaker: "Quay", kind: "problem", heading: "Opening", text: entry.text };
-      case "prompt":
-        return { key: `prompt:${entry.phase}:${entry.round}`, speaker: "Quay", kind: "prompt", heading: phaseHeading(entry.phase, entry.round), text: entry.text };
+      case "prompt": {
+        // A prompt with a seat went to that seat alone: a Review prompt to a seat that objected
+        const row: StreamRow = {
+          key: `prompt:${entry.phase}:${entry.round}:${entry.seatId ?? ""}`,
+          speaker: "Quay",
+          kind: "prompt",
+          heading: phaseHeading(entry.phase, entry.round),
+          text: entry.text,
+        };
+        return entry.seatId === null ? row : { ...row, note: `Sent to ${nameOf(entry.seatId)} only, without its own objection.` };
+      }
       case "reply": {
         const note = entry.truncated ? "Quay kept only the first part of this reply." : entry.phase === "review" && entry.verdict === null ? UNREADABLE : undefined;
         return {
