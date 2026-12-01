@@ -5,8 +5,10 @@
 
 pub mod adapters;
 pub mod commands;
+pub mod consensus;
 pub mod manager;
 pub mod prompts;
+pub mod replies;
 pub mod room;
 pub mod seat_runner;
 pub mod store;

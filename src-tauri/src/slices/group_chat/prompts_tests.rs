@@ -25,3 +25,117 @@ fn the_proposals_prompt_states_the_rules_of_the_phase() {
 fn every_participant_gets_the_same_proposals_prompt() {
     assert_eq!(proposals_prompt("A problem."), proposals_prompt("A problem."));
 }
+
+use crate::slices::group_chat::replies::{Draft, Verdict};
+
+#[test]
+fn every_phase_prompt_states_its_reply_cap_in_words_and_that_deliberation_is_read_only() {
+    let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new() };
+    let table = [
+        (proposals_prompt("P"), "Use at most 500 words"),
+        (synthesis_prompt("P", 1, &[]), "Use at most 1,000 words"),
+        (synthesis_prompt("P", 2, &[]), "Use at most 1,000 words"),
+        (review_prompt(1, &draft, &[], 0), "in at most 200 words"),
+        (review_prompt(2, &draft, &[], 2), "in at most 200 words"),
+    ];
+    for (prompt, cap) in table {
+        assert!(prompt.contains(cap), "missing {cap:?} in {prompt}");
+        assert!(prompt.contains("This deliberation is read-only. Do not create, change or delete any file."), "{prompt}");
+    }
+}
+
+#[test]
+fn a_reply_within_twice_its_cap_is_relayed_whole() {
+    let text = "one two\n\nthree  four";
+    assert_eq!(relayed_copy(text, 2), text);
+    assert_eq!(relayed_copy("", 2), "");
+}
+
+#[test]
+fn a_reply_over_twice_its_cap_is_relayed_cut_with_a_marker_that_says_quay_cut_it() {
+    let text = "one two\n\nthree  four five six";
+    assert_eq!(
+        relayed_copy(text, 2),
+        "one two\n\nthree  four\n\n[Quay cut this copy here: the reply ran over 4 words, twice its cap of 2. \
+         The room's stream shows it in full.]"
+    );
+    let long = "word ".repeat(1_500);
+    let cut = relayed_copy(&long, 500);
+    assert_eq!(cut.split_whitespace().filter(|w| *w == "word").count(), 1_000);
+    assert!(cut.contains("over 1,000 words, twice its cap of 500"), "{cut}");
+}
+
+#[test]
+fn the_synthesizer_gets_every_proposal_word_for_word_under_its_seats_name() {
+    let answers = [
+        Labelled { seat: "Security", text: "Hash the key.\n\n- with SHA-256", verdict: None },
+        Labelled { seat: "Claude", text: "Normalise the path.", verdict: None },
+    ];
+    let prompt = synthesis_prompt("Why does the cache miss?", 1, &answers);
+    for part in [
+        "You are the Synthesizer",
+        "You make no proposal of your own and give no verdict.",
+        "The problem:\n\nWhy does the cache miss?",
+        "### Security\n\nHash the key.\n\n- with SHA-256",
+        "### Claude\n\nNormalise the path.",
+        "## Problem\n## Agreed approach\n## Rationale\n## Work breakdown\n## Risks and open questions\n## Reservations",
+        "## Open disagreements",
+        "Quay fills in Problem with the operator's problem statement word for word.",
+    ] {
+        assert!(prompt.contains(part), "missing {part:?} in {prompt}");
+    }
+    assert!(prompt.find("### Security").unwrap() < prompt.find("### Claude").unwrap());
+}
+
+#[test]
+fn a_later_synthesis_gets_every_review_answer_with_its_verdict_and_not_the_problem_again() {
+    let answers = [
+        Labelled { seat: "Security", text: "Fine.\nVERDICT: AGREE", verdict: Some(Verdict::Agree) },
+        Labelled { seat: "Testing", text: "No tests.\nVERDICT: OBJECT", verdict: Some(Verdict::Object) },
+    ];
+    let prompt = synthesis_prompt("THE-PROBLEM", 2, &answers);
+    for part in ["### Security (AGREE)\n\nFine.\nVERDICT: AGREE", "### Testing (OBJECT)\n\nNo tests.\nVERDICT: OBJECT", "round 2"] {
+        assert!(prompt.contains(part), "missing {part:?} in {prompt}");
+    }
+    assert!(!prompt.contains("THE-PROBLEM"), "the Synthesizer's session already holds the problem");
+}
+
+#[test]
+fn the_synthesizer_gets_proposals_and_answers_cut_at_twice_their_cap() {
+    let long = "word ".repeat(1_200);
+    let proposal = synthesis_prompt("P", 1, &[Labelled { seat: "A", text: &long, verdict: None }]);
+    assert!(proposal.contains("twice its cap of 500"), "a proposal is cut at 1,000 words");
+    let answer = format!("{}\nVERDICT: AGREE", "word ".repeat(500));
+    let review = synthesis_prompt("P", 2, &[Labelled { seat: "A", text: &answer, verdict: Some(Verdict::Agree) }]);
+    assert!(review.contains("### A (AGREE)"), "the verdict read before the cut is kept");
+    assert!(review.contains("twice its cap of 200"), "a Review answer is cut at 400 words");
+}
+
+#[test]
+fn a_review_prompt_carries_the_draft_the_disagreements_and_the_last_objections() {
+    let plan = format!("## Problem\n\nP\n\n## Agreed approach\n\n{}", "plan ".repeat(3_000));
+    let draft = Draft { plan: plan.clone(), disagreements: "- Hash or normalise?".into() };
+    let objections = [Labelled { seat: "Testing", text: "No tests.\nVERDICT: OBJECT", verdict: Some(Verdict::Object) }];
+    let prompt = review_prompt(2, &draft, &objections, 3);
+    for part in [
+        "round 2",
+        plan.as_str(),
+        "The open disagreements:\n\n- Hash or normalise?",
+        "In round 1's Review, 3 seats agreed.",
+        "### Testing\n\nNo tests.\nVERDICT: OBJECT",
+        "`VERDICT: AGREE` or `VERDICT: OBJECT`",
+    ] {
+        assert!(prompt.contains(part), "missing {:?} in the Review prompt", part.chars().take(60).collect::<String>());
+    }
+    assert!(!prompt.contains("Quay cut this copy"), "a draft is never cut");
+}
+
+#[test]
+fn a_first_review_has_no_last_objections_and_says_when_none_are_listed() {
+    let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new() };
+    let first = review_prompt(1, &draft, &[], 0);
+    assert!(!first.contains("Review, "), "{first}");
+    assert!(first.contains("The open disagreements:\n\nNone listed."), "{first}");
+    let one = review_prompt(2, &draft, &[], 1);
+    assert!(one.contains("In round 1's Review, 1 seat agreed. No seat objected."), "{one}");
+}
