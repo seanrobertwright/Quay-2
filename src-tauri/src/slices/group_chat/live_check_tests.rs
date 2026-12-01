@@ -17,6 +17,8 @@ use crate::slices::group_chat::adapters::{ParsedReply, Usage};
 use crate::slices::group_chat::room::{Entry, PauseReason, Phase, RoomStatus, RoomView, SeatInput, SetupInput, TurnState};
 use crate::slices::group_chat::run_tie::{RunProcess, RunTie};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
+use crate::slices::group_chat::tree_check::hooks_tests::repo;
+use crate::slices::group_chat::tree_check::GitTreeCheck;
 use crate::slices::group_chat::waiting::waiting_of;
 use crate::test_support::TempDir;
 
@@ -217,19 +219,25 @@ impl Room {
     }
 
     fn wait_until(&self, done: impl Fn(&RoomView) -> bool) -> RoomView {
-        for _ in 0..1000 {
-            let view = self.view();
-            if done(&view) {
-                return view;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("the room never got there: {:?} {:?} {:?}", self.view().state.status, self.view().state.pause_reason, self.view().state.turns);
+        wait_for(&self.rooms, &self.id, done)
     }
 
     fn set_clock(&self, at: i64) {
         self.clock.store(at, Ordering::SeqCst);
     }
+}
+
+/// Room `id` once `done` holds of it, looking every 10 ms, a thousand times at most.
+fn wait_for(rooms: &RoomManager, id: &str, done: impl Fn(&RoomView) -> bool) -> RoomView {
+    for _ in 0..1000 {
+        let view = rooms.room(id).unwrap();
+        if done(&view) {
+            return view;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let view = rooms.room(id).unwrap();
+    panic!("the room never got there: {:?} {:?} {:?}", view.state.status, view.state.pause_reason, view.state.turns);
 }
 
 fn turns_in(view: &RoomView, state: TurnState) -> usize {
@@ -317,6 +325,26 @@ fn an_operator_paused_room_whose_phase_ends_with_a_tree_change_pauses_for_the_ch
     assert_eq!(view.state.tree_change.as_ref().unwrap().phase, Phase::Proposals);
     assert!(waiting_of(&view.state).is_some(), "the room waits on the operator");
     std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(runner.count(Asked::Synthesis), 0);
+}
+
+/// A hook file changed while a phase runs pauses the room for a tree change that names it, through
+/// the real working-tree check on a throwaway repository.
+#[test]
+fn a_hook_changed_between_two_checks_pauses_the_room() {
+    let project = repo();
+    let storage = TempDir::new("gc-storage");
+    let runner = Live::new(|what, _| if what == Asked::Proposal { Act::Hold(PROPOSAL, 0.1) } else { answer(what) });
+    let rooms = RoomManager::new(storage.to_path_buf(), runner.clone(), Arc::new(|| NOW), Arc::new(GitTreeCheck));
+    let setup = pig_seats(2, Value::Null, Value::Null, Value::Null);
+    let id = rooms.start(project.to_str().unwrap(), &setup).unwrap().state.id.to_string();
+    wait_for(&rooms, &id, |v| turns_in(v, TurnState::Running) == 2);
+
+    std::fs::write(project.join(".git/hooks/pre-commit"), "#!/bin/sh\necho hi\n").unwrap();
+    runner.release();
+    let view = wait_for(&rooms, &id, |v| v.state.pause_reason == Some(PauseReason::TreeChange));
+    let change = view.state.tree_change.as_ref().unwrap();
+    assert_eq!((change.phase, change.files.clone()), (Phase::Proposals, vec!["(git hooks)/pre-commit".to_string()]));
     assert_eq!(runner.count(Asked::Synthesis), 0);
 }
 

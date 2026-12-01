@@ -14,7 +14,7 @@ fn git(dir: &Path, args: &[&str]) {
 
 /// A repository with `src/lib.rs` and a `.gitignore` that ignores `target/`, committed, and the
 /// hooks folder git made for it.
-fn repo() -> TempDir {
+pub(crate) fn repo() -> TempDir {
     let repo = TempDir::new("gc-hooks");
     std::fs::create_dir_all(repo.join("src")).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);

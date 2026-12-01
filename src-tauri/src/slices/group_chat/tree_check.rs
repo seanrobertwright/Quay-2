@@ -235,4 +235,4 @@ mod tests;
 
 #[cfg(test)]
 #[path = "tree_check_hooks_tests.rs"]
-mod hooks_tests;
+pub(crate) mod hooks_tests;
