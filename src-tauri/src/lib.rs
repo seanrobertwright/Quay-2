@@ -432,6 +432,7 @@ pub fn run() {
             slices::group_chat::commands::group_chat_send_to_review,
             slices::group_chat::commands::group_chat_another_round,
             slices::group_chat::commands::group_chat_save_plan,
+            slices::group_chat::handoff_commands::group_chat_hand_off_to_terminal,
             praxis_binding_suggestions,
             praxis_changes,
             praxis_check_binding,

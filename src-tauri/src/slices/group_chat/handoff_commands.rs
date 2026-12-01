@@ -1,0 +1,129 @@
+//! The command behind Run in one terminal: the room manager plans the handoff and records it, and
+//! the launch it asks for opens an ordinary Quay terminal, the same way the New terminal dialog
+//! does. After launch the terminal is no different from any other.
+
+use serde::Serialize;
+use tauri::{AppHandle, State};
+
+use super::adapters::Cli;
+use super::manager::handoff::{TerminalChoice, TerminalLaunch};
+use super::manager::RoomManager;
+use super::room::RoomView;
+use crate::slices::bridge::state::BridgeState;
+use crate::slices::pty::manager::PtyManager;
+use crate::slices::pty::models::{RunKind, SpawnTerminalRequest, TerminalInfo};
+use crate::slices::workspace::manager::WorkspaceManager;
+
+/// What a handoff to a terminal answers: the room, now Handed off, and the terminal it opened.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandedOffToTerminal {
+    pub room: RoomView,
+    pub terminal: TerminalInfo,
+}
+
+/// The terminal run kind of a seat's CLI.
+fn run_kind(cli: Cli) -> RunKind {
+    match cli {
+        Cli::Claude => RunKind::Claude,
+        Cli::Codex => RunKind::Codex,
+        Cli::Pig => RunKind::Pig,
+        Cli::OpenCode => RunKind::OpenCode,
+        Cli::Antigravity => RunKind::Antigravity,
+    }
+}
+
+/// The custom flags a handoff terminal launches with: the project's own, as a new terminal of the
+/// project gets them, then the resume arguments.
+fn launch_flags(project_flags: Option<String>, resume_args: &[String]) -> Option<String> {
+    let flags: Vec<String> = project_flags.into_iter().chain(resume_args.iter().cloned()).filter(|f| !f.trim().is_empty()).collect();
+    (!flags.is_empty()).then(|| flags.join(" "))
+}
+
+/// Approve and start work, Run in one terminal: opens one terminal in the room's folder that
+/// resumes the chosen seat's session with the brief as its first message, and hands the room off.
+/// `cols` and `rows` are the size the stage lays a new terminal out at.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn group_chat_hand_off_to_terminal(
+    room_id: String,
+    choice: TerminalChoice,
+    cols: Option<u16>,
+    rows: Option<u16>,
+    rooms: State<'_, RoomManager>,
+    pty_manager: State<'_, PtyManager>,
+    bridge_state: State<'_, BridgeState>,
+    workspace_manager: State<'_, WorkspaceManager>,
+    app_handle: AppHandle,
+) -> Result<HandedOffToTerminal, String> {
+    let rooms = rooms.inner().clone();
+    let pty_manager = pty_manager.inner().clone();
+    let bridge = bridge_state.inner().clone();
+    let workspace = workspace_manager.inner().clone();
+    // Off the async runtime: an OpenCode launch waits for its server
+    tokio::task::spawn_blocking(move || {
+        let mut opened: Option<TerminalInfo> = None;
+        let open = |launch: &TerminalLaunch| -> Result<String, String> {
+            let terminal_id = format!("term-{}", uuid::Uuid::new_v4().simple());
+            let settings = workspace.get_project_settings(&launch.folder);
+            let (workspace_env, project_flags) = match settings {
+                Some((env, flags)) => (Some(env), flags),
+                None => (None, None),
+            };
+            let request = SpawnTerminalRequest {
+                id: Some(terminal_id.clone()),
+                name: Some(launch.name.clone()),
+                project_path: launch.folder.clone(),
+                run_kind: run_kind(launch.cli),
+                permission_mode: Some(launch.permission_mode),
+                command_text: None,
+                rows,
+                cols,
+                env_vars: None,
+                custom_flags: launch_flags(project_flags, &launch.resume_args),
+                initial_prompt: Some(launch.prompt.clone()),
+            };
+            let token = bridge.token_for(&terminal_id);
+            let terminal = pty_manager.spawn(request, workspace_env, bridge.port(), token, app_handle.clone())?;
+            let id = terminal.id.clone();
+            opened = Some(terminal);
+            Ok(id)
+        };
+        let room = rooms.hand_off_to_terminal(&room_id, &choice, open)?;
+        let terminal = opened.ok_or_else(|| "The handoff opened no terminal.".to_string())?;
+        Ok(HandedOffToTerminal { room, terminal })
+    })
+    .await
+    .map_err(|e| format!("The plan couldn't be handed off: {e}"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_handoff_terminal_keeps_the_projects_flags_and_adds_only_the_resume_arguments() {
+        let resume = vec!["--resume".to_string(), "0b9d4a52-6a1e-4c1f-9d55-3f0b8d7e2a10".to_string()];
+        assert_eq!(
+            launch_flags(Some("--model opus".to_string()), &resume).as_deref(),
+            Some("--model opus --resume 0b9d4a52-6a1e-4c1f-9d55-3f0b8d7e2a10")
+        );
+        assert_eq!(launch_flags(None, &resume).as_deref(), Some("--resume 0b9d4a52-6a1e-4c1f-9d55-3f0b8d7e2a10"));
+        assert_eq!(launch_flags(Some("  ".to_string()), &[]), None);
+        assert_eq!(launch_flags(None, &[]), None);
+    }
+
+    #[test]
+    fn each_seat_cli_opens_its_own_terminal_kind() {
+        let table = [
+            (Cli::Claude, RunKind::Claude),
+            (Cli::Codex, RunKind::Codex),
+            (Cli::Pig, RunKind::Pig),
+            (Cli::OpenCode, RunKind::OpenCode),
+            (Cli::Antigravity, RunKind::Antigravity),
+        ];
+        for (cli, kind) in table {
+            assert_eq!(run_kind(cli), kind, "{cli:?}");
+        }
+    }
+}

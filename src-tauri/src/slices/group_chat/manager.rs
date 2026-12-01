@@ -106,6 +106,9 @@ struct Inner {
     /// For each room whose save failed, the first transcript entry not yet written. Nothing more
     /// of the room is written until Try again. Locked only with `rooms` already held.
     unsaved: Mutex<HashMap<RoomId, usize>>,
+    /// The rooms whose handoff is launching its terminal, so a second handoff of one is refused.
+    /// Locked only with `rooms` already held.
+    handing_off: Mutex<Vec<RoomId>>,
 }
 
 impl RoomManager {
@@ -133,6 +136,7 @@ impl RoomManager {
                 codex_config: None,
                 unreadable: Mutex::new(Vec::new()),
                 unsaved: Mutex::new(HashMap::new()),
+                handing_off: Mutex::new(Vec::new()),
             }),
         };
         manager.inner.restore();
@@ -213,6 +217,7 @@ impl RoomManager {
             plan_edit: None,
             extra_rounds: 0,
             round_limit: None,
+            handoff: None,
             exported_paths: Vec::new(),
             tree_change: None,
             codex_windows_sandbox,
@@ -645,3 +650,10 @@ mod codex_sandbox_room_tests;
 #[cfg(test)]
 #[path = "live_check_tests.rs"]
 mod live_check_tests;
+
+#[path = "handoff.rs"]
+pub mod handoff;
+
+#[cfg(test)]
+#[path = "handoff_tests.rs"]
+mod handoff_tests;
