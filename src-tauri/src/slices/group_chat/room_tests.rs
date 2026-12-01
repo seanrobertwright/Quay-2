@@ -56,3 +56,11 @@ fn seats_are_named_after_their_cli_and_numbered_when_they_share_it() {
     let ids: Vec<String> = seats_for(&[Cli::Claude, Cli::Claude]).into_iter().map(|s| s.id).collect();
     assert_eq!(ids, ["seat-1", "seat-2"]);
 }
+
+#[test]
+fn a_seat_can_run_on_pig() {
+    let (_, clis) = parse_setup(&input("x", &["pig", "claude"])).unwrap();
+    assert_eq!(clis, [Cli::Pig, Cli::Claude]);
+    let names: Vec<String> = seats_for(&[Cli::Pig, Cli::Pig, Cli::Claude]).into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["PiG 1", "PiG 2", "Claude"]);
+}
