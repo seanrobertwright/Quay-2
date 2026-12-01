@@ -1,6 +1,7 @@
 import { Fragment, useState, useId, type MouseEvent, type KeyboardEvent } from "react";
 import type { PermissionMode, TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
+import { projectFolders } from "../workspace/projectRemoval.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { SurfaceKey } from "../surface/surfaceTypes.ts";
 import { TerminalRow } from "./TerminalRow.tsx";
@@ -147,11 +148,12 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   // Removing a workspace or a worktree asks first. The trash buttons and the row menus both
   // remove through these, so the question is asked in one place.
   const removeProject = async (proj: Project) => {
-    const worktrees = (projectWorktrees?.[proj.path] ?? []).map((wt) => wt.path).filter((path) => !isSamePath(path, proj.path));
-    const note = removalNote?.([proj.path, ...worktrees]) ?? "";
+    const note = removalNote?.(projectFolders(proj.path, projectWorktrees?.[proj.path] ?? [])) ?? "";
     if (!window.confirm(`Remove workspace "${proj.name}"? Any active terminals in this workspace will be closed.${note}`)) return;
     setRemoveError(null);
-    if ((await onRemoveProject(proj.path)) === false) setRemoveError(`Couldn't remove ${proj.name}. Nothing was changed.`);
+    if ((await onRemoveProject(proj.path)) === false) {
+      setRemoveError(`Couldn't remove ${proj.name}. It and its terminals are as they were.`);
+    }
   };
 
   const removeWorktree = async (repoPath: string, wt: GitWorktree) => {
