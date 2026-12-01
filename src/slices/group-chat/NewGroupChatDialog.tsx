@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { isSamePath } from "../../utils/paths.ts";
 import { useOverlay } from "../overlay/useOverlay.ts";
 import { CodexSandboxChoice } from "./CodexSandboxChoice.tsx";
+import { GroupChatPresets } from "./GroupChatPresets.tsx";
 import { installedSeatClis, liveRoomIn, startRoom } from "./groupChatApi.ts";
+import { formFromPreset } from "./presets.ts";
 import type { Room } from "./roomTypes.ts";
 import { SEAT_CLIS, seatCliLabel, type SeatCli } from "./seatClis.ts";
 import { participantColour } from "./seatColours.ts";
@@ -103,7 +105,8 @@ const Field = ({ id, label, children, className = "" }: { id: string; label: str
  * form changes. Start is the confirmation, for a room of any size. A folder has one live room: when
  * the room manager refuses a start because of it, the dialog offers to open that room. A CLI that
  * isn't installed is listed and off. Once a seat, the Synthesizer included, is on Codex, it says
- * which Windows sandbox mode Codex seats would run under.
+ * which Windows sandbox mode Codex seats would run under. The presets column on the left fills the
+ * team in from a built-in preset or one of the operator's own, and saves the team as a preset.
  */
 export const NewGroupChatDialog = (props: NewGroupChatDialogProps) => {
   // Each opening from a record fills a new form in from it. A new team's form is kept between
@@ -203,7 +206,7 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
       <div
         {...panelProps}
         aria-labelledby={ids.title}
-        className="focus:outline-hidden w-full max-w-3xl max-h-[calc(100vh-6rem)] overflow-y-auto bg-[#161b22] border border-[#30363d] rounded-lg shadow-2xl p-4 space-y-3 text-[#c9d1d9]"
+        className="focus:outline-hidden w-full max-w-5xl max-h-[calc(100vh-6rem)] overflow-y-auto bg-[#161b22] border border-[#30363d] rounded-lg shadow-2xl p-4 space-y-3 text-[#c9d1d9]"
       >
         <h2 id={ids.title} className="text-sm font-semibold text-white">
           New Group chat
@@ -211,7 +214,9 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
         <p className="text-xs text-[#8b949e] font-mono truncate" title={folder}>
           {folder}
         </p>
-        <form onSubmit={start} className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-[13rem_1fr]">
+        <GroupChatPresets form={form} onApply={(preset) => setForm((before) => formFromPreset(before, preset, newKey))} />
+        <form onSubmit={start} className="min-w-0 space-y-3">
           <Field id={ids.problem} label="Problem">
             <textarea
               id={ids.problem}
@@ -387,6 +392,7 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
             </p>
           )}
         </form>
+        </div>
         {error && (
           <p role="alert" className="text-[11px] text-[#f85149] whitespace-pre-wrap">
             {error}

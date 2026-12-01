@@ -69,8 +69,8 @@ function typeInto(field: HTMLTextAreaElement, value: string) {
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-/** The room commands among `sent`: all but the dialog's look for the installed seat CLIs. */
-const roomCommands = (sent: string[]) => sent.filter((cmd) => cmd !== "group_chat_seat_clis");
+/** The room commands among `sent`: all but the dialog's looks for the installed seat CLIs and the operator's presets. */
+const roomCommands = (sent: string[]) => sent.filter((cmd) => cmd !== "group_chat_seat_clis" && cmd !== "group_chat_presets");
 
 async function startRoom() {
   await act(async () => typeInto(document.querySelector("textarea")!, PROBLEM));
@@ -82,6 +82,7 @@ test("a start the room manager refuses for the folder's live room offers to open
   fakeInvoke(async (cmd, args) => {
     sent.push([cmd, args]);
     if (cmd === "group_chat_rooms") return [];
+    if (cmd === "group_chat_presets") return [];
     if (cmd === "group_chat_start") throw REFUSAL;
     if (cmd === "group_chat_live_room") return rawRoom(OPENING, RUNNING, FOLDER);
     throw new Error(`unexpected ${cmd}`);
@@ -99,6 +100,7 @@ test("a start the room manager refuses for the folder's live room offers to open
 test("a start refused for another reason offers no room", async () => {
   fakeInvoke(async (cmd) => {
     if (cmd === "group_chat_rooms") return [];
+    if (cmd === "group_chat_presets") return [];
     if (cmd === "group_chat_start") throw "The folder E:/gone couldn't be found.";
     if (cmd === "group_chat_live_room") return null;
     throw new Error(`unexpected ${cmd}`);
