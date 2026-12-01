@@ -6,17 +6,22 @@
 pub mod adapters;
 pub mod commands;
 pub mod consensus;
+pub mod interjections;
 pub mod manager;
 pub mod pool;
 pub mod prompts;
 pub mod replies;
 pub mod room;
+pub mod run_tie;
 mod rounds;
 pub mod seat_runner;
 pub mod store;
 pub mod tree_check;
 
-pub use commands::{group_chat_discard, group_chat_room, group_chat_rooms, group_chat_start, ROOM_CHANGED_EVENT};
+pub use commands::{
+    group_chat_discard, group_chat_interject, group_chat_pause, group_chat_resume, group_chat_room, group_chat_rooms,
+    group_chat_start, group_chat_stop, ROOM_CHANGED_EVENT,
+};
 pub use manager::RoomManager;
 
 /// The folder Quay keeps its rooms in: `group-chat` in its storage folder.

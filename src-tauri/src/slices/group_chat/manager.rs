@@ -24,6 +24,7 @@ use super::room::{
     SetupInput, Turn, TurnState,
 };
 use super::rounds;
+use super::run_tie::RunTie;
 use super::seat_runner::{SeatRunRequest, SeatRunner};
 use super::store::RoomStore;
 use super::tree_check::WorkingTreeCheck;
@@ -64,6 +65,12 @@ struct Inner {
     /// The worker pool and the runs waiting in it. Locked only with `rooms` already held.
     pool: Mutex<WorkerPool<SeatRun>>,
     listener: Mutex<Option<Listener>>,
+    /// For each room, the tie of each run it started whose process tree may still be alive, by
+    /// seat. Stop kills through them. Locked only with `rooms` already held.
+    ties: Mutex<HashMap<RoomId, Vec<(String, Arc<RunTie>)>>>,
+    /// For each paused room, the runs it took out of the pool's queue, to queue again on Resume.
+    /// Locked only with `rooms` already held.
+    held: Mutex<HashMap<RoomId, Vec<SeatRun>>>,
 }
 
 impl RoomManager {
@@ -83,6 +90,8 @@ impl RoomManager {
                 rooms: Mutex::new(HashMap::new()),
                 pool: Mutex::new(WorkerPool::default()),
                 listener: Mutex::new(None),
+                ties: Mutex::new(HashMap::new()),
+                held: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -124,6 +133,10 @@ impl RoomManager {
             gate: None,
             tree_snapshot,
             setup: setup.clone(),
+            pause_reason: None,
+            stopping: false,
+            strays: Vec::new(),
+            pending_interjections: Vec::new(),
         };
         let transcript = vec![
             Entry::Problem { at_ms: now, text: setup.problem.clone() },
@@ -255,10 +268,16 @@ impl Inner {
             self.report(room);
         }
         for (id, SeatRun { seat_id, phase, round, request }) in granted {
+            let tie = Arc::new(RunTie::new());
+            self.ties.lock().entry(id).or_default().push((seat_id.clone(), tie.clone()));
             let inner = self.clone();
             std::thread::spawn(move || {
-                let result = inner.runner.run(request);
-                inner.end_turn(id, &seat_id, phase, round, result);
+                let result = inner.runner.run_tied(request, &tie);
+                // A killed run's reply, whole or partial, is thrown away
+                if !tie.is_killed() {
+                    inner.end_turn(id, &seat_id, phase, round, result);
+                }
+                drop(tie);
                 inner.free_slot(id);
             });
         }
@@ -269,6 +288,10 @@ impl Inner {
     fn free_slot(self: &Arc<Self>, id: RoomId) {
         let mut rooms = self.rooms.lock();
         self.pool.lock().finish(id);
+        // Forget the ties of runs that are over and whose trees have gone
+        if let Some(ties) = self.ties.lock().get_mut(&id) {
+            ties.retain(|(_, tie)| Arc::strong_count(tie) > 1 || tie.alive_pid().is_some());
+        }
         self.dispatch(&mut rooms);
     }
 
@@ -285,7 +308,9 @@ impl Inner {
     ) {
         let mut rooms = self.rooms.lock();
         let Some(room) = rooms.get_mut(&id) else { return };
-        let waiting = room.state.status == RoomStatus::Running
+        // A paused room keeps the replies of the turns that were running; a stopping one keeps none
+        let waiting = matches!(room.state.status, RoomStatus::Running | RoomStatus::Paused)
+            && !room.state.stopping
             && room.state.phase == phase
             && room.state.round == round
             && room.state.turns.iter().any(|t| t.seat_id == seat_id && t.state == TurnState::Running);
@@ -299,16 +324,27 @@ impl Inner {
             turn.verdict = verdict;
         }
         self.keep(room, vec![entry]);
-        if room.state.turns.iter().any(|t| matches!(t.state, TurnState::Queued | TurnState::Running)) {
+        // A paused room starts no new phase until Resume
+        if room.state.status == RoomStatus::Paused
+            || room.state.turns.iter().any(|t| matches!(t.state, TurnState::Queued | TurnState::Running))
+        {
             return;
         }
+        self.go_on(&mut rooms, id, at_ms);
+    }
+
+    /// Moves room `id`, whose phase has ended, on to what follows, gives every prompt of the new
+    /// phase the interjections waiting for it, and queues its runs. Called with the rooms locked.
+    fn go_on(self: &Arc<Self>, rooms: &mut HashMap<RoomId, RoomView>, id: RoomId, at_ms: i64) {
+        let Some(room) = rooms.get_mut(&id) else { return };
         let status = room.state.status;
-        let (entries, runs) = rounds::advance(room, at_ms);
+        let (mut entries, mut runs) = rounds::advance(room, at_ms);
+        steering::join_interjections(&mut room.state, &mut entries, &mut runs);
         if !entries.is_empty() || room.state.status != status {
             self.keep(room, entries);
         }
         let (phase, round) = (room.state.phase, room.state.round);
-        self.queue_runs(&mut rooms, id, phase, round, runs);
+        self.queue_runs(rooms, id, phase, round, runs);
     }
 
     /// Adds `entries` to the room's transcript, saves the room and reports it.
@@ -342,6 +378,9 @@ pub(super) fn kept_reply(mut text: String) -> (String, bool) {
     (text, true)
 }
 
+#[path = "steering.rs"]
+mod steering;
+
 #[cfg(test)]
 #[path = "manager_test_support.rs"]
 mod test_support;
@@ -361,3 +400,7 @@ mod rounds_tests;
 #[cfg(test)]
 #[path = "pool_tests.rs"]
 mod pool_tests;
+
+#[cfg(test)]
+#[path = "steering_tests.rs"]
+mod steering_tests;

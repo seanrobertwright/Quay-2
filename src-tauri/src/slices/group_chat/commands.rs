@@ -39,3 +39,29 @@ pub fn group_chat_room(room_id: String, rooms: State<'_, RoomManager>) -> Result
 pub fn group_chat_discard(room_id: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
     rooms.discard(&room_id)
 }
+
+/// Pauses a running room: running turns finish and no new turn starts until Resume.
+#[tauri::command]
+pub fn group_chat_pause(room_id: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
+    rooms.pause(&room_id)
+}
+
+/// Resumes a room the operator paused.
+#[tauri::command]
+pub fn group_chat_resume(room_id: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
+    rooms.resume(&room_id)
+}
+
+/// Stops a running or paused room: its running turns are killed and their partial replies thrown
+/// away. The tab asks the operator to confirm first. The room reports Stopped once its process
+/// trees have gone.
+#[tauri::command]
+pub fn group_chat_stop(room_id: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
+    rooms.stop(&room_id)
+}
+
+/// Sends the operator's message to the whole room, for every prompt of its next phase.
+#[tauri::command]
+pub fn group_chat_interject(room_id: String, text: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
+    rooms.interject(&room_id, &text)
+}

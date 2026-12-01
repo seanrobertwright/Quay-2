@@ -1,0 +1,196 @@
+//! The operator steering a room: Pause, Resume, Stop and interjections. Each is a room command the
+//! tab sends; the room manager alone changes the room.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::{Inner, RoomManager};
+use crate::slices::group_chat::interjections::{next_phase, parse_interjection, with_interjections};
+use crate::slices::group_chat::room::{
+    Entry, PauseReason, RoomId, RoomState, RoomStatus, RoomView, StrayProcess, TurnState,
+};
+use crate::slices::group_chat::rounds::Run;
+use crate::slices::group_chat::run_tie::RunTie;
+
+/// How long Stop waits for the killed process trees to go. After it the room shows Stopped anyway,
+/// naming each tree still alive by its seat and process id.
+pub const STOP_PATIENCE_MS: i64 = 5_000;
+
+/// How often a stopping room looks again at its process trees, in real time.
+const STOP_POLL: Duration = Duration::from_millis(20);
+
+impl RoomManager {
+    /// Pauses the running room `id`: turns already running finish and keep their replies, and no
+    /// new turn starts until Resume.
+    pub fn pause(&self, id: &str) -> Result<RoomView, String> {
+        let id = RoomId::parse(id)?;
+        let inner = &self.inner;
+        let mut rooms = inner.rooms.lock();
+        let room = rooms.get_mut(&id).ok_or_else(not_open)?;
+        if room.state.status != RoomStatus::Running || room.state.stopping {
+            return Err(format!("Only a running room can be paused; this one is {}.", status_words(&room.state)));
+        }
+        room.state.status = RoomStatus::Paused;
+        room.state.pause_reason = Some(PauseReason::Operator);
+        room.state.status_since_ms = (inner.clock)();
+        // The turns still queued for a slot are held until Resume
+        let held = inner.pool.lock().withdraw(id);
+        if !held.is_empty() {
+            inner.held.lock().insert(id, held);
+        }
+        inner.keep(room, Vec::new());
+        Ok(room.clone())
+    }
+
+    /// Resumes the paused room `id`: its held turns queue for slots again, and a room whose phase
+    /// ended while it was paused goes on to the next phase.
+    pub fn resume(&self, id: &str) -> Result<RoomView, String> {
+        let id = RoomId::parse(id)?;
+        let inner = &self.inner;
+        let mut rooms = inner.rooms.lock();
+        let room = rooms.get_mut(&id).ok_or_else(not_open)?;
+        if room.state.status != RoomStatus::Paused || room.state.stopping {
+            return Err(format!("Only a paused room can be resumed; this one is {}.", status_words(&room.state)));
+        }
+        let now = (inner.clock)();
+        room.state.status = RoomStatus::Running;
+        room.state.pause_reason = None;
+        room.state.status_since_ms = now;
+        inner.keep(room, Vec::new());
+        let phase_over = room.state.turns.iter().all(|t| !matches!(t.state, TurnState::Queued | TurnState::Running));
+        let held = inner.held.lock().remove(&id).unwrap_or_default();
+        if phase_over {
+            inner.go_on(&mut rooms, id, now);
+        } else if !held.is_empty() {
+            {
+                let mut pool = inner.pool.lock();
+                for run in held {
+                    pool.queue(id, run);
+                }
+            }
+            inner.dispatch(&mut rooms);
+        }
+        Ok(rooms[&id].clone())
+    }
+
+    /// Stops the running or paused room `id`: its running turns are killed at once and their
+    /// partial replies thrown away, and no new turn starts. The room shows Stopped once every
+    /// run's process tree has gone, or after `STOP_PATIENCE_MS` with the trees still alive named.
+    /// At the gate the room ends through the gate's actions instead.
+    pub fn stop(&self, id: &str) -> Result<RoomView, String> {
+        let id = RoomId::parse(id)?;
+        let inner = &self.inner;
+        let mut rooms = inner.rooms.lock();
+        let room = rooms.get_mut(&id).ok_or_else(not_open)?;
+        match room.state.status {
+            _ if room.state.stopping => return Err("This room is already stopping.".to_string()),
+            RoomStatus::Running | RoomStatus::Paused => {}
+            RoomStatus::AtTheGate => {
+                return Err("A room at the gate can't be stopped: it ends through the gate's actions.".to_string())
+            }
+            RoomStatus::Discarded | RoomStatus::Stopped => {
+                return Err(format!("This room has already ended as {}.", status_words(&room.state)))
+            }
+        }
+        room.state.stopping = true;
+        inner.keep(room, Vec::new());
+        let view = room.clone();
+        inner.pool.lock().withdraw(id);
+        inner.held.lock().remove(&id);
+        let ties = inner.ties.lock().remove(&id).unwrap_or_default();
+        for (_, tie) in &ties {
+            // Killing a tree can take a while, and every tree is killed at once
+            let tie = tie.clone();
+            std::thread::spawn(move || tie.kill());
+        }
+        let since = (inner.clock)();
+        let inner = inner.clone();
+        std::thread::spawn(move || inner.finish_stop(id, ties, since));
+        Ok(view)
+    }
+
+    /// Sends `text` to the whole room `id`: it shows in the stream at once, labelled with the
+    /// phase it will join, and starts every prompt of that phase, the next one. Running turns
+    /// finish undisturbed. Refused at the gate and on a room that is over.
+    pub fn interject(&self, id: &str, text: &str) -> Result<RoomView, String> {
+        let id = RoomId::parse(id)?;
+        let text = parse_interjection(text)?;
+        let inner = &self.inner;
+        let mut rooms = inner.rooms.lock();
+        let room = rooms.get_mut(&id).ok_or_else(not_open)?;
+        if !matches!(room.state.status, RoomStatus::Running | RoomStatus::Paused) || room.state.stopping {
+            return Err(format!(
+                "A message can be sent only to a running or paused room; this one is {}.",
+                status_words(&room.state)
+            ));
+        }
+        let (phase, round) = next_phase(room.state.phase, room.state.round);
+        room.state.pending_interjections.push(text.clone());
+        let entry = Entry::Interjection { at_ms: (inner.clock)(), phase, round, text };
+        inner.keep(room, vec![entry]);
+        Ok(room.clone())
+    }
+}
+
+impl Inner {
+    /// Waits for the process trees of stopping room `id` to go, or for `STOP_PATIENCE_MS` since
+    /// `since` on the room manager's clock, then ends the room as Stopped, naming the trees still
+    /// alive.
+    fn finish_stop(self: &Arc<Self>, id: RoomId, ties: Vec<(String, Arc<RunTie>)>, since: i64) {
+        let strays = loop {
+            let alive: Vec<StrayProcess> = ties
+                .iter()
+                .filter_map(|(seat_id, tie)| tie.alive_pid().map(|pid| StrayProcess { seat_id: seat_id.clone(), pid }))
+                .collect();
+            if alive.is_empty() || (self.clock)() - since >= STOP_PATIENCE_MS {
+                break alive;
+            }
+            std::thread::sleep(STOP_POLL);
+        };
+        let mut rooms = self.rooms.lock();
+        let Some(room) = rooms.get_mut(&id) else { return };
+        let state = &mut room.state;
+        state.status = RoomStatus::Stopped;
+        state.status_since_ms = (self.clock)();
+        state.pause_reason = None;
+        state.stopping = false;
+        state.strays = strays;
+        self.keep(room, Vec::new());
+    }
+}
+
+/// Gives every prompt of a phase about to start the interjections waiting for it.
+/// A phase that starts no run, such as the gate, leaves them waiting.
+pub(super) fn join_interjections(state: &mut RoomState, entries: &mut [Entry], runs: &mut [Run]) {
+    if runs.is_empty() || state.pending_interjections.is_empty() {
+        return;
+    }
+    let interjections = std::mem::take(&mut state.pending_interjections);
+    for (_, request) in runs.iter_mut() {
+        request.prompt = with_interjections(&request.prompt, &interjections);
+    }
+    // The stream shows each prompt as it was sent
+    for entry in entries.iter_mut() {
+        if let Entry::Prompt { text, .. } = entry {
+            *text = with_interjections(text, &interjections);
+        }
+    }
+}
+
+fn not_open() -> String {
+    "That Group chat room isn't open.".to_string()
+}
+
+/// The room's status in words, for a refusal.
+fn status_words(state: &RoomState) -> &'static str {
+    if state.stopping {
+        return "stopping";
+    }
+    match state.status {
+        RoomStatus::Running => "running",
+        RoomStatus::Paused => "paused",
+        RoomStatus::AtTheGate => "at the gate",
+        RoomStatus::Discarded => "discarded",
+        RoomStatus::Stopped => "stopped",
+    }
+}

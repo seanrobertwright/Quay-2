@@ -59,6 +59,18 @@ impl<T> WorkerPool<T> {
         Some((room, run))
     }
 
+    /// Takes every run of `room` still waiting for a slot out of the queue, in the order they were
+    /// queued. Its runs in progress keep their slots.
+    pub fn withdraw(&mut self, room: RoomId) -> Vec<T> {
+        let (theirs, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.waiting).into_iter().partition(|(r, _)| *r == room);
+        self.waiting = others;
+        if self.running.get(&room).copied().unwrap_or(0) == 0 {
+            self.running.remove(&room);
+            self.last_served.remove(&room);
+        }
+        theirs.into_iter().map(|(_, run)| run).collect()
+    }
+
     /// Frees the slot of a run of `room` that is over.
     pub fn finish(&mut self, room: RoomId) {
         self.in_progress = self.in_progress.saturating_sub(1);

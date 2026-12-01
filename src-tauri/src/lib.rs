@@ -36,7 +36,8 @@ use slices::github::{
     reopen_github_issue, set_github_issue_type,
 };
 use slices::group_chat::{
-    group_chat_discard, group_chat_room, group_chat_rooms, group_chat_start, RoomManager, ROOM_CHANGED_EVENT,
+    group_chat_discard, group_chat_interject, group_chat_pause, group_chat_resume, group_chat_room, group_chat_rooms,
+    group_chat_start, group_chat_stop, RoomManager, ROOM_CHANGED_EVENT,
 };
 use slices::logging::open_logs_folder;
 use slices::machina::{
@@ -405,6 +406,10 @@ pub fn run() {
             group_chat_rooms,
             group_chat_room,
             group_chat_discard,
+            group_chat_pause,
+            group_chat_resume,
+            group_chat_stop,
+            group_chat_interject,
             praxis_binding_suggestions,
             praxis_changes,
             praxis_check_binding,

@@ -4,10 +4,14 @@
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::Stdio;
+use std::process::{ChildStdin, ChildStdout, ExitStatus, Stdio};
+use std::sync::Arc;
 use std::time::Duration;
 
+use parking_lot::Mutex;
+
 use super::adapters::{Cli, CliCommand, ParsedReply, RunInput};
+use super::run_tie::{RunProcess, RunTie};
 use crate::spawn::{hidden_command, spawn_tree_tied, ProcessTree};
 
 /// One run a seat is asked for.
@@ -25,6 +29,13 @@ pub struct SeatRunRequest {
 /// turn's own, so a run may block until it is over.
 pub trait SeatRunner: Send + Sync {
     fn run(&self, request: SeatRunRequest) -> Result<ParsedReply, String>;
+
+    /// Runs `request` as `run` does, handing `tie` the run's process tree so Stop can kill it.
+    /// The room manager calls this one. A runner that starts no process needn't hand anything over.
+    fn run_tied(&self, request: SeatRunRequest, tie: &RunTie) -> Result<ParsedReply, String> {
+        let _ = tie;
+        self.run(request)
+    }
 }
 
 /// The most a run may print before Quay stops it and fails the turn. It is well over the 1 MB of a
@@ -40,6 +51,10 @@ pub struct CliSeatRunner;
 
 impl SeatRunner for CliSeatRunner {
     fn run(&self, request: SeatRunRequest) -> Result<ParsedReply, String> {
+        self.run_tied(request, &RunTie::new())
+    }
+
+    fn run_tied(&self, request: SeatRunRequest, tie: &RunTie) -> Result<ParsedReply, String> {
         let adapter = request.cli.adapter();
         let input = RunInput { prompt: &request.prompt, resume: request.resume.as_deref() };
         let command = (adapter.command)(&input);
@@ -53,31 +68,74 @@ impl SeatRunner for CliSeatRunner {
             .stderr(Stdio::null());
         let mut tree = spawn_tree_tied(&mut cmd)
             .map_err(|e| format!("{} couldn't be started: {e}", command.program))?;
-        let result = answer(&mut tree, &command, adapter.parse);
-        // A tree that answered is left a while to finish by itself; one that didn't is killed now
+        let stdin = tree.child().stdin.take();
+        let stdout = tree.child().stdout.take();
+        let tree = Arc::new(TiedTree { pid: tree.child().id(), tree: Mutex::new(tree) });
+        if !tie.hold(tree.clone()) {
+            return Err(format!("The room was stopped before {} could answer.", command.program));
+        }
+        let result = answer(stdin, stdout, &tree, &command, adapter.parse);
+        // A tree that answered is left a while to finish by itself; one that didn't, or that Stop
+        // killed, is killed now
         match result {
-            Ok(_) => {
-                std::thread::spawn(move || finish(tree));
+            Ok(_) if !tie.is_killed() => {
+                std::thread::spawn(move || finish(&tree));
             }
-            Err(_) => tree.kill(),
+            _ => tree.kill(),
         }
         result
     }
 }
 
+/// A run's process tree, shared by the run, which reads its pipes and waits on it, and its tie,
+/// through which Stop kills it.
+struct TiedTree {
+    pid: u32,
+    tree: Mutex<ProcessTree>,
+}
+
+impl TiedTree {
+    /// Waits for the root to exit, holding the tree only between looks so Stop can kill it.
+    fn wait(&self) -> std::io::Result<ExitStatus> {
+        loop {
+            if let Some(status) = self.tree.lock().child().try_wait()? {
+                return Ok(status);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl RunProcess for TiedTree {
+    fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    fn kill(&self) {
+        self.tree.lock().kill();
+    }
+
+    fn alive(&self) -> bool {
+        // A tree held by a kill under way is still alive
+        self.tree.try_lock().is_none_or(|mut tree| tree.alive())
+    }
+}
+
 /// Writes the prompt and reads the reply, which counts as soon as what was printed parses.
 fn answer(
-    tree: &mut ProcessTree,
+    stdin: Option<ChildStdin>,
+    stdout: Option<ChildStdout>,
+    tree: &TiedTree,
     command: &CliCommand,
     parse: fn(&[u8]) -> Result<ParsedReply, String>,
 ) -> Result<ParsedReply, String> {
     let program = command.program;
-    if let Some(mut stdin) = tree.child().stdin.take() {
+    if let Some(mut stdin) = stdin {
         stdin
             .write_all(command.stdin.as_bytes())
             .map_err(|e| format!("The prompt couldn't be sent to {program}: {e}"))?;
     }
-    let mut stdout = tree.child().stdout.take().ok_or_else(|| format!("{program}'s output couldn't be read."))?;
+    let mut stdout = stdout.ok_or_else(|| format!("{program}'s output couldn't be read."))?;
     let mut out = Vec::new();
     let mut buf = [0u8; 8192];
     loop {
@@ -96,7 +154,7 @@ fn answer(
             }
         }
     }
-    let status = tree.child().wait().map_err(|e| format!("{program} couldn't be waited on: {e}"))?;
+    let status = tree.wait().map_err(|e| format!("{program} couldn't be waited on: {e}"))?;
     match parse(&out) {
         Ok(reply) => Ok(reply),
         Err(e) if status.success() => Err(e),
@@ -105,10 +163,10 @@ fn answer(
 }
 
 /// Waits for a tree that has answered to exit, and kills it if it hasn't in time.
-fn finish(mut tree: ProcessTree) {
+fn finish(tree: &TiedTree) {
     let since = std::time::Instant::now();
     while since.elapsed() < AFTER_REPLY_PATIENCE {
-        if !matches!(tree.child().try_wait(), Ok(None)) {
+        if !matches!(tree.tree.lock().child().try_wait(), Ok(None)) {
             break;
         }
         std::thread::sleep(Duration::from_millis(250));

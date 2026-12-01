@@ -173,11 +173,40 @@ pub fn seats_for(clis: &[Cli]) -> Vec<Seat> {
 pub enum RoomStatus {
     /// The phase machine is running turns, or resting where a phase it can't go on from ended.
     Running,
+    /// No new turn starts; turns already running finish and keep their replies. The pause has
+    /// exactly one reason, the room's `pause_reason`.
+    Paused,
     /// The room waits for the operator's decision on its gate plan. No turn runs.
     AtTheGate,
     /// The operator discarded the room at the gate. Final: its record keeps the transcript and the
     /// plan.
     Discarded,
+    /// The operator stopped the room: its running turns were killed and their partial replies
+    /// thrown away. Final: its record keeps the transcript and whatever draft existed.
+    Stopped,
+}
+
+impl RoomStatus {
+    /// Whether the room has ended. A room ends once: a final status can't be left.
+    pub fn is_final(self) -> bool {
+        matches!(self, RoomStatus::Discarded | RoomStatus::Stopped)
+    }
+}
+
+/// Why a room is paused. A paused room has exactly one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PauseReason {
+    /// Paused by the operator. The room isn't waiting on anything but the operator's Resume.
+    Operator,
+}
+
+/// A seat run's process tree that was still alive 5 seconds after Stop killed it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StrayProcess {
+    pub seat_id: String,
+    pub pid: u32,
 }
 
 /// A step of a deliberation.
@@ -252,6 +281,9 @@ pub enum Entry {
     },
     /// The Synthesizer's draft for a round, as Quay keeps it.
     Draft { at_ms: i64, round: u32, seat_id: String, plan: String, disagreements: String, usage: Usage },
+    /// An operator's message to the whole room, word for word, shown as soon as it is sent. It
+    /// joins every prompt of `phase` in `round`, the phase that follows the one it was sent in.
+    Interjection { at_ms: i64, phase: Phase, round: u32, text: String },
     /// A seat's turn that failed, and why.
     Failed {
         at_ms: i64,
@@ -325,6 +357,20 @@ pub struct RoomState {
     pub turns: Vec<Turn>,
     /// The folder's working tree when the room started.
     pub tree_snapshot: TreeSnapshot,
+    /// Why the room is paused: set while its status is Paused, and only then.
+    #[serde(default)]
+    pub pause_reason: Option<PauseReason>,
+    /// Stop was asked for and the room waits for its runs' process trees to go. No turn starts and
+    /// no reply is kept meanwhile.
+    #[serde(default)]
+    pub stopping: bool,
+    /// The process trees still alive when the room was Stopped, 5 seconds after Stop killed them.
+    #[serde(default)]
+    pub strays: Vec<StrayProcess>,
+    /// The operator's interjections that wait for the start of the next phase, word for word, in
+    /// the order they were sent.
+    #[serde(default)]
+    pub pending_interjections: Vec<String>,
 }
 
 impl RoomState {
