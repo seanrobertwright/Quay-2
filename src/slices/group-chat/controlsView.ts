@@ -20,6 +20,7 @@ export interface ControlsView {
     | "Stopping…"
     | "Stopped"
     | "At the gate"
+    | "Plan saved"
     | "Discarded";
   /** Which of Pause and Resume the tab offers, if either. A room paused at its budget goes on through the budget's own actions. */
   pause: "pause" | "resume" | null;
@@ -36,6 +37,7 @@ const STATUS: Record<Room["status"], ControlsView["status"]> = {
   running: "Running",
   paused: "Paused by you",
   atTheGate: "At the gate",
+  planSaved: "Plan saved",
   discarded: "Discarded",
   stopped: "Stopped",
 };
@@ -53,9 +55,9 @@ const PAUSED: Record<PauseReason, ControlsView["status"]> = {
 };
 
 /**
- * The phase, and its round, that follows `phase` in `round` in a room whose round cap is
- * `roundCap`: the one a message sent now joins. After the Review of the capped round that is the
- * deadlock summary. Null during the deadlock summary, which only the gate follows.
+ * The phase, and its round, that follows `phase` in `round` in a room whose last round is
+ * `roundCap`, its round cap or the extra round the operator granted at the gate: the one a message
+ * sent now joins. After the Review of the last round that is the deadlock summary. Null during the deadlock summary, which only the gate follows.
  */
 function nextPhase(phase: Phase, round: number, roundCap: number): [Phase, number] | null {
   switch (phase) {
@@ -76,7 +78,7 @@ export function controlsView(room: Room): ControlsView {
   // Pause, Resume, Stop and interjections apply to a running or paused room that isn't stopping
   const controllable = (room.status === "running" || room.status === "paused") && !room.stopping;
   const budgetPaused = room.status === "paused" && room.pauseReason === "budget";
-  const joins = nextPhase(room.phase, room.round, room.setup.roundCap);
+  const joins = nextPhase(room.phase, room.round, room.roundLimit ?? room.setup.roundCap);
   // After a Review the room may go to its gate instead, and then the message joins no phase
   const unlessGate = room.phase === "review" ? ", if the room goes on. If it goes to its gate instead, no seat gets it." : ".";
   const hint = controllable
