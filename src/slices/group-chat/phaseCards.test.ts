@@ -1,0 +1,139 @@
+// The stage tab's stream as cards: one card per phase the room ran, a tile per seat in Proposals
+// and Review, the draft in Synthesis, and notices between the cards.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseRoom } from "./roomTypes.ts";
+import { streamCards, type PhaseCard, type StreamItem } from "./phaseCards.ts";
+import { draftEntry, gateRoom, OPENING, PROBLEM, PROMPT, rawRoom, replyEntry } from "./roomFixtures.ts";
+
+const cards = (items: StreamItem[]) => items.filter((item): item is PhaseCard => item.kind === "card");
+
+test("there is one card per phase the room ran, in order", () => {
+  const items = streamCards(parseRoom(gateRoom("noConsensus")));
+  assert.deepEqual(
+    cards(items).map((card) => card.title),
+    ["Opening", "Proposals", "Round 1 · Synthesis", "Round 1 · Review"],
+  );
+  assert.equal(new Set(items.map((item) => item.key)).size, items.length);
+});
+
+test("the running phase is open, finished phases fold to a summary, and the latest finished draft stays open", () => {
+  const raw = gateRoom("noConsensus");
+  // Round 2's Synthesis is running: round 1's draft is still the latest finished one
+  (raw.transcript as unknown[]).push({ kind: "prompt", atMs: 5, phase: "synthesis", round: 2, seatId: null, text: "Draft again." });
+  const running = { ...raw, status: "running", phase: "synthesis", round: 2, gate: null, turns: [{ seatId: "synthesizer", state: "running", verdict: null }] };
+  const shown = cards(streamCards(parseRoom(running))).map(({ title, running, open, summary }) => ({ title, running, open, summary }));
+  assert.deepEqual(shown, [
+    { title: "Opening", running: false, open: false, summary: PROBLEM },
+    { title: "Proposals", running: false, open: false, summary: "2 proposals" },
+    { title: "Round 1 · Synthesis", running: false, open: true, summary: "Draft: Cache the index." },
+    { title: "Round 1 · Review", running: false, open: false, summary: "1 agree · 1 object · 0 sat out · No consensus" },
+    { title: "Round 2 · Synthesis", running: true, open: true, summary: "Synthesizer writing the draft" },
+  ]);
+});
+
+test("the running phase has a card before Quay's prompt for it is in", () => {
+  const room = parseRoom({ ...rawRoom([{ kind: "problem", atMs: 1, text: PROBLEM }], [["seat-1", "queued"]]) });
+  const all = cards(streamCards(room));
+  const last = all[all.length - 1];
+  assert.deepEqual([last?.title, last?.running, last?.open], ["Proposals", true, true]);
+});
+
+const card = (items: StreamItem[], title: string) => cards(items).find((c) => c.title === title)!;
+
+test("a Proposals tile shows the seat's colour, name, CLI and the reply's first lines", () => {
+  const room = parseRoom(rawRoom([...OPENING, replyEntry("seat-1", "Cache the index.\n\nThen measure.\nThen ship.\nThen rest.")], [["seat-1", "answered"], ["seat-2", "running"]]));
+  const [first, second] = card(streamCards(room), "Proposals").tiles;
+  assert.deepEqual(
+    { name: first.name, cli: first.cli, state: first.stateText, preview: first.preview, verdict: first.verdict },
+    { name: "Claude 1", cli: "Claude", state: "Answered", preview: "Cache the index.\nThen measure.\nThen ship.", verdict: null },
+  );
+  assert.match(first.colour, /^#[0-9a-f]{6}$/);
+  assert.notEqual(first.colour, second.colour, "each seat has its own colour");
+});
+
+test("a turn that hasn't answered shows its state in words: working, queued, held while paused, or sat out", () => {
+  const turns: [string, string][] = [["seat-1", "running"], ["seat-2", "queued"]];
+  const running = card(streamCards(parseRoom(rawRoom(OPENING, turns))), "Proposals").tiles;
+  assert.deepEqual(running.map((t) => [t.state, t.stateText]), [["working", "Working"], ["queued", "Queued for a pool slot"]]);
+
+  // A room that isn't running holds the turns still waiting for a slot
+  const paused = parseRoom({ ...rawRoom(OPENING, turns), status: "running" });
+  (paused as { status: string }).status = "paused";
+  const held = card(streamCards(paused), "Proposals").tiles;
+  assert.deepEqual(held.map((t) => t.stateText), ["Working", "Held while the room is paused"]);
+
+  const failed = { kind: "failed", atMs: 3, phase: "proposals", round: 0, seatId: "seat-2", reason: "Claude returned an empty reply." };
+  const satOut = card(streamCards(parseRoom(rawRoom([...OPENING, failed], [["seat-1", "running"], ["seat-2", "failed"]]))), "Proposals").tiles;
+  assert.deepEqual([satOut[1].state, satOut[1].stateText], ["satOut", "Sat out: Claude returned an empty reply."]);
+});
+
+test("an opened tile has the whole reply, its verdict line, time, tokens, and dollars or unpriced", () => {
+  const priced = card(streamCards(parseRoom(gateRoom("noConsensus"))), "Round 1 · Review").tiles.find((t) => t.name === "Claude 2")!;
+  assert.deepEqual(
+    { ...priced.reply, time: undefined },
+    { relayed: "No tests.\nVERDICT: OBJECT", pastCut: null, verdictLine: "VERDICT: OBJECT", time: undefined, tokens: "12 tokens", cost: "$0.01", note: null },
+  );
+  assert.ok(priced.reply?.time.length, "the reply has its time");
+  const unpriced = { ...replyEntry("seat-1", "Mine."), usage: { inputTokens: 1000, outputTokens: 500, costUsd: null } };
+  const tile = card(streamCards(parseRoom(rawRoom([...OPENING, unpriced], []))), "Proposals").tiles[0];
+  assert.deepEqual([tile.reply?.tokens, tile.reply?.cost, tile.reply?.verdictLine], ["1,500 tokens", "unpriced", null]);
+});
+
+test("the full reply marks where Quay cut the copy it relayed: twice the phase's cap in words", () => {
+  const long = Array.from({ length: 1003 }, (_, i) => `w${i + 1}`).join(" ");
+  const tile = card(streamCards(parseRoom(rawRoom([...OPENING, replyEntry("seat-1", long)], []))), "Proposals").tiles[0];
+  assert.ok(tile.reply?.relayed.endsWith(" w1000"));
+  assert.equal(tile.reply?.pastCut, " w1001 w1002 w1003");
+});
+
+test("a Review card tallies agree, object and sat out, says Consensus or No consensus, and lists objections first", () => {
+  const raw = gateRoom("noConsensus");
+  raw.seats = [...raw.seats, { id: "seat-3", name: "Claude 3", cli: "claude", sessionId: null }];
+  const review = card(streamCards(parseRoom(raw)), "Round 1 · Review");
+  assert.deepEqual(review.tally, { agree: 1, object: 1, satOut: 1 });
+  assert.equal(review.result, "No consensus");
+  assert.deepEqual(review.tiles.map((t) => `${t.name} ${t.stateText}`), ["Claude 2 Object", "Claude 1 Agree", "Claude 3 Sat out"]);
+  assert.equal(card(streamCards(parseRoom(gateRoom("consensus"))), "Round 1 · Review").result, "Consensus");
+});
+
+test("a Synthesis card shows Agreed approach and Work breakdown first, its open disagreements, and what changed since the last draft", () => {
+  const raw = gateRoom("noConsensus", "atTheGate", 2);
+  (raw.transcript as unknown[]).splice(2, 0, draftEntry(1, "Cache the lockfile."));
+  const items = streamCards(parseRoom(raw));
+  const first = card(items, "Round 1 · Synthesis").draft!;
+  assert.deepEqual(first.sections.map((s) => [s.heading, s.lead]), [
+    ["Problem", false],
+    ["Agreed approach", true],
+    ["Rationale", false],
+    ["Work breakdown", true],
+    ["Risks and open questions", false],
+    ["Reservations", false],
+  ]);
+  assert.equal(first.changedSince, null);
+  assert.equal(first.disagreements, "- Hash or normalise?");
+  const second = card(items, "Round 2 · Synthesis").draft!;
+  assert.equal(second.changedSince, 1);
+  const changed = second.sections.flatMap((s) => s.runs.filter((r) => r.changed).map((r) => `${s.heading}: ${r.text}`));
+  assert.deepEqual(changed, ["Agreed approach: Cache the index."]);
+});
+
+test("a seat that sat out and the round cap show as notices between the cards", () => {
+  const raw = gateRoom("noConsensus");
+  (raw.transcript as unknown[]).splice(3, 0, { kind: "failed", atMs: 2, phase: "proposals", round: 0, seatId: "seat-2", reason: "It timed out." });
+  const items = streamCards(parseRoom(raw));
+  const shown = items.map((item) => (item.kind === "card" ? item.title : item.text));
+  assert.deepEqual(shown, [
+    "Opening",
+    "Proposals",
+    "Claude 2 sat out Proposals: It timed out.",
+    "Round 1 · Synthesis",
+    "Round 1 · Review",
+    "The round cap was reached: 1 round without consensus.",
+  ]);
+});
+
+test("Quay's prompt for each phase is on its card, word for word", () => {
+  const items = streamCards(parseRoom(gateRoom("consensus")));
+  assert.deepEqual(cards(items).map((c) => c.prompt), [null, PROMPT, "You are the Synthesizer.", "Review the draft."]);
+});

@@ -1,0 +1,385 @@
+// The Group chat stage tab's stream, worked out from the room alone: one card per phase the room
+// ran, in the order it ran them, with the notices that sit between the cards. A Proposals or
+// Review card holds a tile per participant seat; a Synthesis card holds the draft.
+import { formatClock } from "../../lib/dates.ts";
+import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
+import type { Phase, Room, RoomEntry } from "./roomTypes.ts";
+import { seatCliLabel } from "./seatClis.ts";
+import { seatColour } from "./seatColours.ts";
+
+/** What a seat's turn in a phase came to, or where it stands while it hasn't answered. */
+export type TileState = "answered" | "unreadable" | "working" | "queued" | "held" | "satOut";
+
+/** A seat's reply, opened in place at the card's full width. */
+export interface ReplyDetail {
+  /** The reply as Quay relayed it to the other agents: all of it, or the part before Quay cut the relayed copy. */
+  relayed: string;
+  /** The rest of the reply past the cut, which the other agents didn't get, or null when nothing was cut. */
+  pastCut: string | null;
+  /** The verdict line Quay read, for a Review answer. */
+  verdictLine: string | null;
+  /** When the reply came in, on the local clock. */
+  time: string;
+  tokens: string;
+  /** Dollars, or "unpriced" when the CLI reported no price. */
+  cost: string;
+  /** Anything else the reader should know: Quay kept only part of it, or it is unreadable. */
+  note: string | null;
+}
+
+export interface SeatTile {
+  /** Unique within the card. */
+  key: string;
+  seatId: string;
+  name: string;
+  cli: string;
+  /** The seat's colour, as a CSS colour. Always given in text too: the name. */
+  colour: string;
+  state: TileState;
+  /** The state in words, so it never rests on colour alone. */
+  stateText: string;
+  verdict: "Agree" | "Object" | null;
+  /** The reply's first lines, or empty while there is no reply. */
+  preview: string;
+  reply: ReplyDetail | null;
+}
+
+/** One run of a draft section's lines that either changed since the previous draft or didn't. */
+export interface DraftRun {
+  /** Unique within the section: where the run starts in it. */
+  key: string;
+  text: string;
+  changed: boolean;
+}
+
+export interface DraftSection {
+  key: string;
+  heading: string;
+  /** Agreed approach and Work breakdown show first; the rest wait behind "Show all six sections". */
+  lead: boolean;
+  runs: DraftRun[];
+}
+
+export interface DraftView {
+  sections: DraftSection[];
+  /** The open disagreements, as the Synthesizer listed them. */
+  disagreements: string;
+  /** The round of the previous draft the changes are against, or null for the first draft. */
+  changedSince: number | null;
+}
+
+export interface Tally {
+  agree: number;
+  object: number;
+  satOut: number;
+}
+
+export interface SeatPrompt {
+  key: string;
+  /** The seat the prompt went to alone. */
+  to: string;
+  text: string;
+}
+
+export interface PhaseCard {
+  kind: "card";
+  /** Unique within the room: the phase and its round. */
+  key: string;
+  phase: Phase;
+  round: number;
+  /** "Opening", "Proposals", "Round 2 · Review". */
+  title: string;
+  /** The phase the room is running now. */
+  running: boolean;
+  /** Whether the card opens unless the operator opened or folded it: the running phase and the latest finished draft. */
+  open: boolean;
+  /** The folded card's one line. */
+  summary: string;
+  /** The Opening's problem, word for word. */
+  problem: string | null;
+  /** Quay's prompt for the phase, word for word, once it is in. */
+  prompt: string | null;
+  /** Prompts that went to one seat alone, as a Review prompt to a seat that objected does. */
+  seatPrompts: SeatPrompt[];
+  /** One per participant seat in Proposals and Review: objections before agreements in a Review. */
+  tiles: SeatTile[];
+  /** The Synthesizer's turn, in Synthesis. */
+  synthesizer: SeatTile | null;
+  draft: DraftView | null;
+  /** A Review's verdicts so far. */
+  tally: Tally | null;
+  /** A finished Review's result. */
+  result: "Consensus" | "No consensus" | null;
+}
+
+/** Something that happened between the phases: a seat sat out, the round cap was reached. */
+export interface StreamNotice {
+  kind: "notice";
+  key: string;
+  text: string;
+}
+
+export type StreamItem = PhaseCard | StreamNotice;
+
+const PHASE_NAMES: Record<Phase, string> = { opening: "Opening", proposals: "Proposals", synthesis: "Synthesis", review: "Review" };
+
+/** The draft sections shown before "Show all six sections". */
+const LEAD_SECTIONS = new Set(["Agreed approach", "Work breakdown"]);
+
+/** The most words of a reply Quay relays to the other agents is twice the phase's cap. Synthesis drafts are never cut. */
+const RELAY_LIMITS: Partial<Record<Phase, number>> = { proposals: 2 * 500, review: 2 * 200 };
+
+/** How many lines of a reply a tile shows. */
+const PREVIEW_LINES = 3;
+
+const cardKey = (phase: Phase, round: number) => `card:${phase}:${round}`;
+const cardTitle = (phase: Phase, round: number) => (round > 0 ? `Round ${round} · ${PHASE_NAMES[phase]}` : PHASE_NAMES[phase]);
+
+/** The phase and round an entry belongs to. */
+function phaseOf(entry: RoomEntry): { phase: Phase; round: number } {
+  switch (entry.kind) {
+    case "problem":
+      return { phase: "opening", round: 0 };
+    case "draft":
+      return { phase: "synthesis", round: entry.round };
+    default:
+      return { phase: entry.phase, round: entry.round };
+  }
+}
+
+/** Whether the room is still in its current phase: it hasn't reached the gate and hasn't ended. */
+const isUnderway = (room: Room) => room.gate === null && room.status !== "discarded";
+
+/** The last of `items`, or undefined when there are none. */
+const lastOf = <T,>(items: readonly T[]): T | undefined => items[items.length - 1];
+
+const firstLine = (text: string) => text.split("\n").find((line) => line.trim() !== "")?.trim() ?? "";
+
+/**
+ * Splits `text` where Quay cut the copy it relayed: after its first `limit` words, when there are
+ * more. Words are runs of non-space, as the room manager counts them.
+ */
+export function relayCut(text: string, limit: number | undefined): { relayed: string; pastCut: string | null } {
+  if (!limit) return { relayed: text, pastCut: null };
+  const words = text.matchAll(/\S+/g);
+  let count = 0;
+  for (const word of words) {
+    count += 1;
+    if (count === limit) {
+      const end = word.index + word[0].length;
+      return words.next().done ? { relayed: text, pastCut: null } : { relayed: text.slice(0, end), pastCut: text.slice(end) };
+    }
+  }
+  return { relayed: text, pastCut: null };
+}
+
+/** A draft's plan split into its sections under their `## ` headings, in the order written. */
+function planSections(plan: string): { heading: string; lines: string[] }[] {
+  const sections: { heading: string; lines: string[] }[] = [];
+  for (const line of plan.split("\n")) {
+    const heading = /^## (.+)$/.exec(line);
+    if (heading) sections.push({ heading: heading[1].trim(), lines: [] });
+    else lastOf(sections)?.lines.push(line);
+  }
+  for (const section of sections) {
+    while (section.lines[0]?.trim() === "") section.lines.shift();
+    while (lastOf(section.lines)?.trim() === "") section.lines.pop();
+  }
+  return sections;
+}
+
+/** The draft `plan`, with each line that isn't in the same section of `previous` marked changed. */
+export function draftView(plan: string, disagreements: string, previous: { round: number; plan: string } | null): DraftView {
+  const before = new Map(previous ? planSections(previous.plan).map((s) => [s.heading, new Set(s.lines.map((l) => l.trim()))]) : []);
+  const sections = planSections(plan).map(({ heading, lines }): DraftSection => {
+    const old = before.get(heading);
+    const runs: DraftRun[] = [];
+    let offset = 0;
+    for (const line of lines) {
+      const changed = previous !== null && line.trim() !== "" && !old?.has(line.trim());
+      const last = lastOf(runs);
+      // A blank line joins the run it sits in, so a paragraph that changed shows as one
+      if (last && (last.changed === changed || line.trim() === "")) last.text += `\n${line}`;
+      else runs.push({ key: `${heading}:${offset}`, text: line, changed });
+      offset += line.length + 1;
+    }
+    return { key: heading, heading, lead: LEAD_SECTIONS.has(heading), runs };
+  });
+  return { sections, disagreements, changedSince: previous?.round ?? null };
+}
+
+const usageTokens = (usage: { inputTokens: number; outputTokens: number }) => `${(usage.inputTokens + usage.outputTokens).toLocaleString("en-US")} tokens`;
+const usageCost = (usage: { costUsd: number | null }) => (usage.costUsd === null ? "unpriced" : `$${usage.costUsd.toFixed(2)}`);
+
+/** The stream of `room`: its phase cards in the order the room ran them, with the notices between them. */
+export function streamCards(room: Room): StreamItem[] {
+  const runningKey = isUnderway(room) ? cardKey(room.phase, room.round) : null;
+  const entries = new Map<string, RoomEntry[]>();
+  const order: { phase: Phase; round: number; key: string }[] = [];
+  const notices = new Map<string, StreamNotice[]>();
+  const add = (phase: Phase, round: number) => {
+    const key = cardKey(phase, round);
+    if (!entries.has(key)) {
+      entries.set(key, []);
+      order.push({ phase, round, key });
+    }
+    return key;
+  };
+  for (const entry of room.transcript) {
+    const { phase, round } = phaseOf(entry);
+    const key = add(phase, round);
+    entries.get(key)?.push(entry);
+    if (entry.kind === "failed") {
+      const who = seatName(room, entry.seatId);
+      const text =
+        entry.seatId === room.synthesizer.id
+          ? `${who}'s turn in ${cardTitle(phase, round)} failed: ${entry.reason}`
+          : `${who} sat out ${cardTitle(phase, round)}: ${entry.reason}`;
+      notices.set(key, [...(notices.get(key) ?? []), { kind: "notice", key: `notice:failed:${phase}:${round}:${entry.seatId}`, text }]);
+    }
+  }
+  if (runningKey && room.phase !== "opening") add(room.phase, room.round);
+
+  const drafts = room.transcript.filter((e): e is Extract<RoomEntry, { kind: "draft" }> => e.kind === "draft");
+  const latestDraftRound = lastOf(drafts)?.round ?? null;
+  const lastReviewKey = lastOf(order.filter((o) => o.phase === "review"))?.key ?? null;
+
+  const items: StreamItem[] = [];
+  order.forEach(({ phase, round, key }, at) => {
+    const card = buildCard(room, phase, round, entries.get(key) ?? [], key === runningKey);
+    if (phase === "synthesis" && !card.running && card.draft) {
+      const previous = lastOf(drafts.filter((d) => d.round < round));
+      const own = drafts.find((d) => d.round === round)!;
+      card.draft = draftView(own.plan, own.disagreements, previous ? { round: previous.round, plan: previous.plan } : null);
+      card.open = round === latestDraftRound;
+    }
+    if (phase === "review" && !card.running) {
+      const later = at < order.length - 1;
+      card.result = later ? "No consensus" : key === lastReviewKey && room.gate ? (room.gate.facts.result === "consensus" ? "Consensus" : "No consensus") : null;
+      if (card.result && card.tally) card.summary = `${card.summary} · ${card.result}`;
+    }
+    items.push(card, ...(notices.get(key) ?? []));
+  });
+  if (room.gate?.facts.result === "noConsensus") {
+    const rounds = room.gate.facts.roundsRun;
+    items.push({ kind: "notice", key: "notice:round-cap", text: `The round cap was reached: ${rounds} ${rounds === 1 ? "round" : "rounds"} without consensus.` });
+  }
+  return items;
+}
+
+function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[], running: boolean): PhaseCard {
+  const card: PhaseCard = {
+    kind: "card",
+    key: cardKey(phase, round),
+    phase,
+    round,
+    title: cardTitle(phase, round),
+    running,
+    open: running,
+    summary: "",
+    problem: null,
+    prompt: null,
+    seatPrompts: [],
+    tiles: [],
+    synthesizer: null,
+    draft: null,
+    tally: null,
+    result: null,
+  };
+  for (const entry of entries) {
+    if (entry.kind === "problem") card.problem = entry.text;
+    if (entry.kind === "prompt") {
+      if (entry.seatId === null) card.prompt = entry.text;
+      else card.seatPrompts.push({ key: `prompt:${entry.seatId}`, to: seatName(room, entry.seatId), text: entry.text });
+    }
+  }
+  if (phase === "opening") {
+    card.summary = firstLine(card.problem ?? "");
+    return card;
+  }
+  if (phase === "synthesis") {
+    const synthesizer = seatTile(room, room.synthesizer.id, phase, entries, running);
+    card.synthesizer = synthesizer;
+    const draft = entries.find((e) => e.kind === "draft");
+    if (draft) card.draft = draftView(draft.plan, draft.disagreements, null);
+    card.summary = draft
+      ? `Draft: ${firstLine(planSections(draft.plan).find((s) => s.heading === "Agreed approach")?.lines.join("\n") ?? draft.plan)}`
+      : synthesizer.state === "working"
+        ? `${synthesizer.name} writing the draft`
+        : `${synthesizer.name}: ${synthesizer.stateText}`;
+    return card;
+  }
+  const tiles = room.seats.map((seat) => seatTile(room, seat.id, phase, entries, running));
+  if (phase === "proposals") {
+    card.tiles = tiles;
+    const answered = tiles.filter((t) => t.state === "answered").length;
+    const satOut = tiles.filter((t) => t.state === "satOut").length;
+    card.summary = [`${answered} ${answered === 1 ? "proposal" : "proposals"}`, ...(satOut > 0 ? [`${satOut} sat out`] : [])].join(" · ");
+    return card;
+  }
+  const rank = (tile: SeatTile) => (tile.verdict === "Object" ? 0 : tile.verdict === "Agree" ? 1 : 2);
+  card.tiles = [...tiles].sort((a, b) => rank(a) - rank(b));
+  const tally: Tally = {
+    agree: tiles.filter((t) => t.verdict === "Agree").length,
+    object: tiles.filter((t) => t.verdict === "Object").length,
+    satOut: tiles.filter((t) => t.state === "satOut" || t.state === "unreadable").length,
+  };
+  card.tally = tally;
+  card.summary = `${tally.agree} agree · ${tally.object} object · ${tally.satOut} sat out`;
+  return card;
+}
+
+/** `seatId`'s tile in a phase: its reply when it has one, or where its turn stands. */
+function seatTile(room: Room, seatId: string, phase: Phase, entries: RoomEntry[], running: boolean): SeatTile {
+  const seat = seatId === room.synthesizer.id ? room.synthesizer : room.seats.find((s) => s.id === seatId);
+  const base = {
+    key: `tile:${seatId}`,
+    seatId,
+    name: seatName(room, seatId),
+    cli: seat ? seatCliLabel(seat.cli) : "",
+    colour: seatColour(room, seatId),
+    verdict: null,
+    preview: "",
+    reply: null,
+  };
+  const reply = entries.find((e) => (e.kind === "reply" || e.kind === "draft") && e.seatId === seatId);
+  if (reply && (reply.kind === "reply" || reply.kind === "draft")) {
+    const text = reply.kind === "reply" ? reply.text : reply.plan;
+    const verdict = reply.kind === "reply" && reply.verdict ? VERDICT_WORDS[reply.verdict] : null;
+    const unreadable = phase === "review" && verdict === null;
+    const { relayed, pastCut } = relayCut(text, RELAY_LIMITS[phase]);
+    const truncated = reply.kind === "reply" && reply.truncated;
+    return {
+      ...base,
+      state: unreadable ? "unreadable" : "answered",
+      stateText: unreadable ? "Unreadable: no verdict line, so it counts as no answer" : verdict ?? "Answered",
+      verdict,
+      preview: text.split("\n").filter((line) => line.trim() !== "").slice(0, PREVIEW_LINES).join("\n"),
+      reply: {
+        relayed,
+        pastCut,
+        verdictLine: phase === "review" ? (verdict ? `VERDICT: ${verdict.toUpperCase()}` : "No verdict line") : null,
+        time: formatClock(reply.atMs),
+        tokens: usageTokens(reply.usage),
+        cost: usageCost(reply.usage),
+        note: truncated ? "Quay kept only the first part of this reply." : null,
+      },
+    };
+  }
+  const failed = entries.find((e) => e.kind === "failed" && e.seatId === seatId);
+  if (failed && failed.kind === "failed") return { ...base, state: "satOut", stateText: `Sat out: ${failed.reason}` };
+  if (!running) return { ...base, state: "satOut", stateText: "Sat out" };
+  const turn = room.turns.find((t) => t.seatId === seatId);
+  switch (turn?.state) {
+    case "running":
+      return { ...base, state: "working", stateText: "Working" };
+    case "failed":
+    case "unreadable":
+      return { ...base, state: "satOut", stateText: "Sat out" };
+    default:
+      // A turn waiting for a slot while the room isn't running is held until it runs again
+      return room.status === "running"
+        ? { ...base, state: "queued", stateText: "Queued for a pool slot" }
+        : { ...base, state: "held", stateText: "Held while the room is paused" };
+  }
+}
