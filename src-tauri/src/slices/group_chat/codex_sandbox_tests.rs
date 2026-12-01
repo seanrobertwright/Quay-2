@@ -81,10 +81,7 @@ fn the_file_is_the_one_codex_reads_codex_home_first_then_the_home_folder() {
 fn a_file_larger_than_quay_reads_gives_no_mode() {
     let dir = TempDir::new("codex-config-large");
     let path = dir.join("config.toml");
-    let padding = format!("# {}
-", "x".repeat(2 << 20));
-    std::fs::write(&path, format!("[windows]
-sandbox = \"elevated\"
-{padding}")).unwrap();
+    let padding = format!("# {}\n", "x".repeat(2 << 20));
+    std::fs::write(&path, format!("[windows]\nsandbox = \"elevated\"\n{padding}")).unwrap();
     assert_eq!(read_config(&path), None);
 }

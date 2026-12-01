@@ -191,16 +191,7 @@ impl RoomManager {
             .state
             .seats
             .iter()
-            .map(|seat| {
-                let request = SeatRunRequest {
-                    cli: seat.cli,
-                    folder: folder_path.to_path_buf(),
-                    prompt: prompt.clone(),
-                    resume: seat.session_id.clone(),
-                    windows_sandbox: view.state.codex_windows_sandbox,
-                };
-                (seat.id.clone(), request)
-            })
+            .map(|seat| (seat.id.clone(), rounds::request(&view.state, seat.cli, seat.session_id.clone(), &prompt)))
             .collect();
         {
             let mut rooms = self.inner.rooms.lock();

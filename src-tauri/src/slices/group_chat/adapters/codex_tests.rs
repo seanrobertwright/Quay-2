@@ -27,8 +27,7 @@ const MODES: [(WindowsSandbox, &str); 3] = [
 ];
 
 fn first(mode: Option<WindowsSandbox>) -> RunInput<'static> {
-    RunInput { prompt: "Name a colour.
-\"quoted\" & | > text", resume: None, windows_sandbox: mode }
+    RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None, windows_sandbox: mode }
 }
 
 fn resumed(mode: Option<WindowsSandbox>) -> RunInput<'static> {
@@ -44,8 +43,7 @@ fn a_first_run_on_windows_is_headless_json_in_the_read_only_sandbox_under_the_ro
             args(&cmd),
             ["exec", "--json", "--sandbox", "read-only", "--ignore-user-config", "-c", sandbox, "-"]
         );
-        assert_eq!(cmd.stdin, "Name a colour.
-\"quoted\" & | > text");
+        assert_eq!(cmd.stdin, "Name a colour.\n\"quoted\" & | > text");
     }
 }
 

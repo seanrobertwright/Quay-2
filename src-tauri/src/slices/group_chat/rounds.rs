@@ -294,7 +294,9 @@ fn go_to_no_consensus_gate(view: &mut RoomView, at_ms: i64) {
     open_gate(&mut view.state, final_verdicts, Some((options, objections)), at_ms);
 }
 
-fn request(state: &RoomState, cli: Cli, resume: Option<String>, prompt: &str) -> SeatRunRequest {
+/// The run of one seat in the room: every request the room makes is built here, so a room-wide run
+/// setting, such as its Codex seats' Windows sandbox mode, reaches every run.
+pub(super) fn request(state: &RoomState, cli: Cli, resume: Option<String>, prompt: &str) -> SeatRunRequest {
     SeatRunRequest {
         cli,
         folder: state.folder.clone().into(),
