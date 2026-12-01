@@ -43,12 +43,14 @@ interface AgentsPanelProps {
   onLaunchSwarm: (preset: SwarmPreset) => void;
   /** Opens the swarm builder stage tab, with every preset. */
   onOpenSwarmBuilder: () => void;
+  /** Opens the New Group chat dialog for the selected folder; absent shows no Group chats section. */
+  onNewGroupChat?: () => void;
   onResumeSession: (sessionId: string, projectPath: string) => void;
 }
 
 /**
- * The Agents panel, top to bottom: Waiting on you, agents in the project, saved swarms and session
- * history.
+ * The Agents panel, top to bottom: Waiting on you, agents in the project, Group chats, saved swarms
+ * and session history.
  */
 export const AgentsPanel = (props: AgentsPanelProps) => {
   const { terminals, waiting, project, messages } = props;
@@ -110,6 +112,17 @@ export const AgentsPanel = (props: AgentsPanelProps) => {
           </ul>
         )}
       </Section>
+      {props.onNewGroupChat && (
+        <Section title="Group chats">
+          <button
+            type="button"
+            onClick={props.onNewGroupChat}
+            className="mx-4 mb-2 min-h-6 text-left text-[11px] text-[#58a6ff] hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-(--quay-accent)"
+          >
+            New Group chat
+          </button>
+        </Section>
+      )}
       <Section title="Saved swarms">
         {props.savedSwarms.length === 0 ? (
           <p className="px-4 py-1 text-[#8b949e]">No saved swarms yet.</p>

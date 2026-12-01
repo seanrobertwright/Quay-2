@@ -10,6 +10,7 @@ import { GroupChatRoster } from "./GroupChatRoster.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { codexSandboxLine } from "./codexSandboxLine.ts";
 import { latestReply, streamCards } from "./phaseCards.ts";
+import { isLive } from "./roomFolders.ts";
 import { spendView } from "./spendView.ts";
 import type { Room } from "./roomTypes.ts";
 import { turnsLine } from "./turnsLine.ts";
@@ -48,6 +49,8 @@ interface GroupChatTabProps {
   reveal?: number;
   /** Opens Quay's view of a folder's working-tree changes, for a room paused by a tree change; absent when it can't. */
   onViewChange?: (folder: string) => void;
+  /** Opens the New Group chat dialog filled in from this room, offered once the room has ended. */
+  onNewFrom?: (room: Room) => void;
 }
 
 /**
@@ -60,7 +63,7 @@ interface GroupChatTabProps {
  * moving focus. Beside the stream, the roster rail lists the seats, or the record of the seat the
  * operator picked.
  */
-export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange }: GroupChatTabProps) => {
+export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNewFrom }: GroupChatTabProps) => {
   const gate = gateView(room);
   const controls = controlsView(room);
   const idBase = useId();
@@ -111,6 +114,17 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange }: Gro
         <p role="status" className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e]">
           {gate ? `${gate.status} · ${gate.result}` : controls.status}
         </p>
+        {onNewFrom && !isLive(room) && (
+          <div className="mx-auto mb-2 w-full max-w-3xl">
+            <button
+              type="button"
+              onClick={() => onNewFrom(room)}
+              className="h-7 px-3 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--quay-accent)"
+            >
+              New Group chat from this record
+            </button>
+          </div>
+        )}
         <GroupChatControls roomId={room.id} view={controls} onViewChange={onViewChange && (() => onViewChange(room.folder))} />
         <GroupChatExport roomId={room.id} view={exportView(room)} />
         <GroupChatBudget roomId={room.id} view={spendView(room)} />

@@ -15,6 +15,7 @@ use parking_lot::Mutex;
 use super::adapters::{Cli, CliCommand, LaunchFile, ParsedReply, RunInput};
 use super::codex_sandbox::WindowsSandbox;
 use super::run_tie::{RunProcess, RunTie};
+use super::seat_setup::seat_command;
 use crate::atomic_file::write_atomic;
 use crate::spawn::{hidden_command, spawn_tree_tied_or_refuse, ProcessTree};
 
@@ -27,6 +28,8 @@ pub struct SeatRunRequest {
     pub prompt: String,
     /// The seat's session to resume, once it has one.
     pub resume: Option<String>,
+    /// The seat's own flags, parsed, which follow its adapter's arguments.
+    pub flags: Vec<String>,
     /// The Windows sandbox mode the room runs its Codex seats under.
     pub windows_sandbox: Option<WindowsSandbox>,
 }
@@ -71,7 +74,7 @@ impl SeatRunner for CliSeatRunner {
             windows_sandbox: request.windows_sandbox,
             launch_dir,
         };
-        let command = (adapter.command)(&input);
+        let command = seat_command(request.cli, &input, &request.flags);
         let launch = request.cli.launch();
         write_launch_files(&(adapter.launch_files)(launch_dir))?;
         let mut cmd = hidden_command(command.program);

@@ -29,6 +29,8 @@ interface GroupChatTabsOptions {
   onViewChange?: (folder: string) => void;
   /** Whether `onViewChange` can show `folder`. A tab whose folder it can't show offers no View the change. */
   canViewChange?: (folder: string) => boolean;
+  /** Opens the New Group chat dialog filled in from a room's record: a record tab's New Group chat from this record. */
+  onNewFrom?: (room: Room) => void;
 }
 
 export interface GroupChatTabs {
@@ -51,7 +53,7 @@ export interface GroupChatTabs {
   liveRoomsIn: (folders: readonly string[]) => Room[];
 }
 
-export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange, canViewChange }: GroupChatTabsOptions): GroupChatTabs {
+export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange, canViewChange, onNewFrom }: GroupChatTabsOptions): GroupChatTabs {
   const [rooms, setRooms] = useState<ReadonlyMap<string, Room>>(new Map());
   const [openIds, setOpenIds] = useState<readonly string[]>([]);
   // Each open tab's view, which lasts until its tab is closed and is never saved
@@ -144,6 +146,7 @@ export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange
           views={views}
           reveal={reveals.get(room.id) ?? 0}
           onViewChange={canViewChange?.(room.folder) ? onViewChange : undefined}
+          onNewFrom={onNewFrom}
         />
       ),
     };
