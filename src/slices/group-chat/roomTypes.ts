@@ -1,6 +1,7 @@
 // A Group chat room as the room manager reports it. Rust owns the room; the tab only draws it, so
 // what arrives from Rust is parsed here, at the boundary, before anything reads it.
 import { z } from "zod";
+import { SEAT_CLI_IDS } from "./seatClis.ts";
 
 const phase = z.enum(["opening", "proposals"]);
 const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().nullable() });
@@ -20,7 +21,7 @@ const room = z.object({
   statusSinceMs: z.number(),
   phase,
   setup: z.object({ problem: z.string() }),
-  seats: z.array(z.object({ id: z.string(), name: z.string(), cli: z.enum(["claude"]), sessionId: z.string().nullable() })),
+  seats: z.array(z.object({ id: z.string(), name: z.string(), cli: z.enum(SEAT_CLI_IDS), sessionId: z.string().nullable() })),
   turns: z.array(z.object({ seatId: z.string(), state: z.enum(["running", "answered", "failed"]) })),
   transcript: z.array(entry),
 });

@@ -2,16 +2,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { parseRoom, type Room } from "./roomTypes.ts";
+import type { SeatCli } from "./seatClis.ts";
 
 /** The event each room change arrives on, with the room whole. */
 export const ROOM_CHANGED_EVENT = "group-chat-room-changed";
 
-/** The team every room has until the full New Group chat dialog: two participant seats on Claude. */
-export const TEAM = [{ cli: "claude" }, { cli: "claude" }] as const;
+/** The team every room starts from until the full New Group chat dialog: two participant seats on Claude. */
+export const TEAM: readonly SeatCli[] = ["claude", "claude"];
 
-/** Creates a room for `folder` on `problem` and starts it. */
-export async function startRoom(folder: string, problem: string): Promise<Room> {
-  return parseRoom(await invoke("group_chat_start", { folder, setup: { problem, participants: TEAM } }));
+/** Creates a room for `folder` on `problem`, with one participant seat on each of `clis`, and starts it. */
+export async function startRoom(folder: string, problem: string, clis: readonly SeatCli[]): Promise<Room> {
+  const participants = clis.map((cli) => ({ cli }));
+  return parseRoom(await invoke("group_chat_start", { folder, setup: { problem, participants } }));
 }
 
 /** Every open room. */
