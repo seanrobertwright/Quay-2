@@ -6,6 +6,7 @@ export const SEAT_CLIS = [
   { id: "claude", label: "Claude" },
   { id: "codex", label: "Codex" },
   { id: "pig", label: "PiG" },
+  { id: "opencode", label: "OpenCode" },
 ] as const;
 
 export type SeatCli = (typeof SEAT_CLIS)[number]["id"];
