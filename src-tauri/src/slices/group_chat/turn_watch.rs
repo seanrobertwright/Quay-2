@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use super::controls::STOP_PATIENCE_MS;
 use super::Inner;
+use crate::slices::group_chat::adapters::Cli;
 use crate::slices::group_chat::failed_turns::{failed_seats, run_again};
 use crate::slices::group_chat::room::{Phase, RoomId, RoomStatus, RoomView, Turn, TurnState};
 use crate::slices::group_chat::run_tie::RunTie;
@@ -16,6 +17,24 @@ use crate::slices::group_chat::run_tie::RunTie;
 /// How often a run's turn timeout, and a turn waiting for its retry, look at the room manager's
 /// clock, in real time.
 const POLL: Duration = Duration::from_millis(20);
+
+/// The shortest turn timeout, in minutes, that outlasts the wait Codex runs have been seen to make:
+/// runs that started beside other Codex runs gave no reply for about nine and a half minutes, then
+/// answered. Quay found no cause in how it starts a run (issue 946).
+const CODEX_STALL_OUTLASTED_MINUTES: u32 = 12;
+
+/// Why a run that reached the turn timeout of `minutes` failed. A Codex seat's run whose timeout is
+/// shorter than `CODEX_STALL_OUTLASTED_MINUTES` also names that wait, and the timeout that outlasts it.
+fn timeout_reason(minutes: u32, cli: Option<Cli>) -> String {
+    let reason = format!("The run reached the turn timeout of {minutes} minutes, so Quay ended it.");
+    if cli != Some(Cli::Codex) || minutes >= CODEX_STALL_OUTLASTED_MINUTES {
+        return reason;
+    }
+    format!(
+        "{reason} Codex runs that start beside other Codex runs have been seen to give no reply for about 9.5 \
+         minutes; a turn timeout of {CODEX_STALL_OUTLASTED_MINUTES} minutes or more gives such a run time to answer."
+    )
+}
 
 /// One seat's turn: the room, the seat, and the phase and round the turn belongs to.
 pub(super) struct TurnOf {
@@ -73,7 +92,8 @@ impl Inner {
             while tie.alive_pid().is_some() && (inner.clock)() - since < STOP_PATIENCE_MS {
                 std::thread::sleep(POLL);
             }
-            let reason = format!("The run reached the turn timeout of {minutes} minutes, so Quay ended it.");
+            let cli = inner.rooms.lock().get(&turn.id).and_then(|room| room.state.seat(&turn.seat_id).map(|seat| seat.cli));
+            let reason = timeout_reason(minutes, cli);
             inner.end_turn(turn.id, &turn.seat_id, turn.phase, turn.round, Err(reason), None);
             inner.free_slot(turn.id);
         });
