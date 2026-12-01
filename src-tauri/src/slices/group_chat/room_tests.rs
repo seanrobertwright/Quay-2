@@ -27,6 +27,7 @@ fn input(problem: &str, clis: &[&str]) -> SetupInput {
         participants: clis.iter().map(|cli| SeatInput { cli: cli.to_string() }).collect(),
         synthesizer: None,
         round_cap: None,
+        budget: None,
         turn_timeout_minutes: None,
     }
 }

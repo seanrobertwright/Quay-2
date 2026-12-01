@@ -7,7 +7,9 @@
 //! of its own. Every run waits for a slot in the worker pool, which all rooms share; a turn with no
 //! slot shows as queued. Once every turn of a phase is in, the room moves on by itself to rounds of
 //! Synthesis and Review, then to its gate, where it waits for the operator. The operator can pause,
-//! resume and stop a room and send it interjections; those commands are in `controls.rs`.
+//! resume and stop a room and send it interjections; those commands are in `controls.rs`. The
+//! room budget is checked each time a turn's spend arrives; the budget commands are in
+//! `budget_controls.rs`.
 //! After every phase the room's working tree is checked against its snapshot, and a change pauses
 //! the room; that check is in `tree_watch.rs`.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
@@ -21,6 +23,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use super::adapters::ParsedReply;
+use super::budget::setup_budget;
 use super::failed_turns;
 use super::pool::WorkerPool;
 use super::prompts::proposals_prompt;
@@ -74,8 +77,9 @@ struct Inner {
     /// For each room, the tie of each run it started whose process tree may still be alive, by
     /// seat. Stop kills through them. Locked only with `rooms` already held.
     ties: Mutex<HashMap<RoomId, Vec<(String, Arc<RunTie>)>>>,
-    /// For each paused room, the runs it took out of the pool's queue, to queue again on Resume.
-    /// Locked only with `rooms` already held.
+    /// For each paused room, the runs it took out of the pool's queue, and a re-prompt that came due
+    /// while its budget held it, to queue again once the room runs again. Locked only with `rooms`
+    /// already held.
     held: Mutex<HashMap<RoomId, Vec<SeatRun>>>,
     /// The folders a room is being started in, by folder key. Locked only with `rooms` already
     /// held, or alone.
@@ -123,6 +127,7 @@ impl RoomManager {
         let _claim = self.inner.claim_folder(folder)?;
         let (parsed, clis) = parse_setup(setup)?;
         let synthesizer = synthesizer_cli(setup, &clis)?;
+        let budget_usd = setup_budget(setup.budget.as_ref())?;
         let setup = parsed;
         let tree_snapshot = self.inner.tree_check.snapshot(folder_path)?;
         let now = (self.inner.clock)();
@@ -151,6 +156,9 @@ impl RoomManager {
             stopping: false,
             strays: Vec::new(),
             pending_interjections: Vec::new(),
+            budget_usd,
+            budget_notice: false,
+            going_to_gate: None,
             exported_paths: Vec::new(),
             tree_change: None,
         };
@@ -352,22 +360,32 @@ impl Inner {
         }
         let at_ms = (self.clock)();
         let (entry, turn_state, verdict) = rounds::record_turn(&mut room.state, at_ms, seat_id, result);
-        let (entries, next) = failed_turns::settle(&mut room.state, at_ms, seat_id, entry, turn_state, verdict);
+        let (mut entries, next) = failed_turns::settle(&mut room.state, at_ms, seat_id, entry, turn_state, verdict);
+        // Once the phase is over, a change to the working tree pauses the room, before its budget can
+        let phase_over = room.state.phase_over();
+        if phase_over {
+            entries.extend(self.tree_changed(room, at_ms));
+        }
+        // The budget is checked each time a turn's spend arrives
+        entries.extend(self.spend_arrived(room, at_ms));
         self.keep(room, entries);
         match next {
             failed_turns::Next::Done => {}
             failed_turns::Next::Retry => self.wait_to_retry(TurnOf { id, seat_id: seat_id.to_string(), phase, round }),
-            failed_turns::Next::Reprompt(run) => {
-                self.queue_runs(&mut rooms, id, phase, round, vec![run]);
+            failed_turns::Next::Reprompt((seat_id, request)) => {
+                let run = SeatRun { seat_id, phase, round, request };
+                // A room held at its budget starts no run: the re-prompt waits with its held turns
+                if room.state.status == RoomStatus::Paused && budget_controls::budget_holds(room) {
+                    self.held.lock().entry(id).or_default().push(run);
+                } else {
+                    self.pool.lock().queue(id, run);
+                    self.dispatch(&mut rooms);
+                }
                 return;
             }
         }
-        if room.state.turns.iter().any(|t| t.state.is_open()) {
-            return;
-        }
-        // The phase is over. A change to the working tree pauses the room, and a paused room starts
-        // no new phase until Resume
-        if self.tree_changed(room, at_ms) || room.state.status == RoomStatus::Paused {
+        // A paused room starts no new phase until Resume
+        if !phase_over || room.state.status == RoomStatus::Paused {
             return;
         }
         self.go_on(&mut rooms, id, at_ms);
@@ -422,6 +440,9 @@ pub(super) fn kept_reply(mut text: String) -> (String, bool) {
 #[path = "controls.rs"]
 mod controls;
 
+#[path = "budget_controls.rs"]
+mod budget_controls;
+
 #[path = "tree_watch.rs"]
 mod tree_watch;
 
@@ -455,6 +476,14 @@ mod controls_tests;
 #[cfg(test)]
 #[path = "round_cap_tests.rs"]
 mod round_cap_tests;
+
+#[cfg(test)]
+#[path = "budget_tests.rs"]
+mod budget_tests;
+
+#[cfg(test)]
+#[path = "budget_failed_turns_tests.rs"]
+mod budget_failed_turns_tests;
 
 #[cfg(test)]
 #[path = "tree_change_tests.rs"]

@@ -63,6 +63,25 @@ pub struct CliAdapter {
     pub command: fn(&RunInput) -> CliCommand,
     /// Reads what a run printed into its reply, or says why it has none.
     pub parse: fn(&[u8]) -> Result<ParsedReply, String>,
+    /// How the usage `parse` reads is counted, as the CLI's captured output shows it.
+    pub usage: UsageCounting,
+}
+
+/// How a CLI counts a usage figure it reports for a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Counted {
+    /// What that run alone used.
+    PerRun,
+    /// The running total of the session the run resumed, this run included.
+    SessionTotal,
+}
+
+/// How a CLI counts the tokens and the dollars it reports. A CLI that reports no dollars has none,
+/// and its seats are unpriced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsageCounting {
+    pub tokens: Counted,
+    pub dollars: Option<Counted>,
 }
 
 /// What a seat run is asked to do: answer `prompt`, in the session `resume` when it has one.

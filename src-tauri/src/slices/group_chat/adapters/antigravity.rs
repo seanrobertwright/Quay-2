@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::{canonical_session_id, quote_error, CliAdapter, CliCommand, LaunchFile, ParsedReply, RunInput, Usage};
+use super::{
+    canonical_session_id, quote_error, CliAdapter, CliCommand, Counted, LaunchFile, ParsedReply, RunInput, Usage, UsageCounting,
+};
 
 /// The settings file's name in the room's folder.
 pub const SETTINGS_FILE: &str = "antigravity-settings.json";
@@ -24,9 +26,18 @@ pub const SETTINGS_FILE: &str = "antigravity-settings.json";
 /// matches the whole line, so the rule is a regex rather than a prefix.
 const READ_ONLY_GIT: &str = "command(regex:git (log|show|diff|status|blame|ls-files)( [^>|;&$<`\\r\\n]*)?)";
 
-/// Antigravity as a seat runs it.
-pub const ADAPTER: CliAdapter =
-    CliAdapter { id: "antigravity", display_name: "Antigravity", launch_files, command, parse };
+/// Antigravity as a seat runs it. Its `usage` tokens are taken as the run's own: the captured resumed
+/// run reports 60,094 input tokens over the two model turns it took to run one command, each of
+/// which reads the conversation so far, and the first run's 28,718 plus one such turn can't reach
+/// that. It reports no dollars.
+pub const ADAPTER: CliAdapter = CliAdapter {
+    id: "antigravity",
+    display_name: "Antigravity",
+    launch_files,
+    command,
+    parse,
+    usage: UsageCounting { tokens: Counted::PerRun, dollars: None },
+};
 
 /// The command for one run of an Antigravity seat. The settings file it names is one of the run's
 /// `launch_files`, which the seat runner writes before the run starts.

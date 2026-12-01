@@ -39,6 +39,7 @@ use slices::group_chat::{
     group_chat_discard, group_chat_interject, group_chat_pause, group_chat_resume, group_chat_room, group_chat_rooms,
     group_chat_start, group_chat_stop, RoomManager, ROOM_CHANGED_EVENT,
 };
+use slices::group_chat::{group_chat_go_to_gate_now, group_chat_raise_budget, group_chat_set_budget};
 use slices::logging::open_logs_folder;
 use slices::machina::{
     machina_abort, machina_accept_and_merge, machina_approve_project_config,
@@ -410,6 +411,9 @@ pub fn run() {
             group_chat_resume,
             group_chat_stop,
             group_chat_interject,
+            group_chat_set_budget,
+            group_chat_raise_budget,
+            group_chat_go_to_gate_now,
             slices::group_chat::commands::group_chat_live_room,
             slices::group_chat::commands::group_chat_stop_rooms_in,
             praxis_binding_suggestions,

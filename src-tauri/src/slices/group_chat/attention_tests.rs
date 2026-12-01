@@ -123,6 +123,7 @@ fn a_room_paused_by_the_operator_does_not_wait_nor_does_a_stopped_one() {
     // Any other pause waits on the operator: the same paused room, with each reason Quay itself pauses a room for
     for (reason, waits_for) in [
         (PauseReason::TreeChange, WaitingReason::TreeChange),
+        (PauseReason::Budget, WaitingReason::BudgetReached),
         (PauseReason::TooFewAnswers, WaitingReason::TooFewAnswered),
         (PauseReason::SynthesizerFailed, WaitingReason::SynthesizerFailed),
     ] {
