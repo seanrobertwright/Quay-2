@@ -60,3 +60,17 @@ test("a room on its way to the gate from its budget pause takes no message", () 
   const interject = controlsView(running({ goingToGate: "afterRunningTurns" })).interject;
   assert.deepEqual(interject, { enabled: false, hint: "Off while the room goes to its gate." });
 });
+
+test("a room whose plan was saved has ended, and an extra round's Review leads to the deadlock summary, not past it", () => {
+  const saved = controlsView(parseRoom({ ...gateRoom("consensus"), status: "planSaved" }));
+  assert.deepEqual({ status: saved.status, pause: saved.pause, canStop: saved.canStop, canInterject: saved.interject.enabled }, {
+    status: "Plan saved",
+    pause: null,
+    canStop: false,
+    canInterject: false,
+  });
+  assert.equal(saved.interject.hint, "Off: the room is over.");
+  // Round 2 of a round cap of 3, granted at the gate after round 1, is the room's last round
+  const extra = controlsView(running({ phase: "review", round: 2, roundLimit: 2, extraRounds: 1 }));
+  assert.equal(extra.interject.hint, "Joins Round 2 · Deadlock summary, at the start of every prompt, if the room goes on. If it goes to its gate instead, no seat gets it.");
+});

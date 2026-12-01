@@ -5,7 +5,7 @@
 // was sent in, labelled with the phase it joins.
 import { formatClock } from "../../lib/dates.ts";
 import { budgetNoticeText, isBudgetEntry, type BudgetEntry } from "./budgetNotices.ts";
-import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
+import { OPERATOR_ID, seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { PauseReason, Phase, Room, RoomEntry } from "./roomTypes.ts";
 import { seatCliLabel } from "./seatClis.ts";
 import { formatTokens } from "./spendView.ts";
@@ -171,8 +171,8 @@ const cardKey = (phase: Phase, round: number) => `card:${phase}:${round}`;
 /** A phase's name, with its round once rounds have begun: "Proposals", "Round 2 · Review". */
 export const cardTitle = (phase: Phase, round: number) => (round > 0 ? `Round ${round} · ${PHASE_NAMES[phase]}` : PHASE_NAMES[phase]);
 
-/** A transcript entry that belongs to a card. Interjections, tree changes and the budget's entries show between the cards instead. */
-type CardEntry = Exclude<RoomEntry, { kind: "interjection" | "treeChange" } | BudgetEntry>;
+/** A transcript entry that belongs to a card. Interjections, tree changes, extra rounds and the budget's entries show between the cards instead. */
+type CardEntry = Exclude<RoomEntry, { kind: "interjection" | "treeChange" | "extraRound" } | BudgetEntry>;
 
 /** The phase and round an entry belongs to. An interjection belongs to the phase it was sent in, not this one. */
 function phaseOf(entry: CardEntry): { phase: Phase; round: number } {
@@ -279,6 +279,16 @@ export function streamCards(room: Room): StreamItem[] {
       after.set(key, [...(after.get(key) ?? []), { kind: "notice", key: `notice:${entry.kind}:${index}`, text: budgetNoticeText(entry) }]);
       return;
     }
+    if (entry.kind === "extraRound") {
+      // After the card the room left its gate from
+      const key = lastOf(order)?.key ?? add("opening", 0);
+      const title = cardTitle("synthesis", entry.round).replace(/ · .*$/, "");
+      const text = entry.action === "sendToReview"
+        ? `At the gate, the operator sent an edited plan to Review: ${title}.`
+        : `At the gate, the operator asked for another round: ${title}.`;
+      after.set(key, [...(after.get(key) ?? []), { kind: "notice", key: `notice:extra-round:${entry.round}:${index}`, text }]);
+      return;
+    }
     if (entry.kind === "treeChange") {
       // After the card of the phase it was found in
       const key = add(entry.change.phase, entry.change.round);
@@ -312,23 +322,40 @@ export function streamCards(room: Room): StreamItem[] {
   const drafts = room.transcript.filter((e): e is Extract<RoomEntry, { kind: "draft" }> => e.kind === "draft");
   const latestDraftRound = lastOf(drafts)?.round ?? null;
   const items: StreamItem[] = [];
+  // The rounds the operator granted at the gate, each with how the room reached the gate it left:
+  // their Review led to the gate, not the round cap
+  const extraRounds = new Map(room.transcript.flatMap((entry) => (entry.kind === "extraRound" ? [[entry.round, entry.fromGate] as const] : [])));
   order.forEach(({ phase, round, key }, at) => {
-    // A Review with a phase after it ended without consensus; the room's last one ends at the gate
-    const result = at < order.length - 1 ? "No consensus" : room.gate ? (room.gate.facts.result === "consensus" ? "Consensus" : "No consensus") : null;
+    // A Review with a phase after it either went on to another round without consensus, or reached
+    // a gate the operator left with an extra round, whose result the room manager recorded; the
+    // room's last one ends at the gate
+    const result =
+      at < order.length - 1
+        ? extraRounds.get(round + 1) === "consensus"
+          ? "Consensus"
+          : "No consensus"
+        : room.gate
+          ? room.gate.facts.result === "consensus"
+            ? "Consensus"
+            : "No consensus"
+          : null;
     const card = buildCard(room, phase, round, entries.get(key) ?? [], key === runningKey, { drafts, latestDraftRound, result });
-    // The round cap is what leads to a deadlock summary, so its notice sits before that card
-    if (phase === "deadlock" && !wentEarly) items.push(roundCapNotice(round));
+    // The round cap, or the end of an extra round, is what leads to a deadlock summary, so its notice sits before that card
+    if (phase === "deadlock" && !wentEarly) items.push(roundCapNotice(round, extraRounds.has(round)));
     items.push(card, ...(after.get(key) ?? []));
   });
   if (room.gate?.facts.result === "noConsensus" && !wentEarly && !order.some(({ phase }) => phase === "deadlock")) {
-    items.push(roundCapNotice(room.gate.facts.roundsRun));
+    items.push(roundCapNotice(room.gate.facts.roundsRun, false));
   }
   return items;
 }
 
-/** The notice that the room ran `rounds` rounds, its round cap, without consensus. */
-function roundCapNotice(rounds: number): StreamNotice {
-  return { kind: "notice", key: "notice:round-cap", text: `The round cap was reached: ${rounds} ${rounds === 1 ? "round" : "rounds"} without consensus.` };
+/** The notice that the room ran `rounds` rounds, its round cap, without consensus, or that the extra round the operator granted ended without it. */
+function roundCapNotice(rounds: number, extra: boolean): StreamNotice {
+  const text = extra
+    ? "The extra round ended without consensus."
+    : `The round cap was reached: ${rounds} ${rounds === 1 ? "round" : "rounds"} without consensus.`;
+  return { kind: "notice", key: `notice:round-cap:${rounds}`, text };
 }
 
 /**
@@ -425,16 +452,18 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     return card;
   }
   if (phase === "synthesis") {
-    const synthesizer = seatTile(room, room.synthesizer.id, phase, round, entries, running);
-    card.synthesizer = synthesizer;
     const draft = entries.find((e) => e.kind === "draft");
+    // A draft the operator edited and sent to Review is that round's draft, and the operator wrote it
+    const byOperator = draft?.seatId === OPERATOR_ID;
+    const synthesizer = seatTile(room, byOperator ? OPERATOR_ID : room.synthesizer.id, phase, round, entries, running);
+    card.synthesizer = synthesizer;
     if (draft) {
       const previous = lastOf(context.drafts.filter((d) => d.round < round));
       card.draft = draftView(draft.plan, draft.disagreements, previous ? { round: previous.round, plan: previous.plan } : null);
       card.open = running || round === context.latestDraftRound;
     }
     card.summary = draft
-      ? `Draft: ${firstLine(planSections(draft.plan).find((s) => s.heading === "Agreed approach")?.lines.join("\n") ?? draft.plan)}`
+      ? `${byOperator ? "Draft by the operator" : "Draft"}: ${firstLine(planSections(draft.plan).find((s) => s.heading === "Agreed approach")?.lines.join("\n") ?? draft.plan)}`
       : synthesizer.state === "working"
         ? `${synthesizer.name} writing the draft`
         : `${synthesizer.name}: ${synthesizer.stateText}`;

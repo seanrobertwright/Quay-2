@@ -87,6 +87,7 @@ test("each status reads as in the spec's table for the section", () => {
     [{ status: "atTheGate", waiting: { reason: "consensusGate", sinceMs: 1 } }, "Consensus reached: approve the plan", "waiting"],
     [{ status: "running", stopping: true }, "Stopping…", "muted"],
     [{ status: "stopped" }, "Stopped", "none"],
+    [{ status: "planSaved" }, "Plan saved", "none"],
     [{ status: "discarded" }, "Discarded", "none"],
   ];
   for (const [fields, status, mark] of cases) {
@@ -123,6 +124,7 @@ test("each row has a key of its own", () => {
 
 test("a record's tab shows its status after the label; a live room's tab doesn't", () => {
   assert.equal(roomTabLabel(room(1, { status: "stopped" })), "Group chat · Stopped");
+  assert.equal(roomTabLabel(room(1, { status: "planSaved" })), "Group chat · Plan saved");
   assert.equal(roomTabLabel(room(1, { status: "discarded" })), "Group chat · Discarded");
   assert.equal(roomTabLabel(room(1, { status: "running" })), "Group chat");
   assert.equal(roomTabLabel(room(1, { status: "atTheGate" })), "Group chat");

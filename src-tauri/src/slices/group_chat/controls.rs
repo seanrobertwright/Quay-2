@@ -111,7 +111,7 @@ impl RoomManager {
             RoomStatus::AtTheGate => {
                 return Err("A room at the gate can't be stopped: it ends through the gate's actions.".to_string())
             }
-            RoomStatus::Discarded | RoomStatus::Stopped => {
+            RoomStatus::PlanSaved | RoomStatus::Discarded | RoomStatus::Stopped => {
                 return Err(format!("This room has already ended as {}.", status_words(&room.state)))
             }
         }
@@ -156,7 +156,7 @@ impl RoomManager {
         if room.state.going_to_gate.is_some() {
             return Err("A message can't be sent while the room goes to its gate.".to_string());
         }
-        let Some((phase, round)) = next_phase(room.state.phase, room.state.round, room.state.setup.round_cap) else {
+        let Some((phase, round)) = next_phase(room.state.phase, room.state.round, room.state.last_round()) else {
             return Err("A message can't be sent during the deadlock summary: the room goes to its gate next.".to_string());
         };
         room.state.pending_interjections.push(text.clone());

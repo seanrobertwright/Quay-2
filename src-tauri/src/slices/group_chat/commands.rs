@@ -182,3 +182,79 @@ pub fn group_chat_unreadable_rooms(rooms: State<'_, RoomManager>) -> Vec<Unreada
 pub fn group_chat_delete_room_record(room_id: String, rooms: State<'_, RoomManager>) -> Result<(), String> {
     rooms.delete_room_record(&room_id)
 }
+
+/// Picks, at a No-consensus gate, the leading draft or a competing option as the plan the gate's
+/// actions apply to.
+#[tauri::command]
+pub fn group_chat_choose_plan(
+    room_id: String,
+    choice: super::gate_plan::PlanChoice,
+    rooms: State<'_, RoomManager>,
+) -> Result<RoomView, String> {
+    rooms.choose_plan(&room_id, choice)
+}
+
+/// Keeps the operator's unfinished edit of the plan with the room. The tab sends it about a second
+/// after typing stops.
+#[tauri::command]
+pub fn group_chat_save_plan_edit(room_id: String, text: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
+    rooms.save_plan_edit(&room_id, &text)
+}
+
+/// Throws away the unfinished edit of the plan.
+#[tauri::command]
+pub fn group_chat_throw_away_plan_edit(room_id: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
+    rooms.throw_away_plan_edit(&room_id)
+}
+
+/// Approves the edit of the plan as edited: it becomes the plan, the facts say so, and no seat
+/// reviews it.
+#[tauri::command]
+pub fn group_chat_approve_edit(room_id: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
+    rooms.approve_edit(&room_id)
+}
+
+/// Sends the edit of the plan straight into a Review, for one extra round.
+#[tauri::command]
+pub fn group_chat_send_to_review(room_id: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
+    rooms.send_to_review(&room_id)
+}
+
+/// Another round: the operator's answer to "What should change?" becomes an interjection, and the
+/// room runs one extra round of Synthesis and Review.
+#[tauri::command]
+pub fn group_chat_another_round(room_id: String, text: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
+    rooms.another_round(&room_id, &text)
+}
+
+/// Save plan: writes the room's plan as Markdown through a save dialog, as Export plan does, then
+/// ends the room as Plan saved. Answers none, and the room stays at its gate, when the operator
+/// cancels.
+#[tauri::command]
+pub async fn group_chat_save_plan(
+    room_id: String,
+    window: tauri::Window,
+    rooms: State<'_, RoomManager>,
+) -> Result<Option<Exported>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let rooms = rooms.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        rooms.check_save_plan(&room_id)?;
+        let (folder, name) = rooms.export_target(&room_id)?;
+        let picked = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Save plan")
+            .set_directory(folder)
+            .set_file_name(name)
+            .add_filter("Markdown", &["md"])
+            .blocking_save_file();
+        let Some(picked) = picked else { return Ok(None) };
+        let path = picked.into_path().map_err(|e| format!("The save dialog chose a place Quay can't write to: {e}"))?;
+        let room = rooms.save_plan_to(&room_id, &path)?;
+        Ok(Some(Exported { path: path.display().to_string(), room }))
+    })
+    .await
+    .map_err(|e| format!("The plan couldn't be saved: {e}"))?
+}

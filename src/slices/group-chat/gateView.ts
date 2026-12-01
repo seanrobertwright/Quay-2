@@ -3,10 +3,11 @@
 // final verdict, when any seat was benched the benched seats, and when Quay stopping cut off turns
 // how many. At a No-consensus gate the plan is the leading draft, and the gate also shows the
 // deadlock summary's competing options with the seats that back each, and the open objections word
-// for word. The gate's approved layout and its other actions come later; a bare gate has one
-// action, Discard.
+// for word. Both gates offer the same actions, as plain buttons until the gate's approved layout
+// lands; at a No-consensus gate the operator first picks the leading draft or an option, and the
+// actions apply to that pick.
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
-import type { Room } from "./roomTypes.ts";
+import type { PlanSource, Room } from "./roomTypes.ts";
 
 export interface GateFact {
   /** Unique within the facts. */
@@ -35,19 +36,81 @@ export interface GateObjection {
   text: string;
 }
 
+/** One thing the operator can pick at a No-consensus gate: the leading draft or a competing option. */
+export interface GateChoice {
+  /** Unique within the choices. */
+  key: string;
+  label: string;
+  /** What the tab sends to pick it. */
+  choice: { kind: "leadingDraft" } | { kind: "option"; number: number };
+  picked: boolean;
+}
+
+/** One gate action: whether it is on, and why not when it is off. */
+export interface GateAction {
+  enabled: boolean;
+  reason: string | null;
+}
+
+/** The gate's actions, in the order the action bar shows them, then the two that end an edit. */
+export interface GateActions {
+  approve: GateAction;
+  edit: GateAction;
+  anotherRound: GateAction;
+  savePlan: GateAction;
+  discard: GateAction;
+  sendToReview: GateAction;
+  approveEdited: GateAction;
+}
+
 export interface GateView {
   /** "At the gate", or how the room ended. */
-  status: "At the gate" | "Discarded";
+  status: "At the gate" | "Plan saved" | "Discarded";
   result: "Consensus" | "No consensus";
-  /** What the plan is: the agreed gate plan, or the leading draft at a No-consensus gate. */
-  planLabel: "Gate plan" | "Leading draft";
-  /** Drawn as plain text: the draft came from a model. */
+  /** What the plan is: the agreed gate plan, the leading draft, or the operator's pick or edit. */
+  planLabel: string;
+  /** The plan the actions apply to, drawn as plain text: the draft came from a model. */
   plan: string;
   facts: GateFact[];
   /** The deadlock summary's options and objections at a No-consensus gate, otherwise null. */
   deadlock: { options: GateOption[]; objections: GateObjection[] } | null;
-  /** Discard is offered only while the room waits at the gate. */
-  canDiscard: boolean;
+  /** What the operator can pick at a No-consensus gate while the room waits there, otherwise null. */
+  pick: GateChoice[] | null;
+  /** The actions, while the room waits at the gate; null once it has ended. */
+  actions: GateActions | null;
+  /** The operator's unfinished edit of the plan, kept with the room, or null. */
+  planEdit: string | null;
+}
+
+/** Why an action is off at a No-consensus gate before the operator picks. */
+export const PICK_FIRST = "Pick the leading draft or one of the competing options first.";
+/** Why Approve and start work and Approve as edited are off. */
+export const HANDOFF_LATER = "Off until handoff is built: starting work comes with Run in one terminal.";
+/** Why Another round and Send to Review are off while the budget is reached. */
+export const BUDGET_REACHED = "Off: the room has reached its budget. Raise or clear the budget first.";
+
+const STATUSES = { atTheGate: "At the gate", planSaved: "Plan saved", discarded: "Discarded" } as const;
+
+/** Where the plan came from, said two ways: what the plan shown is (`label`), and the facts panel's Plan line (`fact`). */
+interface PlanOrigin {
+  label: string;
+  fact: string;
+}
+
+/** Where the plan came from, one row per plan source. A gate with none yet is as agreed at Consensus, and not picked at No consensus. */
+function planOrigin(source: PlanSource | null, result: GateView["result"]): PlanOrigin {
+  switch (source?.kind) {
+    case "leadingDraft":
+      return { label: "Leading draft", fact: "Chosen: the leading draft" };
+    case "option":
+      return { label: `Option ${source.number}, written into the leading draft`, fact: `Chosen from option ${source.number}` };
+    case "editedByOperator":
+      return { label: "Gate plan, edited by the operator", fact: "Edited by the operator" };
+    case "asAgreed":
+      return { label: "Gate plan", fact: "As agreed" };
+    default:
+      return result === "Consensus" ? { label: "Gate plan", fact: "As agreed" } : { label: "Leading draft", fact: "Not picked yet" };
+  }
 }
 
 const RESULTS = { consensus: "Consensus", noConsensus: "No consensus" } as const;
@@ -57,14 +120,23 @@ export function gateView(room: Room): GateView | null {
   const { gate } = room;
   if (!gate) return null;
   const result = RESULTS[gate.facts.result];
+  const source = gate.facts.plan;
+  const origin = planOrigin(source, result);
+  const waits = room.status === "atTheGate";
+  const off = (reason: string): GateAction => ({ enabled: false, reason });
+  const on: GateAction = { enabled: true, reason: null };
+  const unpicked = gate.facts.result === "noConsensus" && source === null;
+  const gated = unpicked ? off(PICK_FIRST) : on;
+  const spending = unpicked ? off(PICK_FIRST) : room.budgetReached ? off(BUDGET_REACHED) : on;
   return {
-    status: room.status === "discarded" ? "Discarded" : "At the gate",
+    status: room.status === "planSaved" || room.status === "discarded" ? STATUSES[room.status] : "At the gate",
     result,
-    planLabel: gate.deadlock ? "Leading draft" : "Gate plan",
-    plan: gate.plan,
+    planLabel: origin.label,
+    plan: room.chosenPlan ?? gate.plan,
     facts: [
       { key: "result", label: "Result", value: result },
       { key: "rounds", label: "Rounds run", value: String(gate.facts.roundsRun) },
+      { key: "plan", label: "Plan", value: origin.fact },
       ...gate.facts.finalVerdicts.map(({ seatId, verdict }) => ({
         key: `verdict:${seatId}`,
         label: seatName(room, seatId),
@@ -86,6 +158,29 @@ export function gateView(room: Room): GateView | null {
       })),
       objections: gate.deadlock.objections.map(({ seatId, text }) => ({ key: `objection:${seatId}`, seat: seatName(room, seatId), text })),
     },
-    canDiscard: room.status === "atTheGate",
+    pick:
+      waits && gate.deadlock
+        ? [
+            { key: "leadingDraft", label: "The leading draft", choice: { kind: "leadingDraft" }, picked: source?.kind === "leadingDraft" },
+            ...gate.deadlock.options.map((option): GateChoice => ({
+              key: `option:${option.number}`,
+              label: `Option ${option.number}: ${option.title}`,
+              choice: { kind: "option", number: option.number },
+              picked: source?.kind === "option" && source.number === option.number,
+            })),
+          ]
+        : null,
+    actions: waits
+      ? {
+          approve: off(HANDOFF_LATER),
+          edit: gated,
+          anotherRound: spending,
+          savePlan: gated,
+          discard: gated,
+          sendToReview: spending,
+          approveEdited: off(HANDOFF_LATER),
+        }
+      : null,
+    planEdit: room.planEdit,
   };
 }

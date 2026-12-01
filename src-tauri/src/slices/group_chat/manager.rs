@@ -15,7 +15,9 @@
 //! After every phase the room's working tree is checked against its snapshot, and a change pauses
 //! the room; that check is in `tree_watch.rs`.
 //! A room's plan or transcript is exported as Markdown, to a file the operator confirmed in a save
-//! dialog or into the room's own storage folder; that is in `export_room.rs`.
+//! dialog or into the room's own storage folder; that is in `export_room.rs`. At the gate the
+//! operator edits the plan, grants extra rounds or saves the plan; those actions are in
+//! `gate_actions.rs`.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
 //! entry is added to its transcript as it arrives. A save that fails pauses the room; that is in
 //! `saving.rs`. A manager loads the rooms already in its storage folder when it is made and brings
@@ -32,6 +34,7 @@ use super::adapters::{Cli, ParsedReply, Usage};
 use super::budget::setup_budget;
 use super::codex_sandbox::{self, WindowsSandbox};
 use super::failed_turns;
+use super::gate_plan::{chosen_plan, PICK_FIRST};
 use super::pool::WorkerPool;
 use super::prompts::{perspective_prompt, proposals_prompt};
 use super::room::{
@@ -212,6 +215,9 @@ impl RoomManager {
             budget_usd,
             budget_notice: false,
             going_to_gate: None,
+            plan_edit: None,
+            extra_rounds: 0,
+            round_limit: None,
             exported_paths: Vec::new(),
             tree_change: None,
             codex_windows_sandbox,
@@ -252,13 +258,19 @@ impl RoomManager {
     }
 
     /// Discards the room `id` at its gate: it ends as Discarded, and its record keeps the
-    /// transcript and the plan. Refused for a room that isn't at the gate, so a room ends once.
+    /// transcript and the plan. Refused for a room that isn't at the gate, so a room ends once, and
+    /// at a No-consensus gate until the operator picks the plan. The other gate actions are in
+    /// `gate_actions.rs`.
     pub fn discard(&self, id: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
         let mut rooms = self.inner.rooms.lock();
         let room = rooms.get_mut(&id).ok_or_else(controls::not_open)?;
         if room.state.status != RoomStatus::AtTheGate {
             return Err("A room can be discarded only at the gate.".to_string());
+        }
+        // At a No-consensus gate every action, Discard too, waits for the operator's pick
+        if room.state.gate.as_ref().is_some_and(|gate| chosen_plan(gate).is_none()) {
+            return Err(PICK_FIRST.to_string());
         }
         let mut state = room.state.clone();
         state.status = RoomStatus::Discarded;
@@ -616,6 +628,13 @@ mod attention_tests;
 
 #[path = "export_room.rs"]
 mod export_room;
+
+#[path = "gate_actions.rs"]
+pub mod gate_actions;
+
+#[cfg(test)]
+#[path = "gate_actions_tests.rs"]
+mod gate_actions_tests;
 
 #[cfg(test)]
 #[path = "export_room_tests.rs"]

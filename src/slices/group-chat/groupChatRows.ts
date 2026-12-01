@@ -48,6 +48,8 @@ function statusOf(room: Room): { status: string; mark: RowMark } {
       return { status: "Paused by you", mark: "muted" };
     case "atTheGate":
       return { status: "At the gate", mark: "waiting" };
+    case "planSaved":
+      return { status: "Plan saved", mark: "none" };
     case "discarded":
       return { status: "Discarded", mark: "none" };
     case "stopped":

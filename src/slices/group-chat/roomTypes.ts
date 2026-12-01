@@ -27,6 +27,9 @@ const treeChange = z.object({
   error: z.string().nullable().default(null),
 });
 
+/** How a room reached its gate. */
+const gateResult = z.enum(["consensus", "noConsensus"]);
+
 const entry = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("problem"), atMs: z.number(), text: z.string() }),
   z.object({ kind: z.literal("prompt"), atMs: z.number(), phase, round: z.number(), seatId: z.string().nullable(), text: z.string() }),
@@ -74,6 +77,8 @@ const entry = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("benched"), atMs: z.number(), phase, round: z.number(), seatId: z.string() }),
   // Quay paused the room after this phase, for this reason
   z.object({ kind: z.literal("paused"), atMs: z.number(), phase, round: z.number(), reason: pauseReason }),
+  // The operator granted one extra round at the gate the room reached with `fromGate`: Another round, or Send to Review with an edited plan
+  z.object({ kind: z.literal("extraRound"), atMs: z.number(), round: z.number(), action: z.enum(["anotherRound", "sendToReview"]), fromGate: gateResult }),
 ]);
 
 const seat = z.object({
@@ -91,16 +96,26 @@ const seat = z.object({
   flags: z.array(z.string()).default([]),
 });
 
+/** Where the plan the gate's actions apply to came from. */
+const planSource = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("asAgreed") }),
+  z.object({ kind: z.literal("leadingDraft") }),
+  z.object({ kind: z.literal("option"), number: z.number() }),
+  z.object({ kind: z.literal("editedByOperator") }),
+]);
+
 const gate = z.object({
   plan: z.string(),
   facts: z.object({
-    result: z.enum(["consensus", "noConsensus"]),
+    result: gateResult,
     roundsRun: z.number(),
     finalVerdicts: z.array(z.object({ seatId: z.string(), verdict: verdict.nullable() })),
     /** The benched participant seats. */
     benched: z.array(z.string()).default([]),
     /** How many turns Quay stopping cut off: their runs never reported their usage. */
     cutOffTurns: z.number().default(0),
+    /** Where the plan came from; null at a No-consensus gate until the operator picks. */
+    plan: planSource.nullable().default(null),
   }),
   // At a No-consensus gate: the leading draft, the competing options and the open objections
   deadlock: z
@@ -130,7 +145,7 @@ const room = z.object({
   id: z.string().uuid(),
   folder: z.string(),
   createdAtMs: z.number(),
-  status: z.enum(["running", "paused", "atTheGate", "discarded", "stopped"]),
+  status: z.enum(["running", "paused", "atTheGate", "planSaved", "discarded", "stopped"]),
   /** Set while the room is paused, and only then. */
   pauseReason: pauseReason.nullable().default(null),
   /** The room budget in dollars, or null for No budget. The backend always sends it and owns its default. */
@@ -156,6 +171,16 @@ const room = z.object({
   seats: z.array(seat),
   synthesizer: seat,
   gate: gate.nullable(),
+  /** The plan the gate's actions apply to: the agreed plan, or the operator's pick at a No-consensus gate; null until there is one. */
+  chosenPlan: z.string().nullable().default(null),
+  /** Whether the room's spend has reached its budget: the room manager refuses Another round and Send to Review then. */
+  budgetReached: z.boolean().default(false),
+  /** The operator's unfinished edit of the gate plan, kept with the room. */
+  planEdit: z.string().nullable().default(null),
+  /** How many extra rounds the operator granted at the gate. */
+  extraRounds: z.number().default(0),
+  /** The round after whose Review the room goes to its gate, once the operator granted an extra round; null is the round cap. */
+  roundLimit: z.number().nullable().default(null),
   turns: z.array(
     z.object({
       seatId: z.string(),
@@ -179,6 +204,7 @@ export type TurnState = Room["turns"][number]["state"];
 export type TreeChange = z.infer<typeof treeChange>;
 export type PauseReason = z.infer<typeof pauseReason>;
 export type WindowsSandboxMode = z.infer<typeof windowsSandboxMode>;
+export type PlanSource = z.infer<typeof planSource>;
 
 /** A room in Quay's storage folder that couldn't be read, as the room manager reports it. */
 export interface UnreadableRoom {
