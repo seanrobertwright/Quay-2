@@ -1,6 +1,7 @@
 // The Group chat stage tab's stream, worked out from the room alone: one card per phase the room
 // ran, in the order it ran them, with the notices that sit between the cards. A Proposals or
-// Review card holds a tile per participant seat; a Synthesis card holds the draft.
+// Review card holds a tile per participant seat; a Synthesis card holds the draft; a Deadlock
+// summary card holds the Synthesizer's summary.
 import { formatClock } from "../../lib/dates.ts";
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { Phase, Room, RoomEntry } from "./roomTypes.ts";
@@ -101,7 +102,10 @@ export interface PhaseCard {
   prompt: string | null;
   /** Prompts that went to one seat alone, as a Review prompt to a seat that objected does. */
   seatPrompts: SeatPrompt[];
-  /** One per participant seat in Proposals and Review: objections before agreements in a Review. */
+  /**
+   * One per participant seat in Proposals and Review: objections before agreements in a Review.
+   * In a Deadlock summary, the Synthesizer's one tile, which holds the summary.
+   */
   tiles: SeatTile[];
   /** The Synthesizer's turn, in Synthesis. */
   synthesizer: SeatTile | null;
@@ -121,7 +125,13 @@ export interface StreamNotice {
 
 export type StreamItem = PhaseCard | StreamNotice;
 
-const PHASE_NAMES: Record<Phase, string> = { opening: "Opening", proposals: "Proposals", synthesis: "Synthesis", review: "Review" };
+const PHASE_NAMES: Record<Phase, string> = {
+  opening: "Opening",
+  proposals: "Proposals",
+  synthesis: "Synthesis",
+  review: "Review",
+  deadlock: "Deadlock summary",
+};
 
 /** The draft sections shown before "Show all six sections". */
 const LEAD_SECTIONS = new Set(["Agreed approach", "Work breakdown"]);
@@ -142,6 +152,8 @@ function phaseOf(entry: RoomEntry): { phase: Phase; round: number } {
       return { phase: "opening", round: 0 };
     case "draft":
       return { phase: "synthesis", round: entry.round };
+    case "deadlock":
+      return { phase: "deadlock", round: entry.round };
     default:
       return { phase: entry.phase, round: entry.round };
   }
@@ -241,13 +253,19 @@ export function streamCards(room: Room): StreamItem[] {
     // A Review with a phase after it ended without consensus; the room's last one ends at the gate
     const result = at < order.length - 1 ? "No consensus" : room.gate ? (room.gate.facts.result === "consensus" ? "Consensus" : "No consensus") : null;
     const card = buildCard(room, phase, round, entries.get(key) ?? [], key === runningKey, { drafts, latestDraftRound, result });
+    // The round cap is what leads to a deadlock summary, so its notice sits before that card
+    if (phase === "deadlock") items.push(roundCapNotice(round));
     items.push(card, ...(notices.get(key) ?? []));
   });
-  if (room.gate?.facts.result === "noConsensus") {
-    const rounds = room.gate.facts.roundsRun;
-    items.push({ kind: "notice", key: "notice:round-cap", text: `The round cap was reached: ${rounds} ${rounds === 1 ? "round" : "rounds"} without consensus.` });
+  if (room.gate?.facts.result === "noConsensus" && !order.some(({ phase }) => phase === "deadlock")) {
+    items.push(roundCapNotice(room.gate.facts.roundsRun));
   }
   return items;
+}
+
+/** The notice that the room ran `rounds` rounds, its round cap, without consensus. */
+function roundCapNotice(rounds: number): StreamNotice {
+  return { kind: "notice", key: "notice:round-cap", text: `The round cap was reached: ${rounds} ${rounds === 1 ? "round" : "rounds"} without consensus.` };
 }
 
 /**
@@ -322,6 +340,18 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
         : `${synthesizer.name}: ${synthesizer.stateText}`;
     return card;
   }
+  if (phase === "deadlock") {
+    const synthesizer = seatTile(room, room.synthesizer.id, phase, entries, running);
+    card.tiles = [synthesizer];
+    const summary = entries.find((e) => e.kind === "deadlock");
+    const options = summary?.kind === "deadlock" ? summary.options.length : 0;
+    card.summary = summary
+      ? `The leading draft and ${options} competing ${options === 1 ? "option" : "options"}`
+      : synthesizer.state === "working"
+        ? `${synthesizer.name} writing the deadlock summary`
+        : `${synthesizer.name}: ${synthesizer.stateText}`;
+    return card;
+  }
   const tiles = room.seats.map((seat) => seatTile(room, seat.id, phase, entries, running));
   if (phase === "proposals") {
     card.tiles = tiles;
@@ -356,13 +386,13 @@ function seatTile(room: Room, seatId: string, phase: Phase, entries: RoomEntry[]
     preview: "",
     reply: null,
   };
-  const reply = entries.find((e) => (e.kind === "reply" || e.kind === "draft") && e.seatId === seatId);
-  if (reply && (reply.kind === "reply" || reply.kind === "draft")) {
-    const text = reply.kind === "reply" ? reply.text : reply.plan;
+  const reply = entries.find((e) => (e.kind === "reply" || e.kind === "draft" || e.kind === "deadlock") && e.seatId === seatId);
+  if (reply && (reply.kind === "reply" || reply.kind === "draft" || reply.kind === "deadlock")) {
+    const text = reply.kind === "draft" ? reply.plan : reply.text;
     const verdict = reply.kind === "reply" && reply.verdict ? VERDICT_WORDS[reply.verdict] : null;
     const unreadable = phase === "review" && verdict === null;
     const { shared, pastCut } = sharedCut(text, SHARED_WORD_LIMITS[phase]);
-    const truncated = reply.kind === "reply" && reply.truncated;
+    const truncated = reply.kind !== "draft" && reply.truncated;
     return {
       ...base,
       state: unreadable ? "unreadable" : "answered",
@@ -407,6 +437,7 @@ export function latestReply(room: Room): string | null {
   for (let at = room.transcript.length - 1; at >= 0; at -= 1) {
     const entry = room.transcript[at];
     if (entry.kind === "draft") return `${seatName(room, entry.seatId)} drafted ${cardTitle("synthesis", entry.round)}.`;
+    if (entry.kind === "deadlock") return `${seatName(room, entry.seatId)} wrote ${cardTitle("deadlock", entry.round)}.`;
     if (entry.kind === "reply") {
       const verdict = entry.verdict ? `: ${VERDICT_WORDS[entry.verdict]}` : "";
       return `${seatName(room, entry.seatId)} answered ${cardTitle(entry.phase, entry.round)}${verdict}.`;

@@ -1,5 +1,7 @@
 // What a Group chat room's gate shows, worked out from the room alone: the gate plan word for word
-// and the facts panel Quay wrote, which no model touches. The gate's approved layout and its other
+// and the facts panel Quay wrote, which no model touches. At a No-consensus gate the plan is the
+// leading draft, and the gate also shows the deadlock summary's competing options with the seats
+// that back each, and the open objections word for word. The gate's approved layout and its other
 // actions come later; a bare gate has one action, Discard.
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { Room } from "./roomTypes.ts";
@@ -11,13 +13,37 @@ export interface GateFact {
   value: string;
 }
 
+export interface GateOption {
+  /** Unique within the options. */
+  key: string;
+  /** "Option N: <title>". */
+  title: string;
+  /** Drawn as plain text: the Synthesizer wrote it. */
+  text: string;
+  /** "Backed by <seat names>". */
+  backers: string;
+}
+
+export interface GateObjection {
+  /** Unique within the objections. */
+  key: string;
+  /** The name of the seat that objected. */
+  seat: string;
+  /** The objection word for word, drawn as plain text. */
+  text: string;
+}
+
 export interface GateView {
   /** "At the gate", or how the room ended. */
   status: "At the gate" | "Discarded";
   result: "Consensus" | "No consensus";
+  /** What the plan is: the agreed gate plan, or the leading draft at a No-consensus gate. */
+  planLabel: "Gate plan" | "Leading draft";
   /** Drawn as plain text: the draft came from a model. */
   plan: string;
   facts: GateFact[];
+  /** The deadlock summary's options and objections at a No-consensus gate, otherwise null. */
+  deadlock: { options: GateOption[]; objections: GateObjection[] } | null;
   /** Discard is offered only while the room waits at the gate. */
   canDiscard: boolean;
 }
@@ -32,6 +58,7 @@ export function gateView(room: Room): GateView | null {
   return {
     status: room.status === "discarded" ? "Discarded" : "At the gate",
     result,
+    planLabel: gate.deadlock ? "Leading draft" : "Gate plan",
     plan: gate.plan,
     facts: [
       { key: "result", label: "Result", value: result },
@@ -42,6 +69,15 @@ export function gateView(room: Room): GateView | null {
         value: verdict ? VERDICT_WORDS[verdict] : "No answer",
       })),
     ],
+    deadlock: gate.deadlock && {
+      options: gate.deadlock.options.map((option) => ({
+        key: `option:${option.number}`,
+        title: `Option ${option.number}: ${option.title}`,
+        text: option.text,
+        backers: `Backed by ${option.backers.map((seatId) => seatName(room, seatId)).join(", ")}`,
+      })),
+      objections: gate.deadlock.objections.map(({ seatId, text }) => ({ key: `objection:${seatId}`, seat: seatName(room, seatId), text })),
+    },
     canDiscard: room.status === "atTheGate",
   };
 }

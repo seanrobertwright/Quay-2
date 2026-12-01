@@ -90,6 +90,7 @@ fn two_claude_seats(problem: &str) -> SetupInput {
         problem: problem.to_string(),
         participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "claude".into() }],
         synthesizer: None,
+        round_cap: None,
     }
 }
 
@@ -298,7 +299,7 @@ fn a_setup_or_folder_the_room_manager_refuses_starts_no_run_and_saves_nothing() 
 
     let missing = project.join("not-here");
     assert!(rooms.start(missing.to_str().unwrap(), &two_claude_seats("A problem.")).unwrap_err().contains("couldn't be found"));
-    let one_seat = SetupInput { problem: "A problem.".into(), participants: vec![SeatInput { cli: "claude".into() }], synthesizer: None };
+    let one_seat = SetupInput { problem: "A problem.".into(), participants: vec![SeatInput { cli: "claude".into() }], synthesizer: None, round_cap: None };
     assert!(rooms.start(project.to_str().unwrap(), &one_seat).is_err());
     assert!(rooms.start(project.to_str().unwrap(), &two_claude_seats("  ")).is_err());
 
@@ -324,6 +325,7 @@ fn a_pig_seat_runs_on_pig_and_its_reply_carries_the_tokens_and_dollars_pig_repor
         problem: "Pick a cache design.".to_string(),
         participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "pig".into() }],
         synthesizer: None,
+        round_cap: None,
     };
 
     rooms.start(project.to_str().unwrap(), &setup).unwrap();

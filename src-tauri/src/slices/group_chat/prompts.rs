@@ -68,12 +68,12 @@ fn in_words(n: usize) -> String {
 }
 
 /// What every phase prompt says about writing.
-const READ_ONLY: &str = "This deliberation is read-only. Do not create, change or delete any file. Reading and \
+pub(super) const READ_ONLY: &str = "This deliberation is read-only. Do not create, change or delete any file. Reading and \
                          analysis commands, such as tests, builds and grep, are allowed.";
 
 /// `answers` under their seats' names, each cut as Quay relays it at twice `cap` words, with its
 /// verdict beside the name when `with_verdicts` is set.
-fn labelled(answers: &[Labelled], cap: usize, with_verdicts: bool) -> String {
+pub(super) fn labelled(answers: &[Labelled], cap: usize, with_verdicts: bool) -> String {
     if answers.is_empty() {
         return "(none)".to_string();
     }

@@ -92,3 +92,46 @@ export function gateRoom(result: "consensus" | "noConsensus", status: "atTheGate
     },
   };
 }
+
+/** What the Synthesizer wrote for the deadlock summary in `deadlockGateRoom`. */
+export const SUMMARY_TEXT = "## Competing options\n\n### Option 1: Rebuild nightly\n\nRebuild once a day.\n\nBacked by: Claude 2";
+/** The open objection in `deadlockGateRoom`, word for word. */
+export const OBJECTION = "No tests. <b>Really</b>.\nVERDICT: OBJECT";
+
+/** A two-seat room at its No-consensus gate after `round` rounds, with its deadlock summary. */
+export function deadlockGateRoom(round = 3) {
+  const raw = gateRoom("noConsensus", "atTheGate", round);
+  raw.transcript = raw.transcript.map((entry) => {
+    const reply = entry as { kind: string; seatId?: string };
+    return reply.kind === "reply" && reply.seatId === "seat-2" ? { ...reply, text: OBJECTION } : entry;
+  });
+  raw.transcript.push(
+    { kind: "prompt", atMs: 5, phase: "deadlock", round, seatId: null, text: "Write the deadlock summary." },
+    {
+      kind: "deadlock",
+      atMs: 6,
+      round,
+      seatId: "synthesizer",
+      text: SUMMARY_TEXT,
+      truncated: false,
+      usage: USAGE,
+      options: [{ number: 1, title: "Rebuild nightly", text: "Rebuild once a day.", backers: ["seat-2"] }],
+    },
+  );
+  return {
+    ...raw,
+    phase: "deadlock",
+    turns: [{ seatId: "synthesizer", state: "answered", verdict: null }],
+    gate: {
+      ...raw.gate,
+      deadlock: {
+        leadingDraft: plan(),
+        options: [
+          { number: 1, title: "Rebuild nightly", text: "Rebuild once a day.", backers: ["seat-2"] },
+          { number: 2, title: "Shard the cache", text: "Split it.", backers: ["seat-1", "seat-2"] },
+        ],
+        objections: [{ seatId: "seat-2", text: OBJECTION }],
+      },
+    },
+  };
+}

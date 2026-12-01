@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseRoom } from "./roomTypes.ts";
 import { latestReply, streamCards, type PhaseCard, type StreamItem } from "./phaseCards.ts";
-import { draftEntry, gateRoom, OPENING, PROBLEM, PROMPT, rawRoom, replyEntry } from "./roomFixtures.ts";
+import { deadlockGateRoom, draftEntry, gateRoom, OPENING, PROBLEM, PROMPT, rawRoom, replyEntry, SUMMARY_TEXT } from "./roomFixtures.ts";
 
 const cards = (items: StreamItem[]) => items.filter((item): item is PhaseCard => item.kind === "card");
 
@@ -131,6 +131,37 @@ test("a seat that sat out and the round cap show as notices between the cards", 
     "Round 1 · Review",
     "The round cap was reached: 1 round without consensus.",
   ]);
+});
+
+test("a deadlock summary has its own card after the round cap notice, holding the Synthesizer's summary", () => {
+  const room = parseRoom(deadlockGateRoom(3));
+  const items = streamCards(room);
+  const shown = items.map((item) => (item.kind === "card" ? item.title : item.text));
+  assert.deepEqual(shown.slice(-2), ["The round cap was reached: 3 rounds without consensus.", "Round 3 · Deadlock summary"]);
+  assert.equal(shown.filter((text) => text.startsWith("The round cap")).length, 1);
+  const all = cards(items);
+  const card = all[all.length - 1];
+  assert.equal(card?.prompt, "Write the deadlock summary.");
+  assert.equal(card?.summary, "The leading draft and 1 competing option");
+  assert.equal(card?.tiles.length, 1);
+  assert.equal(card?.tiles[0].name, "Synthesizer");
+  assert.equal(card?.tiles[0].state, "answered");
+  assert.equal(card?.tiles[0].reply?.shared, SUMMARY_TEXT);
+  assert.equal(card?.tiles[0].reply?.pastCut, null);
+  assert.equal(latestReply(room), "Synthesizer wrote Round 3 · Deadlock summary.");
+});
+
+test("while the deadlock summary is being written its card is the running one", () => {
+  const raw = deadlockGateRoom(3);
+  raw.transcript = raw.transcript.filter((entry) => (entry as { kind: string }).kind !== "deadlock");
+  const writing = { ...raw, status: "running", gate: null, turns: [{ seatId: "synthesizer", state: "running", verdict: null }] };
+  const all = cards(streamCards(parseRoom(writing)));
+  const card = all[all.length - 1];
+  assert.equal(card?.title, "Round 3 · Deadlock summary");
+  assert.equal(card?.running, true);
+  assert.equal(card?.open, true);
+  assert.equal(card?.tiles[0].state, "working");
+  assert.equal(card?.summary, "Synthesizer writing the deadlock summary");
 });
 
 test("Quay's prompt for each phase is on its card, word for word", () => {
