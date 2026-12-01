@@ -85,6 +85,8 @@ const seat = z.object({
   spend: usage.default({ inputTokens: 0, outputTokens: 0, costUsd: null }),
   /** The seat sat out two phases in a row and gets no further turn. */
   benched: z.boolean().default(false),
+  /** A participant's one-line point of view, or null for a generalist and for the Synthesizer. */
+  perspective: z.string().nullable().default(null),
 });
 
 const gate = z.object({
