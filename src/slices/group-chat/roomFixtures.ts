@@ -37,7 +37,7 @@ export function rawRoom(transcript: unknown[], turns: [string, string][], folder
     draft: null,
     gate: null,
     turns: turns.map(([seatId, state]) => ({ seatId, state, verdict: null })),
-    treeSnapshot: { changed: [] },
+    treeSnapshot: { fingerprints: {}, head: null },
     transcript,
   };
 }

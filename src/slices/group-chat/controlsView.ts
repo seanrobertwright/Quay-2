@@ -4,9 +4,10 @@
 import { seatName } from "./roomLabels.ts";
 import type { Phase, Room } from "./roomTypes.ts";
 import { cardTitle } from "./phaseCards.ts";
+import { treeChangeView, type TreeChangeView } from "./treeChangeView.ts";
 
 export interface ControlsView {
-  status: "Running" | "Paused by you" | "Stopping…" | "Stopped" | "At the gate" | "Discarded";
+  status: "Running" | "Paused by you" | "Paused: the working tree changed" | "Stopping…" | "Stopped" | "At the gate" | "Discarded";
   /** Which of Pause and Resume the tab offers, if either. */
   pause: "pause" | "resume" | null;
   /** Stop applies to a running or paused room, never at the gate. */
@@ -14,6 +15,8 @@ export interface ControlsView {
   interject: { enabled: boolean; hint: string };
   /** One line for each process tree still alive when the room was Stopped. */
   strays: string[];
+  /** While the room is paused for a tree change: what changed, with View the change beside Resume and Stop. */
+  treeChange: TreeChangeView | null;
 }
 
 const STATUS: Record<Room["status"], ControlsView["status"]> = {
@@ -60,10 +63,11 @@ export function controlsView(room: Room): ControlsView {
         ? "Off at the gate."
         : "Off: the room is over.";
   return {
-    status: room.stopping ? "Stopping…" : STATUS[room.status],
+    status: room.stopping ? "Stopping…" : room.status === "paused" && room.pauseReason === "treeChange" ? "Paused: the working tree changed" : STATUS[room.status],
     pause: !controllable ? null : room.status === "paused" ? "resume" : "pause",
     canStop: controllable,
     interject: { enabled: controllable && joins !== null, hint },
     strays: room.strays.map(({ seatId, pid }) => `${seatName(room, seatId)}'s run, process id ${pid}, was still alive when the room stopped waiting for it after Stop.`),
+    treeChange: room.stopping ? null : treeChangeView(room),
   };
 }

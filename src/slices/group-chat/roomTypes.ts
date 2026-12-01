@@ -9,6 +9,17 @@ const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), cost
 
 const deadlockOption = z.object({ number: z.number(), title: z.string(), text: z.string(), backers: z.array(z.string()) });
 
+/** What a check of the working tree after a phase found: the phase, the seats whose turns ran in it, and the changed paths, or why it couldn't check. */
+const treeChange = z.object({
+  phase,
+  round: z.number(),
+  seatIds: z.array(z.string()),
+  files: z.array(z.string()),
+  /** How many more paths changed than `files` lists. */
+  moreFiles: z.number().default(0),
+  error: z.string().nullable().default(null),
+});
+
 const entry = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("problem"), atMs: z.number(), text: z.string() }),
   z.object({ kind: z.literal("prompt"), atMs: z.number(), phase, round: z.number(), seatId: z.string().nullable(), text: z.string() }),
@@ -35,6 +46,7 @@ const entry = z.discriminatedUnion("kind", [
     usage,
     options: z.array(deadlockOption),
   }),
+  z.object({ kind: z.literal("treeChange"), atMs: z.number(), change: treeChange }),
   z.object({ kind: z.literal("failed"), atMs: z.number(), phase, round: z.number(), seatId: z.string(), reason: z.string() }),
 ]);
 
@@ -64,7 +76,9 @@ const room = z.object({
   createdAtMs: z.number(),
   status: z.enum(["running", "paused", "atTheGate", "discarded", "stopped"]),
   /** Set while the room is paused, and only then. */
-  pauseReason: z.enum(["operator"]).nullable().default(null),
+  pauseReason: z.enum(["operator", "treeChange"]).nullable().default(null),
+  /** What the working-tree check found, while the room is paused for it. */
+  treeChange: treeChange.nullable().default(null),
   /** Stop was asked for and the room waits for its process trees to go. */
   stopping: z.boolean().default(false),
   /** The process trees still alive when the room was Stopped. */
@@ -85,6 +99,7 @@ export type RoomEntry = z.infer<typeof entry>;
 export type Phase = z.infer<typeof phase>;
 export type Verdict = z.infer<typeof verdict>;
 export type TurnState = Room["turns"][number]["state"];
+export type TreeChange = z.infer<typeof treeChange>;
 
 /** `value` read as a room, or an error that says what in it was wrong. */
 export function parseRoom(value: unknown): Room {

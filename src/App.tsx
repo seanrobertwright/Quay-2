@@ -914,7 +914,9 @@ export function App() {
       if (id !== activeTerminalId || !isSamePath(project_path, activeProject)) selectTerminal(id);
     },
   });
-  const groupChatTabs = useGroupChatTabs({ activeProject, frontId: frontToolId, onFront: setFrontToolId });
+  // A Group chat tab's View the change opens Topos, Quay's view of the folder's working-tree changes
+  const viewGroupChatChange = useCallback(() => toposOpener.current?.(), [toposOpener]);
+  const groupChatTabs = useGroupChatTabs({ activeProject, frontId: frontToolId, onFront: setFrontToolId, onViewChange: viewGroupChatChange });
   // A terminal row's chip and its pane title's button open one of the terminal's surfaces.
   const openSurface = ({ terminal_id, id, moved }: SurfaceKey & Pick<CompanionShowRequest, "moved">) => {
     if (surfaceTabs.open({ terminal_id, id })) {
