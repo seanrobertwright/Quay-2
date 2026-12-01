@@ -6,10 +6,22 @@
 
 use serde::Deserialize;
 
-use super::{canonical_session_id, quote_error, run_args, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
+use super::{
+    canonical_session_id, no_launch_files, quote_error, run_args, CliAdapter, CliCommand, Counted, ParsedReply, RunInput, Usage,
+    UsageCounting,
+};
 
-/// PiG as a seat runs it.
-pub const ADAPTER: CliAdapter = CliAdapter { id: "pig", display_name: "PiG", command, parse };
+/// PiG as a seat runs it. Its `agent_end` holds only the run's own messages, so the tokens and
+/// dollars summed from them are the run's own: the captured resumed run costs $0.01147175, under the
+/// first run's $0.1384225.
+pub const ADAPTER: CliAdapter = CliAdapter {
+    id: "pig",
+    display_name: "PiG",
+    launch_files: no_launch_files,
+    command,
+    parse,
+    usage: UsageCounting { tokens: Counted::PerRun, dollars: Some(Counted::PerRun) },
+};
 
 /// The command for one run of a PiG seat.
 pub fn command(input: &RunInput) -> CliCommand {

@@ -51,6 +51,7 @@ fn codex_seats(count: usize) -> SetupInput {
         synthesizer: None,
         round_cap: None,
         turn_timeout_minutes: None,
+        budget: None,
     }
 }
 
@@ -100,6 +101,7 @@ fn nothing_else_in_the_operator_s_codex_configuration_reaches_a_seat_s_command_l
             prompt: &request.prompt,
             resume: request.resume.as_deref(),
             windows_sandbox: request.windows_sandbox,
+            launch_dir: Path::new("room"),
         };
         let line = (request.cli.adapter().command)(&input).args.join(" ");
         for setting in ["gpt-5-secret-model", "approval_policy", "never", "danger-full-access", "docs-mcp", "--write", "mcp_servers"] {

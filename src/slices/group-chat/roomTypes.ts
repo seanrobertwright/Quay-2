@@ -10,7 +10,7 @@ const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), cost
 /** A Windows sandbox mode Codex documents. */
 const windowsSandboxMode = z.enum(["elevated", "unelevated", "mxc"]);
 
-const pauseReason = z.enum(["operator", "treeChange", "tooFewAnswers", "synthesizerFailed"]);
+const pauseReason = z.enum(["operator", "budget", "treeChange", "tooFewAnswers", "synthesizerFailed"]);
 
 const deadlockOption = z.object({ number: z.number(), title: z.string(), text: z.string(), backers: z.array(z.string()) });
 
@@ -53,6 +53,10 @@ const entry = z.discriminatedUnion("kind", [
     usage,
     options: z.array(deadlockOption),
   }),
+  z.object({ kind: z.literal("budgetNotice"), atMs: z.number(), spentUsd: z.number(), budgetUsd: z.number() }),
+  z.object({ kind: z.literal("budgetReached"), atMs: z.number(), spentUsd: z.number(), budgetUsd: z.number() }),
+  z.object({ kind: z.literal("budgetSet"), atMs: z.number(), budgetUsd: z.number().nullable() }),
+  z.object({ kind: z.literal("goingToGate"), atMs: z.number() }),
   z.object({ kind: z.literal("treeChange"), atMs: z.number(), change: treeChange }),
   // A run that failed or whose reply couldn't be read; `retryAtMs` is when Quay retries it, when it does
   z.object({
@@ -77,6 +81,8 @@ const seat = z.object({
   name: z.string(),
   cli: z.enum(SEAT_CLI_IDS),
   sessionId: z.string().nullable(),
+  /** What the seat's turns have spent: tokens always, and dollars only when its CLI reports them; otherwise it is unpriced. */
+  spend: usage.default({ inputTokens: 0, outputTokens: 0, costUsd: null }),
   /** The seat sat out two phases in a row and gets no further turn. */
   benched: z.boolean().default(false),
 });
@@ -121,6 +127,10 @@ const room = z.object({
   status: z.enum(["running", "paused", "atTheGate", "discarded", "stopped"]),
   /** Set while the room is paused, and only then. */
   pauseReason: pauseReason.nullable().default(null),
+  /** The room budget in dollars, or null for No budget. The backend always sends it and owns its default. */
+  budgetUsd: z.number().nullable(),
+  /** Set while a room the operator sent to the gate from its budget pause is on its way there. */
+  goingToGate: z.enum(["afterRunningTurns", "closingTurn"]).nullable().default(null),
   /** What the working-tree check found, while the room is paused for it. */
   treeChange: treeChange.nullable().default(null),
   /** Stop was asked for and the room waits for its process trees to go. */

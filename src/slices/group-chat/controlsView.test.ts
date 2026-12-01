@@ -45,3 +45,18 @@ test("a stopped room names each process tree still alive by its seat and process
   assert.deepEqual(view.strays, ["Claude 2's run, process id 4101, was still alive when the room stopped waiting for it after Stop."]);
   assert.deepEqual(controlsView(running({ status: "stopped" })).strays, []);
 });
+
+test("a room paused at its budget says so and offers no plain Resume, while Stop and the interject box stay on", () => {
+  const view = controlsView(running({ status: "paused", pauseReason: "budget" }));
+  assert.deepEqual({ status: view.status, pause: view.pause, canStop: view.canStop, canInterject: view.interject.enabled }, {
+    status: "Paused: budget reached",
+    pause: null,
+    canStop: true,
+    canInterject: true,
+  });
+});
+
+test("a room on its way to the gate from its budget pause takes no message", () => {
+  const interject = controlsView(running({ goingToGate: "afterRunningTurns" })).interject;
+  assert.deepEqual(interject, { enabled: false, hint: "Off while the room goes to its gate." });
+});

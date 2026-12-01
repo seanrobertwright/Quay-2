@@ -1,11 +1,13 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { controlsView } from "./controlsView.ts";
 import { gateView } from "./gateView.ts";
+import { GroupChatBudget } from "./GroupChatBudget.tsx";
 import { GroupChatControls, GroupChatInterject } from "./GroupChatControls.tsx";
 import { GroupChatGate } from "./GroupChatGate.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { codexSandboxLine } from "./codexSandboxLine.ts";
 import { latestReply, streamCards } from "./phaseCards.ts";
+import { spendView } from "./spendView.ts";
 import type { Room } from "./roomTypes.ts";
 import { turnsLine } from "./turnsLine.ts";
 
@@ -44,9 +46,10 @@ interface GroupChatTabProps {
 }
 
 /**
- * A Group chat room's stage tab: the room's status, Pause or Resume and Stop, how many turns are
- * working and queued, which Windows sandbox mode its Codex seats run under, the gate once the room
- * has reached it, then the stream: one card per phase,
+ * A Group chat room's stage tab: the room's status, Pause or Resume and Stop, the spend against
+ * the room budget with a control to change it, how many turns are working and queued, which Windows
+ * sandbox mode its Codex seats run under, the gate once the room has reached it, then the stream:
+ * one card per phase,
  * with a tile per seat in Proposals and Review and the draft in Synthesis, and the operator's
  * interjections between the cards. The interject box is under it. A new reply is announced without
  * moving focus.
@@ -97,6 +100,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange }: Gro
         {gate ? `${gate.status} · ${gate.result}` : controls.status}
       </p>
       <GroupChatControls roomId={room.id} view={controls} onViewChange={onViewChange && (() => onViewChange(room.folder))} />
+      <GroupChatBudget roomId={room.id} view={spendView(room)} />
       <p aria-live="polite" className="sr-only">
         {latestReply(room) ?? ""}
       </p>

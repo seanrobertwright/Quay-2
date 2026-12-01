@@ -27,6 +27,7 @@ fn input(problem: &str, clis: &[&str]) -> SetupInput {
         participants: clis.iter().map(|cli| SeatInput { cli: cli.to_string() }).collect(),
         synthesizer: None,
         round_cap: None,
+        budget: None,
         turn_timeout_minutes: None,
     }
 }
@@ -43,7 +44,7 @@ fn a_setup_is_parsed_against_the_ranges_a_room_allows() {
         (input(&"x".repeat(MAX_PROBLEM_CHARS + 1), &["claude", "claude"]), "at most 20000"),
         (input("x", &["claude"]), "2 to 9 participant seats, not 1"),
         (input("x", &["claude"; 10]), "not 10"),
-        (input("x", &["claude", "opencode"]), "\"opencode\" can't run a seat yet"),
+        (input("x", &["claude", "gemini"]), "\"gemini\" can't run a seat yet"),
         (input("x", &["claude", "claude --dangerously-skip-permissions"]), "can't run a seat yet"),
     ];
     for (bad, says) in refused {
@@ -85,6 +86,16 @@ fn a_seat_can_run_on_pig() {
     assert_eq!(clis, [Cli::Pig, Cli::Claude]);
     let names: Vec<String> = seats_for(&[Cli::Pig, Cli::Pig, Cli::Claude]).into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["PiG 1", "PiG 2", "Claude"]);
+}
+
+#[test]
+fn a_seat_and_the_synthesizer_can_run_on_antigravity() {
+    let (_, clis) = parse_setup(&input("x", &["antigravity", "claude"])).unwrap();
+    assert_eq!(clis, [Cli::Antigravity, Cli::Claude]);
+    let names: Vec<String> = seats_for(&[Cli::Antigravity, Cli::Antigravity]).into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["Antigravity 1", "Antigravity 2"]);
+    let own = SetupInput { synthesizer: Some(SeatInput { cli: "antigravity".into() }), ..input("x", &["claude", "claude"]) };
+    assert_eq!(synthesizer_cli(&own, &[Cli::Claude, Cli::Claude]), Ok(Cli::Antigravity));
 }
 
 #[test]

@@ -10,7 +10,7 @@
 
 use super::prompts::reprompt_prompt;
 use super::replies::Verdict;
-use super::room::{Entry, PauseReason, Phase, RoomState, RoomStatus, RoomView, TurnState};
+use super::room::{Entry, GoingToGate, PauseReason, Phase, RoomState, RoomStatus, RoomView, TurnState};
 use super::rounds::{self, Run};
 
 /// The most runs one seat's turn starts in one phase: the first run, at most one corrective
@@ -38,7 +38,8 @@ pub(super) enum Next {
 /// the same session, and a failed run its one retry, `RETRY_DELAY_MS` later. A Synthesizer reply
 /// still unreadable after its re-prompt is a failed run, and gets the retry too; a participant's
 /// isn't. Otherwise the turn ends: answered, or failed for good, when a participant sits out the
-/// phase. Returns the entries to keep and what follows.
+/// phase. A room the operator sent to the gate early only waits for the runs that were running, so
+/// there a turn gets no further run. Returns the entries to keep and what follows.
 pub(super) fn settle(
     state: &mut RoomState,
     at_ms: i64,
@@ -50,11 +51,11 @@ pub(super) fn settle(
     let (phase, round) = (state.phase, state.round);
     let participant = seat_id != state.synthesizer.id;
     let resume = state.seat(seat_id).map(|s| (s.cli, s.session_id.clone()));
+    let last_runs = state.going_to_gate == Some(GoingToGate::AfterRunningTurns);
     let Some(turn) = state.turns.iter_mut().find(|t| t.seat_id == seat_id) else { return (vec![entry], Next::Done) };
     turn.verdict = verdict;
-    if let (TurnState::Unreadable, false, true, Some((cli, session))) =
-        (ended, turn.reprompted, turn.runs < MAX_RUNS_PER_TURN, resume)
-    {
+    let runs_left = turn.runs < MAX_RUNS_PER_TURN && !last_runs;
+    if let (TurnState::Unreadable, false, true, Some((cli, session))) = (ended, turn.reprompted, runs_left, resume) {
         turn.reprompted = true;
         turn.state = TurnState::Queued;
         let text = reprompt_prompt(phase, &reason_of(&entry));
@@ -63,7 +64,7 @@ pub(super) fn settle(
         return (vec![entry, reprompt], Next::Reprompt((seat_id.to_string(), request)));
     }
     let failed = ended == TurnState::Failed || (ended == TurnState::Unreadable && !participant);
-    if failed && !turn.retried && turn.runs < MAX_RUNS_PER_TURN {
+    if failed && !turn.retried && runs_left {
         let retry_at = at_ms + RETRY_DELAY_MS;
         turn.retried = true;
         turn.state = TurnState::Retrying;

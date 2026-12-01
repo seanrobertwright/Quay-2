@@ -91,6 +91,7 @@ fn two_claude_seats(problem: &str) -> SetupInput {
         participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "claude".into() }],
         synthesizer: None,
         round_cap: None,
+        budget: None,
         turn_timeout_minutes: None,
     }
 }
@@ -306,7 +307,7 @@ fn a_setup_or_folder_the_room_manager_refuses_starts_no_run_and_saves_nothing() 
 
     let missing = project.join("not-here");
     assert!(rooms.start(missing.to_str().unwrap(), &two_claude_seats("A problem.")).unwrap_err().contains("couldn't be found"));
-    let one_seat = SetupInput { problem: "A problem.".into(), participants: vec![SeatInput { cli: "claude".into() }], synthesizer: None, round_cap: None, turn_timeout_minutes: None };
+    let one_seat = SetupInput { problem: "A problem.".into(), participants: vec![SeatInput { cli: "claude".into() }], synthesizer: None, round_cap: None, budget: None, turn_timeout_minutes: None };
     assert!(rooms.start(project.to_str().unwrap(), &one_seat).is_err());
     assert!(rooms.start(project.to_str().unwrap(), &two_claude_seats("  ")).is_err());
 
@@ -333,6 +334,7 @@ fn a_pig_seat_runs_on_pig_and_its_reply_carries_the_tokens_and_dollars_pig_repor
         participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "pig".into() }],
         synthesizer: None,
         round_cap: None,
+        budget: None,
         turn_timeout_minutes: None,
     };
 
@@ -352,4 +354,45 @@ fn a_pig_seat_runs_on_pig_and_its_reply_carries_the_tokens_and_dollars_pig_repor
     assert_eq!(text, "A reply from PiG.");
     assert_eq!(usage, Usage { input_tokens: 22088, output_tokens: 15, cost_usd: Some(0.1384225) });
     assert!(pig_seat.session_id.is_some(), "the PiG seat keeps its session for its next run");
+}
+
+#[test]
+fn an_opencode_seat_and_synthesizer_run_on_opencode_and_keep_the_session_and_dollars_opencode_reported() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let sessions = ["ses_dcfa7d6cbffetMhChCMWjeMnCX", "ses_dcfa4b123ffeSLDrE26pStzcZZ"];
+    let runner = FakeRunner::new(move |n, request| {
+        Ok(ParsedReply {
+            text: format!("A reply from {}.", request.cli.adapter().display_name),
+            session_id: sessions[n % 2].to_string(),
+            usage: Usage { input_tokens: 297_648, output_tokens: 72, cost_usd: Some(0.0) },
+        })
+    });
+    let (rooms, changes) = manager(&storage, runner.clone());
+    let setup = SetupInput {
+        problem: "Pick a cache design.".to_string(),
+        participants: vec![SeatInput { cli: "opencode".into() }, SeatInput { cli: "claude".into() }],
+        synthesizer: Some(SeatInput { cli: "opencode".into() }),
+        round_cap: None,
+        turn_timeout_minutes: None,
+        budget: None,
+    };
+
+    rooms.start(project.to_str().unwrap(), &setup).unwrap();
+    let view = wait_for(&changes, proposals_in);
+
+    let names: Vec<&str> = view.state.seats.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["OpenCode", "Claude"]);
+    assert_eq!(view.state.synthesizer.cli, Cli::OpenCode);
+    let seat = &view.state.seats[0];
+    assert_eq!(seat.cli, Cli::OpenCode);
+    assert!(runner.requests().iter().any(|r| r.cli == Cli::OpenCode));
+    let reply = view.transcript.iter().find_map(|e| match e {
+        Entry::Reply { seat_id, text, usage, .. } if *seat_id == seat.id => Some((text.clone(), usage.clone())),
+        _ => None,
+    });
+    let (text, usage) = reply.expect("the OpenCode seat answered");
+    assert_eq!(text, "A reply from OpenCode.");
+    assert_eq!(usage, Usage { input_tokens: 297_648, output_tokens: 72, cost_usd: Some(0.0) });
+    assert!(seat.session_id.as_deref().is_some_and(|s| s.starts_with("ses_")), "the seat keeps its session for its next run");
 }

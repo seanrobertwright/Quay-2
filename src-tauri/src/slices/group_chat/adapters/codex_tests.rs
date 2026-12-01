@@ -3,6 +3,8 @@
 //! Windows sandbox set that ran `git log --oneline -3`. The empty reply and the broken JSON are the
 //! captured first run with its message emptied and cut short.
 
+use std::path::Path;
+
 use super::super::{CliCommand, RunInput};
 use super::{command, command_for, parse};
 use crate::slices::group_chat::codex_sandbox::WindowsSandbox;
@@ -27,11 +29,11 @@ const MODES: [(WindowsSandbox, &str); 3] = [
 ];
 
 fn first(mode: Option<WindowsSandbox>) -> RunInput<'static> {
-    RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None, windows_sandbox: mode }
+    RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None, windows_sandbox: mode, launch_dir: Path::new("room") }
 }
 
 fn resumed(mode: Option<WindowsSandbox>) -> RunInput<'static> {
-    RunInput { prompt: "Again.", resume: Some(SESSION), windows_sandbox: mode }
+    RunInput { prompt: "Again.", resume: Some(SESSION), windows_sandbox: mode, launch_dir: Path::new("room") }
 }
 
 #[test]
@@ -104,7 +106,7 @@ fn the_command_a_seat_runs_takes_the_platform_quay_runs_on() {
 fn no_run_ever_bypasses_the_sandbox_or_carries_the_prompt_as_an_argument() {
     for resume in [None, Some(SESSION)] {
         for mode in [None, Some(WindowsSandbox::Unelevated)] {
-            let input = RunInput { prompt: "--dangerously-bypass-approvals-and-sandbox", resume, windows_sandbox: mode };
+            let input = RunInput { prompt: "--dangerously-bypass-approvals-and-sandbox", resume, windows_sandbox: mode, launch_dir: Path::new("room") };
             let cmd = command_for(&input, true);
             assert!(cmd.args.iter().all(|a| !a.contains("dangerously") && !a.contains("bypass")));
             assert!(!cmd.args.iter().any(|a| a.contains("workspace-write") || a.contains("danger-full-access")));

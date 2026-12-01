@@ -3,6 +3,7 @@
 
 use tauri::State;
 
+use super::budget::parse_budget;
 use super::codex_sandbox::WindowsSandbox;
 use super::manager::RoomManager;
 use super::room::{RoomView, SetupInput};
@@ -65,6 +66,29 @@ pub fn group_chat_stop(room_id: String, rooms: State<'_, RoomManager>) -> Result
 #[tauri::command]
 pub fn group_chat_interject(room_id: String, text: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
     rooms.interject(&room_id, &text)
+}
+
+/// Sets a room's budget in dollars, or clears it when `budget` is null, parsed here at the boundary.
+/// Lowering it to the room's spend pauses the room at once.
+#[tauri::command]
+pub fn group_chat_set_budget(
+    room_id: String,
+    budget: serde_json::Value,
+    rooms: State<'_, RoomManager>,
+) -> Result<RoomView, String> {
+    rooms.set_budget(&room_id, parse_budget(&budget)?)
+}
+
+/// Raises a room's budget by 50%, as its budget pause offers.
+#[tauri::command]
+pub fn group_chat_raise_budget(room_id: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
+    rooms.raise_budget(&room_id)
+}
+
+/// Takes a room paused at its budget to a No-consensus gate through one closing Synthesizer turn.
+#[tauri::command]
+pub fn group_chat_go_to_gate_now(room_id: String, rooms: State<'_, RoomManager>) -> Result<RoomView, String> {
+    rooms.go_to_gate_now(&room_id)
 }
 
 /// The live room of `folder`, if it has one: the room the New Group chat dialog offers to open
