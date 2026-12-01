@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { approveEdit } from "./handoffApi.ts";
 import { anotherRound, choosePlan, discardRoom, savePlan, savePlanEdit, sendToReview, throwAwayPlanEdit } from "./groupChatApi.ts";
 import type { GateAction, GateActions as Actions, GateChoice } from "./gateView.ts";
 
@@ -17,7 +18,7 @@ const PINNED = "sticky bottom-0 z-10 -mx-3 -mb-3 flex md:col-span-2 flex-col gap
  * Runs the room commands of one part of the gate: one at a time, keeping only the latest one's
  * outcome while the part is drawn. The room manager reports the room as it changes.
  */
-function useGateCommand() {
+export function useGateCommand() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
@@ -117,9 +118,22 @@ function PickCard({ name, choice, busy, onPick }: { name: string; choice: GateCh
  * place of the gate's: Approve as edited, Send to Review and Cancel. The edit is saved with the room
  * about a second after typing stops, before it is sent, when Cancel closes the editor, and when the
  * tab closes; Cancel keeps it as an unfinished edit. Send to Review puts it straight into a Review;
- * Approve as edited is off until handoff is built. It is drawn inside the gate's grid.
+ * Approve as edited makes it the plan, then opens the handoff picker. It is drawn inside the gate's
+ * grid.
  */
-export function PlanEditor({ roomId, initial, actions, onClose }: { roomId: string; initial: string; actions: Actions; onClose: () => void }) {
+export function PlanEditor({
+  roomId,
+  initial,
+  actions,
+  onClose,
+  onApproved,
+}: {
+  roomId: string;
+  initial: string;
+  actions: Actions;
+  onClose: () => void;
+  onApproved?: () => void;
+}) {
   const fieldId = useId();
   const [text, setText] = useState(initial);
   const { busy, error, run } = useGateCommand();
@@ -166,7 +180,24 @@ export function PlanEditor({ roomId, initial, actions, onClose }: { roomId: stri
       </div>
       <div data-gate-bar="" className={PINNED}>
         <div role="group" aria-label="Edit actions" className="flex flex-wrap items-center gap-2">
-          <ActionButton label="Approve as edited" action={actions.approveEdited} onClick={() => undefined} />
+          <ActionButton
+            label="Approve as edited"
+            action={actions.approveEdited}
+            busy={busy}
+            onClick={() =>
+              void run(
+                async () => {
+                  pending.current ??= text;
+                  await flush();
+                  await approveEdit(roomId);
+                },
+                () => {
+                  onClose();
+                  onApproved?.();
+                },
+              )
+            }
+          />
           <ActionButton
             label="Send to Review"
             action={actions.sendToReview}
@@ -201,6 +232,7 @@ export function GateActions({
   editing,
   onEdit,
   onSaved,
+  onApprove,
 }: {
   roomId: string;
   actions: Actions;
@@ -208,6 +240,8 @@ export function GateActions({
   editing: boolean;
   onEdit: () => void;
   onSaved: (path: string) => void;
+  /** Approve and start work: opens the handoff picker. */
+  onApprove?: () => void;
 }) {
   const answerId = useId();
   const [asking, setAsking] = useState<null | "anotherRound" | "savePlan" | "discard">(null);
@@ -299,7 +333,7 @@ export function GateActions({
           </div>
         ) : (
           <>
-            <ActionButton label="Approve and start work" action={actions.approve} onClick={() => undefined} />
+            <ActionButton label="Approve and start work" action={actions.approve} busy={busy} onClick={() => onApprove?.()} />
             {planEdit === null && !editing && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} />}
             <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => setAsking("anotherRound")} />
             <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => setAsking("savePlan")} />

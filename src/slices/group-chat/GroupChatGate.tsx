@@ -1,5 +1,8 @@
 import { useId, useState } from "react";
 import { GateActions, PlanEditor, PlanPick } from "./GateActions.tsx";
+import type { TerminalHandoff } from "./handoffApi.ts";
+import { HandoffPicker } from "./HandoffPicker.tsx";
+import type { Room } from "./roomTypes.ts";
 import { gatePlanParts, type GateObjection, type GateOption, type GateView } from "./gateView.ts";
 
 /** What the tab shows once the room has a gate: the gate itself, or the stream behind it. */
@@ -35,11 +38,16 @@ export function GateSwitch({ shows, onShow }: { shows: GateShows; onShow: (shows
  * offers the leading draft and each competing option with the seats that back it, followed by the
  * open objections word for word, all drawn as plain text; the operator picks a card before any
  * action is on. Edit turns the plan into a Markdown editor in place, with its own actions in the bar.
+ * Approve and start work, and Approve as edited, open the handoff picker when the tab can open a
+ * terminal.
  */
-export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView }) {
+export function GroupChatGate({ room, view, handoff }: { room: Room; view: GateView; handoff?: TerminalHandoff }) {
+  const roomId = room.id;
   const headingId = useId();
   const [editing, setEditing] = useState(false);
   const [savedTo, setSavedTo] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const canHandOff = handoff !== undefined;
   const { actions } = view;
   const editorOpen = editing && actions !== null;
 
@@ -52,7 +60,13 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
       {view.deadlock && <OpenObjections objections={view.deadlock.objections} />}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_16rem]">
         {editorOpen ? (
-          <PlanEditor roomId={roomId} initial={view.planEdit ?? view.plan} actions={actions} onClose={() => setEditing(false)} />
+          <PlanEditor
+            roomId={roomId}
+            initial={view.planEdit ?? view.plan}
+            actions={actions}
+            onClose={() => setEditing(false)}
+            onApproved={canHandOff ? () => setPicking(true) : undefined}
+          />
         ) : (
           <GatePlan label={view.planLabel} plan={view.plan} />
         )}
@@ -68,9 +82,18 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
           </dl>
         </div>
         {actions && !editorOpen && (
-          <GateActions roomId={roomId} actions={actions} planEdit={view.planEdit} editing={editorOpen} onEdit={() => setEditing(true)} onSaved={setSavedTo} />
+          <GateActions
+            roomId={roomId}
+            actions={actions}
+            planEdit={view.planEdit}
+            editing={editorOpen}
+            onEdit={() => setEditing(true)}
+            onSaved={setSavedTo}
+            onApprove={canHandOff ? () => setPicking(true) : undefined}
+          />
         )}
       </div>
+      {actions && picking && handoff && <HandoffPicker room={room} handoff={handoff} onBack={() => setPicking(false)} />}
       {savedTo && (
         <p role="status" className="mt-2 text-xs text-[#8b949e]">
           Saved {savedTo}.

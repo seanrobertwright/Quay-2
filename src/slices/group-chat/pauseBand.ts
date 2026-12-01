@@ -164,6 +164,7 @@ const ENDED: Partial<Record<Room["status"], [string, string]>> = {
   stopped: ["Stopped.", "Running turns were killed and their partial replies thrown away. The transcript is kept."],
   planSaved: ["Plan saved.", "The plan was saved where you chose. No work started."],
   discarded: ["Discarded.", "The plan was discarded. No work started. The record is kept."],
+  handedOff: ["Handed off.", "The approved plan went to a terminal. The record is kept."],
 };
 
 /**

@@ -73,7 +73,7 @@ use slices::pty::{
 use slices::redirection_guard::{
     dismiss_redirection_guard_warning, get_redirection_guard_warning, RedirectionGuardState,
 };
-use slices::sessions::{get_claude_stats, list_claude_sessions};
+use slices::sessions::{get_claude_stats, list_claude_sessions, HiddenSessions};
 use slices::surface::{
     surface_answer, surface_checks, surface_dismiss, surface_dismiss_locked, surface_function_fired, surface_image,
     surface_list, surface_move, surface_open_page, surface_save_unsent, surface_show_file, surface_verdict, AppWebview, SurfaceTools,
@@ -131,6 +131,9 @@ pub fn run() {
     a2a_router.follow_turns(&pty_manager);
 
     let topos_settings = ToposSettingsStore::new();
+    let room_manager = slices::group_chat::room_manager();
+    // Session history leaves out Group chat seats' sessions
+    let seat_sessions = room_manager.clone();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -153,7 +156,8 @@ pub fn run() {
         .manage(PraxisCli::new())
         .manage(Connect::for_operator())
         .manage(webview_recovery::WebviewRecovery::default())
-        .manage(slices::group_chat::room_manager())
+        .manage(room_manager)
+        .manage(HiddenSessions::new(move || seat_sessions.seat_session_ids()))
         .manage(slices::group_chat::presets::PresetStore::new())
         .setup(move |app| {
             let app_handle = app.handle().clone();
@@ -438,6 +442,7 @@ pub fn run() {
             slices::group_chat::commands::group_chat_send_to_review,
             slices::group_chat::commands::group_chat_another_round,
             slices::group_chat::commands::group_chat_save_plan,
+            slices::group_chat::handoff_commands::group_chat_hand_off_to_terminal,
             praxis_binding_suggestions,
             praxis_changes,
             praxis_check_binding,

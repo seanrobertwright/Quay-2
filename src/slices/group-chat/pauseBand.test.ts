@@ -119,6 +119,7 @@ test("an ended room's band has no pause actions; a record's carries New Group ch
     [{ ...rawRoom(OPENING, []), status: "stopped" }, "Stopped."],
     [gateRoom("consensus", "discarded"), "Discarded."],
     [{ ...gateRoom("consensus"), status: "planSaved" }, "Plan saved."],
+    [{ ...gateRoom("consensus"), status: "handedOff" }, "Handed off."],
   ];
   for (const [raw, title] of cases) {
     const band = pauseBand(parseRoom(raw));

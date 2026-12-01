@@ -798,6 +798,14 @@ export function useWorkspace() {
     }
   };
 
+  // Takes in a terminal the backend opened for another feature, such as a Group chat handoff, and
+  // shows it on the stage for its folder, as a resumed session is shown
+  const adoptTerminal = (term: TerminalInfo) => {
+    setTerminals((prev) => (prev.some((t) => t.id === term.id) ? prev : [...prev, term]));
+    void syncStartingStatus([term.id]);
+    enterProject(term.project_path, [...terminals, term], term.id);
+  };
+
   // Visible terminals for active project
   const visibleTerminals = useMemo(
     () => terminals.filter((t) => isSamePath(t.project_path, activeProject)),
@@ -1520,6 +1528,7 @@ export function useWorkspace() {
     claudeStats,
     refreshClaudeStats,
     resumeSession,
+    adoptTerminal,
     addProject,
     removeProject,
     reorderProjects,

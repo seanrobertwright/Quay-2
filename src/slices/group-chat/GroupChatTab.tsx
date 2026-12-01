@@ -5,6 +5,8 @@ import { GroupChatBand } from "./GroupChatBand.tsx";
 import { GroupChatControlBar } from "./GroupChatControlBar.tsx";
 import { GroupChatInterject } from "./GroupChatControls.tsx";
 import { GateSwitch, GroupChatGate, type GateShows } from "./GroupChatGate.tsx";
+import type { TerminalHandoff } from "./handoffApi.ts";
+import { HandedOffLine } from "./HandoffPicker.tsx";
 import { GroupChatRoster } from "./GroupChatRoster.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { codexSandboxLine } from "./codexSandboxLine.ts";
@@ -45,6 +47,8 @@ interface GroupChatTabProps {
   onViewChange?: (folder: string) => void;
   /** Opens the New Group chat dialog filled in from this room, offered once the room has ended. */
   onNewFrom?: (room: Room) => void;
+  /** What the workspace lends the tab to hand a plan to a terminal, and to focus that terminal; absent when it can't. */
+  handoff?: TerminalHandoff;
   /** Told once the room's record was deleted, offered once the room has ended. */
   onDeleted?: (roomId: string) => void;
 }
@@ -60,9 +64,11 @@ interface GroupChatTabProps {
  * announced without moving focus. Beside the stream, the roster rail lists the seats, or the
  * record of the seat the operator picked. Once the room has a gate, the gate takes the place of
  * the stream and the rail, reaching it is announced, and a Plan and Transcript switch brings the
- * stream back.
+ * stream back. At the gate, Approve and start work opens the handoff picker; a Handed off room is
+ * a read-only record whose Handed off to line, under its band, focuses the terminal its plan
+ * went to.
  */
-export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNewFrom, onDeleted }: GroupChatTabProps) => {
+export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNewFrom, onDeleted, handoff }: GroupChatTabProps) => {
   const gate = gateView(room);
   const controls = controlsView(room);
   const idBase = useId();
@@ -161,6 +167,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
               onDeleted={onDeleted}
             />
           )}
+          <HandedOffLine room={room} handoff={handoff} />
         </div>
         <div ref={scroller} onScroll={onScroll} data-stream-scroller="" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto px-4 pb-2 select-text">
           <p aria-live="polite" className="sr-only">
@@ -171,7 +178,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
           </p>
           <CodexSandboxLine room={room} />
           {gate && <GateSwitch shows={gateShows} onShow={setGateShows} />}
-          {showsGate ? <GroupChatGate roomId={room.id} view={gate} /> : <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />}
+          {showsGate ? <GroupChatGate room={room} view={gate} handoff={handoff} /> : <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />}
         </div>
         <div className="border-t border-[#30363d] px-4 pb-3">
           <GroupChatInterject roomId={room.id} view={controls} />
