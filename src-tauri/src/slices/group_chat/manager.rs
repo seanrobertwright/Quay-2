@@ -670,3 +670,7 @@ pub mod handoff;
 #[cfg(test)]
 #[path = "handoff_tests.rs"]
 mod handoff_tests;
+
+#[cfg(test)]
+#[path = "codex_stall_tests.rs"]
+mod codex_stall_tests;
