@@ -85,8 +85,11 @@ fn a_resumed_run_keeps_its_session() {
 #[test]
 fn a_run_that_ran_a_command_replies_with_its_last_message() {
     let reply = parse(COMMAND.as_bytes()).unwrap();
-    assert!(reply.text.contains("9f3a896 chore: scratch commit two
-f1fc097 chore: scratch commit one"), "{}", reply.text);
+    assert!(
+        reply.text.contains("9f3a896 chore: scratch commit two\nf1fc097 chore: scratch commit one"),
+        "{}",
+        reply.text
+    );
     assert!(!reply.text.contains("quote its output exactly"), "{}", reply.text);
     assert_eq!(reply.session_id, "01a23047-25da-7133-bbc5-4c794add822a");
     assert_eq!(reply.usage.input_tokens, 56158);
