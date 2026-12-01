@@ -177,3 +177,17 @@ fn a_blank_folder_to_stop_rooms_in_is_refused() {
     let (rooms, _changes) = watched_manager(&storage, silent(), Arc::new(|| NOW));
     assert!(rooms.stop_rooms_in(&["  ".to_string()]).is_err());
 }
+
+#[test]
+fn a_room_already_stopping_is_waited_for_and_is_not_an_error() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let (rooms, _changes) = watched_manager(&storage, silent(), Arc::new(|| NOW));
+    let id = rooms.start(&path(&project), &claude_seats(2)).unwrap().state.id;
+    rooms.stop(&id.to_string()).unwrap();
+
+    let stopped = rooms.stop_rooms_in(&[path(&project)]).unwrap();
+
+    assert_eq!(stopped.iter().map(|r| r.state.id).collect::<Vec<_>>(), [id]);
+    assert!(stopped.iter().all(ended));
+}

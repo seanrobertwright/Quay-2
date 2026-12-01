@@ -18,6 +18,10 @@ const STOP_POLL: Duration = Duration::from_millis(20);
 /// wait when that clock is slow to get there.
 const STOP_WAIT: Duration = Duration::from_millis(STOP_PATIENCE_MS as u64 + 1_000);
 
+/// How many times a folder's removal looks at a room whose status changes under it before it gives
+/// up with Stop's refusal.
+const STOP_TRIES: usize = 3;
+
 /// `folder` in the one form live rooms are keyed on: forward slashes, no trailing slash, lower
 /// case, so two spellings of one Windows folder are one key.
 pub(super) fn folder_key(folder: &str) -> String {
@@ -78,33 +82,24 @@ impl RoomManager {
     /// Stops every live room whose folder is one of `folders` or sits inside one, because the
     /// folder is being removed, and returns once each shows Stopped, or after `STOP_WAIT` in real
     /// time. A Running or Paused room stops as Stop stops it; a room at the gate ends as Stopped at
-    /// once. Each room's record is kept. Returns the rooms that have ended as Stopped.
+    /// once. Each room's record is kept. Returns the rooms that have ended as Stopped. A room that
+    /// can't be stopped is an error, and the removal should not go on.
     pub fn stop_rooms_in(&self, folders: &[String]) -> Result<Vec<RoomView>, String> {
         let keys: Vec<String> = folders.iter().map(|f| folder_key(f)).collect();
         if keys.iter().any(String::is_empty) {
             return Err("A folder to stop Group chats in can't be blank.".to_string());
         }
         let ids: Vec<RoomId> = {
-            let inner = &self.inner;
-            let mut rooms = inner.rooms.lock();
-            let mut ids = Vec::new();
-            for room in rooms.values_mut() {
-                let key = folder_key(&room.state.folder);
-                if room.state.status.is_final() || !keys.iter().any(|parent| is_in(&key, parent)) {
-                    continue;
-                }
-                ids.push(room.state.id);
-                if room.state.status == RoomStatus::AtTheGate {
-                    room.state.status = RoomStatus::Stopped;
-                    room.state.status_since_ms = (inner.clock)();
-                    inner.keep(room, Vec::new());
-                }
-            }
-            ids
+            let rooms = self.inner.rooms.lock();
+            rooms
+                .values()
+                .filter(|room| !room.state.status.is_final())
+                .filter(|room| keys.iter().any(|parent| is_in(&folder_key(&room.state.folder), parent)))
+                .map(|room| room.state.id)
+                .collect()
         };
         for id in &ids {
-            // A room already stopping goes on stopping; one at the gate has already ended
-            let _ = self.stop(&id.to_string());
+            self.stop_for_removal(*id)?;
         }
         let deadline = Instant::now() + STOP_WAIT;
         loop {
@@ -117,5 +112,34 @@ impl RoomManager {
             }
             std::thread::sleep(STOP_POLL);
         }
+    }
+
+    /// Ends the room `id` because its folder is being removed: a Running or Paused room stops as
+    /// Stop stops it, a room at the gate ends as Stopped at once, and a room already stopping or
+    /// over is left as it is. When Stop refuses, because the room's status changed after it was looked
+    /// at, the room is looked at again, up to `STOP_TRIES` times, and then Stop's refusal is returned.
+    fn stop_for_removal(&self, id: RoomId) -> Result<(), String> {
+        let mut refusal = None;
+        for _ in 0..STOP_TRIES {
+            {
+                let inner = &self.inner;
+                let mut rooms = inner.rooms.lock();
+                let Some(room) = rooms.get_mut(&id) else { return Ok(()) };
+                if room.state.stopping || room.state.status.is_final() {
+                    return Ok(());
+                }
+                if room.state.status == RoomStatus::AtTheGate {
+                    room.state.status = RoomStatus::Stopped;
+                    room.state.status_since_ms = (inner.clock)();
+                    inner.keep(room, Vec::new());
+                    return Ok(());
+                }
+            }
+            match self.stop(&id.to_string()) {
+                Ok(_) => return Ok(()),
+                Err(e) => refusal = Some(e),
+            }
+        }
+        Err(refusal.unwrap_or_else(|| "The folder's Group chat couldn't be stopped.".to_string()))
     }
 }
