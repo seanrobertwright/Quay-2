@@ -10,17 +10,21 @@
 //! resume and stop a room and send it interjections; those commands are in `controls.rs`. The
 //! room budget is checked each time a turn's spend arrives; the budget commands are in
 //! `budget_controls.rs`.
+//! After every phase the room's working tree is checked against its snapshot, and a change pauses
+//! the room; that check is in `tree_watch.rs`.
 //! The room is saved after every change: its state file is replaced whole, and each transcript
 //! entry is added to its transcript as it arrives.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
 
 use super::adapters::ParsedReply;
 use super::budget::setup_budget;
+use super::failed_turns;
 use super::pool::WorkerPool;
 use super::prompts::proposals_prompt;
 use super::room::{
@@ -32,6 +36,7 @@ use super::run_tie::RunTie;
 use super::seat_runner::{SeatRunRequest, SeatRunner};
 use super::store::RoomStore;
 use super::tree_check::WorkingTreeCheck;
+use turn_watch::TurnOf;
 
 /// Milliseconds since the Unix epoch, now. Quay passes `crate::dates::now_ms`.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -72,8 +77,9 @@ struct Inner {
     /// For each room, the tie of each run it started whose process tree may still be alive, by
     /// seat. Stop kills through them. Locked only with `rooms` already held.
     ties: Mutex<HashMap<RoomId, Vec<(String, Arc<RunTie>)>>>,
-    /// For each paused room, the runs it took out of the pool's queue, to queue again on Resume.
-    /// Locked only with `rooms` already held.
+    /// For each paused room, the runs it took out of the pool's queue, and a re-prompt that came due
+    /// while its budget held it, to queue again once the room runs again. Locked only with `rooms`
+    /// already held.
     held: Mutex<HashMap<RoomId, Vec<SeatRun>>>,
     /// The folders a room is being started in, by folder key. Locked only with `rooms` already
     /// held, or alone.
@@ -138,7 +144,7 @@ impl RoomManager {
             round: 0,
             turns: seats
                 .iter()
-                .map(|s| Turn { seat_id: s.id.clone(), state: TurnState::Queued, verdict: None, started_at_ms: None })
+                .map(|s| Turn::queued(&s.id))
                 .collect(),
             seats,
             synthesizer: synthesizer_seat(synthesizer),
@@ -153,6 +159,8 @@ impl RoomManager {
             budget_usd,
             budget_notice: false,
             going_to_gate: None,
+            exported_paths: Vec::new(),
+            tree_change: None,
         };
         let transcript = vec![
             Entry::Problem { at_ms: now, text: setup.problem.clone() },
@@ -271,6 +279,7 @@ impl Inner {
                 turn.state = TurnState::Running;
                 // The turn's time starts here, never while it waited for its slot
                 turn.started_at_ms = Some(now);
+                turn.runs += 1;
             }
             if !changed.contains(id) {
                 changed.push(*id);
@@ -286,12 +295,28 @@ impl Inner {
         for (id, SeatRun { seat_id, phase, round, request }) in granted {
             let tie = Arc::new(RunTie::new());
             self.ties.lock().entry(id).or_default().push((seat_id.clone(), tie.clone()));
+            // The run ends once: by itself, or at its turn timeout, whichever comes first
+            let over = Arc::new(AtomicBool::new(false));
+            if let Some(room) = rooms.get(&id) {
+                let minutes = room.state.setup.turn_timeout_minutes;
+                let turn = TurnOf { id, seat_id: seat_id.clone(), phase, round };
+                self.watch_timeout(turn, now, minutes, tie.clone(), over.clone());
+            }
             let inner = self.clone();
             std::thread::spawn(move || {
                 let result = inner.runner.run_tied(request, &tie);
+                if over.swap(true, Ordering::SeqCst) {
+                    // The turn timeout ended the turn and freed the slot already
+                    return;
+                }
+                let failed = result.is_err();
                 // A killed run's reply, whole or partial, is thrown away
                 if !tie.is_killed() {
                     inner.end_turn(id, &seat_id, phase, round, result);
+                }
+                // A run that failed, such as one Quay couldn't tie to itself, is never left running
+                if failed && tie.alive_pid().is_some() {
+                    tie.kill();
                 }
                 drop(tie);
                 inner.free_slot(id);
@@ -334,16 +359,32 @@ impl Inner {
         }
         let at_ms = (self.clock)();
         let (entry, turn_state, verdict) = rounds::record_turn(&mut room.state, at_ms, seat_id, result);
-        if let Some(turn) = room.state.turns.iter_mut().find(|t| t.seat_id == seat_id) {
-            turn.state = turn_state;
-            turn.verdict = verdict;
+        let (mut entries, next) = failed_turns::settle(&mut room.state, at_ms, seat_id, entry, turn_state, verdict);
+        // Once the phase is over, a change to the working tree pauses the room, before its budget can
+        let phase_over = room.state.phase_over();
+        if phase_over {
+            entries.extend(self.tree_changed(room, at_ms));
         }
         // The budget is checked each time a turn's spend arrives
-        let mut entries = vec![entry];
         entries.extend(self.spend_arrived(room, at_ms));
         self.keep(room, entries);
+        match next {
+            failed_turns::Next::Done => {}
+            failed_turns::Next::Retry => self.wait_to_retry(TurnOf { id, seat_id: seat_id.to_string(), phase, round }),
+            failed_turns::Next::Reprompt((seat_id, request)) => {
+                let run = SeatRun { seat_id, phase, round, request };
+                // A room held at its budget starts no run: the re-prompt waits with its held turns
+                if room.state.status == RoomStatus::Paused && budget_controls::budget_holds(room) {
+                    self.held.lock().entry(id).or_default().push(run);
+                } else {
+                    self.pool.lock().queue(id, run);
+                    self.dispatch(&mut rooms);
+                }
+                return;
+            }
+        }
         // A paused room starts no new phase until Resume
-        if room.state.status == RoomStatus::Paused || !room.state.phase_over() {
+        if !phase_over || room.state.status == RoomStatus::Paused {
             return;
         }
         self.go_on(&mut rooms, id, at_ms);
@@ -355,6 +396,7 @@ impl Inner {
         let Some(room) = rooms.get_mut(&id) else { return };
         let status = room.state.status;
         let (mut entries, mut runs) = rounds::advance(room, at_ms);
+        failed_turns::bench_turns(&mut room.state, &mut runs);
         controls::join_interjections(&mut room.state, &mut entries, &mut runs);
         if !entries.is_empty() || room.state.status != status {
             self.keep(room, entries);
@@ -400,6 +442,12 @@ mod controls;
 #[path = "budget_controls.rs"]
 mod budget_controls;
 
+#[path = "tree_watch.rs"]
+mod tree_watch;
+
+#[path = "turn_watch.rs"]
+mod turn_watch;
+
 #[cfg(test)]
 #[path = "manager_test_support.rs"]
 mod test_support;
@@ -431,6 +479,18 @@ mod round_cap_tests;
 #[cfg(test)]
 #[path = "budget_tests.rs"]
 mod budget_tests;
+
+#[cfg(test)]
+#[path = "budget_failed_turns_tests.rs"]
+mod budget_failed_turns_tests;
+
+#[cfg(test)]
+#[path = "tree_change_tests.rs"]
+mod tree_change_tests;
+
+#[cfg(test)]
+#[path = "failed_turns_tests.rs"]
+mod failed_turns_tests;
 
 #[path = "folders.rs"]
 mod folders;

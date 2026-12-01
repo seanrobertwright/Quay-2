@@ -45,7 +45,9 @@ impl RoomManager {
     }
 
     /// Resumes the paused room `id`: its held turns queue for slots again, and a room whose phase
-    /// ended while it was paused goes on to the next phase.
+    /// ended while it was paused goes on to the next phase. A room paused because its phase ended
+    /// with too few answers, or with the Synthesizer's turn failed, runs that phase's failed turns
+    /// again instead.
     pub fn resume(&self, id: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
         let inner = &self.inner;
@@ -54,8 +56,16 @@ impl RoomManager {
         if !room.state.takes_controls() || room.state.status != RoomStatus::Paused {
             return Err(format!("Only a paused room can be resumed; this one is {}.", status_words(&room.state)));
         }
+        // Resuming past a tree change accepts the tree as it is now; later phases are checked against it
+        if room.state.pause_reason == Some(PauseReason::TreeChange) {
+            let folder = std::path::Path::new(&room.state.folder);
+            room.state.tree_snapshot =
+                inner.tree_check.snapshot(folder).map_err(|e| format!("The room can't resume yet: {e}"))?;
+            room.state.tree_change = None;
+        }
         let now = (inner.clock)();
-        // A room whose spend has reached its budget goes on only once the budget is raised or cleared
+        // A room whose spend has reached its budget goes on only once the budget is raised or
+        // cleared, whatever else paused it: the budget becomes the pause's one reason
         if budget_holds(room) {
             if room.state.pause_reason == Some(PauseReason::Budget) {
                 return Err(BUDGET_HOLDS.to_string());
@@ -64,8 +74,13 @@ impl RoomManager {
             inner.keep(room, vec![entry]);
             return Ok(room.clone());
         }
+        let failed_turns = matches!(room.state.pause_reason, Some(PauseReason::TooFewAnswers | PauseReason::SynthesizerFailed));
         room.state.run_again(now);
         inner.keep(room, Vec::new());
+        if failed_turns {
+            inner.run_failed_turns_again(&mut rooms, id, now);
+            return Ok(rooms[&id].clone());
+        }
         inner.carry_on(&mut rooms, id, now);
         Ok(rooms[&id].clone())
     }
@@ -175,6 +190,7 @@ impl Inner {
         state.status = RoomStatus::Stopped;
         state.status_since_ms = (self.clock)();
         state.pause_reason = None;
+        state.tree_change = None;
         state.stopping = false;
         state.strays = strays;
         self.keep(room, Vec::new());

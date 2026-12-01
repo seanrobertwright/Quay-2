@@ -77,6 +77,10 @@ pub struct SetupInput {
     /// null means No budget.
     #[serde(default, deserialize_with = "present")]
     pub budget: Option<serde_json::Value>,
+    /// The room's turn timeout, in minutes. Left out or null, the room takes the default. Kept as
+    /// the tab sent it so the parse can say what was wrong with it.
+    #[serde(default)]
+    pub turn_timeout_minutes: Option<serde_json::Value>,
 }
 
 /// A field that is present, null included, as `Some`. A field left out stays `None` by its default.
@@ -101,6 +105,36 @@ pub struct RoomSetup {
     /// one reads back with the default.
     #[serde(default = "default_round_cap")]
     pub round_cap: u32,
+    /// How long one run may take before Quay kills it and fails it, in minutes, fixed when the room
+    /// starts. A room saved before it had one reads back with the default.
+    #[serde(default = "default_turn_timeout")]
+    pub turn_timeout_minutes: u32,
+}
+
+/// The turn timeout a room takes when its setup names none, and the range it can be set in, in
+/// minutes.
+pub const DEFAULT_TURN_TIMEOUT_MINUTES: u32 = 10;
+pub const MIN_TURN_TIMEOUT_MINUTES: u32 = 2;
+pub const MAX_TURN_TIMEOUT_MINUTES: u32 = 30;
+
+fn default_turn_timeout() -> u32 {
+    DEFAULT_TURN_TIMEOUT_MINUTES
+}
+
+/// The turn timeout `value` sets: the default when there is none, or a whole number of minutes in
+/// its range.
+fn parse_turn_timeout(value: Option<&serde_json::Value>) -> Result<u32, String> {
+    let Some(value) = value.filter(|v| !v.is_null()) else { return Ok(DEFAULT_TURN_TIMEOUT_MINUTES) };
+    value
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| (MIN_TURN_TIMEOUT_MINUTES..=MAX_TURN_TIMEOUT_MINUTES).contains(n))
+        .ok_or_else(|| {
+            let shown: String = value.to_string().chars().take(40).collect();
+            format!(
+                "The turn timeout is a whole number of minutes from {MIN_TURN_TIMEOUT_MINUTES} to {MAX_TURN_TIMEOUT_MINUTES}, not {shown}."
+            )
+        })
 }
 
 /// The round cap a room takes when its setup names none, and the range it can be set in.
@@ -157,7 +191,8 @@ pub fn parse_setup(input: &SetupInput) -> Result<(RoomSetup, Vec<Cli>), String> 
         })
         .collect::<Result<Vec<_>, _>>()?;
     let round_cap = parse_round_cap(input.round_cap.as_ref())?;
-    Ok((RoomSetup { problem: problem.to_string(), round_cap }, clis))
+    let turn_timeout_minutes = parse_turn_timeout(input.turn_timeout_minutes.as_ref())?;
+    Ok((RoomSetup { problem: problem.to_string(), round_cap, turn_timeout_minutes }, clis))
 }
 
 /// The CLI the Synthesizer of `input` runs on: its own, or the team CLI, which is the first
@@ -182,6 +217,8 @@ pub fn synthesizer_seat(cli: Cli) -> Seat {
         cli,
         session_id: None,
         spend: SeatSpend::for_cli(cli),
+        sit_outs_in_a_row: 0,
+        benched: false,
     }
 }
 
@@ -198,6 +235,13 @@ pub struct Seat {
     /// What the seat's turns have spent, and the running total its CLI last reported.
     #[serde(default)]
     pub spend: SeatSpend,
+    /// How many of the phases the seat had a turn in, up to the latest, it sat out in a row.
+    #[serde(default)]
+    pub sit_outs_in_a_row: u32,
+    /// The seat sat out two phases in a row, so it gets no further turn. It still counts in the
+    /// quorum, and nothing un-benches it.
+    #[serde(default)]
+    pub benched: bool,
 }
 
 /// The seats for `clis`, named after their CLI and numbered where two share a name.
@@ -214,6 +258,8 @@ pub fn seats_for(clis: &[Cli]) -> Vec<Seat> {
                 cli,
                 session_id: None,
                 spend: SeatSpend::for_cli(cli),
+                sit_outs_in_a_row: 0,
+                benched: false,
             }
         })
         .collect()
@@ -254,6 +300,13 @@ pub enum PauseReason {
     /// The room's spend reached its budget. The room waits for the operator to raise or clear the
     /// budget, go to the gate now, or stop.
     Budget,
+    /// The folder's working tree changed during a phase, or couldn't be checked after it. The
+    /// room's `tree_change` says which phase, whose turns ran in it and what changed.
+    TreeChange,
+    /// Fewer than 2 participants answered the phase. Resume runs its failed turns again.
+    TooFewAnswers,
+    /// The Synthesizer's turn failed twice. Resume runs it again.
+    SynthesizerFailed,
 }
 
 /// Where a room the operator sent to the gate early, from the budget pause, is on its way.
@@ -265,6 +318,31 @@ pub enum GoingToGate {
     /// The Synthesizer's closing turn is under way: the deadlock summary, or a first draft when the
     /// room had none. The room goes to its No-consensus gate once it is in.
     ClosingTurn,
+}
+
+/// The most changed paths a tree change lists. It counts the rest.
+pub const MAX_LISTED_CHANGES: usize = 200;
+
+/// What a check of the working tree after a phase found: the phase, the seats whose turns ran in
+/// it, and the changed paths relative to the room's folder, or why the tree couldn't be checked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeChange {
+    pub phase: Phase,
+    pub round: u32,
+    /// The seats whose turns ran in the phase, in seat order.
+    pub seat_ids: Vec<String>,
+    /// The first `MAX_LISTED_CHANGES` changed paths, in path order.
+    pub files: Vec<String>,
+    /// How many more paths changed than `files` lists.
+    #[serde(default)]
+    pub more_files: usize,
+    /// HEAD names another commit than at the snapshot: a commit, a checkout or a reset.
+    #[serde(default)]
+    pub head_moved: bool,
+    /// Why the tree couldn't be checked, when it couldn't.
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 /// A seat run's process tree that was still alive 5 seconds after Stop killed it.
@@ -296,9 +374,27 @@ pub enum TurnState {
     Queued,
     Running,
     Answered,
+    /// The Synthesizer's turn failed for good: its retry failed too, or its reply stayed unreadable
+    /// after its re-prompt. The room pauses.
     Failed,
-    /// A Review reply that doesn't end in a verdict line: it counts as no answer.
+    /// How a run whose reply couldn't be read ended: a Review reply with no verdict line, or a
+    /// draft or deadlock summary without its shape. A turn never rests here: it gets its re-prompt,
+    /// or sits out.
     Unreadable,
+    /// The turn's run failed, and its retry waits for `retry_at_ms`.
+    Retrying,
+    /// The participant's turn failed for good, so the seat sits out the phase. It counts as no
+    /// answer, and the seat gets the next phase's prompt as usual.
+    SatOut,
+    /// The seat is benched: it gets no turn in this phase, or any later one.
+    Benched,
+}
+
+impl TurnState {
+    /// Whether the turn is still to end: it waits for a slot or a retry, or its run is running.
+    pub fn is_open(self) -> bool {
+        matches!(self, TurnState::Queued | TurnState::Running | TurnState::Retrying)
+    }
 }
 
 /// One seat's turn in the current phase.
@@ -314,6 +410,34 @@ pub struct Turn {
     /// counts from here, so time it spent queued for a slot never counts against it.
     #[serde(default)]
     pub started_at_ms: Option<i64>,
+    /// How many runs the turn has started in this phase: at most `MAX_RUNS_PER_TURN`.
+    #[serde(default)]
+    pub runs: u32,
+    /// The turn had its one corrective re-prompt.
+    #[serde(default)]
+    pub reprompted: bool,
+    /// The turn had its one retry.
+    #[serde(default)]
+    pub retried: bool,
+    /// When a Retrying turn's retry may start, in epoch milliseconds.
+    #[serde(default)]
+    pub retry_at_ms: Option<i64>,
+}
+
+impl Turn {
+    /// `seat_id`'s turn in a phase that is starting: queued for a slot, with its whole run budget.
+    pub fn queued(seat_id: &str) -> Self {
+        Turn {
+            seat_id: seat_id.to_string(),
+            state: TurnState::Queued,
+            verdict: None,
+            started_at_ms: None,
+            runs: 0,
+            reprompted: false,
+            retried: false,
+            retry_at_ms: None,
+        }
+    }
 }
 
 /// One line of a room's transcript: what the stream shows, in the order it happened.
@@ -372,7 +496,11 @@ pub enum Entry {
     BudgetSet { at_ms: i64, budget_usd: Option<f64> },
     /// The operator chose Go to the gate now from the budget pause.
     GoingToGate { at_ms: i64 },
-    /// A seat's turn that failed, and why.
+    /// The working tree changed during a phase, or couldn't be checked after it, and the room
+    /// paused.
+    TreeChange { at_ms: i64, change: TreeChange },
+    /// A seat's run that failed, or whose reply couldn't be read, and why. `retry_at_ms` is when
+    /// Quay retries it, when it does.
     Failed {
         at_ms: i64,
         phase: Phase,
@@ -380,7 +508,18 @@ pub enum Entry {
         round: u32,
         seat_id: String,
         reason: String,
+        #[serde(default)]
+        retry_at_ms: Option<i64>,
     },
+    /// Quay's one corrective re-prompt to a seat whose reply it couldn't read, word for word.
+    Reprompt { at_ms: i64, phase: Phase, round: u32, seat_id: String, text: String },
+    /// A participant whose turn failed for good sits out the phase: it counts as no answer.
+    SatOut { at_ms: i64, phase: Phase, round: u32, seat_id: String, reason: String },
+    /// A participant sat out two phases in a row, the second `phase` in `round`, and is benched:
+    /// it gets no further turn.
+    Benched { at_ms: i64, phase: Phase, round: u32, seat_id: String },
+    /// Quay paused the room after `phase` in `round` ended, for `reason`.
+    Paused { at_ms: i64, phase: Phase, round: u32, reason: PauseReason },
 }
 
 /// How a room reached its gate.
@@ -407,6 +546,9 @@ pub struct Facts {
     pub rounds_run: u32,
     /// Each participant's verdict in the last Review, in seat order.
     pub final_verdicts: Vec<SeatVerdict>,
+    /// The ids of the benched participant seats, in seat order.
+    #[serde(default)]
+    pub benched: Vec<String>,
 }
 
 /// What a room at its gate shows: the gate plan, word for word, and the facts panel.
@@ -446,8 +588,17 @@ pub struct RoomState {
     pub gate: Option<Gate>,
     /// The turns of the current phase.
     pub turns: Vec<Turn>,
-    /// The folder's working tree when the room started.
+    /// The folder's working tree as the room last took it: when it started, and again when the
+    /// operator resumed it past a tree change. Every phase is checked against it.
     pub tree_snapshot: TreeSnapshot,
+    /// The paths Quay itself exported into the folder, relative to it with `/` separators. The
+    /// working-tree check leaves them out.
+    #[serde(default)]
+    pub exported_paths: Vec<String>,
+    /// What the check found that paused the room: set while it is paused for a tree change, and
+    /// only then.
+    #[serde(default)]
+    pub tree_change: Option<TreeChange>,
     /// Why the room is paused: set while its status is Paused, and only then.
     #[serde(default)]
     pub pause_reason: Option<PauseReason>,
@@ -492,9 +643,10 @@ impl RoomState {
         self.status_since_ms = now;
     }
 
-    /// Whether the room's phase has ended: none of its turns is queued or running.
+    /// Whether the room's phase has ended: none of its turns is queued, running or waiting for its
+    /// retry.
     pub fn phase_over(&self) -> bool {
-        self.turns.iter().all(|t| !matches!(t.state, TurnState::Queued | TurnState::Running))
+        self.turns.iter().all(|t| !t.state.is_open())
     }
 
     /// What the room's priced seats have spent, in dollars.
@@ -503,6 +655,19 @@ impl RoomState {
     }
 
     /// The seat `seat_id` names: a participant, or the Synthesizer.
+    pub fn seat(&self, seat_id: &str) -> Option<&Seat> {
+        if seat_id == SYNTHESIZER_ID {
+            return Some(&self.synthesizer);
+        }
+        self.seats.iter().find(|s| s.id == seat_id)
+    }
+
+    /// The ids of the benched participant seats, in seat order.
+    pub fn benched(&self) -> Vec<String> {
+        self.seats.iter().filter(|s| s.benched).map(|s| s.id.clone()).collect()
+    }
+
+    /// The seat `seat_id` names, to change: a participant, or the Synthesizer.
     pub fn seat_mut(&mut self, seat_id: &str) -> Option<&mut Seat> {
         if seat_id == SYNTHESIZER_ID {
             return Some(&mut self.synthesizer);

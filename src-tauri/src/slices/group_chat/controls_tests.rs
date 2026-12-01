@@ -147,6 +147,7 @@ fn two_seats() -> SetupInput {
         synthesizer: None,
         round_cap: None,
         budget: None,
+        turn_timeout_minutes: None,
     }
 }
 

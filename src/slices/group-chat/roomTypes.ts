@@ -7,7 +7,22 @@ const phase = z.enum(["opening", "proposals", "synthesis", "review", "deadlock"]
 const verdict = z.enum(["agree", "object"]);
 const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().nullable() });
 
+const pauseReason = z.enum(["operator", "budget", "treeChange", "tooFewAnswers", "synthesizerFailed"]);
+
 const deadlockOption = z.object({ number: z.number(), title: z.string(), text: z.string(), backers: z.array(z.string()) });
+
+/** What a check of the working tree after a phase found: the phase, the seats whose turns ran in it, and the changed paths, or why it couldn't check. */
+const treeChange = z.object({
+  phase,
+  round: z.number(),
+  seatIds: z.array(z.string()),
+  files: z.array(z.string()),
+  /** How many more paths changed than `files` lists. */
+  moreFiles: z.number().default(0),
+  /** HEAD names another commit than at the snapshot: a commit, a checkout or a reset. */
+  headMoved: z.boolean().default(false),
+  error: z.string().nullable().default(null),
+});
 
 const entry = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("problem"), atMs: z.number(), text: z.string() }),
@@ -35,11 +50,27 @@ const entry = z.discriminatedUnion("kind", [
     usage,
     options: z.array(deadlockOption),
   }),
-  z.object({ kind: z.literal("failed"), atMs: z.number(), phase, round: z.number(), seatId: z.string(), reason: z.string() }),
   z.object({ kind: z.literal("budgetNotice"), atMs: z.number(), spentUsd: z.number(), budgetUsd: z.number() }),
   z.object({ kind: z.literal("budgetReached"), atMs: z.number(), spentUsd: z.number(), budgetUsd: z.number() }),
   z.object({ kind: z.literal("budgetSet"), atMs: z.number(), budgetUsd: z.number().nullable() }),
   z.object({ kind: z.literal("goingToGate"), atMs: z.number() }),
+  z.object({ kind: z.literal("treeChange"), atMs: z.number(), change: treeChange }),
+  // A run that failed or whose reply couldn't be read; `retryAtMs` is when Quay retries it, when it does
+  z.object({
+    kind: z.literal("failed"),
+    atMs: z.number(),
+    phase,
+    round: z.number(),
+    seatId: z.string(),
+    reason: z.string(),
+    retryAtMs: z.number().nullable().default(null),
+  }),
+  // Quay's one corrective re-prompt to a seat whose reply it couldn't read, word for word
+  z.object({ kind: z.literal("reprompt"), atMs: z.number(), phase, round: z.number(), seatId: z.string(), text: z.string() }),
+  z.object({ kind: z.literal("satOut"), atMs: z.number(), phase, round: z.number(), seatId: z.string(), reason: z.string() }),
+  z.object({ kind: z.literal("benched"), atMs: z.number(), phase, round: z.number(), seatId: z.string() }),
+  // Quay paused the room after this phase, for this reason
+  z.object({ kind: z.literal("paused"), atMs: z.number(), phase, round: z.number(), reason: pauseReason }),
 ]);
 
 const seat = z.object({
@@ -49,6 +80,8 @@ const seat = z.object({
   sessionId: z.string().nullable(),
   /** What the seat's turns have spent: tokens always, and dollars only when its CLI reports them; otherwise it is unpriced. */
   spend: usage.default({ inputTokens: 0, outputTokens: 0, costUsd: null }),
+  /** The seat sat out two phases in a row and gets no further turn. */
+  benched: z.boolean().default(false),
 });
 
 const gate = z.object({
@@ -57,6 +90,8 @@ const gate = z.object({
     result: z.enum(["consensus", "noConsensus"]),
     roundsRun: z.number(),
     finalVerdicts: z.array(z.object({ seatId: z.string(), verdict: verdict.nullable() })),
+    /** The benched participant seats. */
+    benched: z.array(z.string()).default([]),
   }),
   // At a No-consensus gate: the leading draft, the competing options and the open objections
   deadlock: z
@@ -75,11 +110,13 @@ const room = z.object({
   createdAtMs: z.number(),
   status: z.enum(["running", "paused", "atTheGate", "discarded", "stopped"]),
   /** Set while the room is paused, and only then. */
-  pauseReason: z.enum(["operator", "budget"]).nullable().default(null),
+  pauseReason: pauseReason.nullable().default(null),
   /** The room budget in dollars, or null for No budget. The backend always sends it and owns its default. */
   budgetUsd: z.number().nullable(),
   /** Set while a room the operator sent to the gate from its budget pause is on its way there. */
   goingToGate: z.enum(["afterRunningTurns", "closingTurn"]).nullable().default(null),
+  /** What the working-tree check found, while the room is paused for it. */
+  treeChange: treeChange.nullable().default(null),
   /** Stop was asked for and the room waits for its process trees to go. */
   stopping: z.boolean().default(false),
   /** The process trees still alive when the room was Stopped. */
@@ -91,7 +128,15 @@ const room = z.object({
   seats: z.array(seat),
   synthesizer: seat,
   gate: gate.nullable(),
-  turns: z.array(z.object({ seatId: z.string(), state: z.enum(["queued", "running", "answered", "failed", "unreadable"]), verdict: verdict.nullable() })),
+  turns: z.array(
+    z.object({
+      seatId: z.string(),
+      state: z.enum(["queued", "running", "answered", "failed", "unreadable", "retrying", "satOut", "benched"]),
+      verdict: verdict.nullable(),
+      /** When a retrying turn's retry may start. */
+      retryAtMs: z.number().nullable().default(null),
+    }),
+  ),
   transcript: z.array(entry),
 });
 
@@ -100,6 +145,8 @@ export type RoomEntry = z.infer<typeof entry>;
 export type Phase = z.infer<typeof phase>;
 export type Verdict = z.infer<typeof verdict>;
 export type TurnState = Room["turns"][number]["state"];
+export type TreeChange = z.infer<typeof treeChange>;
+export type PauseReason = z.infer<typeof pauseReason>;
 
 /** `value` read as a room, or an error that says what in it was wrong. */
 export function parseRoom(value: unknown): Room {

@@ -5,6 +5,7 @@
 
 use super::{closes_next, go_to_no_consensus_gate, replies_of, request, start_synthesis, Run};
 use crate::slices::group_chat::deadlock::gate_now_prompt;
+use crate::slices::group_chat::failed_turns::pause_stuck;
 use crate::slices::group_chat::prompts::Labelled;
 use crate::slices::group_chat::room::{Entry, GoingToGate, Phase, RoomView, Turn, TurnState, SYNTHESIZER_ID};
 
@@ -28,9 +29,11 @@ pub(super) fn step(view: &mut RoomView, at_ms: i64) -> Option<(Vec<Entry>, Vec<R
                     view.state.round = 0;
                 }
                 go_to_no_consensus_gate(view, at_ms);
+                return Some((Vec::new(), Vec::new()));
             }
-            // A closing turn that failed leaves the room resting where it is
-            Some((Vec::new(), Vec::new()))
+            // A closing turn that failed for good pauses the room, as any turn of the Synthesizer's
+            // does: Resume runs it again, and the room is still on its way to the gate
+            Some((vec![pause_stuck(&mut view.state, at_ms)], Vec::new()))
         }
     }
 }
@@ -54,12 +57,7 @@ fn start_closing_turn(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
     state.phase = Phase::Deadlock;
     state.round = round;
     state.going_to_gate = Some(GoingToGate::ClosingTurn);
-    state.turns = vec![Turn {
-        seat_id: SYNTHESIZER_ID.to_string(),
-        state: TurnState::Queued,
-        verdict: None,
-        started_at_ms: None,
-    }];
+    state.turns = vec![Turn::queued(SYNTHESIZER_ID)];
     let synthesizer = &state.synthesizer;
     let run = request(state, synthesizer.cli, synthesizer.session_id.clone(), &prompt);
     let entry = Entry::Prompt { at_ms, phase: Phase::Deadlock, round, seat_id: None, text: prompt };

@@ -94,6 +94,7 @@ fn claude_seats(problem: &str, count: usize) -> SetupInput {
         synthesizer: None,
         round_cap: None,
         budget: None,
+        turn_timeout_minutes: None,
     }
 }
 
@@ -180,15 +181,17 @@ fn two_rooms_never_run_more_than_five_at_once_and_take_the_free_slots_in_turn() 
     runner.release(2);
     assert_eq!(folders(7, 8), [other.path().to_path_buf()]);
 
-    // 11 Proposals turns, and each room's Synthesizer once its Proposals are in
-    for n in 3..13 {
+    // 11 Proposals turns, and each room's Synthesizer once its Proposals are in, then each
+    // Synthesizer's one re-prompt, since these replies are no draft. Which room's run starts first
+    // is not fixed, so every run is let answer as it starts
+    for n in 3..15 {
         runner.wait_started(n + 1);
         runner.release(n);
     }
     room_when(&rooms, &a, |v| proposals_answered(v) == 9);
     room_when(&rooms, &b_id, |v| proposals_answered(v) == 2);
     std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(runner.started(), 13);
+    assert_eq!(runner.started(), 15);
     assert_eq!(runner.most(), 5, "more than 5 runs were in progress at once");
 }
 
@@ -207,8 +210,8 @@ fn time_a_turn_spends_queued_for_a_slot_never_counts_as_its_time() {
     assert_eq!(queued.started_at_ms, None, "a queued turn has not started");
     assert!(view.state.turns.iter().filter(|t| t.state == TurnState::Running).all(|t| t.started_at_ms == Some(NOW)));
 
-    // Twenty minutes later a slot frees; the queued turn's time starts only now
-    let later = NOW + 20 * 60 * 1000;
+    // Nine minutes later, inside the turn timeout, a slot frees; the queued turn's time starts only now
+    let later = NOW + 9 * 60 * 1000;
     clock.store(later, Ordering::SeqCst);
     runner.release(0);
     runner.wait_started(6);

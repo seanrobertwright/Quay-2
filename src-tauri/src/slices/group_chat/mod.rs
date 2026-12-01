@@ -8,6 +8,7 @@ pub mod budget;
 pub mod commands;
 pub mod consensus;
 pub mod deadlock;
+mod failed_turns;
 pub mod interjections;
 pub mod manager;
 pub mod pool;
@@ -39,6 +40,6 @@ pub fn room_manager() -> RoomManager {
         rooms_folder(),
         std::sync::Arc::new(seat_runner::CliSeatRunner),
         std::sync::Arc::new(crate::dates::now_ms),
-        std::sync::Arc::new(tree_check::Unchecked),
+        std::sync::Arc::new(tree_check::GitTreeCheck),
     )
 }

@@ -28,6 +28,7 @@ fn input(problem: &str, clis: &[&str]) -> SetupInput {
         synthesizer: None,
         round_cap: None,
         budget: None,
+        turn_timeout_minutes: None,
     }
 }
 

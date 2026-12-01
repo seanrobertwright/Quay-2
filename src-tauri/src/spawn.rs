@@ -37,17 +37,24 @@ pub struct ProcessTree {
 
 /// Spawns `cmd`, which should come from [`hidden_command`], as the root of a [`ProcessTree`].
 pub fn spawn_tree(cmd: &mut Command) -> std::io::Result<ProcessTree> {
-    spawn_tree_with(cmd, false)
+    spawn_tree_with(cmd, false, false)
 }
 
 /// [`spawn_tree`], for a tree that must not outlive Quay. On Windows its job kills it when the
 /// last handle to the job closes, which Quay exiting or crashing does, as dropping the
 /// [`ProcessTree`] unkilled also does. Elsewhere it is [`spawn_tree`].
 pub fn spawn_tree_tied(cmd: &mut Command) -> std::io::Result<ProcessTree> {
-    spawn_tree_with(cmd, true)
+    spawn_tree_with(cmd, true, false)
 }
 
-fn spawn_tree_with(cmd: &mut Command, tied: bool) -> std::io::Result<ProcessTree> {
+/// [`spawn_tree_tied`], for a tree that must never run untied. On Windows, when the child can't
+/// join a job that ends it with Quay, the child is killed while still suspended, before it runs
+/// any of its code, and this fails. Elsewhere it is [`spawn_tree_tied`].
+pub fn spawn_tree_tied_or_refuse(cmd: &mut Command) -> std::io::Result<ProcessTree> {
+    spawn_tree_with(cmd, true, true)
+}
+
+fn spawn_tree_with(cmd: &mut Command, tied: bool, refuse_untied: bool) -> std::io::Result<ProcessTree> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -58,6 +65,11 @@ fn spawn_tree_with(cmd: &mut Command, tied: bool) -> std::io::Result<ProcessTree
         let job = windows::Job::new()
             .filter(|job| !tied || job.kill_on_close())
             .filter(|job| job.assign(&child));
+        if refuse_untied && job.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::other("it couldn't be tied to Quay, so it was ended before it ran"));
+        }
         if let Err(e) = windows::resume(&child) {
             let _ = child.kill();
             let _ = child.wait();
@@ -68,7 +80,7 @@ fn spawn_tree_with(cmd: &mut Command, tied: bool) -> std::io::Result<ProcessTree
     #[cfg(not(windows))]
     {
         use std::os::unix::process::CommandExt;
-        let _ = tied;
+        let _ = (tied, refuse_untied);
         cmd.process_group(0);
         Ok(ProcessTree { child: cmd.spawn()? })
     }
@@ -144,6 +156,73 @@ impl ProcessTree {
         #[cfg(windows)]
         false
     }
+}
+
+/// What a child that [`output_within`] ran to the end printed, and how it exited.
+pub struct Finished {
+    pub status: std::process::ExitStatus,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// Why [`output_within`] has no output to give.
+#[derive(Debug)]
+pub enum RunError {
+    /// The child couldn't be started.
+    Start(std::io::Error),
+    /// The child outlasted its timeout, and its tree was killed.
+    TimedOut,
+    /// The child couldn't be waited for, and its tree was killed.
+    Wait(std::io::Error),
+}
+
+/// Spawns `cmd` as a [`ProcessTree`] with `input`, if any, on its standard input, and returns
+/// what it printed once it exits, or kills its tree once `timeout` passes. Both pipes are read
+/// while it runs, so a child that prints a lot never blocks on a full pipe.
+///
+/// Once the root exits, its pipes are read to the end, so a grandchild that still holds one open
+/// delays the return until it closes it. After a kill they are not read, because a surviving
+/// grandchild could hold them open for good.
+pub fn output_within(cmd: &mut Command, timeout: std::time::Duration, input: Option<Vec<u8>>) -> Result<Finished, RunError> {
+    use std::io::{Read, Write};
+    cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut tree = spawn_tree(cmd).map_err(RunError::Start)?;
+    if let (Some(input), Some(mut stdin)) = (input, tree.child().stdin.take()) {
+        // Written beside the readers, so a child that answers before it has read everything
+        // can't stall on a full output pipe while Quay stalls on a full input pipe.
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
+    let pump = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let stdout = pump(tree.child().stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let stderr = pump(tree.child().stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let started = std::time::Instant::now();
+    let status = loop {
+        match tree.child().try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < timeout => std::thread::sleep(std::time::Duration::from_millis(10)),
+            Ok(None) => {
+                tree.kill();
+                return Err(RunError::TimedOut);
+            }
+            Err(e) => {
+                tree.kill();
+                return Err(RunError::Wait(e));
+            }
+        }
+    };
+    Ok(Finished { status, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() })
 }
 
 /// The longest [`ProcessTree::kill`] waits for the killed processes to exit.
@@ -351,6 +430,31 @@ mod tests {
                 out.push(path);
             }
         }
+    }
+
+    /// `output_within` hands its input to the child and returns what the child printed.
+    #[test]
+    fn output_within_passes_input_and_returns_what_was_printed() {
+        let mut cmd = super::hidden_command("git");
+        cmd.args(["hash-object", "--stdin"]);
+        let out = super::output_within(&mut cmd, std::time::Duration::from_secs(30), Some(b"hello\n".to_vec()))
+            .expect("git ran");
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "ce013625030ba8dba906f756967f9e9ca394464a");
+    }
+
+    /// A tree that can be tied runs as `spawn_tree_tied`'s does when untied trees are refused.
+    #[cfg(windows)]
+    #[test]
+    fn a_tree_that_can_be_tied_runs_when_untied_trees_are_refused() {
+        use std::io::Read;
+        let mut cmd = super::hidden_command("cmd.exe");
+        cmd.args(["/c", "echo tied"]).stdout(std::process::Stdio::piped());
+        let mut tree = super::spawn_tree_tied_or_refuse(&mut cmd).unwrap();
+        let mut out = String::new();
+        tree.child().stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        assert_eq!(out.trim(), "tied");
+        assert!(tree.child().wait().unwrap().success());
     }
 
     /// A tied tree whose handle is dropped unkilled, as when Quay exits, ends with it: the grandchild

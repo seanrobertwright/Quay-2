@@ -9,7 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 const { GroupChatTab } = await import("./GroupChatTab.tsx");
 const { parseRoom } = await import("./roomTypes.ts");
-const { draftEntry, gateRoom, OPENING, PROMPT, rawRoom, replyEntry } = await import("./roomFixtures.ts");
+const { draftEntry, gateRoom, OPENING, PROMPT, rawRoom, replyEntry, satOutEntries } = await import("./roomFixtures.ts");
 
 type TabProps = Parameters<typeof GroupChatTab>[0];
 
@@ -128,8 +128,7 @@ test("replies are drawn as text, never as markup", async () => {
 });
 
 test("a sat-out seat shows as a notice between cards", async () => {
-  const failed = { kind: "failed", atMs: 3, phase: "proposals", round: 0, seatId: "seat-1", reason: "It timed out." };
-  await render({ room: parseRoom(rawRoom([...OPENING, failed], [["seat-1", "failed"], ["seat-2", "running"]])) });
+  await render({ room: parseRoom(rawRoom([...OPENING, ...satOutEntries("seat-1", "It timed out.")], [["seat-1", "satOut"], ["seat-2", "running"]])) });
   const notes = [...document.querySelectorAll("[data-notice]")].map((n) => n.textContent);
   assert.deepEqual(notes, ["Claude 1 sat out Proposals: It timed out."]);
 });

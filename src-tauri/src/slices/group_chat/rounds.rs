@@ -5,11 +5,12 @@
 //! answers.
 //!
 //! Where a phase ends with too little to go on (fewer than 2 participants answered, or the
-//! Synthesizer's turn failed) the room rests: it stays Running and starts no turn.
+//! Synthesizer's turn failed for good) the room pauses for the operator, and starts no turn.
 
 use super::adapters::ParsedReply;
 use super::consensus::reaches_consensus;
 use super::deadlock::{deadlock_prompt, parse_options, DeadlockOption, DeadlockSummary, Objection};
+use super::failed_turns::pause_stuck;
 use super::manager::kept_reply;
 use super::prompts::{review_prompt, synthesis_prompt, Labelled};
 use super::replies::{parse_draft, parse_verdict, Verdict};
@@ -25,10 +26,11 @@ const FEWEST_ANSWERS: usize = 2;
 /// A seat run to start: the seat's id and its request.
 pub(super) type Run = (String, SeatRunRequest);
 
-/// Records how `seat_id`'s turn in the room's current phase ended: the entry the stream shows,
-/// the turn's new state and its verdict. A Synthesis reply must parse as a draft and a Review
-/// reply ends in a verdict line, and a deadlock summary names its competing options; the parse
-/// reads the whole reply, before Quay keeps only part of a reply over 1 MB.
+/// Records how a run of `seat_id`'s turn in the room's current phase ended: the entry the stream
+/// shows, how the run ended (Answered, Failed, or Unreadable) and its verdict. A Synthesis reply
+/// must parse as a draft and a Review reply ends in a verdict line, and a deadlock summary names its
+/// competing options; a reply that doesn't is Unreadable. The parse reads the whole reply, before
+/// Quay keeps only part of a reply over 1 MB. What follows the run is `failed_turns::settle`'s call.
 pub(super) fn record_turn(
     state: &mut RoomState,
     at_ms: i64,
@@ -36,7 +38,7 @@ pub(super) fn record_turn(
     result: Result<ParsedReply, String>,
 ) -> (Entry, TurnState, Option<Verdict>) {
     let (phase, round) = (state.phase, state.round);
-    let failed = |reason: String| Entry::Failed { at_ms, phase, round, seat_id: seat_id.to_string(), reason };
+    let failed = |reason: String| Entry::Failed { at_ms, phase, round, seat_id: seat_id.to_string(), reason, retry_at_ms: None };
     let reply = match result {
         Ok(reply) => reply,
         Err(reason) => return (failed(reason), TurnState::Failed, None),
@@ -61,7 +63,7 @@ pub(super) fn record_turn(
                 state.draft = Some(draft);
                 (entry, TurnState::Answered, None)
             }
-            Err(reason) => (failed(reason), TurnState::Failed, None),
+            Err(reason) => (failed(reason), TurnState::Unreadable, None),
         };
     }
     if phase == Phase::Deadlock {
@@ -72,7 +74,7 @@ pub(super) fn record_turn(
                 let entry = Entry::Deadlock { at_ms, round, seat_id, text, truncated, usage, options };
                 (entry, TurnState::Answered, None)
             }
-            Err(reason) => (failed(reason), TurnState::Failed, None),
+            Err(reason) => (failed(reason), TurnState::Unreadable, None),
         };
     }
     let verdict = if phase == Phase::Review { parse_verdict(&reply.text) } else { None };
@@ -83,8 +85,8 @@ pub(super) fn record_turn(
 }
 
 /// Moves a room whose phase has ended on to what follows, and returns the new transcript entries
-/// and the runs to queue for the worker pool, each new turn Queued. A room that can't go on, or is
-/// at the gate, gets neither.
+/// and the runs to queue for the worker pool, each new turn Queued. A room at the gate gets
+/// neither; a room that can't go on is paused, with the entry that says why.
 pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     // A room the operator sent to the gate early takes its own way there
     if let Some(step) = gate_now::step(view, at_ms) {
@@ -111,7 +113,7 @@ pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
             go_to_no_consensus_gate(view, at_ms);
             (Vec::new(), Vec::new())
         }
-        _ => (Vec::new(), Vec::new()),
+        _ => (vec![pause_stuck(&mut view.state, at_ms)], Vec::new()),
     }
 }
 
@@ -155,12 +157,7 @@ fn start_synthesis(view: &mut RoomView, round: u32, at_ms: i64) -> (Vec<Entry>, 
     let state = &mut view.state;
     state.phase = Phase::Synthesis;
     state.round = round;
-    state.turns = vec![Turn {
-        seat_id: SYNTHESIZER_ID.to_string(),
-        state: TurnState::Queued,
-        verdict: None,
-        started_at_ms: None,
-    }];
+    state.turns = vec![Turn::queued(SYNTHESIZER_ID)];
     let synthesizer = &state.synthesizer;
     let run = request(state, synthesizer.cli, synthesizer.session_id.clone(), &prompt);
     let entry = Entry::Prompt { at_ms, phase: Phase::Synthesis, round, seat_id: None, text: prompt };
@@ -208,7 +205,7 @@ fn start_review(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     state.turns = state
         .seats
         .iter()
-        .map(|s| Turn { seat_id: s.id.clone(), state: TurnState::Queued, verdict: None, started_at_ms: None })
+        .map(|s| Turn::queued(&s.id))
         .collect();
     let runs = state
         .seats
@@ -252,7 +249,12 @@ fn open_gate(
     });
     state.gate = Some(Gate {
         plan: draft.plan.clone(),
-        facts: Facts { result, rounds_run: state.round, final_verdicts },
+        facts: Facts {
+            result,
+            rounds_run: state.round,
+            final_verdicts,
+            benched: state.benched(),
+        },
         deadlock,
     });
     state.status = RoomStatus::AtTheGate;
@@ -268,12 +270,7 @@ fn start_deadlock(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     let prompt = deadlock_prompt(round, &answers, &view.state.seats);
     let state = &mut view.state;
     state.phase = Phase::Deadlock;
-    state.turns = vec![Turn {
-        seat_id: SYNTHESIZER_ID.to_string(),
-        state: TurnState::Queued,
-        verdict: None,
-        started_at_ms: None,
-    }];
+    state.turns = vec![Turn::queued(SYNTHESIZER_ID)];
     let synthesizer = &state.synthesizer;
     let run = request(state, synthesizer.cli, synthesizer.session_id.clone(), &prompt);
     let entry = Entry::Prompt { at_ms, phase: Phase::Deadlock, round, seat_id: None, text: prompt };

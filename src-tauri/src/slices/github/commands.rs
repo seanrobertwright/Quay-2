@@ -514,40 +514,17 @@ pub(super) struct GhOutput {
 /// Runs `cmd` to the end and returns what it printed and whether it succeeded, or kills its
 /// process tree and fails once `timeout` passes.
 pub(super) fn output_within(cmd: &mut Command, timeout: std::time::Duration) -> Result<GhOutput, String> {
-    use std::io::Read;
-    use std::process::Stdio;
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut tree = crate::spawn::spawn_tree(cmd).map_err(|e| format!("Failed to execute gh: {}", e))?;
-    let pump = |pipe: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut buf);
-            }
-            buf
-        })
-    };
-    let stdout = pump(tree.child().stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let stderr = pump(tree.child().stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let started = std::time::Instant::now();
-    let status = loop {
-        match tree.child().try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() < timeout => std::thread::sleep(std::time::Duration::from_millis(50)),
-            Ok(None) => {
-                tree.kill();
-                // A surviving grandchild could hold the pipes open, so the readers are not joined.
-                return Err(format!("gh did not answer within {} s", timeout.as_secs()));
-            }
-            Err(e) => {
-                tree.kill();
-                return Err(format!("Failed to wait for gh: {}", e));
-            }
-        }
-    };
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = String::from_utf8_lossy(&stderr.join().unwrap_or_default()).into_owned();
-    Ok(GhOutput { stdout, stderr, success: status.success() })
+    use crate::spawn::RunError;
+    match crate::spawn::output_within(cmd, timeout, None) {
+        Ok(out) => Ok(GhOutput {
+            stdout: out.stdout,
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            success: out.status.success(),
+        }),
+        Err(RunError::Start(e)) => Err(format!("Failed to execute gh: {}", e)),
+        Err(RunError::TimedOut) => Err(format!("gh did not answer within {} s", timeout.as_secs())),
+        Err(RunError::Wait(e)) => Err(format!("Failed to wait for gh: {}", e)),
+    }
 }
 
 /// How many pull requests are open on the repository at `repo_path`, for the module bar's

@@ -56,7 +56,9 @@ impl RoomManager {
     /// Takes the room `id`, paused at its budget, to its gate now: once the turns that were running
     /// finish, the Synthesizer runs one closing turn, the deadlock summary from the latest draft and
     /// the answers so far, or a first draft from the proposals when no draft exists, and the room
-    /// goes to a No-consensus gate. The turns still waiting for a slot never run.
+    /// goes to a No-consensus gate. The turns still waiting for a slot or for a retry never run. The
+    /// phase those turns leave is over once its running turns are in, and its working tree is
+    /// checked like any other's.
     pub fn go_to_gate_now(&self, id: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
         let inner = &self.inner;
@@ -68,12 +70,16 @@ impl RoomManager {
         let now = (inner.clock)();
         inner.held.lock().remove(&id);
         let state = &mut room.state;
-        state.turns.retain(|t| t.state != TurnState::Queued);
+        state.turns.retain(|t| !matches!(t.state, TurnState::Queued | TurnState::Retrying));
         state.run_again(now);
         state.going_to_gate = Some(GoingToGate::AfterRunningTurns);
         let running = state.turns.iter().any(|t| t.state == TurnState::Running);
-        inner.keep(room, vec![Entry::GoingToGate { at_ms: now }]);
+        let mut entries = vec![Entry::GoingToGate { at_ms: now }];
         if !running {
+            entries.extend(inner.tree_changed(room, now));
+        }
+        inner.keep(room, entries);
+        if !running && room.state.status == RoomStatus::Running {
             inner.go_on(&mut rooms, id, now);
         }
         Ok(rooms[&id].clone())
