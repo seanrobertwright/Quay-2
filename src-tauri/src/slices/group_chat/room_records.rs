@@ -28,13 +28,7 @@ impl RoomManager {
     pub fn delete_room_record(&self, id: &str) -> Result<(), String> {
         let id = RoomId::parse(id)?;
         let unreadable = self.inner.unreadable.lock().iter().any(|room| room.id == id);
-        if unreadable {
-            self.inner.store.remove(&id)?;
-            self.inner.unreadable.lock().retain(|room| room.id != id);
-            self.inner.report_removed(&id);
-            return Ok(());
-        }
-        {
+        if !unreadable {
             let rooms = self.inner.rooms.lock();
             let room = rooms.get(&id).ok_or_else(|| "This Group chat isn't in Quay any more.".to_string())?;
             if !room.state.status.is_final() || room.state.stopping {
@@ -70,11 +64,12 @@ impl RoomManager {
 
 impl Inner {
     /// Removes the room `id`'s folder, forgets the room and reports it removed. Called for a room
-    /// that is over.
+    /// that is over, or one that couldn't be read.
     fn remove_room(&self, id: &RoomId) -> Result<(), String> {
         let mut rooms = self.rooms.lock();
         self.store.remove(id)?;
         rooms.remove(id);
+        self.unreadable.lock().retain(|room| room.id != *id);
         self.ties.lock().remove(id);
         self.held.lock().remove(id);
         self.unsaved.lock().remove(id);
