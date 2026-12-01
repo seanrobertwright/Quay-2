@@ -133,3 +133,15 @@ test("the Synthesizer and the Review seats show as writing in their phase", () =
 test("a room that doesn't parse is refused with what was wrong", () => {
   assert.throws(() => parseRoom({ id: "../x" }), /Group chat room/);
 });
+
+test("a PiG seat's reply shows under its name, with the tokens and dollars it reported", () => {
+  const raw = rawRoom([...OPENING, replyEntry("seat-2", "Read the lockfile first.")], [["seat-2", "answered"]]);
+  const pigSeat = { id: "seat-2", name: "PiG", cli: "pig", sessionId: "01a22f1b-003a-75ae-8461-484d8591f7f5" };
+  const parsed = parseRoom({ ...raw, seats: [raw.seats[0], pigSeat] });
+  assert.equal(parsed.seats[1].cli, "pig");
+  const reply = parsed.transcript.find((entry) => entry.kind === "reply");
+  assert.deepEqual(reply?.kind === "reply" ? reply.usage : null, { inputTokens: 10, outputTokens: 2, costUsd: 0.01 });
+  const row = streamRows(parsed).find((r) => r.kind === "reply");
+  assert.equal(row?.speaker, "PiG");
+  assert.equal(row?.text, "Read the lockfile first.");
+});

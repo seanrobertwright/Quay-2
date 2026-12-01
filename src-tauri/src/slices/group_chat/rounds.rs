@@ -70,7 +70,8 @@ pub(super) fn record_turn(
 }
 
 /// Moves a room whose phase has ended on to what follows, and returns the new transcript entries
-/// and the runs to start. A room that can't go on, or is at the gate, gets neither.
+/// and the runs to queue for the worker pool, each new turn Queued. A room that can't go on, or is
+/// at the gate, gets neither.
 pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     let state = &view.state;
     let answered = state.turns.iter().filter(|t| t.state == TurnState::Answered).count();
@@ -124,7 +125,12 @@ fn start_synthesis(view: &mut RoomView, round: u32, at_ms: i64) -> (Vec<Entry>, 
     let state = &mut view.state;
     state.phase = Phase::Synthesis;
     state.round = round;
-    state.turns = vec![Turn { seat_id: SYNTHESIZER_ID.to_string(), state: TurnState::Running, verdict: None }];
+    state.turns = vec![Turn {
+        seat_id: SYNTHESIZER_ID.to_string(),
+        state: TurnState::Queued,
+        verdict: None,
+        started_at_ms: None,
+    }];
     let synthesizer = &state.synthesizer;
     let run = request(state, synthesizer.cli, synthesizer.session_id.clone(), &prompt);
     let entry = Entry::Prompt { at_ms, phase: Phase::Synthesis, round, seat_id: None, text: prompt };
@@ -169,8 +175,11 @@ fn start_review(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     }
     let state = &mut view.state;
     state.phase = Phase::Review;
-    state.turns =
-        state.seats.iter().map(|s| Turn { seat_id: s.id.clone(), state: TurnState::Running, verdict: None }).collect();
+    state.turns = state
+        .seats
+        .iter()
+        .map(|s| Turn { seat_id: s.id.clone(), state: TurnState::Queued, verdict: None, started_at_ms: None })
+        .collect();
     let runs = state
         .seats
         .iter()

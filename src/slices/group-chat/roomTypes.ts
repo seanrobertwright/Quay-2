@@ -24,7 +24,7 @@ const entry = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("failed"), atMs: z.number(), phase, round: z.number(), seatId: z.string(), reason: z.string() }),
 ]);
 
-const seat = z.object({ id: z.string(), name: z.string(), cli: z.enum(["claude"]), sessionId: z.string().nullable() });
+const seat = z.object({ id: z.string(), name: z.string(), cli: z.enum(["claude", "pig"]), sessionId: z.string().nullable() });
 
 const gate = z.object({
   plan: z.string(),
@@ -47,7 +47,7 @@ const room = z.object({
   seats: z.array(seat),
   synthesizer: seat,
   gate: gate.nullable(),
-  turns: z.array(z.object({ seatId: z.string(), state: z.enum(["running", "answered", "failed", "unreadable"]), verdict: verdict.nullable() })),
+  turns: z.array(z.object({ seatId: z.string(), state: z.enum(["queued", "running", "answered", "failed", "unreadable"]), verdict: verdict.nullable() })),
   transcript: z.array(entry),
 });
 
@@ -55,6 +55,7 @@ export type Room = z.infer<typeof room>;
 export type RoomEntry = z.infer<typeof entry>;
 export type Phase = z.infer<typeof phase>;
 export type Verdict = z.infer<typeof verdict>;
+export type TurnState = Room["turns"][number]["state"];
 
 /** `value` read as a room, or an error that says what in it was wrong. */
 export function parseRoom(value: unknown): Room {

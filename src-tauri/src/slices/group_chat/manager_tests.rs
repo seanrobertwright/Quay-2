@@ -11,13 +11,12 @@ use std::time::Duration;
 
 use super::test_support::{wait_for, watched_manager};
 use super::*;
-use crate::slices::group_chat::adapters::{ParsedReply, Usage};
+use crate::slices::group_chat::adapters::{Cli, ParsedReply, Usage};
 use crate::slices::group_chat::room::{Entry, Phase, SeatInput, SetupInput, TurnState};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
+use super::test_fakes::NOW;
 use crate::test_support::TempDir;
 
-/// 2026-11-30T00:00:00Z.
-const NOW: i64 = 1_764_460_800_000;
 const SESSIONS: [&str; 2] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
 
 type Script = dyn Fn(usize, &SeatRunRequest) -> Result<ParsedReply, String> + Send + Sync;
@@ -95,7 +94,8 @@ fn two_claude_seats(problem: &str) -> SetupInput {
 }
 
 fn proposals_in(view: &RoomView) -> bool {
-    view.state.phase == Phase::Proposals && view.state.turns.iter().all(|t| t.state != TurnState::Running)
+    view.state.phase == Phase::Proposals
+        && view.state.turns.iter().all(|t| matches!(t.state, TurnState::Answered | TurnState::Failed))
 }
 
 /// The room has come to rest after its Synthesis: these fakes answer the Synthesizer with no draft.
@@ -306,4 +306,40 @@ fn a_setup_or_folder_the_room_manager_refuses_starts_no_run_and_saves_nothing() 
     assert!(runner.requests().is_empty());
     assert!(files_in(&storage).is_empty());
     assert!(rooms.rooms().is_empty());
+}
+
+#[test]
+fn a_pig_seat_runs_on_pig_and_its_reply_carries_the_tokens_and_dollars_pig_reported() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = FakeRunner::new(|n, request| {
+        Ok(ParsedReply {
+            text: format!("A reply from {}.", request.cli.adapter().display_name),
+            session_id: SESSIONS[n % 2].to_string(),
+            usage: Usage { input_tokens: 22088, output_tokens: 15, cost_usd: Some(0.1384225) },
+        })
+    });
+    let (rooms, changes) = manager(&storage, runner.clone());
+    let setup = SetupInput {
+        problem: "Pick a cache design.".to_string(),
+        participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "pig".into() }],
+        synthesizer: None,
+    };
+
+    rooms.start(project.to_str().unwrap(), &setup).unwrap();
+    let view = wait_for(&changes, proposals_in);
+
+    let names: Vec<&str> = view.state.seats.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Claude", "PiG"]);
+    let pig_seat = &view.state.seats[1];
+    assert_eq!(pig_seat.cli, Cli::Pig);
+    assert!(runner.requests().iter().any(|r| r.cli == Cli::Pig));
+    let pig_reply = view.transcript.iter().find_map(|e| match e {
+        Entry::Reply { seat_id, text, usage, .. } if *seat_id == pig_seat.id => Some((text.clone(), usage.clone())),
+        _ => None,
+    });
+    let (text, usage) = pig_reply.expect("the PiG seat answered");
+    assert_eq!(text, "A reply from PiG.");
+    assert_eq!(usage, Usage { input_tokens: 22088, output_tokens: 15, cost_usd: Some(0.1384225) });
+    assert!(pig_seat.session_id.is_some(), "the PiG seat keeps its session for its next run");
 }

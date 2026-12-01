@@ -17,11 +17,10 @@ use crate::slices::group_chat::room::{
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
 use crate::test_support::TempDir;
 
+use super::test_fakes::NOW;
 use super::test_support::{wait_for, watched_manager};
 use super::RoomManager;
 
-/// 2026-11-30T00:00:00Z.
-const NOW: i64 = 1_764_460_800_000;
 const PROBLEM: &str = "Why is the build slow?";
 
 /// Which phase a run was asked for, read from Quay's prompt.
@@ -101,7 +100,7 @@ fn claude_seats(count: usize) -> SetupInput {
 }
 
 fn at_rest(view: &RoomView) -> bool {
-    view.state.turns.iter().all(|t| t.state != TurnState::Running)
+    view.state.turns.iter().all(|t| !matches!(t.state, TurnState::Queued | TurnState::Running))
 }
 
 /// A draft under the six headings, marked with its round.

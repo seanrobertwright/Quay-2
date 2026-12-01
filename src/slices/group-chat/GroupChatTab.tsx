@@ -3,6 +3,10 @@ import { gateView } from "./gateView.ts";
 import { GroupChatGate } from "./GroupChatGate.tsx";
 import type { Room } from "./roomTypes.ts";
 import { streamRows, type StreamRow } from "./streamView.ts";
+import { turnsLine } from "./turnsLine.ts";
+
+/** A turn not yet in: still writing, or queued for a slot. */
+const PENDING_STYLE = "border-dashed border-[#30363d] bg-transparent text-[#8b949e]";
 
 const SPEAKER_STYLES: Record<StreamRow["kind"], string> = {
   problem: "border-[#30363d] bg-[#161b22]",
@@ -10,12 +14,20 @@ const SPEAKER_STYLES: Record<StreamRow["kind"], string> = {
   reply: "border-[#30363d] bg-[#0d1117]",
   draft: "border-[#58a6ff]/40 bg-[#0d1117]",
   failed: "border-[#f85149]/40 bg-[#f85149]/10",
-  writing: "border-dashed border-[#30363d] bg-transparent text-[#8b949e]",
+  writing: PENDING_STYLE,
+  queued: PENDING_STYLE,
+};
+
+/** How many of the room's turns are working and queued, while any are. */
+const TurnsLine = ({ room }: { room: Room }) => {
+  const line = turnsLine(room);
+  return line && <p className="mx-auto mb-3 w-full max-w-3xl text-xs text-[#8b949e]">{line}</p>;
 };
 
 /**
- * A Group chat room's stage tab: the gate once the room has reached it, then the stream of what
- * Quay and each seat said, drawn as plain text.
+ * A Group chat room's stage tab: the room's status, how many turns are working and queued, the
+ * gate once the room has reached it, then the stream of what Quay and each seat said, drawn as
+ * plain text.
  */
 export const GroupChatTab = memo(({ room }: { room: Room }) => {
   const gate = gateView(room);
@@ -24,6 +36,7 @@ export const GroupChatTab = memo(({ room }: { room: Room }) => {
       <p role="status" className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e]">
         {gate ? `${gate.status} · ${gate.result}` : "Running"}
       </p>
+      <TurnsLine room={room} />
       {gate && <GroupChatGate roomId={room.id} view={gate} />}
       <ol aria-label="Group chat stream" className="mx-auto w-full max-w-3xl space-y-3">
         {streamRows(room).map((row) => (

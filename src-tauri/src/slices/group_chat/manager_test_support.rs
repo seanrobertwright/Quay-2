@@ -9,16 +9,7 @@ use std::time::Duration;
 use super::{Clock, RoomManager};
 use crate::slices::group_chat::room::RoomView;
 use crate::slices::group_chat::seat_runner::SeatRunner;
-use crate::slices::group_chat::tree_check::{TreeSnapshot, WorkingTreeCheck};
-
-/// A working-tree check that never finds a change.
-struct CleanTree;
-
-impl WorkingTreeCheck for CleanTree {
-    fn snapshot(&self, _folder: &Path) -> Result<TreeSnapshot, String> {
-        Ok(TreeSnapshot::default())
-    }
-}
+use super::test_fakes::CleanTree;
 
 /// A manager over `storage` that runs seats with `runner` and reads `clock`, and the room changes
 /// it reports.

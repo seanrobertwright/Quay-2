@@ -68,3 +68,11 @@ fn the_synthesizer_runs_on_the_team_cli_unless_the_setup_names_a_cli_it_can_run_
     assert!(synthesizer_cli(&refused, &[Cli::Claude]).unwrap_err().contains("\"gemini\" can't run the Synthesizer"));
     assert_eq!(synthesizer_seat(Cli::Claude).name, "Synthesizer");
 }
+
+#[test]
+fn a_seat_can_run_on_pig() {
+    let (_, clis) = parse_setup(&input("x", &["pig", "claude"])).unwrap();
+    assert_eq!(clis, [Cli::Pig, Cli::Claude]);
+    let names: Vec<String> = seats_for(&[Cli::Pig, Cli::Pig, Cli::Claude]).into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["PiG 1", "PiG 2", "Claude"]);
+}
