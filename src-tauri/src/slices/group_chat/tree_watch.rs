@@ -33,20 +33,21 @@ impl Inner {
     /// it. Returns whether the room paused. Called with the rooms locked.
     pub(super) fn tree_changed(&self, room: &mut RoomView, at_ms: i64) -> bool {
         let state = &room.state;
-        let (mut files, error) = match self.tree_check.snapshot(Path::new(&state.folder)) {
+        let (head_moved, mut files, error) = match self.tree_check.snapshot(Path::new(&state.folder)) {
             Ok(now) => {
-                let changes = now.changes_since(&state.tree_snapshot);
-                (changes.into_iter().filter(|path| !state.exported_paths.contains(path)).collect::<Vec<_>>(), None)
+                let diff = now.changes_since(&state.tree_snapshot);
+                let files = diff.paths.into_iter().filter(|path| !state.exported_paths.contains(path)).collect::<Vec<_>>();
+                (diff.head_moved, files, None)
             }
-            Err(e) => (Vec::new(), Some(e)),
+            Err(e) => (false, Vec::new(), Some(e)),
         };
-        if files.is_empty() && error.is_none() {
+        if !head_moved && files.is_empty() && error.is_none() {
             return false;
         }
         let more_files = files.len().saturating_sub(MAX_LISTED_CHANGES);
         files.truncate(MAX_LISTED_CHANGES);
         let seat_ids = state.turns.iter().filter(|t| t.started_at_ms.is_some()).map(|t| t.seat_id.clone()).collect();
-        let change = TreeChange { phase: state.phase, round: state.round, seat_ids, files, more_files, error };
+        let change = TreeChange { phase: state.phase, round: state.round, seat_ids, files, more_files, head_moved, error };
         let state = &mut room.state;
         state.status = RoomStatus::Paused;
         state.pause_reason = Some(PauseReason::TreeChange);

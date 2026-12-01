@@ -33,6 +33,13 @@ impl FakeTree {
         tree.fingerprints.insert(path.to_string(), format!("written {writes}"));
     }
 
+    /// Moves HEAD to another commit and leaves the files as they are, as a commit or a reset would.
+    pub fn move_head(&self) {
+        let mut tree = self.tree.lock().unwrap();
+        let moves = tree.head.as_deref().map_or(0, str::len) + 1;
+        tree.head = Some("c".repeat(moves));
+    }
+
     /// Makes every check from now on fail with `error`.
     pub fn fail(&self, error: &str) {
         *self.failure.lock().unwrap() = Some(error.to_string());

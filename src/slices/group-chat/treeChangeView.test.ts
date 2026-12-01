@@ -72,3 +72,15 @@ test("the notice names the first five files and counts the rest, and says when t
     "Quay couldn't check the working tree after Proposals: git is gone. The room paused.",
   ]);
 });
+
+test("a HEAD move is said in words, not listed as a file", () => {
+  const moved = change({ files: [], headMoved: true });
+  assert.deepEqual(controlsView(changedRoom(moved)).treeChange, {
+    says: "The working tree changed during Proposals, in which Claude 1 and Claude 2 took turns. HEAD moved: a commit, a checkout or a reset. Deliberation is read-only, so the room paused.",
+    files: [],
+  });
+  const notices = streamCards(changedRoom(change({ headMoved: true }))).flatMap((item) => (item.kind === "notice" ? [item.text] : []));
+  assert.deepEqual(notices, [
+    "The working tree changed during Proposals: src/lib.rs. HEAD moved: a commit, a checkout or a reset. Deliberation is read-only, so the room paused.",
+  ]);
+});

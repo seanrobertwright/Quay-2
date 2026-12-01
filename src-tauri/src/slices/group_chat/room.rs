@@ -253,6 +253,9 @@ pub struct TreeChange {
     /// How many more paths changed than `files` lists.
     #[serde(default)]
     pub more_files: usize,
+    /// HEAD names another commit than at the snapshot: a commit, a checkout or a reset.
+    #[serde(default)]
+    pub head_moved: bool,
     /// Why the tree couldn't be checked, when it couldn't.
     #[serde(default)]
     pub error: Option<String>,

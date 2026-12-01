@@ -28,23 +28,28 @@ pub struct TreeSnapshot {
     pub head: Option<String>,
 }
 
-/// What a list of changes says, first, when the folder's HEAD moved since the snapshot.
-pub const HEAD_MOVED: &str = "(HEAD moved: a commit, a checkout or a reset)";
+/// What changed in a folder's working tree between two snapshots.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TreeDiff {
+    /// HEAD names another commit: a commit, a checkout or a reset, which can leave the tree clean.
+    pub head_moved: bool,
+    /// Each path that appeared, went, or changed its content or its status, in path order.
+    pub paths: Vec<String>,
+}
 
 impl TreeSnapshot {
-    /// What changed between `before` and this snapshot: `HEAD_MOVED` when HEAD moved, then each
-    /// path that appeared, went, or changed its content or its status, in path order.
-    pub fn changes_since(&self, before: &TreeSnapshot) -> Vec<String> {
-        let mut changes = Vec::new();
-        if self.head != before.head {
-            changes.push(HEAD_MOVED.to_string());
-        }
+    /// What changed between `before` and this snapshot.
+    pub fn changes_since(&self, before: &TreeSnapshot) -> TreeDiff {
         let paths: std::collections::BTreeSet<&String> =
             self.fingerprints.keys().chain(before.fingerprints.keys()).collect();
-        changes.extend(
-            paths.into_iter().filter(|path| self.fingerprints.get(*path) != before.fingerprints.get(*path)).cloned(),
-        );
-        changes
+        TreeDiff {
+            head_moved: self.head != before.head,
+            paths: paths
+                .into_iter()
+                .filter(|path| self.fingerprints.get(*path) != before.fingerprints.get(*path))
+                .cloned()
+                .collect(),
+        }
     }
 }
 

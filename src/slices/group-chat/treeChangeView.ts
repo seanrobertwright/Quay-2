@@ -23,7 +23,8 @@ const unlisted = (change: TreeChange, shown: number) => Math.max(0, change.files
 /** The sentence about `change`, found after the phase titled `title`, with `detail` after the title. */
 function says(change: TreeChange, title: string, detail: string): string {
   if (change.error !== null) return `Quay couldn't check the working tree after ${title}${detail}: ${change.error}. The room paused.`;
-  return `The working tree changed during ${title}${detail}. Deliberation is read-only, so the room paused.`;
+  const head = change.headMoved ? " HEAD moved: a commit, a checkout or a reset." : "";
+  return `The working tree changed during ${title}${detail}.${head} Deliberation is read-only, so the room paused.`;
 }
 
 /** What the pause says about `change`, found after the phase titled `title`, in which the seats named `seats` took turns. */
@@ -37,5 +38,5 @@ export function treeChangeView(change: TreeChange, title: string, seats: string[
 export function treeChangeNotice(change: TreeChange, title: string): string {
   const more = unlisted(change, NOTICE_FILES);
   const files = change.files.slice(0, NOTICE_FILES).join(", ") + (more > 0 ? ` and ${more} more` : "");
-  return says(change, title, change.error === null ? `: ${files}` : "");
+  return says(change, title, change.error === null && files !== "" ? `: ${files}` : "");
 }

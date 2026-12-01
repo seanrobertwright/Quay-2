@@ -193,3 +193,24 @@ fn a_room_whose_folder_cannot_be_checked_does_not_start() {
     assert!(error.contains("not a git repository"), "{error}");
     assert!(rooms.rooms().is_empty());
 }
+
+#[test]
+fn a_commit_that_leaves_the_tree_clean_pauses_the_room_and_lists_no_file() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let tree = Arc::new(FakeTree::default());
+    let committer = tree.clone();
+    let runner = agreeing(move |what, n| {
+        if what == Asked::Proposal && n == 0 {
+            committer.move_head();
+        }
+    });
+    let (rooms, changes) = manager(&storage, runner, tree);
+    rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap();
+
+    let view = wait_for(&changes, |v| v.state.status == RoomStatus::Paused);
+    assert_eq!(view.state.pause_reason, Some(PauseReason::TreeChange));
+    let change = view.state.tree_change.expect("the pause says what changed");
+    assert!(change.head_moved, "the pause says HEAD moved");
+    assert!(change.files.is_empty(), "a HEAD move is not listed as a file: {:?}", change.files);
+}

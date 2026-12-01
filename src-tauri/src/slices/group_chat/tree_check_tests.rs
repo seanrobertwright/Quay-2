@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{GitTreeCheck, WorkingTreeCheck, HEAD_MOVED};
+use super::{GitTreeCheck, TreeDiff, WorkingTreeCheck};
 use crate::test_support::TempDir;
 
 fn git(dir: &Path, args: &[&str]) {
@@ -33,8 +33,15 @@ fn repo() -> TempDir {
     repo
 }
 
-/// What changed in `repo` while `act` ran, as the check reports it.
+/// The paths that changed in `repo` while `act` ran, as the check reports them, when HEAD stayed.
 fn changes_while(repo: &Path, act: impl FnOnce()) -> Vec<String> {
+    let diff = diff_while(repo, act);
+    assert!(!diff.head_moved, "HEAD moved");
+    diff.paths
+}
+
+/// What changed in `repo` while `act` ran, as the check reports it.
+fn diff_while(repo: &Path, act: impl FnOnce()) -> TreeDiff {
     let before = GitTreeCheck.snapshot(repo).unwrap();
     act();
     GitTreeCheck.snapshot(repo).unwrap().changes_since(&before)
@@ -93,12 +100,12 @@ fn a_file_already_changed_when_the_room_started_counts_only_when_it_changes_agai
 #[test]
 fn a_commit_that_leaves_the_tree_clean_still_counts() {
     let repo = repo();
-    let changed = changes_while(&repo, || {
+    let changed = diff_while(&repo, || {
         std::fs::write(repo.join("new.rs"), "// new\n").unwrap();
         git(&repo, &["add", "new.rs"]);
         git(&repo, &["commit", "-q", "-m", "a seat's commit"]);
     });
-    assert_eq!(changed, [HEAD_MOVED]);
+    assert_eq!(changed, TreeDiff { head_moved: true, paths: Vec::new() });
 }
 
 #[test]
@@ -108,7 +115,7 @@ fn paths_are_relative_to_a_folder_below_the_repository_root() {
     let before = GitTreeCheck.snapshot(&folder).unwrap();
     std::fs::write(folder.join("lib.rs"), "changed\n").unwrap();
     std::fs::write(repo.join("README.md"), "outside the folder\n").unwrap();
-    assert_eq!(GitTreeCheck.snapshot(&folder).unwrap().changes_since(&before), ["lib.rs"]);
+    assert_eq!(GitTreeCheck.snapshot(&folder).unwrap().changes_since(&before).paths, ["lib.rs"]);
 }
 
 #[test]

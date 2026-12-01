@@ -17,6 +17,8 @@ const treeChange = z.object({
   files: z.array(z.string()),
   /** How many more paths changed than `files` lists. */
   moreFiles: z.number().default(0),
+  /** HEAD names another commit than at the snapshot: a commit, a checkout or a reset. */
+  headMoved: z.boolean().default(false),
   error: z.string().nullable().default(null),
 });
 
