@@ -47,30 +47,41 @@ fn every_run_is_launched_with_the_override_and_without_the_project_folder_s_own_
     assert_eq!(launch.env, [("OPENCODE_CONFIG_CONTENT", CONFIG), ("OPENCODE_DISABLE_PROJECT_CONFIG", "1")]);
 }
 
-/// Every tool an OpenCode 1.19.4 headless run can offer the model, from its tool registry, with
-/// the permission key it asks under and whether it can change a file, run a command or reach the
-/// network. `edit`, `write` and `apply_patch` all ask under `edit`. An MCP server's or a plugin's
-/// tool asks under its own name, so one made-up name stands for them.
-const OPENCODE_TOOLS: [(&str, &str, bool); 19] = [
-    ("read", "read", false),
-    ("grep", "grep", false),
-    ("glob", "glob", false),
-    ("bash", "bash", true),
-    ("edit", "edit", true),
-    ("write", "edit", true),
-    ("apply_patch", "edit", true),
-    ("task", "task", true),
-    ("webfetch", "webfetch", true),
-    ("websearch", "websearch", true),
-    ("todowrite", "todowrite", true),
-    ("skill", "skill", true),
-    ("question", "question", true),
-    ("lsp", "lsp", true),
-    ("plan_exit", "plan_exit", true),
-    ("execute", "execute", true),
-    ("an MCP server's tool", "github_create_pull_request", true),
-    ("a reach outside the project folder", "external_directory", true),
-    ("a repeated identical call", "doom_loop", true),
+/// One tool an OpenCode headless run can offer the model.
+struct Tool {
+    /// What the tool is, for a failing assertion's message.
+    name: &'static str,
+    /// The permission key the tool asks under.
+    key: &'static str,
+    /// Whether the tool can change a file, run a command or reach the network.
+    mutates: bool,
+    /// Whether OpenCode itself provides the tool, so the override can name its key.
+    built_in: bool,
+}
+
+/// Every tool an OpenCode 1.19.4 headless run can offer the model, from its tool registry.
+/// `edit`, `write` and `apply_patch` all ask under `edit`. An MCP server's or a plugin's tool asks
+/// under its own name, so one made-up name stands for them.
+const OPENCODE_TOOLS: [Tool; 19] = [
+    Tool { name: "read", key: "read", mutates: false, built_in: true },
+    Tool { name: "grep", key: "grep", mutates: false, built_in: true },
+    Tool { name: "glob", key: "glob", mutates: false, built_in: true },
+    Tool { name: "bash", key: "bash", mutates: true, built_in: true },
+    Tool { name: "edit", key: "edit", mutates: true, built_in: true },
+    Tool { name: "write", key: "edit", mutates: true, built_in: true },
+    Tool { name: "apply_patch", key: "edit", mutates: true, built_in: true },
+    Tool { name: "task", key: "task", mutates: true, built_in: true },
+    Tool { name: "webfetch", key: "webfetch", mutates: true, built_in: true },
+    Tool { name: "websearch", key: "websearch", mutates: true, built_in: true },
+    Tool { name: "todowrite", key: "todowrite", mutates: true, built_in: true },
+    Tool { name: "skill", key: "skill", mutates: true, built_in: true },
+    Tool { name: "question", key: "question", mutates: true, built_in: true },
+    Tool { name: "lsp", key: "lsp", mutates: true, built_in: true },
+    Tool { name: "plan_exit", key: "plan_exit", mutates: true, built_in: true },
+    Tool { name: "execute", key: "execute", mutates: true, built_in: true },
+    Tool { name: "an MCP server's tool", key: "github_create_pull_request", mutates: true, built_in: false },
+    Tool { name: "a reach outside the project folder", key: "external_directory", mutates: true, built_in: true },
+    Tool { name: "a repeated identical call", key: "doom_loop", mutates: true, built_in: true },
 ];
 
 /// Whether `text` matches an OpenCode permission pattern, where `*` stands for any run of characters.
@@ -120,10 +131,10 @@ fn levels() -> Vec<(&'static str, serde_json::Value)> {
 #[test]
 fn the_override_denies_every_tool_that_can_change_a_file_run_a_command_or_reach_the_network() {
     for (level, rules) in levels() {
-        for (tool, key, mutates) in OPENCODE_TOOLS {
-            let action = decide(&rules, key, "*");
-            let expected = if mutates { "deny" } else { "allow" };
-            assert_eq!(action, expected, "{level}: {tool}");
+        for tool in &OPENCODE_TOOLS {
+            let action = decide(&rules, tool.key, "*");
+            let expected = if tool.mutates { "deny" } else { "allow" };
+            assert_eq!(action, expected, "{level}: {}", tool.name);
         }
     }
 }
@@ -133,10 +144,8 @@ fn the_override_names_each_built_in_tool_it_denies_so_a_rule_written_after_its_w
     // OpenCode merges files key by key, keeping an earlier file's key order, so a key the override
     // doesn't name could land after its "*" rule and win
     for (level, rules) in levels() {
-        for (tool, key, mutates) in OPENCODE_TOOLS.into_iter().filter(|(_, key, _)| !key.contains("github")) {
-            if mutates {
-                assert_eq!(rules[key], "deny", "{level}: {tool}");
-            }
+        for tool in OPENCODE_TOOLS.iter().filter(|tool| tool.built_in && tool.mutates) {
+            assert_eq!(rules[tool.key], "deny", "{level}: {}", tool.name);
         }
     }
 }
