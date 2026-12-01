@@ -64,12 +64,17 @@ impl SeatRunner for CliSeatRunner {
             .ok_or_else(|| format!("{} has no room folder to start from.", adapter.display_name))?;
         let input = RunInput { prompt: &request.prompt, resume: request.resume.as_deref(), launch_dir };
         let command = (adapter.command)(&input);
+        let launch = request.cli.launch();
         write_launch_files(&(adapter.launch_files)(launch_dir))?;
         let mut cmd = hidden_command(command.program);
+        for name in launch.env_remove {
+            cmd.env_remove(name);
+        }
         cmd.args(&command.args)
             .current_dir(&request.folder)
             // A Claude seat started from inside a Claude session would take itself for a nested one
             .env_remove("CLAUDECODE")
+            .envs(launch.env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -82,11 +87,11 @@ impl SeatRunner for CliSeatRunner {
         if !tie.hold(tree.clone()) {
             return Err(format!("The room was stopped before {} could answer.", command.program));
         }
-        let result = answer(stdin, stdout, &tree, &command, adapter.parse);
-        // A tree that answered is left a while to finish by itself; one that didn't, or that Stop
-        // killed, is killed now
+        let result = answer(stdin, stdout, &tree, &command, adapter.parse, launch.read_to_the_end);
+        // A tree that answered is left a while to finish by itself, unless its CLI never exits by
+        // itself; one that didn't answer, or that Stop killed, is killed now
         match result {
-            Ok(_) if !tie.is_killed() => {
+            Ok(_) if !tie.is_killed() && launch.read_to_the_end.is_none() => {
                 std::thread::spawn(move || finish(&tree));
             }
             _ => tree.kill(),
@@ -145,13 +150,15 @@ impl RunProcess for TiedTree {
     }
 }
 
-/// Writes the prompt and reads the reply, which counts as soon as what was printed parses.
+/// Writes the prompt and reads the reply, which counts as soon as what was printed parses. Once
+/// `read_to_the_end` says what was printed is all Quay reads, a failed parse is final too.
 fn answer(
     stdin: Option<ChildStdin>,
     stdout: Option<ChildStdout>,
     tree: &TiedTree,
     command: &CliCommand,
     parse: fn(&[u8]) -> Result<ParsedReply, String>,
+    read_to_the_end: Option<fn(&[u8]) -> bool>,
 ) -> Result<ParsedReply, String> {
     let program = command.program;
     if let Some(mut stdin) = stdin {
@@ -173,8 +180,10 @@ fn answer(
         }
         // The JSON reply is printed whole and ends its line; the process may live on a while
         if buf[..n].contains(&b'\n') {
-            if let Ok(reply) = parse(&out) {
-                return Ok(reply);
+            match parse(&out) {
+                Ok(reply) => return Ok(reply),
+                Err(e) if read_to_the_end.is_some_and(|done| done(&out)) => return Err(e),
+                Err(_) => {}
             }
         }
     }
