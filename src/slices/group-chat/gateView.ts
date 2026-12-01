@@ -1,12 +1,14 @@
 // What a Group chat room's gate shows, worked out from the room alone: the gate plan word for word
 // and the facts panel Quay wrote, which no model touches: the result, the rounds run, each seat's
-// final verdict, when any seat was benched the benched seats, and when Quay stopping cut off turns
-// how many. At a No-consensus gate the plan is the leading draft, and the gate also shows the
+// final verdict, the seats that sat out and the seats that were benched when there were any, the
+// operator's interjections word for word, when Quay stopping cut off turns how many, and the token
+// and dollar totals. At a No-consensus gate the plan is the leading draft, and the gate also shows the
 // deadlock summary's competing options with the seats that back each, and the open objections word
 // for word. Both gates offer the same actions; at a No-consensus gate the operator first picks the
 // leading draft or an option, and the actions apply to that pick.
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { PlanSource, Room } from "./roomTypes.ts";
+import { formatTokens, formatUsd, spendTotals } from "./spendView.ts";
 
 export interface GateFact {
   /** Unique within the facts. */
@@ -130,6 +132,33 @@ function agreedApproach(draft: string): string {
   return gatePlanParts(draft).sections.find((section) => section.heading === "Agreed approach")?.text ?? draft;
 }
 
+/** The seats of `room` that sat out a turn, each once, in the order they first did. */
+function satOut(room: Room): string[] {
+  return [...new Set(room.transcript.flatMap((entry) => (entry.kind === "satOut" ? [entry.seatId] : [])))];
+}
+
+/** The operator's interjections in `room`, word for word, each keyed by where it is in the transcript. */
+function interjections(room: Room): GateFact[] {
+  return room.transcript.flatMap((entry, at) => (entry.kind === "interjection" ? [{ key: `interjection:${at}`, label: "Interjection", value: entry.text }] : []));
+}
+
+/** The token and dollar totals, naming the seats whose dollars aren't known. */
+function spendFacts(room: Room): GateFact[] {
+  const { dollars, tokens, unpricedSeats } = spendTotals(room);
+  const unpriced = unpricedSeats.map((seat) => seatName(room, seat.id));
+  const everyone = room.seats.length + 1;
+  const value =
+    unpriced.length === everyone
+      ? "Not known: no seat's CLI reports dollars"
+      : unpriced.length === 0
+        ? formatUsd(dollars)
+        : `${formatUsd(dollars)}, not counting ${unpriced.join(", ")}, whose CLI${unpriced.length === 1 ? " reports" : "s report"} no dollars`;
+  return [
+    { key: "tokens", label: "Tokens", value: formatTokens(tokens) },
+    { key: "dollars", label: "Dollars", value },
+  ];
+}
+
 /** The gate of `room`, or null while it has none. */
 export function gateView(room: Room): GateView | null {
   const { gate } = room;
@@ -143,6 +172,7 @@ export function gateView(room: Room): GateView | null {
   const unpicked = gate.facts.result === "noConsensus" && source === null;
   const gated = unpicked ? off(PICK_FIRST) : on;
   const spending = unpicked ? off(PICK_FIRST) : room.budgetReached ? off(BUDGET_REACHED) : on;
+  const satOutSeats = satOut(room);
   return {
     status: room.status === "planSaved" || room.status === "discarded" || room.status === "handedOff" ? STATUSES[room.status] : "At the gate",
     heading: room.status === "handedOff" ? "Approved plan" : origin.label,
@@ -158,12 +188,15 @@ export function gateView(room: Room): GateView | null {
         label: seatName(room, seatId),
         value: verdict ? VERDICT_WORDS[verdict] : "No answer",
       })),
+      ...(satOutSeats.length > 0 ? [{ key: "satOut", label: "Sat out", value: satOutSeats.map((seatId) => seatName(room, seatId)).join(", ") }] : []),
       ...(gate.facts.benched.length > 0
         ? [{ key: "benched", label: "Benched", value: gate.facts.benched.map((seatId) => seatName(room, seatId)).join(", ") }]
         : []),
+      ...interjections(room),
       ...(gate.facts.cutOffTurns > 0
         ? [{ key: "cutOff", label: "Cut off when Quay stopped", value: `${gate.facts.cutOffTurns} ${gate.facts.cutOffTurns === 1 ? "turn" : "turns"}` }]
         : []),
+      ...spendFacts(room),
     ],
     deadlock: gate.deadlock && {
       options: gate.deadlock.options.map((option) => ({

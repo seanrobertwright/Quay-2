@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseRoom } from "./roomTypes.ts";
 import { gateView } from "./gateView.ts";
-import { deadlockGateRoom, gateRoom, OBJECTION, OPENING, plan, rawRoom } from "./roomFixtures.ts";
+import { deadlockGateRoom, gateRoom, OBJECTION, OPENING, plan, rawRoom, satOutEntries } from "./roomFixtures.ts";
 
 test("a room with no gate yet shows none", () => {
   assert.equal(gateView(parseRoom(rawRoom(OPENING, []))), null);
@@ -25,6 +25,8 @@ test("a Consensus gate shows the plan word for word and the facts", () => {
       { key: "plan", label: "Plan", value: "As agreed" },
       { key: "verdict:seat-1", label: "Claude 1", value: "Agree" },
       { key: "verdict:seat-2", label: "Claude 2", value: "Agree" },
+      { key: "tokens", label: "Tokens", value: "0 tokens" },
+      { key: "dollars", label: "Dollars", value: "Not known: no seat's CLI reports dollars" },
     ],
     deadlock: null,
     pick: null,
@@ -39,7 +41,7 @@ test("a room that didn't agree is marked No consensus, and a seat with no answer
   assert.equal(view?.result, "No consensus");
   assert.deepEqual(
     view?.facts.map((f) => f.value),
-    ["No consensus", "3", "Not picked yet", "Agree", "No answer"],
+    ["No consensus", "3", "Not picked yet", "Agree", "No answer", "0 tokens", "Not known: no seat's CLI reports dollars"],
   );
 });
 
@@ -89,6 +91,51 @@ test("the facts list the benched seats by name, and say nothing of benching when
     view?.facts.find((f) => f.key === "benched"),
     { key: "benched", label: "Benched", value: "Claude 1, Claude 2" },
   );
+});
+
+test("the facts list the seats that sat out by name, each once, and say nothing of sitting out when none did", () => {
+  const raw = gateRoom("consensus");
+  assert.equal(gateView(parseRoom(raw))?.facts.some((f) => f.key === "satOut"), false);
+  (raw.transcript as unknown[]).push(...satOutEntries("seat-2", "timed out"), ...satOutEntries("seat-1", "timed out"), ...satOutEntries("seat-2", "timed out", "review", 1));
+  assert.deepEqual(
+    gateView(parseRoom(raw))?.facts.find((f) => f.key === "satOut"),
+    { key: "satOut", label: "Sat out", value: "Claude 2, Claude 1" },
+  );
+});
+
+test("the facts hold each interjection word for word, and say nothing of interjections when there were none", () => {
+  const raw = gateRoom("consensus");
+  assert.equal(gateView(parseRoom(raw))?.facts.some((f) => f.label === "Interjection"), false);
+  const first = "Mind the <b>Windows</b> paths.";
+  (raw.transcript as unknown[]).splice(3, 0, { kind: "interjection", atMs: 2, phase: "proposals", round: 0, text: first });
+  (raw.transcript as unknown[]).push({ kind: "interjection", atMs: 5, phase: "review", round: 1, text: "Keep it small." });
+  const interjections = gateView(parseRoom(raw))?.facts.filter((f) => f.label === "Interjection");
+  assert.deepEqual(interjections?.map((f) => f.value), [first, "Keep it small."]);
+  assert.equal(new Set(interjections?.map((f) => f.key)).size, 2);
+});
+
+test("the facts total the tokens and dollars every seat spent, the Synthesizer included, and name the seats whose dollars aren't known", () => {
+  const raw = gateRoom("consensus");
+  const spends = [
+    { inputTokens: 1_000, outputTokens: 200, costUsd: 1.25 },
+    { inputTokens: 3_000, outputTokens: 400, costUsd: null },
+  ];
+  const priced = parseRoom({
+    ...raw,
+    seats: raw.seats.map((seat) => ({ ...seat, spend: spends[0] })),
+    synthesizer: { ...raw.synthesizer, spend: { inputTokens: 500, outputTokens: 100, costUsd: 0.5 } },
+  });
+  const value = (room: ReturnType<typeof parseRoom>, key: string) => gateView(room)?.facts.find((f) => f.key === key)?.value;
+  assert.equal(value(priced, "tokens"), "3,000 tokens");
+  assert.equal(value(priced, "dollars"), "$3.00");
+  const mixed = parseRoom({
+    ...raw,
+    seats: raw.seats.map((seat, at) => ({ ...seat, spend: spends[at] })),
+    synthesizer: { ...raw.synthesizer, spend: { inputTokens: 500, outputTokens: 100, costUsd: 0.5 } },
+  });
+  assert.equal(value(mixed, "tokens"), "5,200 tokens");
+  assert.equal(value(mixed, "dollars"), "$1.75, not counting Claude 2, whose CLI reports no dollars");
+  assert.equal(value(parseRoom(raw), "dollars"), "Not known: no seat's CLI reports dollars");
 });
 
 test("the facts say where the plan came from", () => {
