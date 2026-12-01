@@ -7,7 +7,7 @@ import type { SeatCli } from "./seatClis.ts";
 /** The event each room change arrives on, with the room whole. */
 export const ROOM_CHANGED_EVENT = "group-chat-room-changed";
 
-/** The team every room starts from until the full New Group chat dialog: two participant seats on Claude. */
+/** The New Group chat dialog's default team, before a seat's CLI is changed: two participant seats on Claude. */
 export const TEAM: readonly SeatCli[] = ["claude", "claude"];
 
 /** Creates a room for `folder` on `problem`, with one participant seat on each of `clis`, and starts it. */
