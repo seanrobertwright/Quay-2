@@ -9,7 +9,7 @@
 
 use super::adapters::ParsedReply;
 use super::consensus::reaches_consensus;
-use super::deadlock::{deadlock_prompt, parse_options, DeadlockSummary, Objection};
+use super::deadlock::{deadlock_prompt, parse_options, DeadlockOption, DeadlockSummary, Objection};
 use super::manager::kept_reply;
 use super::prompts::{review_prompt, synthesis_prompt, Labelled};
 use super::replies::{parse_draft, parse_verdict, Verdict};
@@ -91,7 +91,7 @@ pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
         Phase::Review if answered >= FEWEST_ANSWERS => {
             let answers: Vec<Option<Verdict>> = state.turns.iter().map(|t| t.verdict).collect();
             if reaches_consensus(&answers, state.seats.len()) {
-                go_to_gate(&mut view.state, GateResult::Consensus, at_ms);
+                go_to_consensus_gate(&mut view.state, at_ms);
             } else if state.round >= state.setup.round_cap {
                 return start_deadlock(view, at_ms);
             } else {
@@ -203,10 +203,9 @@ fn start_review(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     (entries, runs)
 }
 
-/// Takes the room to its gate with the latest draft as the gate plan, word for word, and the facts
-/// Quay writes from the room's own record. No turn runs at the gate.
-fn go_to_gate(state: &mut RoomState, result: GateResult, at_ms: i64) {
-    let Some(draft) = state.draft.as_ref() else { return };
+/// Takes a room whose Review reached consensus to its gate, with the final verdicts from that
+/// Review's turns.
+fn go_to_consensus_gate(state: &mut RoomState, at_ms: i64) {
     let final_verdicts = state
         .seats
         .iter()
@@ -215,10 +214,30 @@ fn go_to_gate(state: &mut RoomState, result: GateResult, at_ms: i64) {
             verdict: state.turns.iter().find(|t| t.seat_id == seat.id).and_then(|t| t.verdict),
         })
         .collect();
+    open_gate(state, final_verdicts, None, at_ms);
+}
+
+/// Takes the room to its gate with the latest draft as the gate plan, word for word, and the facts
+/// Quay writes from the room's own record. A room that brings its competing options and open
+/// objections gets a No-consensus gate whose deadlock summary leads with that same draft; any
+/// other gets a Consensus gate. No turn runs at the gate.
+fn open_gate(
+    state: &mut RoomState,
+    final_verdicts: Vec<SeatVerdict>,
+    deadlock: Option<(Vec<DeadlockOption>, Vec<Objection>)>,
+    at_ms: i64,
+) {
+    let Some(draft) = state.draft.as_ref() else { return };
+    let result = if deadlock.is_some() { GateResult::NoConsensus } else { GateResult::Consensus };
+    let deadlock = deadlock.map(|(options, objections)| DeadlockSummary {
+        leading_draft: draft.plan.clone(),
+        options,
+        objections,
+    });
     state.gate = Some(Gate {
         plan: draft.plan.clone(),
         facts: Facts { result, rounds_run: state.round, final_verdicts },
-        deadlock: None,
+        deadlock,
     });
     state.status = RoomStatus::AtTheGate;
     state.status_since_ms = at_ms;
@@ -275,15 +294,7 @@ fn go_to_no_consensus_gate(view: &mut RoomView, at_ms: i64) {
             _ => None,
         })
         .unwrap_or_default();
-    let state = &mut view.state;
-    let Some(draft) = state.draft.as_ref() else { return };
-    state.gate = Some(Gate {
-        plan: draft.plan.clone(),
-        facts: Facts { result: GateResult::NoConsensus, rounds_run: round, final_verdicts },
-        deadlock: Some(DeadlockSummary { leading_draft: draft.plan.clone(), options, objections }),
-    });
-    state.status = RoomStatus::AtTheGate;
-    state.status_since_ms = at_ms;
+    open_gate(&mut view.state, final_verdicts, Some((options, objections)), at_ms);
 }
 
 fn request(state: &RoomState, cli: Cli, resume: Option<String>, prompt: &str) -> SeatRunRequest {
