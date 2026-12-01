@@ -127,6 +127,23 @@ fn a_room_with_no_codex_seat_records_no_mode() {
 }
 
 #[test]
+fn before_a_room_starts_the_manager_says_which_mode_codex_seats_would_run_under() {
+    let storage = TempDir::new("gc-storage");
+    let codex_home = TempDir::new("gc-codex-home");
+    let path = codex_home.join("config.toml");
+    let (rooms, _changes) = manager(&storage, agreeing(), &path);
+    assert_eq!(rooms.codex_windows_sandbox(), None, "no file");
+    std::fs::write(&path, ELEVATED_CONFIG).unwrap();
+    assert_eq!(rooms.codex_windows_sandbox(), Some(WindowsSandbox::Elevated));
+    std::fs::write(&path, "[windows]\nsandbox = \"unelevated\"\n").unwrap();
+    assert_eq!(rooms.codex_windows_sandbox(), Some(WindowsSandbox::Unelevated), "read each time it is asked");
+    let clock = Arc::new(AtomicI64::new(NOW));
+    let (unconfigured, _) =
+        watched_manager_over(&storage, agreeing(), Arc::new(move || clock.load(Ordering::SeqCst)), Arc::new(CleanTree));
+    assert_eq!(unconfigured.codex_windows_sandbox(), None, "a manager with no Codex configuration");
+}
+
+#[test]
 fn a_codex_synthesizer_alone_is_a_codex_seat() {
     let mut setup = claude_seats(2);
     setup.synthesizer = Some(SeatInput { cli: "codex".into() });

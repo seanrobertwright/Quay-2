@@ -3,6 +3,7 @@
 
 use tauri::State;
 
+use super::codex_sandbox::WindowsSandbox;
 use super::manager::RoomManager;
 use super::room::{RoomView, SetupInput};
 
@@ -84,4 +85,11 @@ pub async fn group_chat_stop_rooms_in(
     tokio::task::spawn_blocking(move || rooms.stop_rooms_in(&folders))
         .await
         .map_err(|e| format!("The folder's Group chats couldn't be stopped: {e}"))?
+}
+
+/// The Windows sandbox mode a room started now would run its Codex seats under, for the New Group
+/// chat dialog to show when a Codex seat is chosen.
+#[tauri::command]
+pub fn group_chat_codex_windows_sandbox(rooms: State<'_, RoomManager>) -> Option<WindowsSandbox> {
+    rooms.codex_windows_sandbox()
 }

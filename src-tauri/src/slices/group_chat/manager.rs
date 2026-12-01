@@ -23,7 +23,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use super::adapters::{Cli, ParsedReply};
-use super::codex_sandbox;
+use super::codex_sandbox::{self, WindowsSandbox};
 use super::failed_turns;
 use super::pool::WorkerPool;
 use super::prompts::proposals_prompt;
@@ -120,6 +120,12 @@ impl RoomManager {
         self
     }
 
+    /// The Windows sandbox mode a room started now would run its Codex seats under, read from the
+    /// operator's Codex configuration each time it is asked. None without a configuration.
+    pub fn codex_windows_sandbox(&self) -> Option<WindowsSandbox> {
+        codex_sandbox::read_config(self.inner.codex_config.as_deref()?)
+    }
+
     /// Reports every change to a room, the room whole, in the order the changes happened.
     pub fn on_change(&self, listener: impl Fn(&RoomView) + Send + Sync + 'static) {
         *self.inner.listener.lock() = Some(Arc::new(listener));
@@ -140,12 +146,8 @@ impl RoomManager {
         let setup = parsed;
         let tree_snapshot = self.inner.tree_check.snapshot(folder_path)?;
         // Only a room with a Codex seat reads the operator's Codex configuration
-        let codex_windows_sandbox = match self.inner.codex_config.as_deref() {
-            Some(config) if clis.contains(&Cli::Codex) || synthesizer == Cli::Codex => {
-                codex_sandbox::read_config(config)
-            }
-            _ => None,
-        };
+        let has_codex = clis.contains(&Cli::Codex) || synthesizer == Cli::Codex;
+        let codex_windows_sandbox = if has_codex { self.codex_windows_sandbox() } else { None };
         let now = (self.inner.clock)();
         let id = RoomId::new();
         let seats = seats_for(&clis);

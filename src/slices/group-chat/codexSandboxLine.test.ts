@@ -1,7 +1,7 @@
 // The line that says which Windows sandbox mode a room's Codex seats run under.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { codexSandboxLine } from "./codexSandboxLine.ts";
+import { codexSandboxChoiceLine, codexSandboxLine } from "./codexSandboxLine.ts";
 import { parseRoom } from "./roomTypes.ts";
 import { OPENING, rawRoom } from "./roomFixtures.ts";
 
@@ -46,4 +46,17 @@ test("a room with no Codex seat, or off Windows, has no line", () => {
 
 test("a mode Codex doesn't document is refused at the boundary", () => {
   assert.throws(() => room("elevated --x"), /codexWindowsSandbox/);
+});
+
+test("while seats are chosen, the line names the mode a room started now would use, once a Codex seat is chosen", () => {
+  assert.equal(
+    codexSandboxChoiceLine(["claude", "codex"], "unelevated", WINDOWS),
+    "Codex seats run commands in Codex's unelevated Windows sandbox, the mode set up for Codex on this computer. It stops them writing to the project, but a command they run can reach the network.",
+  );
+  assert.equal(
+    codexSandboxChoiceLine(["codex"], null, WINDOWS),
+    "Codex seats can't run commands until a Windows sandbox is set up for Codex. They still answer from their prompt.",
+  );
+  assert.equal(codexSandboxChoiceLine(["claude", "pig"], "elevated", WINDOWS), null);
+  assert.equal(codexSandboxChoiceLine(["codex"], "elevated", MAC), null);
 });
