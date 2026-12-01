@@ -66,14 +66,16 @@ test("many interjections stay readable: the list scrolls, says how many there ar
   assert.equal(list.querySelector("li")?.textContent, "1 · For Round 1 · ReviewNote 1: <b>keep</b> it small.");
 });
 
-test("a gate with no interjections lists none, and a gate saved before Quay wrote them shows no list", async () => {
+test("a gate with no interjections lists none, and a gate saved before Quay wrote them lists the ones in its record", async () => {
   const raw = busyGate();
   raw.gate.facts = { ...raw.gate.facts, interjections: [] } as typeof raw.gate.facts;
   assert.equal(facts(await render(raw))?.querySelector("ol"), null);
   act(() => mounted?.root.unmount());
   mounted?.container.remove();
   mounted = null;
-  const old = facts(await render(gateRoom("consensus")));
-  assert.equal(old?.querySelector("ol"), null);
-  assert.equal(old?.textContent?.includes("Interjections"), false);
+  const before = gateRoom("consensus");
+  (before.transcript as unknown[]).push({ kind: "interjection", atMs: 5, phase: "review", round: 1, text: "Keep it small." });
+  const old = facts(await render(before));
+  assert.equal(old?.querySelector("ol")?.getAttribute("aria-label"), "Interjections, 1");
+  assert.equal(old?.querySelector("li")?.textContent, "1 · For Round 1 · ReviewKeep it small.");
 });

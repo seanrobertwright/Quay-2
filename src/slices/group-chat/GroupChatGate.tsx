@@ -66,7 +66,7 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
               </div>
             ))}
           </dl>
-          {view.interjections && view.interjections.length > 0 && <InterjectionList interjections={view.interjections} />}
+          {view.interjections.length > 0 && <InterjectionList interjections={view.interjections} />}
         </div>
         {actions && !editorOpen && (
           <GateActions roomId={roomId} actions={actions} planEdit={view.planEdit} editing={editorOpen} onEdit={() => setEditing(true)} onSaved={setSavedTo} />
