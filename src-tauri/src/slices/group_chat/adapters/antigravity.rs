@@ -28,14 +28,20 @@ pub const SETTINGS_FILE: &str = "antigravity-settings.json";
 
 /// The only commands a seat may run: `git` with one read-only subcommand, then any number of
 /// arguments, each one space after the last. An argument is a flag from a short list known to read
-/// only, or a revision or path that doesn't start with `-` and holds only letters, digits and
-/// `. _ / ~ ^ : -`. The regex is anchored at both ends, so it matches a whole command line: no option
-/// that writes or runs a program (`--output`, `-o`, `--ext-diff`, `--textconv`, `--no-index`,
-/// `--exec-path`, a `-c` setting), no second command, quote, substitution, redirection, `@{`, `%`,
-/// `!` or line break can ride along.
+/// only, or a revision or path that holds only letters, digits and `. _ / ~ ^ : -` and stays inside
+/// the repository: it starts with a letter, digit, `.` or `_` (never `-` or `/`), doesn't start with a
+/// drive letter and `:`, and has no empty `/`-separated part and no part made only of dots (`..`). A
+/// path outside the working tree would turn `git diff` into `--no-index` on its own and read it. A
+/// revision range such as `HEAD~3..HEAD` still matches, as its dots sit beside other characters. The
+/// regex is anchored at both ends, so it matches a whole command line: no option that writes or runs
+/// a program (`--output`, `-o`, `--ext-diff`, `--textconv`, `--no-index`, `--exec-path`, a `-c`
+/// setting), no second command, quote, substitution, redirection, `@{`, `%`, `!` or line break can
+/// ride along.
 const READ_ONLY_GIT: &str = "command(regex:^git (status|ls-files|log|show|diff|blame)\
 ( (--oneline|--stat|--name-only|--name-status|--short|--porcelain|--cached|--staged|-[0-9]{1,4}\
-|[A-Za-z0-9._/][A-Za-z0-9._/~^:-]*))*$)";
+|([.]|[.]+[A-Za-z0-9_~^:-][A-Za-z0-9._~^:-]*|[0-9_][A-Za-z0-9._~^:-]*\
+|[A-Za-z]([A-Za-z0-9._~^-][A-Za-z0-9._~^:-]*)?)\
+(/([.]|[.]*[A-Za-z0-9_~^:-][A-Za-z0-9._~^:-]*))*/?))*$)";
 
 /// Antigravity as a seat runs it. Its `usage` tokens are taken as the run's own: the captured resumed
 /// run reports 60,094 input tokens over the two model turns it took to run one command, each of
