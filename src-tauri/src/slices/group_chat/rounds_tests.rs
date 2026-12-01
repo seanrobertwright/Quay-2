@@ -6,97 +6,23 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
-use crate::slices::group_chat::adapters::{ParsedReply, Usage};
 use crate::slices::group_chat::replies::Verdict;
 use crate::slices::group_chat::room::{
-    Entry, GateResult, Phase, RoomStatus, RoomView, SeatInput, SetupInput, TurnState,
+    Entry, GateResult, Phase, RoomStatus, RoomView, TurnState,
 };
-use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
+use crate::slices::group_chat::seat_runner::SeatRunRequest;
 use crate::test_support::TempDir;
 
 use super::test_fakes::NOW;
-use super::test_support::{wait_for, watched_manager};
+use super::test_support::{claude_seats, wait_for, watched_manager, Asked, Scripted, PROBLEM};
 use super::RoomManager;
-
-const PROBLEM: &str = "Why is the build slow?";
-
-/// Which phase a run was asked for, read from Quay's prompt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Asked {
-    Proposal,
-    Synthesis(u32),
-    Review(u32),
-}
-
-fn asked(prompt: &str) -> Asked {
-    let round = || {
-        let at = prompt.find("This is round ").expect("a round prompt names its round") + "This is round ".len();
-        prompt[at..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
-    };
-    if prompt.starts_with("You are the Synthesizer") {
-        Asked::Synthesis(round())
-    } else if prompt.contains("'s Review: answer") {
-        Asked::Review(round())
-    } else {
-        Asked::Proposal
-    }
-}
-
-type Script = dyn Fn(Asked, usize) -> String + Send + Sync;
-
-/// A seat runner that answers each run with `script`, given what the run was asked and its place
-/// among that phase's runs. A first run gets a session of its own; a resumed run keeps its session.
-struct Scripted {
-    script: Box<Script>,
-    runs: Mutex<Vec<(Asked, SeatRunRequest, String)>>,
-    counts: Mutex<HashMap<Asked, usize>>,
-}
-
-impl Scripted {
-    fn new(script: impl Fn(Asked, usize) -> String + Send + Sync + 'static) -> Arc<Self> {
-        Arc::new(Scripted { script: Box::new(script), runs: Mutex::new(Vec::new()), counts: Mutex::new(HashMap::new()) })
-    }
-
-    /// Every run so far: what it was asked, its request and the session it answered in.
-    fn runs(&self) -> Vec<(Asked, SeatRunRequest, String)> {
-        self.runs.lock().unwrap().clone()
-    }
-}
-
-impl SeatRunner for Scripted {
-    fn run(&self, request: SeatRunRequest) -> Result<ParsedReply, String> {
-        let what = asked(&request.prompt);
-        let (n, session) = {
-            let mut runs = self.runs.lock().unwrap();
-            let mut counts = self.counts.lock().unwrap();
-            let n = *counts.entry(what).and_modify(|c| *c += 1).or_insert(0);
-            let session =
-                request.resume.clone().unwrap_or_else(|| format!("{:08x}-0000-4000-8000-000000000000", runs.len() + 1));
-            runs.push((what, request.clone(), session.clone()));
-            (n, session)
-        };
-        let text = (self.script)(what, n);
-        if text.is_empty() {
-            return Err("The run failed.".to_string());
-        }
-        Ok(ParsedReply { text, session_id: session, usage: Usage { input_tokens: 10, output_tokens: 2, cost_usd: Some(0.01) } })
-    }
-}
 
 /// A manager over `storage` whose clock reads `clock`, and the room changes it reports.
 fn manager(storage: &Path, runner: Arc<Scripted>, clock: Arc<AtomicI64>) -> (RoomManager, Receiver<RoomView>) {
     watched_manager(storage, runner, Arc::new(move || clock.load(Ordering::SeqCst)))
-}
-
-fn claude_seats(count: usize) -> SetupInput {
-    SetupInput {
-        problem: PROBLEM.to_string(),
-        participants: (0..count).map(|_| SeatInput { cli: "claude".into() }).collect(),
-        synthesizer: None,
-    }
 }
 
 fn at_rest(view: &RoomView) -> bool {
@@ -126,8 +52,12 @@ fn room_script(review: impl Fn(u32, usize) -> String + Send + Sync + 'static) ->
         Asked::Proposal => format!("PROPOSAL-{n}"),
         Asked::Synthesis(round) => draft(round),
         Asked::Review(round) => review(round, n),
+        Asked::Deadlock => NO_OPTIONS.to_string(),
     })
 }
+
+/// A deadlock summary that names no competing option.
+const NO_OPTIONS: &str = "## Competing options\n\nNone.";
 
 fn at_the_gate(view: &RoomView) -> bool {
     view.state.status == RoomStatus::AtTheGate
@@ -350,7 +280,7 @@ fn a_review_reply_without_its_verdict_line_is_an_unreadable_turn_shown_in_full()
 }
 
 #[test]
-fn a_room_that_has_not_agreed_after_3_rounds_goes_to_the_gate_marked_no_consensus_with_its_last_draft() {
+fn a_room_that_has_not_agreed_after_3_rounds_runs_one_deadlock_summary_and_goes_to_the_gate_marked_no_consensus_with_its_last_draft() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");
     let runner = room_script(|_, n| if n == 0 { "No.\nVERDICT: OBJECT".to_string() } else { "Yes.\nVERDICT: AGREE".to_string() });
@@ -365,8 +295,10 @@ fn a_room_that_has_not_agreed_after_3_rounds_goes_to_the_gate_marked_no_consensu
     let mut verdicts: Vec<Option<Verdict>> = gate.facts.final_verdicts.iter().map(|v| v.verdict).collect();
     verdicts.sort_by_key(|v| format!("{v:?}"));
     assert_eq!(verdicts, [Some(Verdict::Agree), Some(Verdict::Object)]);
-    // 2 proposals, then a Synthesis and 2 Reviews in each of 3 rounds; no further turn
-    no_more_runs_after(&runner, 2 + 3 * 3);
+    // 2 proposals, then a Synthesis and 2 Reviews in each of 3 rounds, then the deadlock summary;
+    // no further turn
+    assert_eq!(runner.runs().last().map(|r| r.0), Some(Asked::Deadlock));
+    no_more_runs_after(&runner, 2 + 3 * 3 + 1);
 }
 
 #[test]
@@ -377,6 +309,7 @@ fn a_draft_with_a_heading_missing_is_a_failed_turn_and_no_review_starts() {
         Asked::Proposal => format!("PROPOSAL-{n}"),
         Asked::Synthesis(round) => draft(round).replace("## Rationale", "Rationale"),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
+        Asked::Deadlock => NO_OPTIONS.to_string(),
     });
     let (rooms, changes) = manager(&storage, runner.clone(), Arc::new(AtomicI64::new(NOW)));
     rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap();
@@ -409,6 +342,7 @@ fn a_reply_over_its_cap_is_shown_in_full_relayed_cut_and_its_verdict_read_before
         Asked::Proposal => proposal.clone(),
         Asked::Synthesis(_) => plan.clone(),
         Asked::Review(_) => answer.clone(),
+        Asked::Deadlock => NO_OPTIONS.to_string(),
     });
     let (rooms, changes) = manager(&storage, runner.clone(), Arc::new(AtomicI64::new(NOW)));
     rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap();

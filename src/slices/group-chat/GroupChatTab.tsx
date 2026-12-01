@@ -15,6 +15,7 @@ const SPEAKER_STYLES: Record<StreamRow["kind"], string> = {
   prompt: "border-[#30363d] bg-[#161b22]",
   reply: "border-[#30363d] bg-[#0d1117]",
   draft: "border-[#58a6ff]/40 bg-[#0d1117]",
+  deadlock: "border-[#58a6ff]/40 bg-[#0d1117]",
   interjection: "border-[#d29922]/40 bg-[#0d1117]",
   failed: "border-[#f85149]/40 bg-[#f85149]/10",
   writing: PENDING_STYLE,

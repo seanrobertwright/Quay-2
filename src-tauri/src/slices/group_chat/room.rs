@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 pub use super::adapters::Cli;
 use super::adapters::Usage;
+use super::deadlock::{DeadlockOption, DeadlockSummary};
 use super::replies::{Draft, Verdict};
 use super::tree_check::TreeSnapshot;
 
@@ -67,6 +68,10 @@ pub struct SetupInput {
     /// The Synthesizer's CLI. Without one it runs on the team CLI, the first participant's.
     #[serde(default)]
     pub synthesizer: Option<SeatInput>,
+    /// The room's round cap. Left out or null, the room takes the default. Kept as the tab sent it
+    /// so the parse can say what was wrong with it.
+    #[serde(default)]
+    pub round_cap: Option<serde_json::Value>,
 }
 
 /// One participant seat as the tab sends it.
@@ -82,6 +87,32 @@ pub struct SeatInput {
 pub struct RoomSetup {
     /// The operator's problem statement, trimmed.
     pub problem: String,
+    /// The most rounds the room runs by itself, fixed when it starts. A room saved before it had
+    /// one reads back with the default.
+    #[serde(default = "default_round_cap")]
+    pub round_cap: u32,
+}
+
+/// The round cap a room takes when its setup names none, and the range it can be set in.
+pub const DEFAULT_ROUND_CAP: u32 = 3;
+pub const MIN_ROUND_CAP: u32 = 1;
+pub const MAX_ROUND_CAP: u32 = 5;
+
+fn default_round_cap() -> u32 {
+    DEFAULT_ROUND_CAP
+}
+
+/// The round cap `value` sets: the default when there is none, or a whole number in its range.
+fn parse_round_cap(value: Option<&serde_json::Value>) -> Result<u32, String> {
+    let Some(value) = value.filter(|v| !v.is_null()) else { return Ok(DEFAULT_ROUND_CAP) };
+    value
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| (MIN_ROUND_CAP..=MAX_ROUND_CAP).contains(n))
+        .ok_or_else(|| {
+            let shown: String = value.to_string().chars().take(40).collect();
+            format!("The round cap is a whole number of rounds from {MIN_ROUND_CAP} to {MAX_ROUND_CAP}, not {shown}.")
+        })
 }
 
 /// Parses `input` against the ranges a room allows, whatever the dialog allowed, into the setup
@@ -115,7 +146,8 @@ pub fn parse_setup(input: &SetupInput) -> Result<(RoomSetup, Vec<Cli>), String> 
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok((RoomSetup { problem: problem.to_string() }, clis))
+    let round_cap = parse_round_cap(input.round_cap.as_ref())?;
+    Ok((RoomSetup { problem: problem.to_string(), round_cap }, clis))
 }
 
 /// The CLI the Synthesizer of `input` runs on: its own, or the team CLI, which is the first
@@ -217,6 +249,9 @@ pub enum Phase {
     Proposals,
     Synthesis,
     Review,
+    /// The Synthesizer's one closing turn after the room reached its round cap without consensus:
+    /// the deadlock summary.
+    Deadlock,
 }
 
 /// Where one seat's turn in the current phase is.
@@ -284,6 +319,17 @@ pub enum Entry {
     /// An operator's message to the whole room, word for word, shown as soon as it is sent. It
     /// joins every prompt of `phase` in `round`, the phase that follows the one it was sent in.
     Interjection { at_ms: i64, phase: Phase, round: u32, text: String },
+    /// The Synthesizer's deadlock summary in full, and the competing options Quay read from it
+    /// before keeping only part of a reply over 1 MB.
+    Deadlock {
+        at_ms: i64,
+        round: u32,
+        seat_id: String,
+        text: String,
+        truncated: bool,
+        usage: Usage,
+        options: Vec<DeadlockOption>,
+    },
     /// A seat's turn that failed, and why.
     Failed {
         at_ms: i64,
@@ -327,6 +373,9 @@ pub struct Facts {
 pub struct Gate {
     pub plan: String,
     pub facts: Facts,
+    /// At a No-consensus gate, the deadlock summary. The plan is its leading draft.
+    #[serde(default)]
+    pub deadlock: Option<DeadlockSummary>,
 }
 
 /// What the room manager saves of a room after every change, in the room's state file.

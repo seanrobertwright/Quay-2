@@ -404,3 +404,7 @@ mod pool_tests;
 #[cfg(test)]
 #[path = "controls_tests.rs"]
 mod controls_tests;
+
+#[cfg(test)]
+#[path = "round_cap_tests.rs"]
+mod round_cap_tests;

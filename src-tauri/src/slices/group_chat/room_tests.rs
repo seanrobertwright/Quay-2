@@ -26,6 +26,7 @@ fn input(problem: &str, clis: &[&str]) -> SetupInput {
         problem: problem.to_string(),
         participants: clis.iter().map(|cli| SeatInput { cli: cli.to_string() }).collect(),
         synthesizer: None,
+        round_cap: None,
     }
 }
 
@@ -83,4 +84,43 @@ fn a_seat_can_run_on_pig() {
     assert_eq!(clis, [Cli::Pig, Cli::Claude]);
     let names: Vec<String> = seats_for(&[Cli::Pig, Cli::Pig, Cli::Claude]).into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["PiG 1", "PiG 2", "Claude"]);
+}
+
+#[test]
+fn the_round_cap_defaults_to_3_and_is_parsed_from_1_to_5() {
+    let with_cap = |cap: Option<serde_json::Value>| SetupInput { round_cap: cap, ..input("x", &["claude", "claude"]) };
+    assert_eq!(parse_setup(&with_cap(None)).unwrap().0.round_cap, 3);
+    for cap in 1..=5 {
+        assert_eq!(parse_setup(&with_cap(Some(serde_json::json!(cap)))).unwrap().0.round_cap, cap);
+    }
+    let refused = [
+        serde_json::json!(0),
+        serde_json::json!(6),
+        serde_json::json!(-1),
+        serde_json::json!(2.5),
+        serde_json::json!("3"),
+        serde_json::json!(true),
+        serde_json::json!(u64::MAX),
+    ];
+    for bad in refused {
+        let err = parse_setup(&with_cap(Some(bad.clone()))).unwrap_err();
+        assert!(err.contains("The round cap is a whole number of rounds from 1 to 5"), "{bad}: {err:?}");
+    }
+    // The tab can leave it out, and a JSON null is the same as leaving it out
+    let sent: SetupInput = serde_json::from_value(serde_json::json!({
+        "problem": "x", "participants": [{"cli": "claude"}, {"cli": "claude"}], "roundCap": 4
+    }))
+    .unwrap();
+    assert_eq!(parse_setup(&sent).unwrap().0.round_cap, 4);
+    let unset: SetupInput = serde_json::from_value(serde_json::json!({
+        "problem": "x", "participants": [{"cli": "claude"}, {"cli": "claude"}], "roundCap": null
+    }))
+    .unwrap();
+    assert_eq!(parse_setup(&unset).unwrap().0.round_cap, 3);
+}
+
+#[test]
+fn a_room_saved_before_it_had_a_round_cap_reads_back_with_the_default() {
+    let setup: RoomSetup = serde_json::from_value(serde_json::json!({ "problem": "x" })).unwrap();
+    assert_eq!(setup.round_cap, 3);
 }

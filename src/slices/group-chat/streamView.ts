@@ -1,7 +1,7 @@
 // What a Group chat stage tab lists, worked out from the room alone: Quay's Opening and each phase
-// prompt word for word, each reply, draft, interjection or failed turn in the order it arrived,
-// then the seats still writing, then the seats queued for a worker pool slot or held while the room
-// is paused.
+// prompt word for word, each reply, draft, deadlock summary, interjection or failed turn in the order
+// it arrived, then the seats still writing, then the seats queued for a worker pool slot or held
+// while the room is paused.
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { Phase, Room, TurnState } from "./roomTypes.ts";
 
@@ -10,7 +10,7 @@ export interface StreamRow {
   key: string;
   /** Quay, as moderator, or a seat's name. */
   speaker: string;
-  kind: "problem" | "prompt" | "reply" | "draft" | "interjection" | "failed" | "writing" | "queued";
+  kind: "problem" | "prompt" | "reply" | "draft" | "deadlock" | "interjection" | "failed" | "writing" | "queued";
   heading: string;
   /** Drawn as plain text: a reply is untrusted. */
   text: string;
@@ -21,13 +21,14 @@ export interface StreamRow {
   disagreements?: string;
 }
 
-const PHASE_NAMES: Record<Phase, string> = { opening: "Opening", proposals: "Proposals", synthesis: "Synthesis", review: "Review" };
-const REPLY_NAMES: Record<Phase, string> = { opening: "Reply", proposals: "Proposal", synthesis: "Draft", review: "Review answer" };
+const PHASE_NAMES: Record<Phase, string> = { opening: "Opening", proposals: "Proposals", synthesis: "Synthesis", review: "Review", deadlock: "Deadlock summary" };
+const REPLY_NAMES: Record<Phase, string> = { opening: "Reply", proposals: "Proposal", synthesis: "Draft", review: "Review answer", deadlock: "Deadlock summary" };
 const WRITING: Record<Phase, string> = {
   opening: "Writing…",
   proposals: "Writing a proposal…",
   synthesis: "Writing the draft…",
   review: "Writing a Review answer…",
+  deadlock: "Writing the deadlock summary…",
 };
 const UNREADABLE = "Unreadable: it doesn't end in a verdict line, so it counts as no answer.";
 
@@ -82,6 +83,15 @@ export function streamRows(room: Room): StreamRow[] {
         const heading = missed ? `Interjection · the room went to its gate instead of ${joins}, so no seat got it` : `Interjection · joins ${joins}`;
         return { key: `interjection:${entry.atMs}:${interjections}`, speaker: "You", kind: "interjection", heading, text: entry.text };
       }
+      case "deadlock":
+        return {
+          key: `deadlock:${entry.round}`,
+          speaker: nameOf(entry.seatId),
+          kind: "deadlock",
+          heading: phaseHeading("deadlock", entry.round, REPLY_NAMES),
+          text: entry.text,
+          ...(entry.truncated ? { note: "Quay kept only the first part of this reply." } : {}),
+        };
       case "failed":
         return { key: `failed:${entry.phase}:${entry.round}:${entry.seatId}`, speaker: nameOf(entry.seatId), kind: "failed", heading: "Turn failed", text: entry.reason };
     }

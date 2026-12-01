@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { discardRoom } from "./groupChatApi.ts";
-import type { GateView } from "./gateView.ts";
+import type { GateObjection, GateOption, GateView } from "./gateView.ts";
 
 /**
  * A room's bare gate: the gate plan word for word and the facts Quay wrote, with one action,
- * Discard, which asks first. The gate's approved layout and its other actions come later.
+ * Discard, which asks first. At a No-consensus gate the plan is the leading draft, and the
+ * competing options with the seats that back each and the open objections follow it, all drawn
+ * as plain text. The gate's approved layout and its other actions come later.
  */
 export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView }) {
   const headingId = useId();
@@ -37,10 +39,10 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
   return (
     <section aria-labelledby={headingId} className="mx-auto mb-4 w-full max-w-3xl rounded-md border border-[#30363d] bg-[#161b22] p-3">
       <h2 id={headingId} className="mb-2 text-sm font-semibold text-[#c9d1d9]">
-        Gate plan
+        {view.planLabel}
       </h2>
       <div className="flex flex-col gap-3 md:flex-row">
-        <pre aria-label="Gate plan" className="min-w-0 flex-1 whitespace-pre-wrap break-words font-sans text-xs text-[#c9d1d9]">
+        <pre aria-label={view.planLabel} className="min-w-0 flex-1 whitespace-pre-wrap break-words font-sans text-xs text-[#c9d1d9]">
           {view.plan}
         </pre>
         <div aria-label="Facts" role="group" className="w-full shrink-0 md:w-56">
@@ -55,6 +57,7 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
           </dl>
         </div>
       </div>
+      {view.deadlock && <DeadlockSummary options={view.deadlock.options} objections={view.deadlock.objections} />}
       {view.canDiscard && (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
           {!confirming ? (
@@ -93,5 +96,48 @@ export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView
         </div>
       )}
     </section>
+  );
+}
+
+/** The deadlock summary's competing options and open objections, as plain text. */
+function DeadlockSummary({ options, objections }: { options: GateOption[]; objections: GateObjection[] }) {
+  return (
+    <div className="mt-3 flex flex-col gap-3">
+      <div>
+        <h3 className="mb-1 text-xs font-semibold text-[#c9d1d9]">
+          Competing options
+        </h3>
+        {options.length === 0 ? (
+          <p className="text-xs text-[#8b949e]">The Synthesizer named no competing option.</p>
+        ) : (
+          <ol aria-label="Competing options" className="space-y-2">
+            {options.map((option) => (
+              <li key={option.key} className="rounded border border-[#30363d] p-2 text-xs">
+                <p className="font-semibold text-[#c9d1d9]">{option.title}</p>
+                <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{option.text}</p>
+                <p className="mt-1 text-[#8b949e]">{option.backers}</p>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+      <div>
+        <h3 className="mb-1 text-xs font-semibold text-[#c9d1d9]">
+          Open objections
+        </h3>
+        {objections.length === 0 ? (
+          <p className="text-xs text-[#8b949e]">No seat objected in the final round.</p>
+        ) : (
+          <ul aria-label="Open objections" className="space-y-2">
+            {objections.map((objection) => (
+              <li key={objection.key} className="rounded border border-[#30363d] p-2 text-xs">
+                <p className="font-semibold text-[#c9d1d9]">{objection.seat}</p>
+                <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{objection.text}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
   );
 }
