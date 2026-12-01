@@ -11,7 +11,9 @@ import { createRoot, type Root } from "react-dom/client";
 const { CommandPalette } = await import("../command-palette/CommandPalette.tsx");
 const { NewGroupChatDialog } = await import("./NewGroupChatDialog.tsx");
 const { useGroupChatTabs } = await import("./useGroupChatTabs.tsx");
-const { OPENING, PROBLEM, PROMPT, rawRoom, replyEntry } = await import("./roomFixtures.ts");
+const { OPENING, PROBLEM, PROMPT, rawRoom, replyEntry, gateRoom, plan, ROOM_ID } = await import("./roomFixtures.ts");
+const { GroupChatTab } = await import("./GroupChatTab.tsx");
+const { parseRoom } = await import("./roomTypes.ts");
 
 const FOLDER = "E:/Projects/alpha";
 function room(transcript: unknown[], turns: [string, string][], folder = FOLDER) {
@@ -137,7 +139,7 @@ test("the tab shows each reply as it arrives, and a failed run as failed", async
   assert.ok(text("[data-front]").includes("<b>Cache</b> the index."), "a reply is drawn as text");
   assert.equal(document.querySelector("[data-front] b"), null);
 
-  const failed = { kind: "failed", atMs: 3, phase: "proposals", seatId: "seat-1", reason: "Claude returned an empty reply." };
+  const failed = { kind: "failed", atMs: 3, phase: "proposals", round: 0, seatId: "seat-1", reason: "Claude returned an empty reply." };
   await act(async () => emitEvent("group-chat-room-changed", room([...OPENING, reply, failed], [["seat-1", "failed"], ["seat-2", "answered"]])));
   const stream = text("[data-front]");
   assert.ok(stream.includes("Turn failed") && stream.includes("Claude returned an empty reply."));
@@ -166,4 +168,46 @@ test("a room that fails to start says why and opens no tab", async () => {
   await act(async () => button("Start Group chat")!.click());
   assert.ok(text("[role=alert]").includes("couldn't be found"));
   assert.equal(text("[data-tabs]"), "");
+});
+
+test("a room at the gate shows the gate plan word for word and the facts, and Discard asks first", async () => {
+  const sent: [string, Record<string, unknown>][] = [];
+  fakeInvoke(async (cmd, args) => {
+    sent.push([cmd, args]);
+    return gateRoom("consensus", "discarded");
+  });
+  const container = await render(createElement(GroupChatTab, { room: parseRoom(gateRoom("consensus")) }));
+  const gate = () => container.querySelector("[aria-label='Gate plan']")?.textContent ?? "";
+  assert.equal(gate(), plan(), "the gate plan is drawn word for word, as text");
+  const facts = container.querySelector("[aria-label='Facts']")?.textContent ?? "";
+  assert.ok(facts.includes("Written by Quay") && facts.includes("Rounds run") && facts.includes("Claude 2") && facts.includes("Agree"));
+  assert.ok((container.querySelector("[role=status]")?.textContent ?? "").includes("At the gate · Consensus"));
+
+  await act(async () => button("Discard")!.click());
+  assert.deepEqual(sent, [], "nothing is discarded before the operator confirms");
+  assert.ok(text("[role=dialog], [aria-label='Confirm discard']").includes("The transcript and the plan are kept."));
+  await act(async () => button("Cancel")!.click());
+  assert.equal(button("Discard room"), undefined);
+
+  await act(async () => button("Discard")!.click());
+  await act(async () => button("Discard room")!.click());
+  assert.deepEqual(sent, [["group_chat_discard", { roomId: ROOM_ID }]]);
+
+  // The room manager reports the room Discarded: its record keeps the plan and the transcript
+  await act(async () => mounted!.root.render(createElement(GroupChatTab, { room: parseRoom(gateRoom("consensus", "discarded")) })));
+  assert.equal(gate(), plan());
+  assert.ok((container.querySelector("[role=status]")?.textContent ?? "").includes("Discarded"));
+  assert.ok((container.textContent ?? "").includes(PROBLEM), "the transcript is still drawn");
+  assert.equal(button("Discard"), undefined);
+});
+
+test("a Discard the room manager refuses says why", async () => {
+  fakeInvoke(async () => {
+    throw "A room can be discarded only at the gate.";
+  });
+  await render(createElement(GroupChatTab, { room: parseRoom(gateRoom("noConsensus")) }));
+  assert.ok((document.querySelector("[role=status]")?.textContent ?? "").includes("At the gate · No consensus"));
+  await act(async () => button("Discard")!.click());
+  await act(async () => button("Discard room")!.click());
+  assert.ok(text("[role=alert]").includes("only at the gate"));
 });
