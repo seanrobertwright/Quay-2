@@ -6,7 +6,7 @@
 //! provider doesn't have.
 
 use super::super::{test_input, CliCommand};
-use super::{command, parse};
+use super::{command, parse, spent_on_failure};
 
 const FIRST: &str = include_str!("../fixtures/pig/first.jsonl");
 const RESUMED: &str = include_str!("../fixtures/pig/resumed.jsonl");
@@ -112,4 +112,25 @@ fn a_cost_that_is_not_a_dollar_figure_is_refused() {
     let bad = RESUMED.replace("\"total\":0.01147175", "\"total\":-1");
     let err = parse(bad.as_bytes()).unwrap_err();
     assert!(err.contains("cost"), "{err}");
+}
+
+#[test]
+fn a_run_that_failed_after_spending_still_reports_what_it_spent() {
+    // The captured first run, ended in an error: PiG still reports the run's usage in agent_end
+    let failed = FIRST.replace("\"stopReason\":\"stop\"", "\"stopReason\":\"error\"");
+    assert!(parse(failed.as_bytes()).is_err());
+    let spent = spent_on_failure(failed.as_bytes()).expect("the failed run's usage");
+    assert_eq!((spent.input_tokens, spent.output_tokens, spent.cost_usd), (2 + 22086, 15, Some(0.1384225)));
+    // The captured error on a model the provider doesn't have spent nothing
+    assert_eq!(spent_on_failure(ERROR.as_bytes()).map(|u| u.cost_usd), Some(Some(0.0)));
+}
+
+#[test]
+fn a_failed_run_with_no_usage_record_or_unreadable_output_reports_none() {
+    let at = FIRST.find("{\"type\":\"agent_end\"").unwrap();
+    for output in [&FIRST[..at], BROKEN, "", "not json at all\n"] {
+        assert_eq!(spent_on_failure(output.as_bytes()), None, "{:?}", &output[..output.len().min(40)]);
+    }
+    let bad_cost = RESUMED.replace("\"total\":0.01147175", "\"total\":-1");
+    assert_eq!(spent_on_failure(bad_cost.as_bytes()), None, "a cost that isn't a dollar figure is never a guess");
 }

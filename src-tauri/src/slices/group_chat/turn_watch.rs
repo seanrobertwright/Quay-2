@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::controls::STOP_PATIENCE_MS;
 use super::Inner;
 use crate::slices::group_chat::failed_turns::{failed_seats, run_again};
 use crate::slices::group_chat::room::{Phase, RoomId, RoomStatus, RoomView, Turn, TurnState};
@@ -52,8 +53,8 @@ impl Inner {
     }
 
     /// Watches a run of `turn` that started at `started_ms` on the room manager's clock. Unless the
-    /// run is `over` first, at `minutes` later it kills the run's tree, ends the turn as failed and
-    /// frees the run's slot, without waiting for the run to exit.
+    /// run is `over` first, at `minutes` later it kills the run's tree, waits for the tree to go, or
+    /// for `STOP_PATIENCE_MS` on the clock, then ends the turn as failed and frees the run's slot.
     pub(super) fn watch_timeout(self: &Arc<Self>, turn: TurnOf, started_ms: i64, minutes: u32, tie: Arc<RunTie>, over: Arc<AtomicBool>) {
         let deadline = started_ms + i64::from(minutes) * 60_000;
         let inner = self.clone();
@@ -64,10 +65,16 @@ impl Inner {
             if over.swap(true, Ordering::SeqCst) {
                 return;
             }
-            // Killing a tree can take a while, and the turn doesn't wait for it
-            std::thread::spawn(move || tie.kill());
+            // Killing a tree can take a while; the turn ends once the tree has gone, or after the
+            // stop patience, so the working-tree check after the phase never runs while it may write
+            let killing = tie.clone();
+            std::thread::spawn(move || killing.kill());
+            let since = (inner.clock)();
+            while tie.alive_pid().is_some() && (inner.clock)() - since < STOP_PATIENCE_MS {
+                std::thread::sleep(POLL);
+            }
             let reason = format!("The run reached the turn timeout of {minutes} minutes, so Quay ended it.");
-            inner.end_turn(turn.id, &turn.seat_id, turn.phase, turn.round, Err(reason));
+            inner.end_turn(turn.id, &turn.seat_id, turn.phase, turn.round, Err(reason), None);
             inner.free_slot(turn.id);
         });
     }

@@ -7,13 +7,14 @@
 //! Where a phase ends with too little to go on (fewer than 2 participants answered, or the
 //! Synthesizer's turn failed for good) the room pauses for the operator, and starts no turn.
 
-use super::adapters::ParsedReply;
+use super::adapters::{ParsedReply, Usage};
 use super::consensus::reaches_consensus;
 use super::deadlock::{deadlock_prompt, parse_options, DeadlockOption, DeadlockSummary, Objection};
 use super::failed_turns::pause_stuck;
 use super::manager::kept_reply;
 use super::prompts::{review_prompt, synthesis_prompt, Labelled};
 use super::replies::{parse_draft, parse_verdict, Verdict};
+use super::reservations::{agree_reason, with_reservations};
 use super::room::{
     Cli, Entry, Facts, Gate, GateResult, Phase, RoomState, RoomStatus, RoomView, SeatVerdict, Turn, TurnState,
     SYNTHESIZER_ID,
@@ -84,6 +85,15 @@ pub(super) fn record_turn(
     (entry, turn_state, verdict)
 }
 
+/// Counts what a run of `seat_id` that failed spent, as its CLI reported it, toward the seat and
+/// the room. The seat's session is kept: a failed run reports no session to resume.
+pub(super) fn count_failed_run(state: &mut RoomState, seat_id: &str, usage: &Usage) {
+    if let Some(seat) = state.seat_mut(seat_id) {
+        let session = seat.session_id.clone().unwrap_or_default();
+        seat.spend.add_run(seat.cli, &session, usage);
+    }
+}
+
 /// Moves a room whose phase has ended on to what follows, and returns the new transcript entries
 /// and the runs to queue for the worker pool, each new turn Queued. A room at the gate gets
 /// neither; a room that can't go on is paused, with the entry that says why.
@@ -100,7 +110,7 @@ pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
         Phase::Review if answered >= FEWEST_ANSWERS => {
             let answers: Vec<Option<Verdict>> = state.turns.iter().map(|t| t.verdict).collect();
             if reaches_consensus(&answers, state.seats.len()) {
-                go_to_consensus_gate(&mut view.state, at_ms);
+                go_to_consensus_gate(view, at_ms);
             } else if state.round >= state.setup.round_cap {
                 return start_deadlock(view, at_ms);
             } else {
@@ -118,12 +128,27 @@ pub(super) fn advance(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
 }
 
 /// Whether the phase `view` has just ended leads straight to the room's gate or to a closing turn,
-/// with no other turn on the way.
+/// with no other turn on the way. A phase that ends with too few answers, or with the Synthesizer's
+/// turn failed, leads to neither: the room pauses for it, so it never closes next.
+///
+/// When a phase ends with more than one reason to pause, the room pauses for one at a time, in
+/// this order: a working-tree change, then the budget, then too few answers. The one exception is
+/// a capped Review that ends with too few answers (`stuck_at_cap`): with enough answers it would
+/// have gone to a closing turn, which the budget never holds, so it pauses for too few answers
+/// before the budget, which then holds its failed turns once Resume asks them to run again.
 pub(super) fn closes_next(view: &RoomView) -> bool {
     let mut probe = view.clone();
     probe.state.going_to_gate = None;
     advance(&mut probe, 0);
     probe.state.status == RoomStatus::AtTheGate || probe.state.phase == Phase::Deadlock
+}
+
+/// Whether the room's phase is the Review of its capped round and has ended with fewer than 2
+/// participants answering.
+pub(super) fn stuck_at_cap(view: &RoomView) -> bool {
+    let state = &view.state;
+    let answered = state.turns.iter().filter(|t| t.state == TurnState::Answered).count();
+    state.phase == Phase::Review && state.round >= state.setup.round_cap && state.phase_over() && answered < FEWEST_ANSWERS
 }
 
 /// The replies of `phase` in `round`, in seat order, each with its seat's id and under its seat's
@@ -217,8 +242,15 @@ fn start_review(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
 }
 
 /// Takes a room whose Review reached consensus to its gate, with the final verdicts from that
-/// Review's turns.
-fn go_to_consensus_gate(state: &mut RoomState, at_ms: i64) {
+/// Review's turns. The gate plan's Reservations section is Quay's: the reasons seats gave with
+/// their Agree in that Review, word for word under each seat's name, in seat order.
+fn go_to_consensus_gate(view: &mut RoomView, at_ms: i64) {
+    let reasons: Vec<(String, String)> = replies_of(view, Phase::Review, view.state.round)
+        .into_iter()
+        .filter(|(_, answer)| answer.verdict == Some(Verdict::Agree))
+        .filter_map(|(_, answer)| agree_reason(answer.text).map(|reason| (answer.seat.to_string(), reason)))
+        .collect();
+    let state = &mut view.state;
     let final_verdicts = state
         .seats
         .iter()
@@ -228,9 +260,13 @@ fn go_to_consensus_gate(state: &mut RoomState, at_ms: i64) {
         })
         .collect();
     open_gate(state, final_verdicts, None, at_ms);
+    if let Some(gate) = state.gate.as_mut() {
+        gate.plan = with_reservations(&gate.plan, &reasons);
+    }
 }
 
-/// Takes the room to its gate with the latest draft as the gate plan, word for word, and the facts
+/// Takes the room to its gate with the latest draft as the gate plan, word for word (a Consensus
+/// gate then has Quay fill its Reservations section), and the facts
 /// Quay writes from the room's own record. A room that brings its competing options and open
 /// objections gets a No-consensus gate whose deadlock summary leads with that same draft; any
 /// other gets a Consensus gate. No turn runs at the gate.

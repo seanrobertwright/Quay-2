@@ -421,6 +421,9 @@ pub enum TurnState {
     SatOut,
     /// The seat is benched: it gets no turn in this phase, or any later one.
     Benched,
+    /// The operator stopped the room before the turn answered: its run was killed, or never
+    /// started. It is neither an answer nor a sit-out.
+    Stopped,
 }
 
 impl TurnState {

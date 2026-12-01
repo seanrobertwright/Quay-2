@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
-use super::adapters::{Cli, ParsedReply};
+use super::adapters::{Cli, ParsedReply, Usage};
 use super::budget::setup_budget;
 use super::codex_sandbox::{self, WindowsSandbox};
 use super::failed_turns;
@@ -358,7 +358,7 @@ impl Inner {
             }
             let inner = self.clone();
             std::thread::spawn(move || {
-                let result = inner.runner.run_tied(request, &tie);
+                let (result, spent) = inner.runner.run_tied_with_spend(request, &tie);
                 if over.swap(true, Ordering::SeqCst) {
                     // The turn timeout ended the turn and freed the slot already
                     return;
@@ -366,7 +366,7 @@ impl Inner {
                 let failed = result.is_err();
                 // A killed run's reply, whole or partial, is thrown away
                 if !tie.is_killed() {
-                    inner.end_turn(id, &seat_id, phase, round, result);
+                    inner.end_turn(id, &seat_id, phase, round, result, spent);
                 }
                 // A run that failed, such as one Quay couldn't tie to itself, is never left running
                 if failed && tie.alive_pid().is_some() {
@@ -413,8 +413,8 @@ impl Inner {
         self.dispatch(&mut rooms);
     }
 
-    /// Ends a seat's turn in `phase` and `round` with its reply, or with why it failed, and saves
-    /// and reports the room. Once the phase's last turn is in, the room moves on, and is saved and
+    /// Ends a seat's turn in `phase` and `round` with its reply, or with why it failed and, when its
+    /// CLI still reported it, what the failed run spent, and saves and reports the room. Once the phase's last turn is in, the room moves on, and is saved and
     /// reported again. A result for a turn the room is no longer waiting on is dropped.
     fn end_turn(
         self: &Arc<Self>,
@@ -423,6 +423,7 @@ impl Inner {
         phase: Phase,
         round: u32,
         result: Result<ParsedReply, String>,
+        spent: Option<Usage>,
     ) {
         let mut rooms = self.rooms.lock();
         let Some(room) = rooms.get_mut(&id) else { return };
@@ -435,6 +436,9 @@ impl Inner {
             return;
         }
         let at_ms = (self.clock)();
+        if let (Err(_), Some(usage)) = (&result, &spent) {
+            rounds::count_failed_run(&mut room.state, seat_id, usage);
+        }
         let (entry, turn_state, verdict) = rounds::record_turn(&mut room.state, at_ms, seat_id, result);
         let (mut entries, next) = failed_turns::settle(&mut room.state, at_ms, seat_id, entry, turn_state, verdict);
         // Once the phase is over, a change to the working tree pauses the room, before its budget can
@@ -450,8 +454,9 @@ impl Inner {
             failed_turns::Next::Retry => self.wait_to_retry(TurnOf { id, seat_id: seat_id.to_string(), phase, round }),
             failed_turns::Next::Reprompt((seat_id, request)) => {
                 let run = SeatRun { seat_id, phase, round, request };
-                // A room held at its budget starts no run: the re-prompt waits with its held turns
-                if room.state.status == RoomStatus::Paused && budget_controls::budget_holds(room) {
+                // A paused room starts no run, whatever paused it: the re-prompt waits with its held
+                // turns for the room to run again
+                if room.state.status == RoomStatus::Paused {
                     self.held.lock().entry(id).or_default().push(run);
                 } else {
                     self.pool.lock().queue(id, run);
@@ -591,3 +596,7 @@ mod attention_tests;
 #[cfg(test)]
 #[path = "codex_sandbox_room_tests.rs"]
 mod codex_sandbox_room_tests;
+
+#[cfg(test)]
+#[path = "live_check_tests.rs"]
+mod live_check_tests;
