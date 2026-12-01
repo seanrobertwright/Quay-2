@@ -29,11 +29,12 @@ export function GateSwitch({ shows, onShow }: { shows: GateShows; onShow: (shows
 }
 
 /**
- * A room's bare gate: the plan the actions apply to, word for word, and the facts Quay wrote. At a
- * No-consensus gate the plan is the leading draft, and the competing options with the seats that
- * back each and the open objections follow it, all drawn as plain text; the operator picks the
- * leading draft or an option before any action is on. The actions are plain buttons until the
- * gate's approved layout lands. Edit turns the plan into a Markdown editor in place.
+ * A room's gate, in the tab in the stream's place: the plan the actions apply to on the left, each
+ * of its sections under its heading and word for word, the facts Quay wrote on the right, and the
+ * actions in a bar pinned along the bottom. At a No-consensus gate a row of cards above the plan
+ * offers the leading draft and each competing option with the seats that back it, followed by the
+ * open objections word for word, all drawn as plain text; the operator picks a card before any
+ * action is on. Edit turns the plan into a Markdown editor in place, with its own actions in the bar.
  */
 export function GroupChatGate({ roomId, view }: { roomId: string; view: GateView }) {
   const headingId = useId();

@@ -1,5 +1,5 @@
 /// <reference types="node" />
-// The gate's actions on the stage tab, as plain buttons until the gate's approved layout lands:
+// The gate's actions on the stage tab:
 // the pick at a No-consensus gate, Edit with Send to Review, Another round, Save plan and Discard.
 // Each is sent to the room manager, which alone changes the room. Only Tauri's `invoke` and the
 // timer that saves the plan edit are faked.

@@ -20,7 +20,7 @@ import { turnsLine } from "./turnsLine.ts";
 
 /**
  * What a Group chat tab shows of its room beyond the room itself: what the operator opened and
- * folded, where the stream was scrolled, and which seat the roster rail inspects. It lasts while the tab is open in this run of Quay
+ * folded, where the stream was scrolled, which seat the roster rail inspects, and whether the gate or the stream shows. It lasts while the tab is open in this run of Quay
  * and is never saved.
  */
 export interface TabView {
@@ -64,12 +64,12 @@ interface GroupChatTabProps {
  * A Group chat room's stage tab: the room's status, for a record New Group chat from this record and
  * Delete record, Pause or Resume and Stop, the Export menu, the
  * spend against the room budget with a control to change it, how many turns are working and queued,
- * which Windows sandbox mode its Codex seats run under, the gate once the room has reached it, then
- * the stream: one card per phase,
+ * which Windows sandbox mode its Codex seats run under, then the stream: one card per phase,
  * with a tile per seat in Proposals and Review and the draft in Synthesis, and the operator's
  * interjections between the cards. The interject box is under it. A new reply is announced without
  * moving focus. Beside the stream, the roster rail lists the seats, or the record of the seat the
- * operator picked.
+ * operator picked. Once the room has a gate, the gate takes the place of the stream and the rail,
+ * reaching it is announced, and a Plan and Transcript switch brings the stream back.
  */
 export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNewFrom, onDeleted }: GroupChatTabProps) => {
   const gate = gateView(room);

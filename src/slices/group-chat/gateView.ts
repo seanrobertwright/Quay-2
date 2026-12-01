@@ -3,9 +3,8 @@
 // final verdict, when any seat was benched the benched seats, and when Quay stopping cut off turns
 // how many. At a No-consensus gate the plan is the leading draft, and the gate also shows the
 // deadlock summary's competing options with the seats that back each, and the open objections word
-// for word. Both gates offer the same actions, as plain buttons until the gate's approved layout
-// lands; at a No-consensus gate the operator first picks the leading draft or an option, and the
-// actions apply to that pick.
+// for word. Both gates offer the same actions; at a No-consensus gate the operator first picks the
+// leading draft or an option, and the actions apply to that pick.
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { PlanSource, Room } from "./roomTypes.ts";
 

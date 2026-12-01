@@ -173,3 +173,28 @@ test("after handoff the gate header reads as the approved plan", async () => {
   assert.equal(tab.querySelector("h2")?.textContent, "Approved plan");
   assert.equal(bar(tab) === null, true, "a handed-off room offers no gate action");
 });
+
+test("every control at the gate has a name, every input a programmatic label, and ids in two gates side by side never clash", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render(deadlockGateRoom());
+  const second = document.createElement("div");
+  document.body.append(second);
+  const other = createRoot(second);
+  await act(async () => other.render(createElement(GroupChatTab, { room: parseRoom(deadlockGateRoom()) })));
+  try {
+    for (const scope of [tab, second]) {
+      for (const control of scope.querySelectorAll("button")) assert.notEqual((control.getAttribute("aria-label") ?? control.textContent ?? "").trim(), "");
+      for (const input of scope.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+        assert.equal((input.labels?.length ?? 0) > 0 || input.hasAttribute("aria-label"), true, `${input.type} is labelled`);
+      }
+    }
+    const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
+    assert.equal(new Set(ids).size, ids.length, "no id is used twice");
+    const radios = [...tab.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+    assert.equal(new Set(radios.map((radio) => radio.name)).size, 1, "the cards are one radio group, so the arrow keys move between them");
+    assert.equal(radios.some((radio) => second.querySelector(`input[name="${radio.name}"]`) !== null), false);
+  } finally {
+    act(() => other.unmount());
+    second.remove();
+  }
+});
