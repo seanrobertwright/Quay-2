@@ -18,6 +18,7 @@ mod rounds;
 pub mod seat_runner;
 pub mod store;
 pub mod tree_check;
+pub mod waiting;
 
 pub use commands::{
     group_chat_discard, group_chat_interject, group_chat_pause, group_chat_resume, group_chat_room, group_chat_rooms,
