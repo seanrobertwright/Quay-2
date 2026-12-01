@@ -160,7 +160,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
         </p>
         <TurnsLine room={room} />
         <CodexSandboxLine room={room} />
-        {gate && <GroupChatGate roomId={room.id} view={gate} room={room} handoff={handoff} />}
+        {gate && <GroupChatGate room={room} view={gate} handoff={handoff} />}
         <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />
         <GroupChatInterject roomId={room.id} view={controls} />
       </div>

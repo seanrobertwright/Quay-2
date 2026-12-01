@@ -14,7 +14,16 @@ const { gateRoom, plan, ROOM_ID } = await import("./roomFixtures.ts");
 const { MACHINA_LATER } = await import("./handoffView.ts");
 
 const SESSION = "0b9d4a52-6a1e-4c1f-9d55-3f0b8d7e2a10";
-const TERMINAL = { id: "term-7", name: "Handoff: Claude 1", project_path: "E:/Projects/alpha", run_kind: "claude" };
+const TERMINAL = {
+  id: "term-7",
+  name: "Handoff: Claude 1",
+  project_path: "E:/Projects/alpha",
+  run_kind: "claude",
+  permission_mode: "skip",
+  live_mode: "skip",
+  claude_status: "starting",
+  auto_approved_count: 0,
+};
 
 let mounted: { root: Root; container: HTMLElement } | null = null;
 afterEach(() => {
@@ -138,6 +147,16 @@ test("a refused handoff shows why and opens nothing", async () => {
   await click(button(tab, "Approve and start work"));
   await click(button(tab, "Open terminal"));
   assert.ok(tab.querySelector("[role=alert]")?.textContent?.includes("claude isn't installed."));
+  assert.deepEqual(opened, []);
+});
+
+test("a terminal answer that doesn't parse shows why and opens nothing", async () => {
+  recordCommands(() => ({ room: handedOff(), terminal: { ...TERMINAL, run_kind: "shell; rm" } }));
+  const { handoff, opened } = hooks();
+  const tab = await render(atGate(), handoff);
+  await click(button(tab, "Approve and start work"));
+  await click(button(tab, "Open terminal"));
+  assert.ok(tab.querySelector("[role=alert]")?.textContent?.includes("didn't say which terminal it opened"));
   assert.deepEqual(opened, []);
 });
 

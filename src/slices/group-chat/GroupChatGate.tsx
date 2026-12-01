@@ -13,12 +13,13 @@ import type { GateObjection, GateOption, GateView } from "./gateView.ts";
  * gate's approved layout lands. Edit turns the plan into a Markdown editor in place. Approve and start
  * work, and Approve as edited, open the handoff picker when the tab can open a terminal.
  */
-export function GroupChatGate({ roomId, view, room, handoff }: { roomId: string; view: GateView; room?: Room; handoff?: TerminalHandoff }) {
+export function GroupChatGate({ room, view, handoff }: { room: Room; view: GateView; handoff?: TerminalHandoff }) {
+  const roomId = room.id;
   const headingId = useId();
   const [editing, setEditing] = useState(false);
   const [savedTo, setSavedTo] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const canHandOff = room !== undefined && handoff !== undefined;
+  const canHandOff = handoff !== undefined;
   const { actions } = view;
   const editorOpen = editing && actions !== null;
 
@@ -66,7 +67,7 @@ export function GroupChatGate({ roomId, view, room, handoff }: { roomId: string;
           onApprove={canHandOff ? () => setPicking(true) : undefined}
         />
       )}
-      {actions && picking && room && handoff && <HandoffPicker room={room} handoff={handoff} onBack={() => setPicking(false)} />}
+      {actions && picking && handoff && <HandoffPicker room={room} handoff={handoff} onBack={() => setPicking(false)} />}
       {savedTo && (
         <p role="status" className="mt-2 text-xs text-[#8b949e]">
           Saved {savedTo}.

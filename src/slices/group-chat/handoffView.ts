@@ -4,7 +4,7 @@ import { seatName } from "./roomLabels.ts";
 import type { Room } from "./roomTypes.ts";
 import { seatCliLabel, type SeatCli } from "./seatClis.ts";
 import type { PermissionMode } from "../terminal/types.ts";
-import { neverAsksBeforeTools } from "../terminal/types.ts";
+import { neverAsksBeforeTools, takesLaunchPrompt } from "../terminal/types.ts";
 
 export interface HandoffTarget {
   key: "terminal" | "machina";
@@ -36,7 +36,10 @@ export interface HandoffPicker {
 
 /** Why Submit as Machina work orders is off. */
 export const MACHINA_LATER = "Off: Submit as Machina work orders is not built yet.";
-/** Why a seat on Antigravity can't take the handoff. Mirrors the room manager's refusal. */
+/**
+ * Why a seat on Antigravity can't take the handoff, shown beside that seat: the room manager's refusal
+ * without its "Pick a seat on another CLI.", since the picker already lists the other seats.
+ */
 export const NO_LAUNCH_PROMPT = "Antigravity takes no first message on its command line, so Quay can't give it the brief.";
 
 const RESUMES = "Resumes its session from the deliberation";
@@ -45,7 +48,7 @@ const FRESH = "Has no session to resume: starts fresh with the transcript";
 /** The picker Approve and start work opens for `room`. */
 export function handoffPicker(room: Room): HandoffPicker {
   const seats = [room.synthesizer, ...room.seats].map((seat): HandoffSeat => {
-    const enabled = seat.cli !== "antigravity";
+    const enabled = takesLaunchPrompt(seat.cli);
     return {
       id: seat.id,
       label: `${seat.name} (${seatCliLabel(seat.cli)})`,

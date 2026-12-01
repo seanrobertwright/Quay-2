@@ -1,6 +1,7 @@
 // The room commands of Approve and start work: Approve as edited, and Run in one terminal.
 import { invoke } from "@tauri-apps/api/core";
-import type { PermissionMode, TerminalInfo } from "../terminal/types.ts";
+import { z } from "zod";
+import { RUN_KINDS, type ClaudeStatus, type PermissionMode, type TerminalInfo } from "../terminal/types.ts";
 import { parseRoom, type Room } from "./roomTypes.ts";
 
 /** What the tab sends with Run in one terminal: whose session the terminal resumes, and its mode. */
@@ -23,6 +24,25 @@ export interface TerminalHandoff {
   onShow: (terminalId: string) => void;
 }
 
+const PERMISSION_MODE = z.enum(["skip", "normal"]) satisfies z.ZodType<PermissionMode>;
+
+/**
+ * The terminal a handoff opened: every field `TerminalInfo` requires is checked; its optional fields
+ * pass through as the backend sent them.
+ */
+const OpenedTerminal = z
+  .object({
+    id: z.string().min(1),
+    name: z.string(),
+    project_path: z.string().min(1),
+    run_kind: z.enum(RUN_KINDS),
+    permission_mode: PERMISSION_MODE,
+    live_mode: PERMISSION_MODE,
+    claude_status: z.enum(["starting", "working", "waiting", "idle", "exited", "unknown"]) satisfies z.ZodType<ClaudeStatus>,
+    auto_approved_count: z.number().int().nonnegative(),
+  })
+  .passthrough();
+
 /** Approves the operator's edit of the plan as edited: it becomes the plan, and no seat reviews it. */
 export async function approveEdit(roomId: string): Promise<Room> {
   return parseRoom(await invoke("group_chat_approve_edit", { roomId }));
@@ -40,9 +60,9 @@ export async function handOffToTerminal(
 ): Promise<{ room: Room; terminal: TerminalInfo }> {
   const answer = await invoke<unknown>("group_chat_hand_off_to_terminal", { roomId, choice, cols: size.cols, rows: size.rows });
   const { room, terminal } = (answer ?? {}) as { room?: unknown; terminal?: unknown };
-  const t = terminal as Partial<TerminalInfo> | undefined;
-  if (typeof t?.id !== "string" || typeof t.project_path !== "string") {
+  const parsed = OpenedTerminal.safeParse(terminal);
+  if (!parsed.success) {
     throw new Error("The handoff didn't say which terminal it opened.");
   }
-  return { room: parseRoom(room), terminal: t as TerminalInfo };
+  return { room: parseRoom(room), terminal: parsed.data as TerminalInfo };
 }
