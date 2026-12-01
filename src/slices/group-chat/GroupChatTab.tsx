@@ -178,7 +178,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
           </p>
           <CodexSandboxLine room={room} />
           {gate && <GateSwitch shows={gateShows} onShow={setGateShows} />}
-          {showsGate ? <GroupChatGate room={room} view={gate} handoff={handoff} /> : <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />}
+          {showsGate ? <GroupChatGate room={room} view={gate} handoff={handoff} onLeftGate={focusStatus} /> : <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />}
         </div>
         <div className="border-t border-[#30363d] px-4 pb-3">
           <GroupChatInterject roomId={room.id} view={controls} />

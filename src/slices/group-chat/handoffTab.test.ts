@@ -168,7 +168,8 @@ test("Approve as edited approves the edit, then opens the picker", async () => {
   assert.ok(editor);
   const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(editor), "value")!.set!;
   await act(async () => {
-    setter.call(editor, plan("Mine."));
+    // The editor offers every section but Reservations, which the tab puts back on saving
+    setter.call(editor, plan("Mine.").replace("\n\n## Reservations\n\nnone", ""));
     editor.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
