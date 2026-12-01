@@ -64,7 +64,7 @@ pub fn waiting_of(state: &RoomState) -> Option<Waiting> {
             PauseReason::SaveFailed => WaitingReason::SaveFailed,
             PauseReason::FolderNotFound => WaitingReason::FolderNotFound,
         },
-        RoomStatus::Running | RoomStatus::Discarded | RoomStatus::Stopped => return None,
+        RoomStatus::Running | RoomStatus::PlanSaved | RoomStatus::Discarded | RoomStatus::Stopped => return None,
     };
     Some(Waiting { reason, since_ms: state.status_since_ms })
 }

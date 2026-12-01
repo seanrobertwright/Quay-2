@@ -7,7 +7,8 @@
 
 use super::adapters::Usage;
 use super::replies::Verdict;
-use super::room::{Entry, GateResult, PauseReason, Phase, RoomStatus, RoomView};
+use super::gate_plan::{chosen_plan, PlanSource};
+use super::room::{Entry, Gate, GateResult, PauseReason, Phase, RoomStatus, RoomView};
 use crate::dates::{day_to_string, format_timestamp, utc_day};
 
 /// What an export makes: the room's plan, or its whole transcript.
@@ -58,7 +59,7 @@ pub fn plan_markdown(view: &RoomView, now_ms: i64) -> Option<String> {
     let mut out = String::from("# Group chat plan\n\n");
     out.push_str(&header(view, now_ms));
     out.push('\n');
-    out.push_str(plan);
+    out.push_str(&plan);
     out.push_str("\n\n");
     out.push_str(&objections(view));
     out.push_str("## Facts\n\n");
@@ -238,10 +239,26 @@ fn spend_table(view: &RoomView) -> String {
 
 /// Where the plan came from.
 fn provenance(view: &RoomView) -> String {
-    match view.state.gate.as_ref().map(|gate| gate.facts.result) {
-        Some(GateResult::Consensus) => "Consensus".to_string(),
-        Some(GateResult::NoConsensus) => "No consensus: the leading draft".to_string(),
-        None => format!("The draft of round {}, before the gate", view.state.round),
+    let Some(gate) = view.state.gate.as_ref() else {
+        return format!("The draft of round {}, before the gate", view.state.round);
+    };
+    match (gate.facts.result, gate.facts.plan) {
+        (_, Some(PlanSource::EditedByOperator)) => "Approved as edited by the operator".to_string(),
+        (_, Some(PlanSource::LeadingDraft)) => "Chosen at a No-consensus gate: the leading draft".to_string(),
+        (_, Some(PlanSource::Option { number })) => format!("Chosen at a No-consensus gate: option {number}"),
+        (GateResult::Consensus, _) => "Consensus".to_string(),
+        (GateResult::NoConsensus, _) => "No consensus: the leading draft".to_string(),
+    }
+}
+
+/// Where the plan at the gate came from, as the facts name it.
+fn plan_words(gate: &Gate) -> String {
+    match (gate.facts.result, gate.facts.plan) {
+        (_, Some(PlanSource::EditedByOperator)) => "Edited by the operator".to_string(),
+        (_, Some(PlanSource::LeadingDraft)) => "Chosen: the leading draft".to_string(),
+        (_, Some(PlanSource::Option { number })) => format!("Chosen from option {number}"),
+        (GateResult::Consensus, _) => "As agreed".to_string(),
+        (GateResult::NoConsensus, _) => "Not chosen yet".to_string(),
     }
 }
 
@@ -295,16 +312,17 @@ fn quote(text: &str) -> String {
     text.lines().map(|line| if line.is_empty() { ">".to_string() } else { format!("> {line}") }).collect::<Vec<_>>().join("\n")
 }
 
-/// The gate plan, or the latest draft before the gate.
-fn latest_plan(view: &RoomView) -> Option<&str> {
+/// The gate plan, the operator's pick at a No-consensus gate once there is one, or the latest
+/// draft before the gate.
+fn latest_plan(view: &RoomView) -> Option<String> {
     if let Some(gate) = &view.state.gate {
-        return Some(&gate.plan);
+        return Some(chosen_plan(gate).unwrap_or_else(|| gate.plan.clone()));
     }
     if let Some(draft) = &view.state.draft {
-        return Some(&draft.plan);
+        return Some(draft.plan.clone());
     }
     view.transcript.iter().rev().find_map(|entry| match entry {
-        Entry::Draft { plan, .. } => Some(plan.as_str()),
+        Entry::Draft { plan, .. } => Some(plan.clone()),
         _ => None,
     })
 }
@@ -337,8 +355,8 @@ fn objections(view: &RoomView) -> String {
     out
 }
 
-/// The facts panel as a list: the result, the rounds run, each participant's latest verdict, the
-/// benched seats, the interjections and the room's spend. Quay writes it; no model does.
+/// The facts panel as a list: the result, the rounds run, where the plan came from at the gate,
+/// each participant's latest verdict, the benched seats, the interjections and the room's spend. Quay writes it; no model does.
 fn facts(view: &RoomView) -> String {
     let state = &view.state;
     let mut lines: Vec<String> = Vec::new();
@@ -348,6 +366,9 @@ fn facts(view: &RoomView) -> String {
     };
     lines.push(format!("**Result:** {result}"));
     lines.push(format!("**Rounds run:** {rounds}"));
+    if let Some(gate) = &state.gate {
+        lines.push(format!("**Plan:** {}", plan_words(gate)));
+    }
     for (seat_id, verdict) in latest_verdicts(view) {
         lines.push(format!("**{}:** {}", inline(&seat_name(view, &seat_id)), verdict_words(verdict)));
     }

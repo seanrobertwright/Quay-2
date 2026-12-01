@@ -19,9 +19,10 @@ pub fn parse_interjection(text: &str) -> Result<String, String> {
     Ok(text.to_string())
 }
 
-/// The phase, and its round, that follows `phase` in `round` in a room whose round cap is
-/// `round_cap`: the one an interjection sent now joins, unless the room goes to its gate instead.
-/// After the Review of the capped round that is the deadlock summary. None during the deadlock
+/// The phase, and its round, that follows `phase` in `round` in a room whose last round is
+/// `round_cap`, its round cap or the extra round the operator granted at the gate: the one an
+/// interjection sent now joins, unless the room goes to its gate instead. After the Review of the
+/// last round that is the deadlock summary. None during the deadlock
 /// summary, which only the gate follows.
 pub fn next_phase(phase: Phase, round: u32, round_cap: u32) -> Option<(Phase, u32)> {
     match phase {
