@@ -14,6 +14,8 @@ fn seat(id: &str, name: &str) -> Seat {
         spend: Default::default(),
         sit_outs_in_a_row: 0,
         benched: false,
+        perspective: None,
+        flags: Vec::new(),
     }
 }
 

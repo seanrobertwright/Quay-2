@@ -112,6 +112,53 @@ pub async fn group_chat_stop_rooms_in(
         .map_err(|e| format!("The folder's Group chats couldn't be stopped: {e}"))?
 }
 
+/// What an export saved: the file the operator confirmed, and the room as it now is.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Exported {
+    pub path: String,
+    pub room: RoomView,
+}
+
+/// Exports the room's plan or whole transcript as Markdown through a save dialog, which opens in
+/// the room's folder the first time and where the room's last export went after that, with the
+/// date and the problem's first words as the suggested name. Quay writes only the file the
+/// operator confirms there; answers none when the operator cancels. The dialog is opened here, in
+/// the backend, so no command writes to a path the webview names.
+#[tauri::command]
+pub async fn group_chat_export(
+    room_id: String,
+    kind: super::export::ExportKind,
+    window: tauri::Window,
+    rooms: State<'_, RoomManager>,
+) -> Result<Option<Exported>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let rooms = rooms.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        rooms.check_export(&room_id, kind)?;
+        let (folder, name) = rooms.export_target(&room_id)?;
+        let title = match kind {
+            super::export::ExportKind::Plan => "Export plan",
+            super::export::ExportKind::Transcript => "Export transcript",
+        };
+        let picked = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title(title)
+            .set_directory(folder)
+            .set_file_name(name)
+            .add_filter("Markdown", &["md"])
+            .blocking_save_file();
+        let Some(picked) = picked else { return Ok(None) };
+        let path = picked.into_path().map_err(|e| format!("The save dialog chose a place Quay can't write to: {e}"))?;
+        let room = rooms.export_to(&room_id, kind, &path)?;
+        Ok(Some(Exported { path: path.display().to_string(), room }))
+    })
+    .await
+    .map_err(|e| format!("The room couldn't be exported: {e}"))?
+}
+
 /// The Windows sandbox mode a room started now would run its Codex seats under, for the New Group
 /// chat dialog to show when a Codex seat is chosen.
 #[tauri::command]

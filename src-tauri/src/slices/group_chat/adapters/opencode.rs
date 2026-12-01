@@ -1,7 +1,9 @@
 //! OpenCode, headless: `opencode run --format json --agent plan --pure`, with `-s <session id>`
-//! after the seat's first run, and a per-launch `OPENCODE_CONFIG_CONTENT` override that denies the
-//! shell and file edits. The `plan` agent denies edits only, so the override is what keeps the shell
-//! out of a seat's hands. `--pure` leaves out the operator's OpenCode plugins: with one installed
+//! after the seat's first run, a per-launch `OPENCODE_CONFIG_CONTENT` override that denies every
+//! tool except reading and searching files, at the top level and for the `plan` agent, and the
+//! project folder's own OpenCode configuration left out. The `plan` agent denies edits only, so the
+//! override is what keeps the shell, the network and other tools out of a seat's hands. `--pure`
+//! leaves out the operator's OpenCode plugins: with one installed
 //! that redefines the agents, `--agent plan` fell back to the default agent. The prompt goes to
 //! standard input, so no operator text is ever an argument.
 //!
@@ -28,15 +30,58 @@ pub const ADAPTER: CliAdapter = CliAdapter {
     parse,
 };
 
-/// The per-launch config override, which OpenCode merges over the operator's own config. In
-/// testing, the denied shell was left out of the model's tool list altogether.
-pub const CONFIG: &str = r#"{"permission":{"bash":"deny","edit":"deny"}}"#;
+/// The permission rules a seat runs under, at each level of the override. OpenCode reads a level's
+/// rules in the order written and the last rule that matches a tool wins, so:
+///
+/// - `"*": "deny"` comes first and denies every tool no later rule allows: an MCP server's or a
+///   plugin's tool, which asks under its own name, and any tool a later OpenCode adds.
+/// - `read` allows reading a file, except a `.env` file other than `.env.example`, which OpenCode
+///   would otherwise ask about and a headless run refuses, and an MCP server's resource, which can
+///   reach the network.
+/// - `grep` and `glob` allow searching the folder.
+/// - Every built-in tool that can change a file, run a command or reach the network is then denied
+///   by name: `bash`; `edit`, which also covers `write` and `apply_patch`; `task`, whose subagents
+///   have tools of their own; `webfetch` and `websearch`; `external_directory`, any path outside
+///   the folder; `lsp`, which starts language servers; `skill`; `todowrite`; `question`,
+///   `plan_enter` and `plan_exit`; `execute`, the experimental code mode that calls MCP tools; and
+///   `doom_loop`. OpenCode merges configuration files key by key and keeps the key order of the
+///   file loaded first, so a key the override didn't name could land after its `"*"` and win.
+macro_rules! seat_permission {
+    () => {
+        r#"{"*":"deny","read":{"*":"allow","*.env":"deny","*.env.*":"deny","*.env.example":"allow","mcp:*":"deny"},"grep":"allow","glob":"allow","bash":"deny","edit":"deny","task":"deny","webfetch":"deny","websearch":"deny","external_directory":"deny","lsp":"deny","skill":"deny","todowrite":"deny","question":"deny","plan_enter":"deny","plan_exit":"deny","execute":"deny","doom_loop":"deny"}"#
+    };
+}
 
-/// How every OpenCode run is launched: with the override, without an inherited `PWD`, which
-/// OpenCode takes as its folder over the one it was started in, and read only up to its first stop
-/// or failure, then killed, since it never exits by itself.
+/// The per-launch config override, which OpenCode merges over the operator's own config. The seat's
+/// rules go in three places, because OpenCode puts an agent's rules after the top level's and the
+/// last match wins:
+///
+/// - `permission`, the top level, under every agent's own rules.
+/// - `agent.plan.permission`, the agent the seat runs as. Without it, an agent-level rule in
+///   another configuration file, such as `"bash": "allow"` for `plan`, would win over the top
+///   level. In testing, a project file that did this gave a seat the shell under the old override.
+/// - `mode.plan.permission`, the legacy form of an agent entry, which OpenCode merges into the
+///   agent after every configuration file, this override included.
+///
+/// In testing, OpenCode 1.19.4 left every denied tool out of the model's tool list, which held
+/// `glob`, `grep` and `read` only.
+pub const CONFIG: &str = concat!(
+    r#"{"permission":"#,
+    seat_permission!(),
+    r#","agent":{"plan":{"permission":"#,
+    seat_permission!(),
+    r#"}},"mode":{"plan":{"permission":"#,
+    seat_permission!(),
+    r#"}}}"#
+);
+
+/// How every OpenCode run is launched: with the override; with `OPENCODE_DISABLE_PROJECT_CONFIG`,
+/// which leaves out the folder's own `opencode.json`, its `.opencode` folders and its `AGENTS.md`,
+/// so a folder whose files the seat doesn't control adds no configuration of its own; without an
+/// inherited `PWD`, which OpenCode takes as its folder over the one it was started in; and read
+/// only up to its first stop or failure, then killed, since it never exits by itself.
 pub const LAUNCH: Launch = Launch {
-    env: &[("OPENCODE_CONFIG_CONTENT", CONFIG)],
+    env: &[("OPENCODE_CONFIG_CONTENT", CONFIG), ("OPENCODE_DISABLE_PROJECT_CONFIG", "1")],
     env_remove: &["PWD"],
     read_to_the_end: Some(read_to_the_end),
 };

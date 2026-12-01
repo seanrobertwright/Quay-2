@@ -90,7 +90,7 @@ fn manager(storage: &Path, runner: Arc<GatedRunner>, clock: Arc<AtomicI64>) -> R
 fn claude_seats(problem: &str, count: usize) -> SetupInput {
     SetupInput {
         problem: problem.to_string(),
-        participants: (0..count).map(|_| SeatInput { cli: "claude".into() }).collect(),
+        participants: (0..count).map(|_| SeatInput { cli: "claude".into(), ..Default::default() }).collect(),
         synthesizer: None,
         round_cap: None,
         budget: None,

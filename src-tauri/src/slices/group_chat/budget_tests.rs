@@ -234,7 +234,7 @@ fn spend_at_100_percent_starts_no_new_turn_and_running_turns_finish() {
     runner.let_through(0);
     let (rooms, changes) = manager(&storage, runner.clone());
     // Six seats: five runs take the pool's slots and one waits for a slot
-    let setup = SetupInput { participants: (0..6).map(|_| SeatInput { cli: "claude".into() }).collect(), ..budgeted(json!(0.5)) };
+    let setup = SetupInput { participants: (0..6).map(|_| SeatInput { cli: "claude".into(), ..Default::default() }).collect(), ..budgeted(json!(0.5)) };
     rooms.start(project.to_str().unwrap(), &setup).unwrap();
     runner.wait_for_runs(5);
 
@@ -361,7 +361,7 @@ fn an_unpriced_seat_shows_its_tokens_and_never_counts_against_the_budget() {
     let runner = Billed::new();
     let (rooms, changes) = manager(&storage, runner.clone());
     let codex = SetupInput {
-        participants: vec![SeatInput { cli: "codex".into() }, SeatInput { cli: "codex".into() }],
+        participants: vec![SeatInput { cli: "codex".into(), ..Default::default() }, SeatInput { cli: "codex".into(), ..Default::default() }],
         ..budgeted(json!(0.01))
     };
     rooms.start(project.to_str().unwrap(), &codex).unwrap();
@@ -384,7 +384,7 @@ fn go_to_the_gate_now_waits_for_the_running_turns_and_their_answers_count() {
     let runner = Billed::new();
     runner.let_through(0);
     let (rooms, changes) = manager(&storage, runner.clone());
-    let setup = SetupInput { participants: (0..3).map(|_| SeatInput { cli: "claude".into() }).collect(), ..budgeted(json!(0.5)) };
+    let setup = SetupInput { participants: (0..3).map(|_| SeatInput { cli: "claude".into(), ..Default::default() }).collect(), ..budgeted(json!(0.5)) };
     let id = rooms.start(project.to_str().unwrap(), &setup).unwrap().state.id.to_string();
     runner.wait_for_runs(3);
     runner.let_through(1);

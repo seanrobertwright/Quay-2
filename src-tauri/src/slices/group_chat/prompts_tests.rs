@@ -194,3 +194,13 @@ fn a_reprompt_says_why_quay_couldnt_read_the_reply_and_the_shape_the_phase_needs
         }
     }
 }
+
+#[test]
+fn the_perspective_prompt_adds_one_sentence_after_the_shared_prompt() {
+    let prompt = perspective_prompt("The shared prompt.", "Security");
+    assert_eq!(
+        prompt,
+        "The shared prompt.\n\nYour perspective: Security. Propose from that point of view; the other participants \
+         each have their own."
+    );
+}

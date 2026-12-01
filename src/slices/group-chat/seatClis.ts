@@ -19,10 +19,3 @@ export const SEAT_CLI_IDS = SEAT_CLIS.map((cli) => cli.id) as [SeatCli, ...SeatC
 export function seatCliLabel(id: SeatCli): string {
   return SEAT_CLIS.find((cli) => cli.id === id)?.label ?? id;
 }
-
-/** The dialog's team line: how many participant seats, and the CLIs they run on, each named once. */
-export function teamLine(clis: readonly SeatCli[]): string {
-  const names = [...new Set(clis)].map(seatCliLabel);
-  const on = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
-  return `Team: ${clis.length} participant seats on ${on}, read-only while they deliberate.`;
-}
