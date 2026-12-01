@@ -59,11 +59,16 @@ impl SeatRunner for CliSeatRunner {
         let adapter = request.cli.adapter();
         let input = RunInput { prompt: &request.prompt, resume: request.resume.as_deref() };
         let command = (adapter.command)(&input);
+        let launch = request.cli.launch();
         let mut cmd = hidden_command(command.program);
+        for name in launch.env_remove {
+            cmd.env_remove(name);
+        }
         cmd.args(&command.args)
             .current_dir(&request.folder)
             // A Claude seat started from inside a Claude session would take itself for a nested one
             .env_remove("CLAUDECODE")
+            .envs(launch.env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -77,10 +82,10 @@ impl SeatRunner for CliSeatRunner {
             return Err(format!("The room was stopped before {} could answer.", command.program));
         }
         let result = answer(stdin, stdout, &tree, &command, adapter.parse);
-        // A tree that answered is left a while to finish by itself; one that didn't, or that Stop
-        // killed, is killed now
+        // A tree that answered is left a while to finish by itself, unless its CLI never exits by
+        // itself; one that didn't answer, or that Stop killed, is killed now
         match result {
-            Ok(_) if !tie.is_killed() => {
+            Ok(_) if !tie.is_killed() && !launch.kill_once_answered => {
                 std::thread::spawn(move || finish(&tree));
             }
             _ => tree.kill(),

@@ -353,3 +353,43 @@ fn a_pig_seat_runs_on_pig_and_its_reply_carries_the_tokens_and_dollars_pig_repor
     assert_eq!(usage, Usage { input_tokens: 22088, output_tokens: 15, cost_usd: Some(0.1384225) });
     assert!(pig_seat.session_id.is_some(), "the PiG seat keeps its session for its next run");
 }
+
+#[test]
+fn an_opencode_seat_and_synthesizer_run_on_opencode_and_keep_the_session_and_dollars_opencode_reported() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let sessions = ["ses_dcfa7d6cbffetMhChCMWjeMnCX", "ses_dcfa4b123ffeSLDrE26pStzcZZ"];
+    let runner = FakeRunner::new(move |n, request| {
+        Ok(ParsedReply {
+            text: format!("A reply from {}.", request.cli.adapter().display_name),
+            session_id: sessions[n % 2].to_string(),
+            usage: Usage { input_tokens: 297_648, output_tokens: 72, cost_usd: Some(0.0) },
+        })
+    });
+    let (rooms, changes) = manager(&storage, runner.clone());
+    let setup = SetupInput {
+        problem: "Pick a cache design.".to_string(),
+        participants: vec![SeatInput { cli: "opencode".into() }, SeatInput { cli: "claude".into() }],
+        synthesizer: Some(SeatInput { cli: "opencode".into() }),
+        round_cap: None,
+        turn_timeout_minutes: None,
+    };
+
+    rooms.start(project.to_str().unwrap(), &setup).unwrap();
+    let view = wait_for(&changes, proposals_in);
+
+    let names: Vec<&str> = view.state.seats.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["OpenCode", "Claude"]);
+    assert_eq!(view.state.synthesizer.cli, Cli::OpenCode);
+    let seat = &view.state.seats[0];
+    assert_eq!(seat.cli, Cli::OpenCode);
+    assert!(runner.requests().iter().any(|r| r.cli == Cli::OpenCode));
+    let reply = view.transcript.iter().find_map(|e| match e {
+        Entry::Reply { seat_id, text, usage, .. } if *seat_id == seat.id => Some((text.clone(), usage.clone())),
+        _ => None,
+    });
+    let (text, usage) = reply.expect("the OpenCode seat answered");
+    assert_eq!(text, "A reply from OpenCode.");
+    assert_eq!(usage, Usage { input_tokens: 297_648, output_tokens: 72, cost_usd: Some(0.0) });
+    assert!(seat.session_id.as_deref().is_some_and(|s| s.starts_with("ses_")), "the seat keeps its session for its next run");
+}
