@@ -13,7 +13,7 @@ use parking_lot::Mutex;
 
 use super::adapters::{Cli, CliCommand, ParsedReply, RunInput};
 use super::run_tie::{RunProcess, RunTie};
-use crate::spawn::{hidden_command, spawn_tree_tied, ProcessTree};
+use crate::spawn::{hidden_command, spawn_tree_tied_or_refuse, ProcessTree};
 
 /// One run a seat is asked for.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,7 +67,8 @@ impl SeatRunner for CliSeatRunner {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let mut tree = spawn_tree_tied(&mut cmd)
+        // A run that can't be tied to Quay never runs: it is a failed turn
+        let mut tree = spawn_tree_tied_or_refuse(&mut cmd)
             .map_err(|e| format!("{} couldn't be started: {e}", command.program))?;
         let stdin = tree.child().stdin.take();
         let stdout = tree.child().stdout.take();

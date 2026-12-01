@@ -11,7 +11,7 @@ import { treeChangeNotice } from "./treeChangeView.ts";
 import { seatColour } from "./seatColours.ts";
 
 /** What a seat's turn in a phase came to, or where it stands while it hasn't answered. */
-export type TileState = "answered" | "unreadable" | "working" | "queued" | "held" | "satOut";
+export type TileState = "answered" | "unreadable" | "working" | "queued" | "held" | "retrying" | "satOut" | "benched";
 
 /** A seat's reply, opened in place at the card's full width. */
 export interface ReplyDetail {
@@ -79,7 +79,7 @@ export interface Tally {
 
 export interface SeatPrompt {
   key: string;
-  /** The seat the prompt went to alone. */
+  /** The seat the prompt went to alone: a Review prompt to a seat that objected, or Quay's re-prompt. */
   to: string;
   text: string;
 }
@@ -118,7 +118,7 @@ export interface PhaseCard {
   result: "Consensus" | "No consensus" | null;
 }
 
-/** Something that happened between the phases: a seat sat out, the round cap was reached. */
+/** Something that happened between the phases: a run failed, a seat sat out or was benched, the room paused, the round cap was reached. */
 export interface StreamNotice {
   kind: "notice";
   key: string;
@@ -249,6 +249,7 @@ export function streamCards(room: Room): StreamItem[] {
   // The phases that started: an interjection joins one of these, or, once the room is at its gate, none
   const started = new Set(room.transcript.flatMap((entry) => (entry.kind === "prompt" ? [`${entry.phase}:${entry.round}`] : [])));
   let interjections = 0;
+  const noticeCounts = new Map<string, number>();
   const add = (phase: Phase, round: number) => {
     const key = cardKey(phase, round);
     if (!entries.has(key)) {
@@ -278,7 +279,13 @@ export function streamCards(room: Room): StreamItem[] {
     const key = add(phase, round);
     entries.get(key)?.push(entry);
     const notice = noticeOf(room, entry);
-    if (notice) after.set(key, [...(after.get(key) ?? []), notice]);
+    if (notice) {
+      // Keyed by what it says of whom, and how many alike came before it
+      const base = `notice:${entry.kind}:${phase}:${round}:${"seatId" in entry ? entry.seatId : ""}`;
+      const seen = (noticeCounts.get(base) ?? 0) + 1;
+      noticeCounts.set(base, seen);
+      after.set(key, [...(after.get(key) ?? []), { ...notice, key: `${base}:${seen}` }]);
+    }
   }
   if (runningKey && room.phase !== "opening") add(room.phase, room.round);
 
@@ -304,21 +311,40 @@ function roundCapNotice(rounds: number): StreamNotice {
   return { kind: "notice", key: "notice:round-cap", text: `The round cap was reached: ${rounds} ${rounds === 1 ? "round" : "rounds"} without consensus.` };
 }
 
+/** What Quay re-prompts a seat for in each phase, as a notice names it. */
+const REPLY_WORDS: Partial<Record<Phase, string>> = { review: "answer", synthesis: "draft", deadlock: "deadlock summary" };
+
 /**
- * The notice an entry puts after its card, or null: a failed turn, or a Review answer with no
- * verdict line, which the room counts as no answer and does not ask for again.
+ * The notice an entry puts after its card, or null: a failed run Quay retries, a re-prompt, a
+ * seat that sat out or was benched, or a pause Quay made. A failed run Quay doesn't retry has a
+ * re-prompt, a sit-out or a pause after it, which says what followed.
  */
-function noticeOf(room: Room, entry: CardEntry): StreamNotice | null {
-  if (entry.kind !== "failed" && !(entry.kind === "reply" && entry.phase === "review" && entry.verdict === null)) return null;
-  const who = seatName(room, entry.seatId);
+function noticeOf(room: Room, entry: CardEntry): Omit<StreamNotice, "key"> | null {
+  if (!("phase" in entry)) return null;
   const title = cardTitle(entry.phase, entry.round);
-  const text =
-    entry.kind === "reply"
-      ? `${who} sat out ${title}: its answer had no verdict line.`
-      : entry.seatId === room.synthesizer.id
-        ? `${who}'s turn in ${title} failed: ${entry.reason}`
-        : `${who} sat out ${title}: ${entry.reason}`;
-  return { kind: "notice", key: `notice:${entry.kind}:${entry.phase}:${entry.round}:${entry.seatId}`, text };
+  const notice = (text: string) => ({ kind: "notice" as const, text });
+  switch (entry.kind) {
+    case "failed":
+      return entry.retryAtMs === null
+        ? null
+        : notice(`${seatName(room, entry.seatId)}'s run in ${title} failed: ${entry.reason} Quay tries again at ${formatClock(entry.retryAtMs)}.`);
+    case "reprompt":
+      return notice(`Quay couldn't read ${seatName(room, entry.seatId)}'s ${REPLY_WORDS[entry.phase] ?? "reply"} in ${title}, so it asked once more.`);
+    case "satOut":
+      return notice(`${seatName(room, entry.seatId)} sat out ${title}: ${entry.reason}`);
+    case "benched":
+      return notice(`${seatName(room, entry.seatId)} sat out two phases in a row and is benched: it gets no further turn, and still counts in the quorum.`);
+    case "paused":
+      return notice(
+        entry.reason === "synthesizerFailed"
+          ? `The room paused: ${seatName(room, room.synthesizer.id)}'s turn in ${title} failed twice. Resume runs it again.`
+          : entry.reason === "tooFewAnswers"
+            ? `The room paused: fewer than 2 participants answered ${title}. Resume runs their failed turns again.`
+            : `The room paused after ${title}.`,
+      );
+    default:
+      return null;
+  }
 }
 
 /** What a card needs from the rest of the stream. */
@@ -354,6 +380,10 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     if (entry.kind === "prompt") {
       if (entry.seatId === null) card.prompt = entry.text;
       else card.seatPrompts.push({ key: `prompt:${entry.seatId}`, to: seatName(room, entry.seatId), text: entry.text });
+    }
+    if (entry.kind === "reprompt") {
+      const earlier = card.seatPrompts.filter((p) => p.key.startsWith(`reprompt:${entry.seatId}:`)).length;
+      card.seatPrompts.push({ key: `reprompt:${entry.seatId}:${earlier + 1}`, to: seatName(room, entry.seatId), text: entry.text });
     }
   }
   if (phase === "opening") {
@@ -401,12 +431,20 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
   const tally: Tally = {
     agree: tiles.filter((t) => t.verdict === "Agree").length,
     object: tiles.filter((t) => t.verdict === "Object").length,
-    satOut: tiles.filter((t) => t.state === "satOut" || t.state === "unreadable").length,
+    satOut: tiles.filter((t) => t.state === "satOut" || t.state === "unreadable" || t.state === "benched").length,
   };
   card.tally = tally;
   card.result = running ? null : context.result;
   card.summary = [`${tally.agree} agree · ${tally.object} object · ${tally.satOut} sat out`, ...(card.result ? [card.result] : [])].join(" · ");
   return card;
+}
+
+/** What a benched seat's tile says. */
+const BENCHED_TEXT = "Benched: it sat out two phases in a row";
+
+/** What a turn that failed for good is called: the Synthesizer's failed, a participant sat out. */
+function failedWord(room: Room, seatId: string): "Failed" | "Sat out" {
+  return seatId === room.synthesizer.id ? "Failed" : "Sat out";
 }
 
 /** `seatId`'s tile in a phase: its reply when it has one, or where its turn stands. */
@@ -422,7 +460,12 @@ function seatTile(room: Room, seatId: string, phase: Phase, entries: RoomEntry[]
     preview: "",
     reply: null,
   };
-  const reply = entries.find((e) => (e.kind === "reply" || e.kind === "draft" || e.kind === "deadlock") && e.seatId === seatId);
+  const turn = room.turns.find((t) => t.seatId === seatId);
+  // A turn still under way, as after a re-prompt or while it waits for its retry, shows where it stands
+  if (running && turn && (turn.state === "queued" || turn.state === "running" || turn.state === "retrying")) return liveTile(room, base, turn, entries);
+  // The seat's latest outcome in the phase: a reply, or that it sat out
+  const reply = lastOf(entries.filter((e) => (e.kind === "reply" || e.kind === "draft" || e.kind === "deadlock" || e.kind === "satOut") && e.seatId === seatId));
+  if (reply?.kind === "satOut") return { ...base, state: "satOut", stateText: `Sat out: ${reply.reason}` };
   if (reply && (reply.kind === "reply" || reply.kind === "draft" || reply.kind === "deadlock")) {
     const text = reply.kind === "draft" ? reply.plan : reply.text;
     const verdict = reply.kind === "reply" && reply.verdict ? VERDICT_WORDS[reply.verdict] : null;
@@ -446,16 +489,32 @@ function seatTile(room: Room, seatId: string, phase: Phase, entries: RoomEntry[]
       },
     };
   }
-  const failed = entries.find((e) => e.kind === "failed" && e.seatId === seatId);
-  if (failed && failed.kind === "failed") return { ...base, state: "satOut", stateText: `Sat out: ${failed.reason}` };
+  const failed = lastOf(entries.filter((e) => e.kind === "failed" && e.seatId === seatId));
+  if (failed?.kind === "failed") return { ...base, state: "satOut", stateText: `${failedWord(room, seatId)}: ${failed.reason}` };
+  const benched: SeatTile = { ...base, state: "benched", stateText: BENCHED_TEXT };
+  if (running && turn?.state === "benched") return benched;
+  if (seat?.benched && seatId !== room.synthesizer.id) return benched;
   if (!running) return { ...base, state: "satOut", stateText: "Sat out" };
-  const turn = room.turns.find((t) => t.seatId === seatId);
+  return liveTile(room, base, turn, entries);
+}
+
+/** The tile of a turn in the running phase, from where the room reports it stands. */
+function liveTile(room: Room, base: Omit<SeatTile, "state" | "stateText">, turn: Room["turns"][number] | undefined, entries: RoomEntry[]): SeatTile {
   switch (turn?.state) {
     case "running":
       return { ...base, state: "working", stateText: "Working" };
+    case "retrying": {
+      const failed = lastOf(entries.filter((e) => e.kind === "failed" && e.seatId === turn.seatId));
+      const when = turn.retryAtMs === null ? "Retrying" : `Retrying at ${formatClock(turn.retryAtMs)}`;
+      return { ...base, state: "retrying", stateText: failed?.kind === "failed" ? `${when}: ${failed.reason}` : when };
+    }
     case "failed":
+      return { ...base, state: "satOut", stateText: failedWord(room, turn.seatId) };
     case "unreadable":
+    case "satOut":
       return { ...base, state: "satOut", stateText: "Sat out" };
+    case "benched":
+      return { ...base, state: "benched", stateText: BENCHED_TEXT };
     case "answered":
       return { ...base, state: "answered", stateText: "Answered" };
     case undefined:

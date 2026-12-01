@@ -7,6 +7,7 @@ pub mod adapters;
 pub mod commands;
 pub mod consensus;
 pub mod deadlock;
+mod failed_turns;
 pub mod interjections;
 pub mod manager;
 pub mod pool;

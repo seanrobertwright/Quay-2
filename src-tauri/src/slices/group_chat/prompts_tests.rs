@@ -159,3 +159,38 @@ fn a_seat_that_objected_gets_only_the_other_seats_objections_since_its_session_h
         assert!(prompt.contains(part), "missing {part:?} in {prompt}");
     }
 }
+
+#[test]
+fn a_reprompt_says_why_quay_couldnt_read_the_reply_and_the_shape_the_phase_needs() {
+    let table: [(Phase, &str, &[&str]); 3] = [
+        (
+            Phase::Review,
+            "The reply didn't end with a verdict line.",
+            &["exactly `VERDICT: AGREE` or `VERDICT: OBJECT`, with nothing after it."],
+        ),
+        (
+            Phase::Synthesis,
+            "The draft has no Rationale heading.",
+            &[
+                "under exactly these six headings, each once and in this order: `## Problem`, `## Agreed approach`, \
+                 `## Rationale`, `## Work breakdown`, `## Risks and open questions`, `## Reservations`.",
+                "`## Open disagreements`",
+            ],
+        ),
+        (
+            Phase::Deadlock,
+            "The deadlock summary has no Competing options heading.",
+            &["the heading `## Competing options`", "`### Option N: <a short title>`", "starts `Backed by:`"],
+        ),
+    ];
+    for (phase, reason, parts) in table {
+        let prompt = reprompt_prompt(phase, reason);
+        assert!(prompt.starts_with(&format!("Quay couldn't read your last reply. {reason}\n\n")), "{prompt}");
+        assert!(prompt.contains(READ_ONLY), "{prompt}");
+        assert!(prompt.ends_with("Quay asks only this once."), "{prompt}");
+        assert!(!prompt.contains("  "), "a run of spaces in {prompt:?}");
+        for part in parts {
+            assert!(prompt.contains(part), "missing {part:?} in {prompt}");
+        }
+    }
+}

@@ -37,17 +37,24 @@ pub struct ProcessTree {
 
 /// Spawns `cmd`, which should come from [`hidden_command`], as the root of a [`ProcessTree`].
 pub fn spawn_tree(cmd: &mut Command) -> std::io::Result<ProcessTree> {
-    spawn_tree_with(cmd, false)
+    spawn_tree_with(cmd, false, false)
 }
 
 /// [`spawn_tree`], for a tree that must not outlive Quay. On Windows its job kills it when the
 /// last handle to the job closes, which Quay exiting or crashing does, as dropping the
 /// [`ProcessTree`] unkilled also does. Elsewhere it is [`spawn_tree`].
 pub fn spawn_tree_tied(cmd: &mut Command) -> std::io::Result<ProcessTree> {
-    spawn_tree_with(cmd, true)
+    spawn_tree_with(cmd, true, false)
 }
 
-fn spawn_tree_with(cmd: &mut Command, tied: bool) -> std::io::Result<ProcessTree> {
+/// [`spawn_tree_tied`], for a tree that must never run untied. On Windows, when the child can't
+/// join a job that ends it with Quay, the child is killed while still suspended, before it runs
+/// any of its code, and this fails. Elsewhere it is [`spawn_tree_tied`].
+pub fn spawn_tree_tied_or_refuse(cmd: &mut Command) -> std::io::Result<ProcessTree> {
+    spawn_tree_with(cmd, true, true)
+}
+
+fn spawn_tree_with(cmd: &mut Command, tied: bool, refuse_untied: bool) -> std::io::Result<ProcessTree> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -58,6 +65,11 @@ fn spawn_tree_with(cmd: &mut Command, tied: bool) -> std::io::Result<ProcessTree
         let job = windows::Job::new()
             .filter(|job| !tied || job.kill_on_close())
             .filter(|job| job.assign(&child));
+        if refuse_untied && job.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::other("it couldn't be tied to Quay, so it was ended before it ran"));
+        }
         if let Err(e) = windows::resume(&child) {
             let _ = child.kill();
             let _ = child.wait();
@@ -68,7 +80,7 @@ fn spawn_tree_with(cmd: &mut Command, tied: bool) -> std::io::Result<ProcessTree
     #[cfg(not(windows))]
     {
         use std::os::unix::process::CommandExt;
-        let _ = tied;
+        let _ = (tied, refuse_untied);
         cmd.process_group(0);
         Ok(ProcessTree { child: cmd.spawn()? })
     }
@@ -429,6 +441,20 @@ mod tests {
             .expect("git ran");
         assert!(out.status.success());
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "ce013625030ba8dba906f756967f9e9ca394464a");
+    }
+
+    /// A tree that can be tied runs as `spawn_tree_tied`'s does when untied trees are refused.
+    #[cfg(windows)]
+    #[test]
+    fn a_tree_that_can_be_tied_runs_when_untied_trees_are_refused() {
+        use std::io::Read;
+        let mut cmd = super::hidden_command("cmd.exe");
+        cmd.args(["/c", "echo tied"]).stdout(std::process::Stdio::piped());
+        let mut tree = super::spawn_tree_tied_or_refuse(&mut cmd).unwrap();
+        let mut out = String::new();
+        tree.child().stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        assert_eq!(out.trim(), "tied");
+        assert!(tree.child().wait().unwrap().success());
     }
 
     /// A tied tree whose handle is dropped unkilled, as when Quay exits, ends with it: the grandchild

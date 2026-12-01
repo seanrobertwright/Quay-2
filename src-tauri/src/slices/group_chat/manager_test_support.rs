@@ -58,6 +58,7 @@ pub(super) fn claude_seats(count: usize) -> SetupInput {
         participants: (0..count).map(|_| SeatInput { cli: "claude".into() }).collect(),
         synthesizer: None,
         round_cap: None,
+        turn_timeout_minutes: None,
     }
 }
 

@@ -2,12 +2,12 @@
 // or Resume, Stop, the interject box and the phase a message joins, and the process trees Stop left
 // alive. The room manager decides; these only say what to offer.
 import { seatName } from "./roomLabels.ts";
-import type { Phase, Room } from "./roomTypes.ts";
+import type { PauseReason, Phase, Room } from "./roomTypes.ts";
 import { cardTitle } from "./phaseCards.ts";
 import { treeChangeView, type TreeChangeView } from "./treeChangeView.ts";
 
 export interface ControlsView {
-  status: "Running" | "Paused by you" | "Paused: the working tree changed" | "Stopping…" | "Stopped" | "At the gate" | "Discarded";
+  status: "Running" | "Paused by you" | "Paused: the working tree changed" | "Paused: too few answers" | "Paused: the Synthesizer failed" | "Stopping…" | "Stopped" | "At the gate" | "Discarded";
   /** Which of Pause and Resume the tab offers, if either. */
   pause: "pause" | "resume" | null;
   /** Stop applies to a running or paused room, never at the gate. */
@@ -25,6 +25,14 @@ const STATUS: Record<Room["status"], ControlsView["status"]> = {
   atTheGate: "At the gate",
   discarded: "Discarded",
   stopped: "Stopped",
+};
+
+/** A paused room's status, by why it paused. */
+const PAUSED: Record<PauseReason, ControlsView["status"]> = {
+  operator: "Paused by you",
+  treeChange: "Paused: the working tree changed",
+  tooFewAnswers: "Paused: too few answers",
+  synthesizerFailed: "Paused: the Synthesizer failed",
 };
 
 /**
@@ -66,7 +74,7 @@ export function controlsView(room: Room): ControlsView {
   // What the working-tree check found, while the room is paused for it
   const treeChange = treeChangePause ? room.treeChange : null;
   return {
-    status: room.stopping ? "Stopping…" : treeChangePause ? "Paused: the working tree changed" : STATUS[room.status],
+    status: room.stopping ? "Stopping…" : room.status === "paused" ? PAUSED[room.pauseReason ?? "operator"] : STATUS[room.status],
     pause: !controllable ? null : room.status === "paused" ? "resume" : "pause",
     canStop: controllable,
     interject: { enabled: controllable && joins !== null, hint },

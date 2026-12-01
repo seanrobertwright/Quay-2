@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { controlsView } from "./controlsView.ts";
 import { streamCards } from "./phaseCards.ts";
-import { OPENING, rawRoom, replyEntry } from "./roomFixtures.ts";
+import { OPENING, rawRoom, replyEntry, satOutEntries } from "./roomFixtures.ts";
 import { parseRoom } from "./roomTypes.ts";
 
 const change = (over: Record<string, unknown> = {}) => ({
@@ -60,6 +60,27 @@ test("a room that isn't paused for a tree change shows none", () => {
 test("the stream shows a tree change as a notice after the card of its phase", () => {
   const shown = streamCards(changedRoom()).map((item) => (item.kind === "card" ? item.title : item.kind === "notice" ? item.text : item.heading));
   assert.deepEqual(shown, ["Opening", "Proposals", "The working tree changed during Proposals: src/lib.rs. Deliberation is read-only, so the room paused."]);
+});
+
+test("a phase that ends with a tree change and too few answers pauses for one reason at a time: the tree change, then too few answers", () => {
+  const ended = [...OPENING, replyEntry("seat-1", "A."), ...satOutEntries("seat-2", "It timed out."), { kind: "treeChange", atMs: 4, change: change() }];
+  const turns: [string, string][] = [["seat-1", "answered"], ["seat-2", "satOut"]];
+  const treeChanged = parseRoom({ ...rawRoom(ended, turns), status: "paused", pauseReason: "treeChange", treeChange: change() });
+  const notices = (room: ReturnType<typeof parseRoom>) => streamCards(room).flatMap((item) => (item.kind === "notice" ? [item.text] : []));
+  const satOut = "Claude 2 sat out Proposals: It timed out.";
+  const changed = "The working tree changed during Proposals: src/lib.rs. Deliberation is read-only, so the room paused.";
+  assert.deepEqual(notices(treeChanged), [satOut, changed]);
+  assert.equal(controlsView(treeChanged).status, "Paused: the working tree changed");
+  assert.notEqual(controlsView(treeChanged).treeChange, null);
+
+  // Resumed past the tree change, the room pauses again, now for too few answers
+  const paused = { kind: "paused", atMs: 5, phase: "proposals", round: 0, reason: "tooFewAnswers" };
+  const tooFew = parseRoom({ ...rawRoom([...ended, paused], turns), status: "paused", pauseReason: "tooFewAnswers", treeChange: null });
+  const items = streamCards(tooFew);
+  assert.deepEqual(notices(tooFew), [satOut, changed, "The room paused: fewer than 2 participants answered Proposals. Resume runs their failed turns again."]);
+  assert.equal(new Set(items.map((item) => item.key)).size, items.length);
+  assert.equal(controlsView(tooFew).status, "Paused: too few answers");
+  assert.equal(controlsView(tooFew).treeChange, null);
 });
 
 test("the notice names the first five files and counts the rest, and says when the tree couldn't be checked", () => {
