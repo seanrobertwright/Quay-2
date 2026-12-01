@@ -4,6 +4,7 @@
 // summary card holds the Synthesizer's summary. An interjection sits after the card of the phase it
 // was sent in, labelled with the phase it joins.
 import { formatClock } from "../../lib/dates.ts";
+import { budgetNoticeText, isBudgetEntry, type BudgetEntry } from "./budgetNotices.ts";
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
 import type { Phase, Room, RoomEntry } from "./roomTypes.ts";
 import { seatCliLabel } from "./seatClis.ts";
@@ -158,7 +159,7 @@ const cardKey = (phase: Phase, round: number) => `card:${phase}:${round}`;
 export const cardTitle = (phase: Phase, round: number) => (round > 0 ? `Round ${round} · ${PHASE_NAMES[phase]}` : PHASE_NAMES[phase]);
 
 /** The phase and round an entry belongs to. An interjection belongs to the phase it was sent in, not this one. */
-function phaseOf(entry: Exclude<RoomEntry, { kind: "interjection" }>): { phase: Phase; round: number } {
+function phaseOf(entry: Exclude<RoomEntry, { kind: "interjection" } | BudgetEntry>): { phase: Phase; round: number } {
   switch (entry.kind) {
     case "problem":
       return { phase: "opening", round: 0 };
@@ -253,7 +254,14 @@ export function streamCards(room: Room): StreamItem[] {
     }
     return key;
   };
-  for (const entry of room.transcript) {
+  // A room the operator sent to the gate from its budget pause didn't reach its round cap
+  const wentEarly = room.transcript.some((entry) => entry.kind === "goingToGate");
+  room.transcript.forEach((entry, index) => {
+    if (isBudgetEntry(entry)) {
+      const key = lastOf(order)?.key ?? add("opening", 0);
+      after.set(key, [...(after.get(key) ?? []), { kind: "notice", key: `notice:${entry.kind}:${index}`, text: budgetNoticeText(entry) }]);
+      return;
+    }
     if (entry.kind === "interjection") {
       interjections += 1;
       const joins = cardTitle(entry.phase, entry.round);
@@ -262,14 +270,14 @@ export function streamCards(room: Room): StreamItem[] {
       const heading = missed ? `Interjection · the room went to its gate instead of ${joins}, so no seat got it` : `Interjection · joins ${joins}`;
       const key = lastOf(order)?.key ?? add("opening", 0);
       after.set(key, [...(after.get(key) ?? []), { kind: "interjection", key: `interjection:${entry.atMs}:${interjections}`, heading, text: entry.text }]);
-      continue;
+      return;
     }
     const { phase, round } = phaseOf(entry);
     const key = add(phase, round);
     entries.get(key)?.push(entry);
     const notice = noticeOf(room, entry);
     if (notice) after.set(key, [...(after.get(key) ?? []), notice]);
-  }
+  });
   if (runningKey && room.phase !== "opening") add(room.phase, room.round);
 
   const drafts = room.transcript.filter((e): e is Extract<RoomEntry, { kind: "draft" }> => e.kind === "draft");
@@ -280,10 +288,10 @@ export function streamCards(room: Room): StreamItem[] {
     const result = at < order.length - 1 ? "No consensus" : room.gate ? (room.gate.facts.result === "consensus" ? "Consensus" : "No consensus") : null;
     const card = buildCard(room, phase, round, entries.get(key) ?? [], key === runningKey, { drafts, latestDraftRound, result });
     // The round cap is what leads to a deadlock summary, so its notice sits before that card
-    if (phase === "deadlock") items.push(roundCapNotice(round));
+    if (phase === "deadlock" && !wentEarly) items.push(roundCapNotice(round));
     items.push(card, ...(after.get(key) ?? []));
   });
-  if (room.gate?.facts.result === "noConsensus" && !order.some(({ phase }) => phase === "deadlock")) {
+  if (room.gate?.facts.result === "noConsensus" && !wentEarly && !order.some(({ phase }) => phase === "deadlock")) {
     items.push(roundCapNotice(room.gate.facts.roundsRun));
   }
   return items;
@@ -298,7 +306,7 @@ function roundCapNotice(rounds: number): StreamNotice {
  * The notice an entry puts after its card, or null: a failed turn, or a Review answer with no
  * verdict line, which the room counts as no answer and does not ask for again.
  */
-function noticeOf(room: Room, entry: Exclude<RoomEntry, { kind: "interjection" }>): StreamNotice | null {
+function noticeOf(room: Room, entry: Exclude<RoomEntry, { kind: "interjection" } | BudgetEntry>): StreamNotice | null {
   if (entry.kind !== "failed" && !(entry.kind === "reply" && entry.phase === "review" && entry.verdict === null)) return null;
   const who = seatName(room, entry.seatId);
   const title = cardTitle(entry.phase, entry.round);

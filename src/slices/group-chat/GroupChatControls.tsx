@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ControlsView } from "./controlsView.ts";
 import { interject, pauseRoom, resumeRoom, stopRoom } from "./groupChatApi.ts";
 
-const BUTTON =
+export const BUTTON =
   "rounded border border-[#30363d] px-2 py-1 text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
 const DANGER =
   "rounded border border-[#f85149]/60 px-2 py-1 text-[#ff7b72] hover:bg-[#f85149]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
@@ -11,7 +11,7 @@ const DANGER =
  * Sends one room command at a time and keeps why the last one was refused. Only the latest
  * command, while the component is drawn, may set anything.
  */
-function useRoomCommand() {
+export function useRoomCommand() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);

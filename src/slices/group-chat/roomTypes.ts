@@ -36,9 +36,20 @@ const entry = z.discriminatedUnion("kind", [
     options: z.array(deadlockOption),
   }),
   z.object({ kind: z.literal("failed"), atMs: z.number(), phase, round: z.number(), seatId: z.string(), reason: z.string() }),
+  z.object({ kind: z.literal("budgetNotice"), atMs: z.number(), spentUsd: z.number(), budgetUsd: z.number() }),
+  z.object({ kind: z.literal("budgetReached"), atMs: z.number(), spentUsd: z.number(), budgetUsd: z.number() }),
+  z.object({ kind: z.literal("budgetSet"), atMs: z.number(), budgetUsd: z.number().nullable() }),
+  z.object({ kind: z.literal("goingToGate"), atMs: z.number() }),
 ]);
 
-const seat = z.object({ id: z.string(), name: z.string(), cli: z.enum(SEAT_CLI_IDS), sessionId: z.string().nullable() });
+const seat = z.object({
+  id: z.string(),
+  name: z.string(),
+  cli: z.enum(SEAT_CLI_IDS),
+  sessionId: z.string().nullable(),
+  /** What the seat's turns have spent: tokens always, and dollars only when its CLI reports them; otherwise it is unpriced. */
+  spend: usage.default({ inputTokens: 0, outputTokens: 0, costUsd: null }),
+});
 
 const gate = z.object({
   plan: z.string(),
@@ -64,7 +75,11 @@ const room = z.object({
   createdAtMs: z.number(),
   status: z.enum(["running", "paused", "atTheGate", "discarded", "stopped"]),
   /** Set while the room is paused, and only then. */
-  pauseReason: z.enum(["operator"]).nullable().default(null),
+  pauseReason: z.enum(["operator", "budget"]).nullable().default(null),
+  /** The room budget in dollars, or null for No budget. A room saved without one has the default. */
+  budgetUsd: z.number().nullable().default(10),
+  /** Set while a room the operator sent to the gate from its budget pause is on its way there. */
+  goingToGate: z.enum(["afterRunningTurns", "closingTurn"]).nullable().default(null),
   /** Stop was asked for and the room waits for its process trees to go. */
   stopping: z.boolean().default(false),
   /** The process trees still alive when the room was Stopped. */
