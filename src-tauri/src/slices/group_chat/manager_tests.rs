@@ -5,15 +5,15 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use super::test_support::{wait_for, watched_manager};
 use super::*;
 use crate::slices::group_chat::adapters::{ParsedReply, Usage};
 use crate::slices::group_chat::room::{Entry, Phase, SeatInput, SetupInput, TurnState};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
-use crate::slices::group_chat::tree_check::{TreeSnapshot, WorkingTreeCheck};
 use crate::test_support::TempDir;
 
 /// 2026-11-30T00:00:00Z.
@@ -81,22 +81,9 @@ fn reply(n: usize, text: &str) -> Result<ParsedReply, String> {
     })
 }
 
-struct CleanTree;
-
-impl WorkingTreeCheck for CleanTree {
-    fn snapshot(&self, _folder: &Path) -> Result<TreeSnapshot, String> {
-        Ok(TreeSnapshot::default())
-    }
-}
-
-/// A manager over `storage`, and the room changes it reports.
+/// A manager over `storage` whose clock reads `NOW`, and the room changes it reports.
 fn manager(storage: &Path, runner: Arc<FakeRunner>) -> (RoomManager, Receiver<RoomView>) {
-    let manager = RoomManager::new(storage.to_path_buf(), runner, Arc::new(|| NOW), Arc::new(CleanTree));
-    let (tx, rx) = channel();
-    manager.on_change(move |view: &RoomView| {
-        let _ = tx.send(view.clone());
-    });
-    (manager, rx)
+    watched_manager(storage, runner, Arc::new(|| NOW))
 }
 
 fn two_claude_seats(problem: &str) -> SetupInput {
@@ -104,16 +91,6 @@ fn two_claude_seats(problem: &str) -> SetupInput {
         problem: problem.to_string(),
         participants: vec![SeatInput { cli: "claude".into() }, SeatInput { cli: "claude".into() }],
         synthesizer: None,
-    }
-}
-
-/// The first room change that `done` holds for.
-fn wait_for(changes: &Receiver<RoomView>, done: impl Fn(&RoomView) -> bool) -> RoomView {
-    loop {
-        let view = changes.recv_timeout(Duration::from_secs(10)).expect("the room never got there");
-        if done(&view) {
-            return view;
-        }
     }
 }
 

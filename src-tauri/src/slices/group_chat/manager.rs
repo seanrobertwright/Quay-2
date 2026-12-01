@@ -265,6 +265,10 @@ pub(super) fn kept_reply(mut text: String) -> (String, bool) {
 }
 
 #[cfg(test)]
+#[path = "manager_test_support.rs"]
+mod test_support;
+
+#[cfg(test)]
 #[path = "manager_tests.rs"]
 mod tests;
 

@@ -5,19 +5,20 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::slices::group_chat::adapters::{ParsedReply, Usage};
-use crate::slices::group_chat::manager::RoomManager;
 use crate::slices::group_chat::replies::Verdict;
 use crate::slices::group_chat::room::{
     Entry, GateResult, Phase, RoomStatus, RoomView, SeatInput, SetupInput, TurnState,
 };
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
-use crate::slices::group_chat::tree_check::{TreeSnapshot, WorkingTreeCheck};
 use crate::test_support::TempDir;
+
+use super::test_support::{wait_for, watched_manager};
+use super::RoomManager;
 
 /// 2026-11-30T00:00:00Z.
 const NOW: i64 = 1_764_460_800_000;
@@ -86,23 +87,9 @@ impl SeatRunner for Scripted {
     }
 }
 
-struct CleanTree;
-
-impl WorkingTreeCheck for CleanTree {
-    fn snapshot(&self, _folder: &Path) -> Result<TreeSnapshot, String> {
-        Ok(TreeSnapshot::default())
-    }
-}
-
 /// A manager over `storage` whose clock reads `clock`, and the room changes it reports.
 fn manager(storage: &Path, runner: Arc<Scripted>, clock: Arc<AtomicI64>) -> (RoomManager, Receiver<RoomView>) {
-    let manager =
-        RoomManager::new(storage.to_path_buf(), runner, Arc::new(move || clock.load(Ordering::SeqCst)), Arc::new(CleanTree));
-    let (tx, rx) = channel();
-    manager.on_change(move |view: &RoomView| {
-        let _ = tx.send(view.clone());
-    });
-    (manager, rx)
+    watched_manager(storage, runner, Arc::new(move || clock.load(Ordering::SeqCst)))
 }
 
 fn claude_seats(count: usize) -> SetupInput {
@@ -110,15 +97,6 @@ fn claude_seats(count: usize) -> SetupInput {
         problem: PROBLEM.to_string(),
         participants: (0..count).map(|_| SeatInput { cli: "claude".into() }).collect(),
         synthesizer: None,
-    }
-}
-
-fn wait_for(changes: &Receiver<RoomView>, done: impl Fn(&RoomView) -> bool) -> RoomView {
-    loop {
-        let view = changes.recv_timeout(Duration::from_secs(10)).expect("the room never got there");
-        if done(&view) {
-            return view;
-        }
     }
 }
 
