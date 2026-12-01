@@ -7,7 +7,7 @@ const phase = z.enum(["opening", "proposals", "synthesis", "review", "deadlock"]
 const verdict = z.enum(["agree", "object"]);
 const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().nullable() });
 
-const pauseReason = z.enum(["operator", "treeChange", "tooFewAnswers", "synthesizerFailed"]);
+const pauseReason = z.enum(["operator", "treeChange", "tooFewAnswers", "synthesizerFailed", "interrupted", "folderNotFound", "saveFailed"]);
 
 const deadlockOption = z.object({ number: z.number(), title: z.string(), text: z.string(), backers: z.array(z.string()) });
 
@@ -86,6 +86,8 @@ const gate = z.object({
     finalVerdicts: z.array(z.object({ seatId: z.string(), verdict: verdict.nullable() })),
     /** The benched participant seats. */
     benched: z.array(z.string()).default([]),
+    /** How many turns Quay stopping cut off: their runs never reported their usage. */
+    cutOffTurns: z.number().default(0),
   }),
   // At a No-consensus gate: the leading draft, the competing options and the open objections
   deadlock: z

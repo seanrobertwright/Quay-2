@@ -45,7 +45,8 @@ impl RoomManager {
     /// Resumes the paused room `id`: its held turns queue for slots again, and a room whose phase
     /// ended while it was paused goes on to the next phase. A room paused because its phase ended
     /// with too few answers, or with the Synthesizer's turn failed, runs that phase's failed turns
-    /// again instead.
+    /// again instead. A room paused as Interrupted, Folder not found or for a failed save takes its
+    /// first steps in `restart.rs`: the tree check, the folder's return, or Try again.
     pub fn resume(&self, id: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
         let inner = &self.inner;
@@ -54,6 +55,11 @@ impl RoomManager {
         if !room.state.takes_controls() || room.state.status != RoomStatus::Paused {
             return Err(format!("Only a paused room can be resumed; this one is {}.", status_words(&room.state)));
         }
+        // A room Quay stopping paused, or whose folder or save failed, has its own first steps
+        if let Some(view) = inner.resume_restored(&mut rooms, id)? {
+            return Ok(view);
+        }
+        let room = rooms.get_mut(&id).ok_or_else(not_open)?;
         // Resuming past a tree change accepts the tree as it is now; later phases are checked against it
         if room.state.pause_reason == Some(PauseReason::TreeChange) {
             let folder = std::path::Path::new(&room.state.folder);
@@ -171,6 +177,7 @@ impl Inner {
         state.status_since_ms = (self.clock)();
         state.pause_reason = None;
         state.tree_change = None;
+        state.resume_to = None;
         state.stopping = false;
         state.strays = strays;
         self.keep(room, Vec::new());

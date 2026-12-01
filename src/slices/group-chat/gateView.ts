@@ -1,7 +1,7 @@
 // What a Group chat room's gate shows, worked out from the room alone: the gate plan word for word
 // and the facts panel Quay wrote, which no model touches: the result, the rounds run, each seat's
-// final verdict and, when any seat was benched, the benched seats. At a No-consensus gate the plan is the
-// leading draft, and the gate also shows the deadlock summary's competing options with the seats
+// final verdict, when any seat was benched the benched seats, and when Quay stopping cut off turns
+// how many. At a No-consensus gate the plan is the leading draft, and the gate also shows the deadlock summary's competing options with the seats
 // that back each, and the open objections word for word. The gate's approved layout and its other
 // actions come later; a bare gate has one action, Discard.
 import { seatName, VERDICT_WORDS } from "./roomLabels.ts";
@@ -71,6 +71,9 @@ export function gateView(room: Room): GateView | null {
       })),
       ...(gate.facts.benched.length > 0
         ? [{ key: "benched", label: "Benched", value: gate.facts.benched.map((seatId) => seatName(room, seatId)).join(", ") }]
+        : []),
+      ...(gate.facts.cutOffTurns > 0
+        ? [{ key: "cutOff", label: "Cut off when Quay stopped", value: `${gate.facts.cutOffTurns} ${gate.facts.cutOffTurns === 1 ? "turn" : "turns"}` }]
         : []),
     ],
     deadlock: gate.deadlock && {

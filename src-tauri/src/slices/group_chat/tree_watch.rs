@@ -32,6 +32,14 @@ impl Inner {
     /// names the phase, the seats whose turns ran in it and the changed paths, and the stream shows
     /// it. Returns whether the room paused. Called with the rooms locked.
     pub(super) fn tree_changed(&self, room: &mut RoomView, at_ms: i64) -> bool {
+        let seat_ids = room.state.turns.iter().filter(|t| t.started_at_ms.is_some()).map(|t| t.seat_id.clone()).collect();
+        self.pause_on_tree_change(room, at_ms, seat_ids)
+    }
+
+    /// Checks the working tree of `room` against its snapshot, as `tree_changed` does, and a change
+    /// pauses the room naming `seat_ids` as the seats whose turns ran. Returns whether the room
+    /// paused. Called with the rooms locked.
+    pub(super) fn pause_on_tree_change(&self, room: &mut RoomView, at_ms: i64, seat_ids: Vec<String>) -> bool {
         let state = &room.state;
         let (head_moved, mut files, error) = match self.tree_check.snapshot(Path::new(&state.folder)) {
             Ok(now) => {
@@ -46,7 +54,6 @@ impl Inner {
         }
         let more_files = files.len().saturating_sub(MAX_LISTED_CHANGES);
         files.truncate(MAX_LISTED_CHANGES);
-        let seat_ids = state.turns.iter().filter(|t| t.started_at_ms.is_some()).map(|t| t.seat_id.clone()).collect();
         let change = TreeChange { phase: state.phase, round: state.round, seat_ids, files, more_files, head_moved, error };
         let state = &mut room.state;
         state.status = RoomStatus::Paused;

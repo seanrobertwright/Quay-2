@@ -7,7 +7,19 @@ import { cardTitle } from "./phaseCards.ts";
 import { treeChangeView, type TreeChangeView } from "./treeChangeView.ts";
 
 export interface ControlsView {
-  status: "Running" | "Paused by you" | "Paused: the working tree changed" | "Paused: too few answers" | "Paused: the Synthesizer failed" | "Stopping…" | "Stopped" | "At the gate" | "Discarded";
+  status:
+    | "Running"
+    | "Paused by you"
+    | "Paused: the working tree changed"
+    | "Paused: too few answers"
+    | "Paused: the Synthesizer failed"
+    | "Paused: interrupted when Quay stopped"
+    | "Paused: folder not found"
+    | "Paused: a save failed"
+    | "Stopping…"
+    | "Stopped"
+    | "At the gate"
+    | "Discarded";
   /** Which of Pause and Resume the tab offers, if either. */
   pause: "pause" | "resume" | null;
   /** Stop applies to a running or paused room, never at the gate. */
@@ -33,6 +45,9 @@ const PAUSED: Record<PauseReason, ControlsView["status"]> = {
   treeChange: "Paused: the working tree changed",
   tooFewAnswers: "Paused: too few answers",
   synthesizerFailed: "Paused: the Synthesizer failed",
+  interrupted: "Paused: interrupted when Quay stopped",
+  folderNotFound: "Paused: folder not found",
+  saveFailed: "Paused: a save failed",
 };
 
 /**
