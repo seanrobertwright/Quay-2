@@ -52,6 +52,8 @@ test("a paused room's card whose turns have all answered says Paused, not Runnin
 
 test("a folded Review card's text holds its tally once and its result once", async () => {
   await render({ room: parseRoom(gateRoom("consensus")) });
+  // At the gate, the Transcript switch brings the stream back in the gate's place
+  await act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Transcript")!.click());
   const header = cardButton("Round 1 · Review");
   assert.equal(header.getAttribute("aria-expanded"), "false");
   const text = header.textContent ?? "";
@@ -160,8 +162,8 @@ test("switching to another folder and back restores the stream's scroll position
   try {
     const views = new Map();
     const container = await render({ room: parseRoom(RUNNING()), views });
-    // The stream scrolls in the first column of the tab, beside the roster rail
-    const scroller = container.firstElementChild?.firstElementChild as HTMLElement;
+    // The stream scrolls under the control bar, beside the roster rail
+    const scroller = container.querySelector("[data-stream-scroller]") as HTMLElement;
     scroller.scrollTop = 300;
     scroller.dispatchEvent(new Event("scroll"));
 
@@ -170,7 +172,7 @@ test("switching to another folder and back restores the stream's scroll position
     mounted = null;
     height = 0;
     const again = await render({ room: parseRoom(RUNNING()), views });
-    const shownAgain = again.firstElementChild?.firstElementChild as HTMLElement;
+    const shownAgain = again.querySelector("[data-stream-scroller]") as HTMLElement;
     shownAgain.scrollTop = 0;
     // Its tab is picked: the panel is shown
     height = 400;

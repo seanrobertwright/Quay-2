@@ -1,7 +1,7 @@
 // The Group chat tab's controls, worked out from the room alone: the room's status in words, Pause
 // or Resume, Stop, the interject box and the phase a message joins, and the process trees Stop left
 // alive. The room manager decides; these only say what to offer.
-import { seatName } from "./roomLabels.ts";
+import { seatName, STATUS_WORDS } from "./roomLabels.ts";
 import type { PauseReason, Phase, Room } from "./roomTypes.ts";
 import { cardTitle } from "./phaseCards.ts";
 import { treeChangeView, type TreeChangeView } from "./treeChangeView.ts";
@@ -20,9 +20,10 @@ export interface ControlsView {
     | "Stopping…"
     | "Stopped"
     | "At the gate"
+    | "Handed off"
     | "Plan saved"
     | "Discarded";
-  /** Which of Pause and Resume the tab offers, if either. A room paused at its budget goes on through the budget's own actions. */
+  /** Which of Pause and Resume applies, if either. A room paused at its budget goes on through the budget's own actions. The control bar offers Resume only for a pause by the operator; any other pause goes on from its band. */
   pause: "pause" | "resume" | null;
   /** Stop applies to a running or paused room, never at the gate. */
   canStop: boolean;
@@ -32,15 +33,6 @@ export interface ControlsView {
   /** While the room is paused for a tree change: what changed, with View the change beside Resume and Stop. */
   treeChange: TreeChangeView | null;
 }
-
-const STATUS: Record<Room["status"], ControlsView["status"]> = {
-  running: "Running",
-  paused: "Paused by you",
-  atTheGate: "At the gate",
-  planSaved: "Plan saved",
-  discarded: "Discarded",
-  stopped: "Stopped",
-};
 
 /** A paused room's status, by why it paused. */
 const PAUSED: Record<PauseReason, ControlsView["status"]> = {
@@ -90,17 +82,25 @@ export function controlsView(room: Room): ControlsView {
     : room.stopping
       ? "Off while the room stops."
       : room.status === "atTheGate"
-        ? "Off at the gate."
+        ? "Off at the gate. To send the room feedback, use Another round."
         : "Off: the room is over.";
-  const treeChangePause = room.status === "paused" && room.pauseReason === "treeChange";
-  // What the working-tree check found, while the room is paused for it
-  const treeChange = treeChangePause ? room.treeChange : null;
   return {
-    status: room.stopping ? "Stopping…" : room.status === "paused" ? PAUSED[room.pauseReason ?? "operator"] : STATUS[room.status],
+    status: room.stopping ? "Stopping…" : room.status === "paused" ? PAUSED[room.pauseReason ?? "operator"] : STATUS_WORDS[room.status],
     pause: !controllable || budgetPaused ? null : room.status === "paused" ? "resume" : "pause",
     canStop: controllable,
     interject: { enabled: controllable && joins !== null && room.goingToGate === null, hint },
-    strays: room.strays.map(({ seatId, pid }) => `${seatName(room, seatId)}'s run, process id ${pid}, was still alive when the room stopped waiting for it after Stop.`),
-    treeChange: room.stopping || treeChange === null ? null : treeChangeView(treeChange, cardTitle(treeChange.phase, treeChange.round), treeChange.seatIds.map((id) => seatName(room, id))),
+    strays: strayLines(room),
+    treeChange: pausedTreeChange(room),
   };
+}
+
+/** One line for each process tree Stop left alive in `room`. */
+export function strayLines(room: Room): string[] {
+  return room.strays.map(({ seatId, pid }) => `${seatName(room, seatId)}'s run, process id ${pid}, was still alive when the room stopped waiting for it after Stop.`);
+}
+
+/** What the working-tree check found, in words, while `room` is paused for it and not stopping; otherwise null. */
+export function pausedTreeChange(room: Room): TreeChangeView | null {
+  const change = room.status === "paused" && room.pauseReason === "treeChange" && !room.stopping ? room.treeChange : null;
+  return change === null ? null : treeChangeView(change, cardTitle(change.phase, change.round), change.seatIds.map((id) => seatName(room, id)));
 }

@@ -33,7 +33,7 @@ test("the interject hint names the phase a message joins, and says why the box i
     ["paused", running({ status: "paused", pauseReason: "operator", phase: "review", round: 1 }), "Joins Round 2 · Synthesis, at the start of every prompt, if the room goes on. If it goes to its gate instead, no seat gets it."],
     ["in the Review of the capped round", running({ phase: "review", round: 3 }), "Joins Round 3 · Deadlock summary, at the start of every prompt, if the room goes on. If it goes to its gate instead, no seat gets it."],
     ["in the deadlock summary", running({ phase: "deadlock", round: 3 }), "Off during the deadlock summary: the room goes to its gate next."],
-    ["at the gate", parseRoom(gateRoom("noConsensus")), "Off at the gate."],
+    ["at the gate", parseRoom(gateRoom("noConsensus")), "Off at the gate. To send the room feedback, use Another round."],
     ["stopping", running({ stopping: true }), "Off while the room stops."],
     ["stopped", running({ status: "stopped" }), "Off: the room is over."],
   ];

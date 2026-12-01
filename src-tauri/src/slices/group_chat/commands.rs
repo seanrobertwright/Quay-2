@@ -102,6 +102,12 @@ pub fn group_chat_live_room(folder: String, rooms: State<'_, RoomManager>) -> Op
     rooms.live_room_in(&folder)
 }
 
+/// Whether room `room_id`'s folder is there now: what keeps Resume off on a Folder not found band.
+#[tauri::command]
+pub fn group_chat_folder_found(room_id: String, rooms: State<'_, RoomManager>) -> Result<bool, String> {
+    rooms.folder_found(&room_id)
+}
+
 /// Stops every live room in `folders` or inside one, because the folders are being removed, and
 /// answers once each shows Stopped, or after a bounded wait. Each room's record is kept.
 #[tauri::command]

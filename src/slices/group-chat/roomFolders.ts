@@ -2,6 +2,7 @@
 // or a worktree of one. These work out, from the rooms the room manager reports, what the shell says
 // of a folder's rooms. The room manager alone decides what happens to a room.
 import { isSubpathOf } from "../../utils/paths.ts";
+import { listed } from "./roomLabels.ts";
 import type { Room } from "./roomTypes.ts";
 
 /** The notice for closing the tab of a Running room. */
@@ -38,6 +39,5 @@ export function roomName(room: Room): string {
 export function removalWords(rooms: readonly Room[]): string {
   if (rooms.length === 0) return "";
   const names = rooms.map((room) => `"${roomName(room)}"`);
-  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  return ` Its live Group chat${rooms.length === 1 ? "" : "s"} ${list} will be stopped.`;
+  return ` Its live Group chat${rooms.length === 1 ? "" : "s"} ${listed(names)} will be stopped.`;
 }

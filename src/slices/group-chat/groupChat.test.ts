@@ -300,9 +300,10 @@ test("a room at the gate shows the gate plan word for word and the facts, and Di
   });
   const container = await render(createElement(GroupChatTab, { room: parseRoom(gateRoom("consensus")) }));
   const gate = () => container.querySelector("[aria-label='Gate plan']")?.textContent ?? "";
-  assert.equal(gate(), plan(), "the gate plan is drawn word for word, as text");
+  // Each section is drawn under its own heading: the words are the plan's, without its Markdown heading marks and blank lines
+  assert.equal(gate(), plan().replace(/^## /gm, "").replace(/\n+/g, ""), "the gate plan is drawn word for word, as text");
   const facts = container.querySelector("[aria-label='Facts']")?.textContent ?? "";
-  assert.ok(facts.includes("Written by Quay") && facts.includes("Rounds run") && facts.includes("Claude 2") && facts.includes("Agree"));
+  assert.ok(facts.includes("written by Quay") && facts.includes("Rounds run") && facts.includes("Claude 2") && facts.includes("Agree"));
   assert.ok((container.querySelector("[role=status]")?.textContent ?? "").includes("At the gate · Consensus"));
 
   await act(async () => button("Discard")!.click());
@@ -317,9 +318,10 @@ test("a room at the gate shows the gate plan word for word and the facts, and Di
 
   // The room manager reports the room Discarded: its record keeps the plan and the transcript
   await act(async () => mounted!.root.render(createElement(GroupChatTab, { room: parseRoom(gateRoom("consensus", "discarded")) })));
-  assert.equal(gate(), plan());
+  assert.equal(gate(), plan().replace(/^## /gm, "").replace(/\n+/g, ""));
   assert.ok((container.querySelector("[role=status]")?.textContent ?? "").includes("Discarded"));
-  assert.ok((container.textContent ?? "").includes(PROBLEM), "the transcript is still drawn");
+  await act(async () => button("Transcript")!.click());
+  assert.ok(container.querySelector("[aria-label='Group chat stream']")?.textContent?.includes("Round 1 · Review"), "the transcript is still there behind the Transcript switch");
   assert.equal(button("Discard"), undefined);
 });
 
@@ -340,8 +342,9 @@ test("a Discard the room manager refuses says why", async () => {
 test("a room at its No-consensus gate shows the leading draft, the competing options with their backers and the open objections, as text", async () => {
   const container = await render(createElement(GroupChatTab, { room: parseRoom(deadlockGateRoom()) }));
   assert.ok((container.querySelector("[role=status]")?.textContent ?? "").includes("At the gate · No consensus"));
-  assert.equal(container.querySelector("[aria-label='Leading draft']")?.textContent, plan());
-  const options = [...container.querySelectorAll("[aria-label='Competing options'] li")].map((li) => li.textContent ?? "");
+  assert.equal(container.querySelector("[aria-label='Leading draft']")?.textContent, plan().replace(/^## /gm, "").replace(/\n+/g, ""));
+  // Each choice is a card in the row the operator picks from: the leading draft, then the options
+  const options = [...container.querySelectorAll("[role=radiogroup] > *")].map((card) => card.textContent ?? "").slice(1);
   assert.equal(options.length, 2);
   assert.ok(options[0].includes("Option 1: Rebuild nightly") && options[0].includes("Rebuild once a day.") && options[0].includes("Backed by Claude 2"));
   assert.ok(options[1].includes("Backed by Claude 1, Claude 2"));
