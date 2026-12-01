@@ -47,6 +47,14 @@ export function replyEntry(seatId: string, text: string, truncated = false) {
   return { kind: "reply", atMs: 2, phase: "proposals", round: 0, seatId, text, truncated, usage: USAGE, verdict: null };
 }
 
+/** What the room manager records when `seatId`'s turn fails for good: the run that failed, then the seat sitting out. */
+export function satOutEntries(seatId: string, reason: string, phase = "proposals", round = 0) {
+  return [
+    { kind: "failed", atMs: 3, phase, round, seatId, reason, retryAtMs: null },
+    { kind: "satOut", atMs: 3, phase, round, seatId, reason },
+  ];
+}
+
 /** A Review reply from `seatId` in `round`, with the verdict Quay read from it. */
 export function reviewEntry(seatId: string, text: string, round: number, verdict: "agree" | "object" | null) {
   return { kind: "reply", atMs: 4, phase: "review", round, seatId, text, truncated: false, usage: USAGE, verdict };

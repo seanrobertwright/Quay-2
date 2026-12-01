@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseRoom } from "./roomTypes.ts";
 import { latestReply, streamCards, type PhaseCard, type StreamItem } from "./phaseCards.ts";
-import { deadlockGateRoom, draftEntry, gateRoom, OPENING, PROBLEM, PROMPT, rawRoom, replyEntry, SUMMARY_TEXT } from "./roomFixtures.ts";
+import { deadlockGateRoom, draftEntry, gateRoom, OPENING, PROBLEM, PROMPT, rawRoom, replyEntry, satOutEntries, SUMMARY_TEXT } from "./roomFixtures.ts";
 
 const cards = (items: StreamItem[]) => items.filter((item): item is PhaseCard => item.kind === "card");
 
@@ -120,7 +120,7 @@ test("a Synthesis card shows Agreed approach and Work breakdown first, its open 
 
 test("a seat that sat out and the round cap show as notices between the cards", () => {
   const raw = gateRoom("noConsensus");
-  (raw.transcript as unknown[]).splice(3, 0, { kind: "failed", atMs: 2, phase: "proposals", round: 0, seatId: "seat-2", reason: "It timed out." });
+  (raw.transcript as unknown[]).splice(3, 0, ...satOutEntries("seat-2", "It timed out."));
   const items = streamCards(parseRoom(raw));
   const shown = items.map((item) => (item.kind === "card" ? item.title : item.text));
   assert.deepEqual(shown, [
@@ -237,16 +237,24 @@ test("a Review prompt sent to one seat only is on its card with the seat it went
   assert.deepEqual([unreadable.state, unreadable.reply?.verdictLine], ["unreadable", "No verdict line"]);
 });
 
-test("an unreadable Review answer counts as sat out in the tally and has its notice between the cards", () => {
+test("an unreadable Review answer that sat out counts as sat out in the tally and has its notice between the cards", () => {
   const raw = gateRoom("consensus");
   const transcript = raw.transcript as { kind: string; phase?: string; seatId?: string; verdict?: unknown }[];
   const reply = transcript.find((e) => e.kind === "reply" && e.phase === "review" && e.seatId === "seat-1")!;
   reply.verdict = null;
+  transcript.splice(transcript.indexOf(reply) + 1, 0, {
+    kind: "satOut",
+    atMs: 4,
+    phase: "review",
+    round: 1,
+    seatId: "seat-1",
+    reason: "The reply didn't end with a verdict line.",
+  } as (typeof transcript)[number]);
   const items = streamCards(parseRoom(raw));
   assert.equal(card(items, "Round 1 · Review").tally?.satOut, 1);
   const after = items.slice(items.findIndex((item) => item.key === card(items, "Round 1 · Review").key) + 1);
   assert.deepEqual(
     after.filter((item) => item.kind === "notice").map((item) => (item.kind === "notice" ? item.text : "")),
-    ["Claude 1 sat out Round 1 · Review: its answer had no verdict line."],
+    ["Claude 1 sat out Round 1 · Review: The reply didn't end with a verdict line."],
   );
 });

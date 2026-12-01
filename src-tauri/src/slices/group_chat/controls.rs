@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::{Inner, RoomManager};
 use crate::slices::group_chat::interjections::{next_phase, parse_interjection, with_interjections};
 use crate::slices::group_chat::room::{
-    Entry, PauseReason, RoomId, RoomState, RoomStatus, RoomView, StrayProcess, TurnState,
+    Entry, PauseReason, RoomId, RoomState, RoomStatus, RoomView, StrayProcess,
 };
 use crate::slices::group_chat::rounds::Run;
 use crate::slices::group_chat::run_tie::RunTie;
@@ -43,7 +43,9 @@ impl RoomManager {
     }
 
     /// Resumes the paused room `id`: its held turns queue for slots again, and a room whose phase
-    /// ended while it was paused goes on to the next phase.
+    /// ended while it was paused goes on to the next phase. A room paused because its phase ended
+    /// with too few answers, or with the Synthesizer's turn failed, runs that phase's failed turns
+    /// again instead.
     pub fn resume(&self, id: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
         let inner = &self.inner;
@@ -53,11 +55,16 @@ impl RoomManager {
             return Err(format!("Only a paused room can be resumed; this one is {}.", status_words(&room.state)));
         }
         let now = (inner.clock)();
+        let failed_turns = matches!(room.state.pause_reason, Some(PauseReason::TooFewAnswers | PauseReason::SynthesizerFailed));
         room.state.status = RoomStatus::Running;
         room.state.pause_reason = None;
         room.state.status_since_ms = now;
         inner.keep(room, Vec::new());
-        let phase_over = room.state.turns.iter().all(|t| !matches!(t.state, TurnState::Queued | TurnState::Running));
+        if failed_turns {
+            inner.run_failed_turns_again(&mut rooms, id, now);
+            return Ok(rooms[&id].clone());
+        }
+        let phase_over = room.state.turns.iter().all(|t| !t.state.is_open());
         let held = inner.held.lock().remove(&id).unwrap_or_default();
         if phase_over {
             inner.go_on(&mut rooms, id, now);

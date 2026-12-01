@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 const { CommandPalette } = await import("../command-palette/CommandPalette.tsx");
 const { NewGroupChatDialog } = await import("./NewGroupChatDialog.tsx");
 const { useGroupChatTabs } = await import("./useGroupChatTabs.tsx");
-const { OPENING, OBJECTION, PROBLEM, PROMPT, rawRoom, replyEntry, gateRoom, deadlockGateRoom, plan, ROOM_ID } = await import("./roomFixtures.ts");
+const { OPENING, OBJECTION, PROBLEM, PROMPT, rawRoom, replyEntry, gateRoom, deadlockGateRoom, plan, ROOM_ID, satOutEntries } = await import("./roomFixtures.ts");
 const { GroupChatTab } = await import("./GroupChatTab.tsx");
 const { parseRoom } = await import("./roomTypes.ts");
 
@@ -177,8 +177,8 @@ test("the tab shows each reply as it arrives, and a failed run as failed", async
   assert.ok(text("[data-front]").includes("<b>Cache</b> the index."), "a reply is drawn as text");
   assert.equal(document.querySelector("[data-front] b"), null);
 
-  const failed = { kind: "failed", atMs: 3, phase: "proposals", round: 0, seatId: "seat-1", reason: "Claude returned an empty reply." };
-  await act(async () => emitEvent("group-chat-room-changed", room([...OPENING, reply, failed], [["seat-1", "failed"], ["seat-2", "answered"]])));
+  const failed = satOutEntries("seat-1", "Claude returned an empty reply.");
+  await act(async () => emitEvent("group-chat-room-changed", room([...OPENING, reply, ...failed], [["seat-1", "satOut"], ["seat-2", "answered"]])));
   const stream = text("[data-front]");
   assert.ok(stream.includes("Claude 1 sat out Proposals: Claude returned an empty reply."));
   assert.ok(!stream.includes("Working"));

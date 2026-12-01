@@ -1,7 +1,9 @@
 //! The prompt builder: pure functions from a room's state to the prompt of each phase. Quay shows
 //! each prompt in the stream word for word, as its moderator.
 
+use super::deadlock::{BACKED_BY, OPTIONS_HEADING};
 use super::replies::{Draft, Verdict, DISAGREEMENTS_HEADING, DRAFT_HEADINGS};
+use super::room::Phase;
 
 /// The most words a Proposal should have, which the Proposals prompt states.
 pub const PROPOSAL_WORDS: usize = 500;
@@ -168,6 +170,36 @@ pub fn review_prompt(round: u32, draft: &Draft, objections: &[Labelled], agreeme
         in_words(REVIEW_WORDS),
         draft.plan,
     )
+}
+
+/// How every corrective re-prompt starts.
+pub const REPROMPT_OPENING: &str = "Quay couldn't read your last reply.";
+
+/// What a seat is asked, once, in the same session, when Quay couldn't read its reply in `phase`:
+/// why, given as `reason`, and the shape a reply must have for Quay to read it.
+pub fn reprompt_prompt(phase: Phase, reason: &str) -> String {
+    let ask = match phase {
+        Phase::Review => "Answer again in full: give your reason, then end your reply with one last line that is \
+                          exactly `VERDICT: AGREE` or `VERDICT: OBJECT`, with nothing after it."
+            .to_string(),
+        Phase::Synthesis => {
+            let headings: Vec<String> = DRAFT_HEADINGS.iter().map(|h| format!("`## {h}`")).collect();
+            format!(
+                "Write the whole draft plan again in Markdown under exactly these six headings, each once and \
+                 in this order: {}. After them, add the heading `## {DISAGREEMENTS_HEADING}` and list the \
+                 points the participants still disagree on, or write None.",
+                headings.join(", ")
+            )
+        }
+        Phase::Deadlock => format!(
+            "Write the deadlock summary again: the heading `## {OPTIONS_HEADING}`, then each option under a \
+             heading `### Option N: <a short title>`, each ending with one line that starts `{BACKED_BY}` \
+             followed by the names of the seats that back it. If no seat backs any option, write None under \
+             the heading."
+        ),
+        Phase::Opening | Phase::Proposals => "Answer the last prompt again in full.".to_string(),
+    };
+    format!("{REPROMPT_OPENING} {reason}\n\n{READ_ONLY}\n\n{ask} Quay asks only this once.")
 }
 
 #[cfg(test)]

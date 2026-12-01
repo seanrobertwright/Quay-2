@@ -18,7 +18,9 @@ const STATE_STYLES: Record<SeatTile["state"], string> = {
   working: "text-[#58a6ff]",
   queued: "text-[#8b949e]",
   held: "text-[#d29922]",
+  retrying: "text-[#d29922]",
   satOut: "text-[#ff7b72]",
+  benched: "text-[#ff7b72]",
 };
 const VERDICT_STYLES = { Agree: "text-[#3fb950]", Object: "text-[#ff7b72]" } as const;
 
