@@ -1,5 +1,6 @@
-//! The deadlock summary: what a room that reached its round cap without consensus, or that the
-//! operator sent to the gate from its budget pause, takes to its No-consensus gate. The
+//! The deadlock summary: what a room that reached its round cap, or an extra round the operator
+//! granted at the gate, without consensus, or that the operator sent to the gate from its budget
+//! pause, takes to its No-consensus gate. The
 //! Synthesizer's one closing turn names the competing options and the seats that back each; Quay
 //! adds the leading draft and the final round's open objections word for word from its own record,
 //! so no model can reword either.
@@ -70,6 +71,14 @@ pub fn deadlock_prompt(rounds: u32, answers: &[Labelled], seats: &[Seat]) -> Str
     let rounds_word = if rounds == 1 { "round" } else { "rounds" };
     let why = format!("The room has run its round cap of {rounds} {rounds_word} without consensus");
     summary_prompt(&why, &format!("The answers to your draft in round {rounds}'s Review"), answers, seats)
+}
+
+/// What the Synthesizer is asked for the deadlock summary after the extra round the operator granted
+/// at the gate, round `round`, ended without consensus. `answers` are that round's Review answers
+/// that gave a verdict.
+pub fn extra_round_deadlock_prompt(round: u32, answers: &[Labelled], seats: &[Seat]) -> String {
+    let why = "The room has run the extra round the operator asked for at the gate without consensus";
+    summary_prompt(why, &format!("The answers to the draft in round {round}'s Review"), answers, seats)
 }
 
 /// What the Synthesizer is asked for the deadlock summary when the room reached its budget and the

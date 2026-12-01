@@ -126,3 +126,44 @@ export async function exportRoom(roomId: string, kind: ExportKind): Promise<{ pa
   if (typeof path !== "string") throw new Error("The export didn't say where it saved the file.");
   return { path, room: parseRoom(room) };
 }
+
+/** What the operator can pick at a No-consensus gate: the leading draft, or competing option `number`. */
+export type PlanChoice = { kind: "leadingDraft" } | { kind: "option"; number: number };
+
+/** Picks, at the No-consensus gate of the room `roomId`, the plan the gate's actions apply to. */
+export async function choosePlan(roomId: string, choice: PlanChoice): Promise<Room> {
+  return parseRoom(await invoke("group_chat_choose_plan", { roomId, choice }));
+}
+
+/** Keeps `text` as the operator's unfinished edit of the plan of the room `roomId`. The plan itself is untouched. */
+export async function savePlanEdit(roomId: string, text: string): Promise<Room> {
+  return parseRoom(await invoke("group_chat_save_plan_edit", { roomId, text }));
+}
+
+/** Throws away the unfinished edit of the plan of the room `roomId`. */
+export async function throwAwayPlanEdit(roomId: string): Promise<Room> {
+  return parseRoom(await invoke("group_chat_throw_away_plan_edit", { roomId }));
+}
+
+/** Sends the edit of the plan of the room `roomId` straight into a Review, for one extra round. */
+export async function sendToReview(roomId: string): Promise<Room> {
+  return parseRoom(await invoke("group_chat_send_to_review", { roomId }));
+}
+
+/** Another round for the room `roomId`: `text`, the answer to "What should change?", becomes an interjection. */
+export async function anotherRound(roomId: string, text: string): Promise<Room> {
+  return parseRoom(await invoke("group_chat_another_round", { roomId, text }));
+}
+
+/**
+ * Save plan: the room manager opens the save dialog, writes the plan the operator confirms, and
+ * ends the room as Plan saved. Resolves to the file's path and the room, or null when the operator
+ * cancelled the dialog, and the room stays at its gate.
+ */
+export async function savePlan(roomId: string): Promise<{ path: string; room: Room } | null> {
+  const saved = await invoke<unknown>("group_chat_save_plan", { roomId });
+  if (saved == null) return null;
+  const { path, room } = saved as { path?: unknown; room?: unknown };
+  if (typeof path !== "string") throw new Error("Save plan didn't say where it saved the file.");
+  return { path, room: parseRoom(room) };
+}

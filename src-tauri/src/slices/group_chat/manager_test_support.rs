@@ -73,6 +73,11 @@ pub(super) enum Asked {
 }
 
 fn asked(prompt: &str) -> Asked {
+    // A prompt that carries interjections has them first, then a rule, then Quay's own prompt
+    let prompt = match prompt.starts_with("A message from the operator") {
+        true => prompt.split_once("\n\n---\n\n").map_or(prompt, |(_, own)| own),
+        false => prompt,
+    };
     let round = || {
         let at = prompt.find("This is round ").expect("a round prompt names its round") + "This is round ".len();
         prompt[at..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()

@@ -7,6 +7,7 @@ pub use super::adapters::Cli;
 use super::adapters::Usage;
 use super::codex_sandbox::WindowsSandbox;
 use super::deadlock::{DeadlockOption, DeadlockSummary};
+use super::gate_plan::PlanSource;
 use super::replies::{Draft, Verdict};
 use super::spend::{room_dollars, SeatSpend};
 use super::tree_check::TreeSnapshot;
@@ -277,6 +278,9 @@ pub enum RoomStatus {
     Paused,
     /// The room waits for the operator's decision on its gate plan. No turn runs.
     AtTheGate,
+    /// The operator saved the plan to a file at the gate. Final: its record keeps the transcript and
+    /// the plan.
+    PlanSaved,
     /// The operator discarded the room at the gate. Final: its record keeps the transcript and the
     /// plan.
     Discarded,
@@ -288,7 +292,7 @@ pub enum RoomStatus {
 impl RoomStatus {
     /// Whether the room has ended. A room ends once: a final status can't be left.
     pub fn is_final(self) -> bool {
-        matches!(self, RoomStatus::Discarded | RoomStatus::Stopped)
+        matches!(self, RoomStatus::PlanSaved | RoomStatus::Discarded | RoomStatus::Stopped)
     }
 
     /// The status in lowercase words, for use mid-sentence: "at the gate".
@@ -297,6 +301,7 @@ impl RoomStatus {
             RoomStatus::Running => "running",
             RoomStatus::Paused => "paused",
             RoomStatus::AtTheGate => "at the gate",
+            RoomStatus::PlanSaved => "plan saved",
             RoomStatus::Discarded => "discarded",
             RoomStatus::Stopped => "stopped",
         }
@@ -575,6 +580,19 @@ pub enum Entry {
     Benched { at_ms: i64, phase: Phase, round: u32, seat_id: String },
     /// Quay paused the room after `phase` in `round` ended, for `reason`.
     Paused { at_ms: i64, phase: Phase, round: u32, reason: PauseReason },
+    /// The operator granted one extra round, `round`, with `action` at the gate the room reached with
+    /// `from_gate`, so the stream can name that Review's result.
+    ExtraRound { at_ms: i64, round: u32, action: ExtraRoundAction, from_gate: GateResult },
+}
+
+/// The gate action that granted an extra round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExtraRoundAction {
+    /// Another round: Synthesis, then Review.
+    AnotherRound,
+    /// Send to Review: the operator's edited plan goes straight into a Review.
+    SendToReview,
 }
 
 /// How a room reached its gate.
@@ -608,6 +626,10 @@ pub struct Facts {
     /// room's totals can be short by those turns.
     #[serde(default)]
     pub cut_off_turns: u32,
+    /// Where the plan the gate's actions apply to came from. None at a No-consensus gate until the
+    /// operator picks the leading draft or an option.
+    #[serde(default)]
+    pub plan: Option<PlanSource>,
 }
 
 /// What a room at its gate shows: the gate plan, word for word, and the facts panel.
@@ -703,6 +725,17 @@ pub struct RoomState {
     /// Set once the operator chose Go to the gate now, until the room is at its gate.
     #[serde(default)]
     pub going_to_gate: Option<GoingToGate>,
+    /// The operator's unfinished edit of the gate plan, word for word. The plan itself is untouched
+    /// until the edit is approved or sent to Review.
+    #[serde(default)]
+    pub plan_edit: Option<String>,
+    /// How many extra rounds the operator granted at the gate, with Another round or Send to Review.
+    #[serde(default)]
+    pub extra_rounds: u32,
+    /// The round after whose Review the room goes to its gate, set by an extra round. None is the
+    /// round cap.
+    #[serde(default)]
+    pub round_limit: Option<u32>,
 }
 
 fn default_budget() -> Option<f64> {
@@ -714,6 +747,12 @@ impl RoomState {
     /// then can it be paused, resumed or stopped, take an interjection, or keep a reply.
     pub fn takes_controls(&self) -> bool {
         matches!(self.status, RoomStatus::Running | RoomStatus::Paused) && !self.stopping
+    }
+
+    /// The round after whose Review the room goes to its gate: the round cap, or the last round the
+    /// operator granted at the gate.
+    pub fn last_round(&self) -> u32 {
+        self.round_limit.unwrap_or(self.setup.round_cap)
     }
 
     /// Sets a paused room running again from `now`.
