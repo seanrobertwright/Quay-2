@@ -154,3 +154,15 @@ test("a No-consensus gate adds a row of option cards above the plan, each with i
   assert.equal(objections?.querySelector("b") === null, true);
   assert.equal(button(tab, "Edit")?.disabled, true, "the actions are off until a card is picked");
 });
+
+test("reaching the gate is announced through a live region", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render({ ...gateRoom("consensus"), status: "running", gate: null });
+  const region = () => tab.querySelector("[data-gate-announcement]");
+  assert.equal(region()?.getAttribute("aria-live"), "polite", "the region is there before the gate is reached");
+  assert.equal(region()?.textContent, "");
+  await rerender(gateRoom("consensus"));
+  assert.equal(region()?.textContent, "The room reached its gate: Consensus. Nothing starts until you pick an action.");
+  await rerender(deadlockGateRoom());
+  assert.equal(region()?.textContent, "The room reached its gate: No consensus. Pick the leading draft or an option, then an action.");
+});

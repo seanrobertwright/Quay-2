@@ -231,11 +231,22 @@ export function gatePlanParts(plan: string): { preamble: string; sections: GateP
   for (const line of plan.split(/\r?\n/)) {
     const heading = /^## (.+)$/.exec(line);
     if (heading) sections.push({ heading: heading[1].trim(), lines: [] });
-    else (sections.at(-1)?.lines ?? preamble).push(line);
+    else (sections[sections.length - 1]?.lines ?? preamble).push(line);
   }
   const trimmed = (lines: string[]) => lines.join("\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
   return {
     preamble: trimmed(preamble),
     sections: sections.map(({ heading, lines }, index) => ({ key: `${index}:${heading}`, heading, text: trimmed(lines) })),
   };
+}
+
+/**
+ * What the tab's live region says once `room` waits at its gate, so a screen reader hears the room
+ * reach it; empty otherwise.
+ */
+export function gateAnnouncement(room: Room): string {
+  if (room.status !== "atTheGate" || !room.gate) return "";
+  return room.gate.facts.result === "consensus"
+    ? "The room reached its gate: Consensus. Nothing starts until you pick an action."
+    : "The room reached its gate: No consensus. Pick the leading draft or an option, then an action.";
 }

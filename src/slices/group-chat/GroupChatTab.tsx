@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { controlsView } from "./controlsView.ts";
 import { exportView } from "./exportView.ts";
-import { gateView } from "./gateView.ts";
+import { gateAnnouncement, gateView } from "./gateView.ts";
 import { GroupChatBudget } from "./GroupChatBudget.tsx";
 import { GroupChatControls, GroupChatInterject } from "./GroupChatControls.tsx";
 import { GroupChatExport } from "./GroupChatExport.tsx";
@@ -176,6 +176,9 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
         <GroupChatBudget roomId={room.id} view={spendView(room)} />
         <p aria-live="polite" className="sr-only">
           {latestReply(room) ?? ""}
+        </p>
+        <p data-gate-announcement="" aria-live="polite" className="sr-only">
+          {gateAnnouncement(room)}
         </p>
         <TurnsLine room={room} />
         <CodexSandboxLine room={room} />
