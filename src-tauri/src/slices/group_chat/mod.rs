@@ -42,8 +42,11 @@ pub fn rooms_folder() -> std::path::PathBuf {
     crate::slices::workspace::manager::storage_dir().join("group-chat")
 }
 
+/// How often Quay prunes the room records older than 90 days, beyond once at startup.
+const PRUNE_EVERY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
 /// The room manager Quay runs: real CLIs, the system clock, its storage folder, and the Codex
-/// configuration Codex itself reads.
+/// configuration Codex itself reads. It prunes old records as it is made and once a day after.
 pub fn room_manager() -> RoomManager {
     let manager = RoomManager::new(
         rooms_folder(),
@@ -51,8 +54,14 @@ pub fn room_manager() -> RoomManager {
         std::sync::Arc::new(crate::dates::now_ms),
         std::sync::Arc::new(tree_check::GitTreeCheck),
     );
-    match codex_sandbox::codex_config_path() {
+    let manager = match codex_sandbox::codex_config_path() {
         Some(config) => manager.with_codex_config(config),
         None => manager,
-    }
+    };
+    let pruner = manager.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(PRUNE_EVERY);
+        pruner.prune_room_records();
+    });
+    manager
 }

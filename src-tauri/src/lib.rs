@@ -186,6 +186,10 @@ pub fn run() {
             app.state::<RoomManager>().on_change(move |room| {
                 let _ = group_chat_events.emit(ROOM_CHANGED_EVENT, room);
             });
+            let group_chat_removals = app_handle.clone();
+            app.state::<RoomManager>().on_removed(move |id| {
+                let _ = group_chat_removals.emit(slices::group_chat::commands::ROOM_REMOVED_EVENT, id);
+            });
 
             // Topos's repository watch is the only source of `git-repo-changed` (#354, #379).
             let git_events = app_handle.clone();
@@ -422,6 +426,7 @@ pub fn run() {
             slices::group_chat::commands::group_chat_stop_rooms_in,
             slices::group_chat::commands::group_chat_export,
             slices::group_chat::commands::group_chat_unreadable_rooms,
+            slices::group_chat::commands::group_chat_delete_room_record,
             slices::group_chat::presets::group_chat_presets,
             slices::group_chat::presets::group_chat_save_preset,
             slices::group_chat::presets::group_chat_remove_preset,

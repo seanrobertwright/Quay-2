@@ -1,11 +1,12 @@
 // The stage tabs of the open Group chat rooms, one per room the operator opened. Closing a tab only
 // closes the view: the room goes on in the backend, which owns it.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessagesSquare } from "lucide-react";
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { isSamePath } from "../../utils/paths.ts";
 import type { StageTool } from "../stage/stageTools.ts";
-import { followRooms, listRooms } from "./groupChatApi.ts";
+import { followRemovedRooms, followRooms, listRooms } from "./groupChatApi.ts";
+import { roomTabLabel } from "./groupChatRows.ts";
 import { GroupChatTab, type TabView } from "./GroupChatTab.tsx";
 import { roomTabLook } from "./roomAttention.ts";
 import { closeNotice, liveRoomsIn, roomName } from "./roomFolders.ts";
@@ -51,6 +52,10 @@ export interface GroupChatTabs {
   notice: string | null;
   /** The live rooms in `folders` or inside one, which removing those folders stops. */
   liveRoomsIn: (folders: readonly string[]) => Room[];
+  /** Every room the room manager has reported, in every folder: what the Group chats section lists. */
+  rooms: readonly Room[];
+  /** Forgets the room `roomId`, whose record was deleted, and closes its tab. */
+  forget: (roomId: string) => void;
 }
 
 export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange, canViewChange, onNewFrom }: GroupChatTabsOptions): GroupChatTabs {
@@ -68,6 +73,21 @@ export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange
   }, [notice]);
 
   const keep = useCallback((room: Room) => setRooms((before) => new Map(before).set(room.id, room)), []);
+  // A room deleted or pruned leaves the list and its tab, and its view is forgotten
+  const forget = useCallback(
+    (roomId: string) => {
+      setRooms((before) => {
+        if (!before.has(roomId)) return before;
+        const after = new Map(before);
+        after.delete(roomId);
+        return after;
+      });
+      setOpenIds((before) => before.filter((id) => id !== roomId));
+      views.delete(roomId);
+    },
+    [views],
+  );
+  useEffect(() => followRemovedRooms(forget, (error) => console.warn("Group chat:", error)), [forget]);
   useEffect(() => {
     const stop = followRooms(keep, (error) => console.warn("Group chat:", error));
     let current = true;
@@ -89,6 +109,7 @@ export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange
     };
   }, [keep]);
 
+  const roomList = useMemo(() => [...rooms.values()], [rooms]);
   const shown = openIds.flatMap((id) => {
     const room = rooms.get(id);
     return room && isSamePath(room.folder, activeProject) ? [room] : [];
@@ -132,7 +153,7 @@ export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange
     const look = roomTabLook(room);
     return {
       id: groupChatTabId(room.id),
-      label: "Group chat",
+      label: roomTabLabel(room),
       name: `Group chat: ${roomName(room)}`,
       waits: look.waits,
       icon: look.orb ? (
@@ -147,9 +168,20 @@ export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange
           reveal={reveals.get(room.id) ?? 0}
           onViewChange={canViewChange?.(room.folder) ? onViewChange : undefined}
           onNewFrom={onNewFrom}
+          onDeleted={forget}
         />
       ),
     };
   });
-  return { tools, open, reveal, select, close, notice, liveRoomsIn: (folders) => liveRoomsIn(rooms.values(), folders) };
+  return {
+    tools,
+    open,
+    reveal,
+    select,
+    close,
+    notice,
+    liveRoomsIn: (folders) => liveRoomsIn(rooms.values(), folders),
+    rooms: roomList,
+    forget,
+  };
 }
