@@ -6,15 +6,20 @@ export const BUTTON =
   "rounded border border-[#30363d] px-2 py-1 text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
 export const DANGER =
   "rounded border border-[#f85149]/60 px-2 py-1 text-[#ff7b72] hover:bg-[#f85149]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
+/** Where a control bar part's popover sits: under the part, right-aligned, over the content below. */
+export const POPOVER = "absolute right-0 top-full z-10 mt-1";
 
 /**
- * Sends one room command at a time and keeps why the last one was refused. Only the latest
- * command, while the component is drawn, may set anything.
+ * Sends one room command at a time and keeps why the last one was refused. A command sent while
+ * one is in flight is ignored and `send` answers false, so a control marked `aria-disabled={busy}`
+ * can call `send` on every press. Only the latest command, while the component is drawn, may set
+ * anything.
  */
 export function useRoomCommand() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
+  const inFlight = useRef(false);
   useEffect(
     () => () => {
       request.current += 1;
@@ -22,6 +27,8 @@ export function useRoomCommand() {
     [],
   );
   const send = async (command: () => Promise<unknown>): Promise<boolean> => {
+    if (inFlight.current) return false;
+    inFlight.current = true;
     const id = ++request.current;
     setBusy(true);
     setError(null);
@@ -32,6 +39,7 @@ export function useRoomCommand() {
       if (id === request.current) setError(e instanceof Error ? e.message : String(e));
       return false;
     } finally {
+      inFlight.current = false;
       if (id === request.current) setBusy(false);
     }
   };
@@ -56,8 +64,8 @@ interface ControlsProps {
  * Keyboard focus never drops to the page: Pause and Resume are one button whose name changes, so
  * focus stays on the control that took the pressed one's place. Stop, here or on a band, takes
  * focus to Stop room, Cancel takes it back to Stop, and Stop room hands it to `onStopSent`. A
- * button that is busy is marked with `aria-disabled` and ignores presses rather than being
- * disabled, since a disabled button loses focus.
+ * button that is busy is marked with `aria-disabled` and `useRoomCommand` ignores its presses,
+ * rather than it being disabled, since a disabled button loses focus.
  */
 export function GroupChatControls({ roomId, view, pausedByYou, stopAsked = 0, onStopSent }: ControlsProps) {
   const [confirming, setConfirming] = useState(false);
@@ -92,10 +100,7 @@ export function GroupChatControls({ roomId, view, pausedByYou, stopAsked = 0, on
           type="button"
           data-bar-part="pause"
           aria-disabled={busy}
-          onClick={() => {
-            if (busy) return;
-            void send(() => (pause === "pause" ? pauseRoom(roomId) : resumeRoom(roomId)));
-          }}
+          onClick={() => void send(() => (pause === "pause" ? pauseRoom(roomId) : resumeRoom(roomId)))}
           className={BUTTON}
         >
           {pause === "pause" ? "Pause" : "Resume"}
@@ -116,7 +121,6 @@ export function GroupChatControls({ roomId, view, pausedByYou, stopAsked = 0, on
               type="button"
               aria-disabled={busy}
               onClick={() => {
-                if (busy) return;
                 void send(() => stopRoom(roomId)).then((sent) => {
                   if (!sent) return;
                   setConfirming(false);
@@ -151,7 +155,6 @@ export function GroupChatInterject({ roomId, view }: { roomId: string; view: Con
   const { busy, error, send } = useRoomCommand();
   const { enabled, hint } = view.interject;
   const submit = async () => {
-    if (busy) return;
     if (!(await send(() => interject(roomId, text)))) return;
     setText("");
     // Send turns off with the box empty, so focus goes back to the box for the next message

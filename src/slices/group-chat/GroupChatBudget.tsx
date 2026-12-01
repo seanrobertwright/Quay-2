@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { BUTTON, useRoomCommand } from "./GroupChatControls.tsx";
+import { BUTTON, POPOVER, useRoomCommand } from "./GroupChatControls.tsx";
 import { setBudget } from "./groupChatApi.ts";
 import type { SpendMeter } from "./spendMeter.ts";
 import { parseBudgetText, type SpendView } from "./spendView.ts";
@@ -98,7 +98,7 @@ export function GroupChatBudget({ roomId, meter, view }: { roomId: string; meter
           event.stopPropagation();
           close();
         }}
-        className="absolute right-0 top-full z-10 mt-1 w-72 rounded border border-[#30363d] bg-[#161b22] p-3 text-[#8b949e] shadow-lg"
+        className={`${POPOVER} w-72 rounded border border-[#30363d] bg-[#161b22] p-3 text-[#8b949e] shadow-lg`}
       >
         {open && (
           <>

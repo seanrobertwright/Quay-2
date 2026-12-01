@@ -92,15 +92,23 @@ export function controlsView(room: Room): ControlsView {
       : room.status === "atTheGate"
         ? "Off at the gate. To send the room feedback, use Another round."
         : "Off: the room is over.";
-  const treeChangePause = room.status === "paused" && room.pauseReason === "treeChange";
-  // What the working-tree check found, while the room is paused for it
-  const treeChange = treeChangePause ? room.treeChange : null;
   return {
     status: room.stopping ? "Stopping…" : room.status === "paused" ? PAUSED[room.pauseReason ?? "operator"] : STATUS[room.status],
     pause: !controllable || budgetPaused ? null : room.status === "paused" ? "resume" : "pause",
     canStop: controllable,
     interject: { enabled: controllable && joins !== null && room.goingToGate === null, hint },
-    strays: room.strays.map(({ seatId, pid }) => `${seatName(room, seatId)}'s run, process id ${pid}, was still alive when the room stopped waiting for it after Stop.`),
-    treeChange: room.stopping || treeChange === null ? null : treeChangeView(treeChange, cardTitle(treeChange.phase, treeChange.round), treeChange.seatIds.map((id) => seatName(room, id))),
+    strays: strayLines(room),
+    treeChange: pausedTreeChange(room),
   };
+}
+
+/** One line for each process tree Stop left alive in `room`. */
+export function strayLines(room: Room): string[] {
+  return room.strays.map(({ seatId, pid }) => `${seatName(room, seatId)}'s run, process id ${pid}, was still alive when the room stopped waiting for it after Stop.`);
+}
+
+/** What the working-tree check found, in words, while `room` is paused for it and not stopping; otherwise null. */
+export function pausedTreeChange(room: Room): TreeChangeView | null {
+  const change = room.status === "paused" && room.pauseReason === "treeChange" && !room.stopping ? room.treeChange : null;
+  return change === null ? null : treeChangeView(change, cardTitle(change.phase, change.round), change.seatIds.map((id) => seatName(room, id)));
 }

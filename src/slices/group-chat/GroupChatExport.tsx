@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ExportView } from "./exportView.ts";
 import { exportRoom, type ExportKind } from "./groupChatApi.ts";
+import { POPOVER } from "./GroupChatControls.tsx";
 
 const BUTTON =
   "rounded border border-[#30363d] px-2 py-1 text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
@@ -46,7 +47,7 @@ export function GroupChatExport({ roomId, view }: { roomId: string; view: Export
         Export
       </button>
       {open && (
-        <ul id={listId} aria-label="Export" className="absolute right-0 top-full z-10 mt-1 flex w-max flex-col items-start gap-2 rounded border border-[#30363d] bg-[#161b22] p-2">
+        <ul id={listId} aria-label="Export" className={`${POPOVER} flex w-max flex-col items-start gap-2 rounded border border-[#30363d] bg-[#161b22] p-2`}>
           <li>
             <button
               type="button"
@@ -70,11 +71,11 @@ export function GroupChatExport({ roomId, view }: { roomId: string; view: Export
           )}
         </ul>
       )}
-      <p role="status" className="absolute right-0 top-full z-10 mt-1 w-max max-w-xs rounded bg-[#161b22] text-[#8b949e]">
+      <p role="status" className={`${POPOVER} w-max max-w-xs rounded bg-[#161b22] text-[#8b949e]`}>
         {saved ? `Saved ${saved}.` : ""}
       </p>
       {error && (
-        <p role="alert" className="absolute right-0 top-full z-10 mt-1 w-max max-w-xs rounded bg-[#161b22] p-1 text-[#ff7b72]">
+        <p role="alert" className={`${POPOVER} w-max max-w-xs rounded bg-[#161b22] p-1 text-[#ff7b72]`}>
           {error}
         </p>
       )}
