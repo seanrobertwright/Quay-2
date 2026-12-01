@@ -1,9 +1,7 @@
 // Delete record: removes a room's record, or a room that couldn't be read, once the operator
 // confirms in place. The room manager does the deleting and refuses a live room.
 import { useEffect, useRef, useState } from "react";
-
-const BUTTON =
-  "h-7 px-3 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--quay-accent)";
+import { ROOM_RECORD_BUTTON } from "./roomRecordButton.ts";
 
 interface DeleteRoomRecordProps {
   /** What the record is, for a screen reader: "the record of …". */
@@ -51,15 +49,15 @@ export const DeleteRoomRecord = ({ name, onDelete }: DeleteRoomRecordProps) => {
       {asking ? (
         <>
           <span className="text-xs text-[#c9d1d9]">Delete this record? Its transcript and plan are removed for good.</span>
-          <button ref={confirm} type="button" disabled={busy} aria-label={`Delete ${name}`} onClick={remove} className={`${BUTTON} text-[#f85149]`}>
+          <button ref={confirm} type="button" disabled={busy} aria-label={`Delete ${name}`} onClick={remove} className={`${ROOM_RECORD_BUTTON} text-[#f85149]`}>
             Delete
           </button>
-          <button type="button" disabled={busy} onClick={() => setAsking(false)} className={BUTTON}>
+          <button type="button" disabled={busy} onClick={() => setAsking(false)} className={ROOM_RECORD_BUTTON}>
             Cancel
           </button>
         </>
       ) : (
-        <button type="button" aria-label={`Delete record: ${name}`} onClick={() => setAsking(true)} className={BUTTON}>
+        <button type="button" aria-label={`Delete record: ${name}`} onClick={() => setAsking(true)} className={ROOM_RECORD_BUTTON}>
           Delete record
         </button>
       )}

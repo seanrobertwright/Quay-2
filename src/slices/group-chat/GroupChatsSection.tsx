@@ -4,6 +4,7 @@
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { DeleteRoomRecord } from "./DeleteRoomRecord.tsx";
 import { GROUP_CHAT_ROWS_SHOWN, type GroupChatRow, type RowMark } from "./groupChatRows.ts";
+import { ROOM_RECORD_BUTTON } from "./roomRecordButton.ts";
 
 /** A row's height, in CSS px. */
 const ROW_HEIGHT = 40;
@@ -71,7 +72,7 @@ export const GroupChatsSection = ({ rows, onOpen, onOpenFolder, onDelete }: Grou
               <button
                 type="button"
                 onClick={() => onOpenFolder(row.folder)}
-                className={`h-7 px-3 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] ${FOCUS}`}
+                className={ROOM_RECORD_BUTTON}
               >
                 Open folder
               </button>

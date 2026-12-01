@@ -12,6 +12,7 @@ import { latestReply, streamCards } from "./phaseCards.ts";
 import { isLive, roomName } from "./roomFolders.ts";
 import { DeleteRoomRecord } from "./DeleteRoomRecord.tsx";
 import { deleteRoomRecord } from "./groupChatApi.ts";
+import { ROOM_RECORD_BUTTON } from "./roomRecordButton.ts";
 import { spendView } from "./spendView.ts";
 import type { Room } from "./roomTypes.ts";
 import { turnsLine } from "./turnsLine.ts";
@@ -115,7 +116,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
             <button
               type="button"
               onClick={() => onNewFrom(room)}
-              className="h-7 px-3 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--quay-accent)"
+              className={ROOM_RECORD_BUTTON}
             >
               New Group chat from this record
             </button>
