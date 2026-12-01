@@ -1,9 +1,14 @@
 //! Antigravity, headless: `agy -p <prompt> --output-format json --disable-slash-commands --settings
 //! <file>`, with `--conversation <id>` after the seat's first run. Neither `--mode plan` nor
 //! `--sandbox` stops a file write, so the adapter relies on neither: every run gets a settings file
-//! in the room's own folder that denies `write_file(*)` and `mcp(*)`. Headless mode soft-denies
-//! every shell command no rule allows, so the settings allow read-only git commands by explicit
-//! rule. The adapter never passes `--dangerously-skip-permissions`.
+//! in the room's own folder that pins the default agent mode and `request-review`, so a command no
+//! rule names is refused, denies every action that writes a file, calls an MCP tool or fetches a
+//! URL, and allows read-only git commands in fixed shapes alone. See `settings_file` for each rule.
+//! The adapter never passes `--dangerously-skip-permissions`.
+//!
+//! Two kinds of tool no rule can name stay open, and neither writes a file: `search_web`, which
+//! searches on Antigravity's own service, and `list_resources` and `read_resource`, which read what
+//! the operator's MCP servers list. Subagents a seat starts run under the same settings.
 //!
 //! `-p` takes the prompt as its value and doesn't read standard input, so the prompt is an argument,
 //! always the one right after `-p`, which reads it as text even when it starts with `-`. Slash
@@ -21,10 +26,16 @@ use super::{
 /// The settings file's name in the room's folder.
 pub const SETTINGS_FILE: &str = "antigravity-settings.json";
 
-/// The read-only git commands a seat may run, with any arguments that hold no shell operator, so no
-/// second command, redirection or substitution can ride along. Windows shells need a rule that
-/// matches the whole line, so the rule is a regex rather than a prefix.
-const READ_ONLY_GIT: &str = "command(regex:git (log|show|diff|status|blame|ls-files)( [^>|;&$<`\\r\\n]*)?)";
+/// The only commands a seat may run: `git` with one read-only subcommand, then any number of
+/// arguments, each one space after the last. An argument is a flag from a short list known to read
+/// only, or a revision or path that doesn't start with `-` and holds only letters, digits and
+/// `. _ / ~ ^ : -`. The regex is anchored at both ends, so it matches a whole command line: no option
+/// that writes or runs a program (`--output`, `-o`, `--ext-diff`, `--textconv`, `--no-index`,
+/// `--exec-path`, a `-c` setting), no second command, quote, substitution, redirection, `@{`, `%`,
+/// `!` or line break can ride along.
+const READ_ONLY_GIT: &str = "command(regex:^git (status|ls-files|log|show|diff|blame)\
+( (--oneline|--stat|--name-only|--name-status|--short|--porcelain|--cached|--staged|-[0-9]{1,4}\
+|[A-Za-z0-9._/][A-Za-z0-9._/~^:-]*))*$)";
 
 /// Antigravity as a seat runs it. Its `usage` tokens are taken as the run's own: the captured resumed
 /// run reports 60,094 input tokens over the two model turns it took to run one command, each of
@@ -65,12 +76,25 @@ fn launch_files(launch_dir: &Path) -> Vec<LaunchFile> {
 }
 
 /// The settings file every run is launched with: its path in `launch_dir`, the room's own folder,
-/// and its contents. Deny wins over allow in Antigravity, so no allow rule can reopen a write.
+/// and its contents. Each key replaces the operator's own value for this run only:
+///
+/// - `agentMode` is the default mode. A headless run would otherwise start in Auto mode, which runs a
+///   command no rule names, and can let it out of the terminal sandbox, instead of refusing it.
+/// - `toolPermission` is `request-review`, so an action no rule names waits for an approval that a
+///   headless run can't give, and is refused. `strict` would refuse the git rule and file reads too.
+/// - `deny` names every action that writes a file (`write_file`, which file edits are checked against
+///   too), calls an MCP tool (`mcp`) or fetches a URL (`read_url`, `execute_url`, `download_url`).
+///   Deny wins over allow, so no rule can reopen them.
+/// - `allow` holds the read-only git rule alone, and `ask` is empty: either list, left out, would be
+///   the operator's own, whose rules could allow a command.
 pub fn settings_file(launch_dir: &Path) -> LaunchFile {
     let settings = serde_json::json!({
+        "agentMode": "",
+        "toolPermission": "request-review",
         "permissions": {
-            "deny": ["write_file(*)", "mcp(*)"],
+            "deny": ["write_file(*)", "mcp(*)", "read_url(*)", "execute_url(*)", "download_url(*)"],
             "allow": [READ_ONLY_GIT],
+            "ask": [],
         }
     });
     LaunchFile { path: settings_path(launch_dir), body: serde_json::to_string_pretty(&settings).unwrap_or_default() }
