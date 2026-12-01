@@ -25,10 +25,11 @@ const NAME_WORDS: usize = 6;
 /// The longest the words part of a suggested file name gets, in bytes.
 const MAX_NAME_WORDS_BYTES: usize = 60;
 
-/// The name a save dialog suggests for an export of the room on `problem`, at `now_ms`: the UTC
-/// date, then the problem's first words in lower case, joined by hyphens. Only letters and digits
-/// are kept, so the name is safe on every file system and can't name a folder.
-pub fn suggested_file_name(problem: &str, now_ms: i64) -> String {
+/// The name a save dialog suggests for an export of `kind` of the room on `problem`, at `now_ms`:
+/// the UTC date, then the problem's first words in lower case, joined by hyphens, and for a
+/// transcript `-transcript`, so the transcript never suggests the plan's name. Only letters and
+/// digits are kept, so the name is safe on every file system and can't name a folder.
+pub fn suggested_file_name(problem: &str, kind: ExportKind, now_ms: i64) -> String {
     let words: Vec<String> = problem
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
@@ -45,10 +46,14 @@ pub fn suggested_file_name(problem: &str, now_ms: i64) -> String {
         words.truncate(words.trim_end_matches('-').len());
     }
     let date = day_to_string(utc_day(now_ms));
+    let suffix = match kind {
+        ExportKind::Plan => "",
+        ExportKind::Transcript => "-transcript",
+    };
     if words.is_empty() {
-        format!("{date}.md")
+        format!("{date}{suffix}.md")
     } else {
-        format!("{date}-{words}.md")
+        format!("{date}-{words}{suffix}.md")
     }
 }
 

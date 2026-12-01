@@ -387,6 +387,8 @@ fn save_plan_writes_the_plan_to_the_file_the_operator_confirmed_and_ends_the_roo
     let written = std::fs::read_to_string(&path).unwrap();
     assert!(written.contains("**Option 1: Rebuild nightly**\n\nRebuild once a day."), "{written}");
     assert!(written.contains("Chosen at a No-consensus gate: option 1"), "{written}");
+    assert!(written.contains("- **Status:** Plan saved\n"),"the saved plan says how the room ended: {written}");
+    assert!(!written.contains("At the gate"), "{written}");
     assert_eq!(saved.state.exported_paths, ["plan.md"], "the tree check leaves Quay's own file out");
     // A room ends once
     assert!(rooms.discard(&id).is_err());

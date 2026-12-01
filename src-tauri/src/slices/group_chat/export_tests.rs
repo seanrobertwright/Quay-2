@@ -146,24 +146,30 @@ fn gate_room(second: Verdict) -> RoomView {
 #[test]
 fn the_suggested_name_is_the_date_and_the_first_words_of_the_problem_made_safe() {
     let cases = [
-        ("Why is the build slow?", "2026-12-01-why-is-the-build-slow.md"),
-        ("  Fix   the\nflaky  tests ", "2026-12-01-fix-the-flaky-tests.md"),
-        ("one two three four five six seven eight", "2026-12-01-one-two-three-four-five-six.md"),
-        (r#"..\..\Windows/system32: <con> "a|b"*?"#, "2026-12-01-windows-system32-con-a-b.md"),
-        ("Café naïve résumé", "2026-12-01-café-naïve-résumé.md"),
-        ("???", "2026-12-01.md"),
-        ("", "2026-12-01.md"),
+        ("Why is the build slow?", ExportKind::Plan, "2026-12-01-why-is-the-build-slow.md"),
+        ("Why is the build slow?", ExportKind::Transcript, "2026-12-01-why-is-the-build-slow-transcript.md"),
+        ("  Fix   the\nflaky  tests ",ExportKind::Plan, "2026-12-01-fix-the-flaky-tests.md"),
+        ("one two three four five six seven eight", ExportKind::Plan, "2026-12-01-one-two-three-four-five-six.md"),
+        (r#"..\..\Windows/system32: <con> "a|b"*?"#, ExportKind::Plan, "2026-12-01-windows-system32-con-a-b.md"),
+        ("Café naïve résumé", ExportKind::Plan, "2026-12-01-café-naïve-résumé.md"),
+        ("???", ExportKind::Plan, "2026-12-01.md"),
+        ("???", ExportKind::Transcript, "2026-12-01-transcript.md"),
+        ("", ExportKind::Plan, "2026-12-01.md"),
+        ("", ExportKind::Transcript, "2026-12-01-transcript.md"),
     ];
-    for (problem, name) in cases {
-        assert_eq!(suggested_file_name(problem, DEC_1), name, "for {problem:?}");
+    for (problem, kind, name) in cases {
+        assert_eq!(suggested_file_name(problem, kind, DEC_1), name, "for {problem:?} as {kind:?}");
     }
 }
 
 #[test]
 fn a_long_word_is_cut_so_the_name_stays_short() {
-    let name = suggested_file_name(&"a".repeat(500), DEC_1);
+    let name = suggested_file_name(&"a".repeat(500), ExportKind::Plan, DEC_1);
     assert!(name.len() <= 80, "{name}");
     assert!(name.starts_with("2026-12-01-aaaa") && name.ends_with(".md"), "{name}");
+    let name = suggested_file_name(&"a".repeat(500), ExportKind::Transcript, DEC_1);
+    assert!(name.len() <= 91, "{name}");
+    assert!(name.starts_with("2026-12-01-aaaa") && name.ends_with("a-transcript.md"), "{name}");
 }
 
 #[test]
