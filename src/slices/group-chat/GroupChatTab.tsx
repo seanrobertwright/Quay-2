@@ -1,7 +1,9 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { controlsView } from "./controlsView.ts";
+import { exportView } from "./exportView.ts";
 import { gateView } from "./gateView.ts";
 import { GroupChatControls, GroupChatInterject } from "./GroupChatControls.tsx";
+import { GroupChatExport } from "./GroupChatExport.tsx";
 import { GroupChatGate } from "./GroupChatGate.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { latestReply, streamCards } from "./phaseCards.ts";
@@ -37,7 +39,7 @@ interface GroupChatTabProps {
 }
 
 /**
- * A Group chat room's stage tab: the room's status, Pause or Resume and Stop, how many turns are
+ * A Group chat room's stage tab: the room's status, Pause or Resume and Stop, the Export menu, how many turns are
  * working and queued, the gate once the room has reached it, then the stream: one card per phase,
  * with a tile per seat in Proposals and Review and the draft in Synthesis, and the operator's
  * interjections between the cards. The interject box is under it. A new reply is announced without
@@ -89,6 +91,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange }: Gro
         {gate ? `${gate.status} · ${gate.result}` : controls.status}
       </p>
       <GroupChatControls roomId={room.id} view={controls} onViewChange={onViewChange && (() => onViewChange(room.folder))} />
+      <GroupChatExport roomId={room.id} view={exportView(room)} />
       <p aria-live="polite" className="sr-only">
         {latestReply(room) ?? ""}
       </p>
