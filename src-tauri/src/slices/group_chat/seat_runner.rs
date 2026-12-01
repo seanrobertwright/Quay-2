@@ -6,7 +6,7 @@
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{ChildStderr, ChildStdin, ChildStdout, ExitStatus, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -123,14 +123,12 @@ fn start_and_answer(request: SeatRunRequest, tie: &RunTie, out: &mut Vec<u8>) ->
     // A run that can't be tied to Quay never runs: it is a failed turn
     let mut tree = spawn_tree_tied_or_refuse(&mut cmd)
         .map_err(|e| format!("{} couldn't be started: {e}", command.program))?;
-    let stdin = tree.child().stdin.take();
-    let stdout = tree.child().stdout.take();
-    let error_stream = ErrorStream::read(tree.child().stderr.take());
+    let pipes = RunPipes::take(tree.child());
     let tree = Arc::new(TiedTree { pid: tree.child().id(), tree: Mutex::new(tree) });
     if !tie.hold(tree.clone()) {
         return Err(format!("The room was stopped before {} could answer.", command.program));
     }
-    let result = answer(stdin, stdout, &error_stream, &tree, &command, adapter.parse, launch.read_to_the_end, out);
+    let result = answer(pipes, &tree, &command, adapter.parse, launch.read_to_the_end, out);
     // A tree that answered is left a while to finish by itself, unless its CLI never exits by
     // itself; one that didn't answer, or that Stop killed, is killed now
     match result {
@@ -226,15 +224,30 @@ impl ErrorStream {
     }
 }
 
+/// A run's three pipes, taken from its root process once it has started.
+struct RunPipes {
+    stdin: Option<ChildStdin>,
+    stdout: Option<ChildStdout>,
+    error_stream: ErrorStream,
+}
+
+impl RunPipes {
+    /// Takes `child`'s pipes, and starts reading its error stream on a thread of its own.
+    fn take(child: &mut Child) -> Self {
+        RunPipes {
+            stdin: child.stdin.take(),
+            stdout: child.stdout.take(),
+            error_stream: ErrorStream::read(child.stderr.take()),
+        }
+    }
+}
+
 /// Writes the prompt and reads the reply into `out`, which counts as soon as what was printed
 /// parses. Once `read_to_the_end` says what was printed is all Quay reads, a failed parse is final
 /// too. A run that exited with an error and gave no reply fails with what it printed on
-/// `error_stream`.
-#[allow(clippy::too_many_arguments)]
+/// its error stream.
 fn answer(
-    stdin: Option<ChildStdin>,
-    stdout: Option<ChildStdout>,
-    error_stream: &ErrorStream,
+    pipes: RunPipes,
     tree: &TiedTree,
     command: &CliCommand,
     parse: fn(&[u8]) -> Result<ParsedReply, String>,
@@ -242,6 +255,7 @@ fn answer(
     out: &mut Vec<u8>,
 ) -> Result<ParsedReply, String> {
     let program = command.program;
+    let RunPipes { stdin, stdout, error_stream } = pipes;
     if let Some(mut stdin) = stdin {
         stdin
             .write_all(command.stdin.as_bytes())
