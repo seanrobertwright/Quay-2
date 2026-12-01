@@ -252,28 +252,30 @@ fn the_room_is_saved_in_its_own_folder_as_it_runs_and_nothing_goes_into_the_proj
 }
 
 #[test]
-fn quay_keeps_at_most_1_mb_of_one_reply_and_marks_the_cut() {
+fn quay_keeps_at_most_1_mb_of_one_reply_and_marks_it_truncated() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");
-    // Two-byte characters, so the cut must land on a character boundary
+    // Two-byte characters, so the truncation must land on a character boundary
     let runner = FakeRunner::new(|n, _| reply(n, &"é".repeat(700_000)));
     let (rooms, changes) = manager(&storage, runner);
 
     rooms.start(project.to_str().unwrap(), &two_claude_seats("Talk a lot.")).unwrap();
     let view = wait_for(&changes, proposals_in);
 
-    let cuts: Vec<(usize, bool, bool)> = view
+    let marker = "\n\n[Quay truncated this reply here: it kept the first 1 MB.]";
+    assert_eq!(truncated_marker(), marker);
+    let kept: Vec<(usize, bool, bool)> = view
         .transcript
         .iter()
         .filter_map(|e| match e {
-            Entry::Reply { text, cut, .. } => Some((text.len(), *cut, text.ends_with(CUT_MARKER))),
+            Entry::Reply { text, truncated, .. } => Some((text.len(), *truncated, text.ends_with(marker))),
             _ => None,
         })
         .collect();
-    assert_eq!(cuts.len(), 2);
-    for (len, cut, marked) in cuts {
-        assert!(cut && marked);
-        assert_eq!(len, 1_048_576 + CUT_MARKER.len());
+    assert_eq!(kept.len(), 2);
+    for (len, truncated, marked) in kept {
+        assert!(truncated && marked);
+        assert_eq!(len, 1_048_576 + marker.len());
     }
 }
 
@@ -286,7 +288,7 @@ fn a_reply_within_1_mb_is_kept_whole() {
 
     rooms.start(project.to_str().unwrap(), &two_claude_seats("Talk exactly enough.")).unwrap();
     let view = wait_for(&changes, proposals_in);
-    assert!(view.transcript.iter().all(|e| !matches!(e, Entry::Reply { cut: true, .. })));
+    assert!(view.transcript.iter().all(|e| !matches!(e, Entry::Reply { truncated: true, .. })));
 }
 
 #[test]

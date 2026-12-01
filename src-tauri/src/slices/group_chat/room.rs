@@ -185,8 +185,8 @@ pub enum Entry {
     Problem { at_ms: i64, text: String },
     /// Quay's prompt for a phase, word for word.
     Prompt { at_ms: i64, phase: Phase, text: String },
-    /// A seat's reply. `cut` says Quay kept only the first part of it.
-    Reply { at_ms: i64, phase: Phase, seat_id: String, text: String, cut: bool, usage: Usage },
+    /// A seat's reply. `truncated` says Quay kept only the first part of it.
+    Reply { at_ms: i64, phase: Phase, seat_id: String, text: String, truncated: bool, usage: Usage },
     /// A seat's turn that failed, and why.
     Failed { at_ms: i64, phase: Phase, seat_id: String, reason: String },
 }

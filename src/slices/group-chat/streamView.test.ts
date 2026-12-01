@@ -4,40 +4,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseRoom, type Room } from "./roomTypes.ts";
 import { streamRows } from "./streamView.ts";
-
-const PROMPT = "You are a participant in a Group chat.\n\nThe problem:\n\nWhy is it slow?";
+import { OPENING, PROBLEM, PROMPT, rawRoom, replyEntry } from "./roomFixtures.ts";
 
 function room(transcript: unknown[], turns: [string, string][]): Room {
-  return parseRoom({
-    id: "0193d1f2-7a6b-4c8d-9e0f-1a2b3c4d5e6f",
-    folder: "E:/repo",
-    createdAtMs: 1_764_460_800_000,
-    status: "running",
-    statusSinceMs: 1_764_460_800_000,
-    phase: "proposals",
-    setup: { problem: "Why is it slow?" },
-    seats: [
-      { id: "seat-1", name: "Claude 1", cli: "claude", sessionId: null },
-      { id: "seat-2", name: "Claude 2", cli: "claude", sessionId: null },
-    ],
-    turns: turns.map(([seatId, state]) => ({ seatId, state })),
-    treeSnapshot: { changed: [] },
-    transcript,
-  });
+  return parseRoom(rawRoom(transcript, turns));
 }
-
-const opening = [
-  { kind: "problem", atMs: 1, text: "Why is it slow?" },
-  { kind: "prompt", atMs: 1, phase: "proposals", text: PROMPT },
-];
-const usage = { inputTokens: 10, outputTokens: 2, costUsd: 0.01 };
 
 test("the stream lists each entry in order, with who said it", () => {
   const rows = streamRows(
     room(
       [
-        ...opening,
-        { kind: "reply", atMs: 2, phase: "proposals", seatId: "seat-2", text: "Cache the index.", cut: false, usage },
+        ...OPENING,
+        replyEntry("seat-2", "Cache the index."),
         { kind: "failed", atMs: 3, phase: "proposals", seatId: "seat-1", reason: "Claude returned an empty reply." },
       ],
       [
@@ -49,7 +27,7 @@ test("the stream lists each entry in order, with who said it", () => {
   assert.deepEqual(
     rows.map(({ speaker, kind, heading, text }) => ({ speaker, kind, heading, text })),
     [
-      { speaker: "Quay", kind: "problem", heading: "Opening", text: "Why is it slow?" },
+      { speaker: "Quay", kind: "problem", heading: "Opening", text: PROBLEM },
       { speaker: "Quay", kind: "prompt", heading: "Proposals", text: PROMPT },
       { speaker: "Claude 2", kind: "reply", heading: "Proposal", text: "Cache the index." },
       { speaker: "Claude 1", kind: "failed", heading: "Turn failed", text: "Claude returned an empty reply." },
@@ -60,7 +38,7 @@ test("the stream lists each entry in order, with who said it", () => {
 test("a seat whose turn is running shows as writing, after what has arrived", () => {
   const rows = streamRows(
     room(
-      [...opening, { kind: "reply", atMs: 2, phase: "proposals", seatId: "seat-1", text: "Mine.", cut: false, usage }],
+      [...OPENING, replyEntry("seat-1", "Mine.")],
       [
         ["seat-1", "answered"],
         ["seat-2", "running"],
@@ -76,20 +54,20 @@ test("a seat whose turn is running shows as writing, after what has arrived", ()
   );
 });
 
-test("a cut reply says so", () => {
-  const [, , cut] = streamRows(
-    room([...opening, { kind: "reply", atMs: 2, phase: "proposals", seatId: "seat-1", text: "Long…", cut: true, usage }], []),
+test("a truncated reply says so", () => {
+  const [, , truncated] = streamRows(
+    room([...OPENING, replyEntry("seat-1", "Long…", true)], []),
   );
-  assert.equal(cut.note, "Quay kept the first 1 MB of this reply.");
+  assert.equal(truncated.note, "Quay kept only the first part of this reply.");
 });
 
 test("every row has a key of its own", () => {
   const rows = streamRows(
     room(
       [
-        ...opening,
-        { kind: "reply", atMs: 2, phase: "proposals", seatId: "seat-1", text: "A.", cut: false, usage },
-        { kind: "reply", atMs: 2, phase: "proposals", seatId: "seat-2", text: "B.", cut: false, usage },
+        ...OPENING,
+        replyEntry("seat-1", "A."),
+        replyEntry("seat-2", "B."),
       ],
       [],
     ),

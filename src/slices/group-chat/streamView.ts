@@ -34,7 +34,7 @@ export function streamRows(room: Room): StreamRow[] {
           kind: "reply",
           heading: REPLY_NAMES[entry.phase],
           text: entry.text,
-          ...(entry.cut ? { note: "Quay kept the first 1 MB of this reply." } : {}),
+          ...(entry.truncated ? { note: "Quay kept only the first part of this reply." } : {}),
         };
       case "failed":
         return { key: `failed:${entry.phase}:${entry.seatId}`, speaker: nameOf(entry.seatId), kind: "failed", heading: "Turn failed", text: entry.reason };

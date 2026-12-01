@@ -28,10 +28,13 @@ pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 type Listener = Arc<dyn Fn(&RoomView) + Send + Sync>;
 
-/// The most of one reply Quay keeps, in bytes. A longer reply is cut and marked.
+/// The most of one reply Quay keeps, in bytes. A longer reply is truncated and marked.
 pub const MAX_REPLY_BYTES: usize = 1 << 20;
-/// What ends a reply Quay cut.
-pub const CUT_MARKER: &str = "\n\n[Quay cut this reply here: it kept the first 1 MB.]";
+
+/// What ends a reply Quay truncated.
+pub fn truncated_marker() -> String {
+    format!("\n\n[Quay truncated this reply here: it kept the first {} MB.]", MAX_REPLY_BYTES >> 20)
+}
 
 #[derive(Clone)]
 pub struct RoomManager {
@@ -130,7 +133,7 @@ impl RoomManager {
             let inner = self.inner.clone();
             std::thread::spawn(move || {
                 let result = inner.runner.run(request);
-                inner.turn_over(id, &seat_id, result);
+                inner.end_turn(id, &seat_id, result);
             });
         }
         Ok(view)
@@ -159,8 +162,8 @@ impl Inner {
         }
     }
 
-    /// Takes in the end of a seat's turn: its reply, or why it failed.
-    fn turn_over(&self, id: RoomId, seat_id: &str, result: Result<ParsedReply, String>) {
+    /// Ends a seat's turn with its reply, or with why it failed, and saves and reports the room.
+    fn end_turn(&self, id: RoomId, seat_id: &str, result: Result<ParsedReply, String>) {
         let mut rooms = self.rooms.lock();
         let Some(room) = rooms.get_mut(&id) else { return };
         let at_ms = (self.clock)();
@@ -170,8 +173,9 @@ impl Inner {
                 if let Some(seat) = room.state.seats.iter_mut().find(|s| s.id == seat_id) {
                     seat.session_id = Some(reply.session_id.clone());
                 }
-                let (text, cut) = kept_reply(reply.text);
-                (Entry::Reply { at_ms, phase, seat_id: seat_id.to_string(), text, cut, usage: reply.usage }, TurnState::Answered)
+                let (text, truncated) = kept_reply(reply.text);
+                let entry = Entry::Reply { at_ms, phase, seat_id: seat_id.to_string(), text, truncated, usage: reply.usage };
+                (entry, TurnState::Answered)
             }
             Err(reason) => (Entry::Failed { at_ms, phase, seat_id: seat_id.to_string(), reason }, TurnState::Failed),
         };
@@ -187,7 +191,7 @@ impl Inner {
     }
 }
 
-/// The part of `text` Quay keeps: all of it, or its first `MAX_REPLY_BYTES` and the cut marker.
+/// The part of `text` Quay keeps: all of it, or its first `MAX_REPLY_BYTES` and the truncated marker.
 fn kept_reply(mut text: String) -> (String, bool) {
     if text.len() <= MAX_REPLY_BYTES {
         return (text, false);
@@ -197,7 +201,7 @@ fn kept_reply(mut text: String) -> (String, bool) {
         end -= 1;
     }
     text.truncate(end);
-    text.push_str(CUT_MARKER);
+    text.push_str(&truncated_marker());
     (text, true)
 }
 

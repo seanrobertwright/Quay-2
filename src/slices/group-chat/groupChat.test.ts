@@ -11,38 +11,16 @@ import { createRoot, type Root } from "react-dom/client";
 const { CommandPalette } = await import("../command-palette/CommandPalette.tsx");
 const { NewGroupChatDialog } = await import("./NewGroupChatDialog.tsx");
 const { useGroupChatTabs } = await import("./useGroupChatTabs.tsx");
+const { OPENING, PROBLEM, PROMPT, rawRoom, replyEntry } = await import("./roomFixtures.ts");
 
 const FOLDER = "E:/Projects/alpha";
-const ROOM_ID = "0193d1f2-7a6b-4c8d-9e0f-1a2b3c4d5e6f";
-const PROMPT = "You are a participant in a Group chat.\n\nThe problem:\n\nWhy is the build slow?";
-
-function room(transcript: unknown[], turns: [string, string][], folder = FOLDER, id = ROOM_ID) {
-  return {
-    id,
-    folder,
-    createdAtMs: 1_764_460_800_000,
-    status: "running",
-    statusSinceMs: 1_764_460_800_000,
-    phase: "proposals",
-    setup: { problem: "Why is the build slow?" },
-    seats: [
-      { id: "seat-1", name: "Claude 1", cli: "claude", sessionId: null },
-      { id: "seat-2", name: "Claude 2", cli: "claude", sessionId: null },
-    ],
-    turns: turns.map(([seatId, state]) => ({ seatId, state })),
-    treeSnapshot: { changed: [] },
-    transcript,
-  };
+function room(transcript: unknown[], turns: [string, string][], folder = FOLDER) {
+  return rawRoom(transcript, turns, folder);
 }
-const OPENING = [
-  { kind: "problem", atMs: 1, text: "Why is the build slow?" },
-  { kind: "prompt", atMs: 1, phase: "proposals", text: PROMPT },
-];
 const RUNNING: [string, string][] = [
   ["seat-1", "running"],
   ["seat-2", "running"],
 ];
-const usage = { inputTokens: 1, outputTokens: 1, costUsd: null };
 
 let mounted: { root: Root; container: HTMLElement } | null = null;
 afterEach(() => {
@@ -133,13 +111,13 @@ test("Start creates a room for the selected folder, with two Claude seats, and o
   await render(createElement(Harness, { folder: FOLDER }));
   assert.ok(text("[role=dialog]").includes("2 participant seats on Claude"));
 
-  await act(async () => typeInto(document.querySelector("textarea")!, "Why is the build slow?"));
+  await act(async () => typeInto(document.querySelector("textarea")!, PROBLEM));
   await act(async () => button("Start Group chat")!.click());
 
-  assert.deepEqual(sent, [{ folder: FOLDER, setup: { problem: "Why is the build slow?", participants: [{ cli: "claude" }, { cli: "claude" }] } }]);
+  assert.deepEqual(sent, [{ folder: FOLDER, setup: { problem: PROBLEM, participants: [{ cli: "claude" }, { cli: "claude" }] } }]);
   assert.equal(text("[data-tabs]"), "Group chat");
   const stream = text("[data-front]");
-  assert.ok(stream.includes("Why is the build slow?"), "the Opening shows the problem");
+  assert.ok(stream.includes(PROBLEM), "the Opening shows the problem");
   assert.ok(stream.includes(PROMPT), "Quay's prompt shows word for word");
   assert.ok(stream.includes("Writing a proposal…"));
 });
@@ -151,10 +129,10 @@ test("the tab shows each reply as it arrives, and a failed run as failed", async
     throw new Error(`unexpected ${cmd}`);
   });
   await render(createElement(Harness, { folder: FOLDER }));
-  await act(async () => typeInto(document.querySelector("textarea")!, "Why is the build slow?"));
+  await act(async () => typeInto(document.querySelector("textarea")!, PROBLEM));
   await act(async () => button("Start Group chat")!.click());
 
-  const reply = { kind: "reply", atMs: 2, phase: "proposals", seatId: "seat-2", text: "<b>Cache</b> the index.", cut: false, usage };
+  const reply = replyEntry("seat-2", "<b>Cache</b> the index.");
   await act(async () => emitEvent("group-chat-room-changed", room([...OPENING, reply], [["seat-1", "running"], ["seat-2", "answered"]])));
   assert.ok(text("[data-front]").includes("<b>Cache</b> the index."), "a reply is drawn as text");
   assert.equal(document.querySelector("[data-front] b"), null);
@@ -173,7 +151,7 @@ test("a room's tab shows only while its folder is selected", async () => {
     throw new Error(`unexpected ${cmd}`);
   });
   await render(createElement(Harness, { folder: FOLDER }));
-  await act(async () => typeInto(document.querySelector("textarea")!, "Why is the build slow?"));
+  await act(async () => typeInto(document.querySelector("textarea")!, PROBLEM));
   await act(async () => button("Start Group chat")!.click());
   assert.equal(text("[data-tabs]"), "");
 });
