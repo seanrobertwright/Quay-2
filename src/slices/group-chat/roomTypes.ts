@@ -7,9 +7,22 @@ const phase = z.enum(["opening", "proposals", "synthesis", "review", "deadlock"]
 const verdict = z.enum(["agree", "object"]);
 const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().nullable() });
 
-const pauseReason = z.enum(["operator", "tooFewAnswers", "synthesizerFailed"]);
+const pauseReason = z.enum(["operator", "treeChange", "tooFewAnswers", "synthesizerFailed"]);
 
 const deadlockOption = z.object({ number: z.number(), title: z.string(), text: z.string(), backers: z.array(z.string()) });
+
+/** What a check of the working tree after a phase found: the phase, the seats whose turns ran in it, and the changed paths, or why it couldn't check. */
+const treeChange = z.object({
+  phase,
+  round: z.number(),
+  seatIds: z.array(z.string()),
+  files: z.array(z.string()),
+  /** How many more paths changed than `files` lists. */
+  moreFiles: z.number().default(0),
+  /** HEAD names another commit than at the snapshot: a commit, a checkout or a reset. */
+  headMoved: z.boolean().default(false),
+  error: z.string().nullable().default(null),
+});
 
 const entry = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("problem"), atMs: z.number(), text: z.string() }),
@@ -37,6 +50,7 @@ const entry = z.discriminatedUnion("kind", [
     usage,
     options: z.array(deadlockOption),
   }),
+  z.object({ kind: z.literal("treeChange"), atMs: z.number(), change: treeChange }),
   // A run that failed or whose reply couldn't be read; `retryAtMs` is when Quay retries it, when it does
   z.object({
     kind: z.literal("failed"),
@@ -84,6 +98,19 @@ const gate = z.object({
     .default(null),
 });
 
+/** Why a waiting room can't go on without the operator, as the room manager names it. */
+const waitingReason = z.enum([
+  "consensusGate",
+  "noConsensusGate",
+  "treeChange",
+  "budgetReached",
+  "tooFewAnswered",
+  "synthesizerFailed",
+  "interrupted",
+  "saveFailed",
+  "folderNotFound",
+]);
+
 const room = z.object({
   id: z.string().uuid(),
   folder: z.string(),
@@ -91,11 +118,15 @@ const room = z.object({
   status: z.enum(["running", "paused", "atTheGate", "discarded", "stopped"]),
   /** Set while the room is paused, and only then. */
   pauseReason: pauseReason.nullable().default(null),
+  /** What the working-tree check found, while the room is paused for it. */
+  treeChange: treeChange.nullable().default(null),
   /** Stop was asked for and the room waits for its process trees to go. */
   stopping: z.boolean().default(false),
   /** The process trees still alive when the room was Stopped. */
   strays: z.array(z.object({ seatId: z.string(), pid: z.number() })).default([]),
   statusSinceMs: z.number(),
+  /** Set while the room waits on the operator, and only then: why, and since when. */
+  waiting: z.object({ reason: waitingReason, sinceMs: z.number() }).nullable().default(null),
   phase,
   round: z.number(),
   setup: z.object({ problem: z.string(), roundCap: z.number() }),
@@ -118,7 +149,9 @@ export type Room = z.infer<typeof room>;
 export type RoomEntry = z.infer<typeof entry>;
 export type Phase = z.infer<typeof phase>;
 export type Verdict = z.infer<typeof verdict>;
+export type RoomWaitingReason = z.infer<typeof waitingReason>;
 export type TurnState = Room["turns"][number]["state"];
+export type TreeChange = z.infer<typeof treeChange>;
 export type PauseReason = z.infer<typeof pauseReason>;
 
 /** `value` read as a room, or an error that says what in it was wrong. */

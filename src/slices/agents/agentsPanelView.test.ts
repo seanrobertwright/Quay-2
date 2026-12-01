@@ -182,3 +182,18 @@ test("session history asks for at most 100 of the project's sessions, filters by
   await act(async () => button(rows[0], "Resume session fix login").click());
   assert.deepEqual(calls.resumed, [["s1", PROJECT]]);
 });
+
+test("a waiting Group chat room is one Waiting on you row with the folder, the reason and the haloed dot; picking it opens it", async () => {
+  const room: AttentionItem = { kind: "room", roomId: "room-1", folder: "C:/repo/.wt/api", reason: "noConsensusGate", waitingSince: 0 };
+  const { calls } = await render({ waiting: [room] });
+  const list = section("Waiting on you").querySelector("ul") as HTMLElement;
+  assert.equal(list.querySelectorAll("li").length, 1);
+  const row = list.querySelector("li button") as HTMLButtonElement;
+  assert.equal(row.getAttribute("aria-label"), "Group chat · api: No consensus: choose an option");
+  const lines = [...row.querySelectorAll("span.block")].map((line) => line.textContent);
+  assert.deepEqual(lines, ["Group chat · api", "No consensus: choose an option"]);
+  assert.equal(row.querySelector('span[aria-hidden="true"]')?.className.includes("shadow-"), true, "the dot has the halo");
+  assert.equal(list.querySelectorAll("li button").length, 1, "the row has no actions of its own");
+  await act(async () => row.click());
+  assert.deepEqual(calls.waiting.map((item) => (item.kind === "room" ? item.roomId : null)), ["room-1"]);
+});
