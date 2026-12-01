@@ -78,9 +78,61 @@ pub struct Usage {
     pub cost_usd: Option<f64>,
 }
 
+/// The longest part of an error a CLI reports that a failed turn quotes.
+const MAX_ERROR_CHARS: usize = 300;
+
+/// The arguments for a run: `fixed`, then `resume_flag <session>` when the seat resumes a session.
+fn run_args(fixed: &[&str], resume_flag: &str, resume: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = fixed.iter().map(|a| a.to_string()).collect();
+    if let Some(session) = resume {
+        args.push(resume_flag.to_string());
+        args.push(session.to_string());
+    }
+    args
+}
+
+/// The error a CLI reported, trimmed and cut to the part a failed turn quotes.
+fn quote_error(said: &str) -> String {
+    said.trim().chars().take(MAX_ERROR_CHARS).collect()
+}
+
+/// `raw` when it is a UUID in canonical hyphenated lower-case form, or the reason `cli_name`'s
+/// reply is refused. The id becomes an argument on the seat's next run, so nothing else passes.
+fn canonical_session_id(raw: &str, cli_name: &str) -> Result<String, String> {
+    uuid::Uuid::parse_str(raw)
+        .ok()
+        .map(|id| id.hyphenated().to_string())
+        .filter(|id| id == raw)
+        .ok_or_else(|| format!("{cli_name}'s reply carried a session id that isn't one."))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_id_must_be_a_canonical_uuid() {
+        let id = "0b9d4a52-6a1e-4c1f-9d55-3f0b8d7e2a10";
+        assert_eq!(canonical_session_id(id, "PiG"), Ok(id.to_string()));
+        let refused = Err("PiG's reply carried a session id that isn't one.".to_string());
+        let upper = id.to_uppercase();
+        let simple = id.replace('-', "");
+        for bad in ["", "not-a-uuid", upper.as_str(), simple.as_str(), "--help"] {
+            assert_eq!(canonical_session_id(bad, "PiG"), refused);
+        }
+    }
+
+    #[test]
+    fn a_quoted_error_is_trimmed_and_cut_short() {
+        assert_eq!(quote_error("  boom \n"), "boom");
+        assert_eq!(quote_error(&"x".repeat(1000)).chars().count(), MAX_ERROR_CHARS);
+    }
+
+    #[test]
+    fn the_resume_flag_follows_the_fixed_arguments_only_on_a_resumed_run() {
+        assert_eq!(run_args(&["-p"], "--resume", None), vec!["-p"]);
+        assert_eq!(run_args(&["-p"], "--resume", Some("abc")), vec!["-p", "--resume", "abc"]);
+    }
 
     #[test]
     fn each_cli_has_one_adapter_named_as_the_cli_is_saved() {

@@ -6,21 +6,15 @@
 
 use serde::Deserialize;
 
-use super::{CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
+use super::{canonical_session_id, quote_error, run_args, CliAdapter, CliCommand, ParsedReply, RunInput, Usage};
 
 /// PiG as a seat runs it.
 pub const ADAPTER: CliAdapter = CliAdapter { id: "pig", display_name: "PiG", command, parse };
 
 /// The command for one run of a PiG seat.
 pub fn command(input: &RunInput) -> CliCommand {
-    let mut args: Vec<String> = ["-p", "--mode", "json", "--tools", "read,grep,find,ls", "--no-mcp"]
-        .iter()
-        .map(|a| a.to_string())
-        .collect();
-    if let Some(session) = input.resume {
-        args.push("--session-id".to_string());
-        args.push(session.to_string());
-    }
+    let fixed = ["-p", "--mode", "json", "--tools", "read,grep,find,ls", "--no-mcp"];
+    let args = run_args(&fixed, "--session-id", input.resume);
     CliCommand { program: "pig", args, stdin: input.prompt.to_string() }
 }
 
@@ -77,9 +71,6 @@ struct Part {
     text: String,
 }
 
-/// The longest part of an error PiG reports that a failed turn quotes.
-const MAX_ERROR_CHARS: usize = 300;
-
 /// Reads what a PiG run printed: one JSON event per line, the session id from the `session` event
 /// and the reply from `agent_end`. Output with no `agent_end` yet, a line that isn't JSON, an error,
 /// an empty reply, a session id that isn't a UUID or a cost that isn't a dollar figure fails, with
@@ -105,13 +96,9 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
     let assistant: Vec<&Message> = messages.iter().filter(|m| m.role == "assistant").collect();
     let last = assistant.last().ok_or_else(|| "PiG returned an empty reply.".to_string())?;
     if matches!(last.stop_reason.as_deref(), Some("error" | "aborted")) {
-        let said: String = last.error_message.as_deref().unwrap_or("").trim().chars().take(MAX_ERROR_CHARS).collect();
-        return Err(format!("PiG reported an error: {said}"));
+        return Err(format!("PiG reported an error: {}", quote_error(last.error_message.as_deref().unwrap_or(""))));
     }
-    let session = uuid::Uuid::parse_str(&session_id)
-        .ok()
-        .filter(|id| id.hyphenated().to_string() == session_id)
-        .ok_or_else(|| "PiG's reply carried a session id that isn't one.".to_string())?;
+    let session_id = canonical_session_id(&session_id, "PiG")?;
     let parts: Vec<Part> = serde_json::from_value(last.content.clone())
         .map_err(|e| format!("PiG's reply couldn't be read: {e}"))?;
     let reply: String = parts.into_iter().filter(|p| p.kind == "text").map(|p| p.text).collect();
@@ -129,7 +116,7 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
             usage.cost_usd = Some(usage.cost_usd.unwrap_or(0.0) + cost.total);
         }
     }
-    Ok(ParsedReply { text: reply, session_id: session.hyphenated().to_string(), usage })
+    Ok(ParsedReply { text: reply, session_id, usage })
 }
 
 #[cfg(test)]
