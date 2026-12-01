@@ -30,6 +30,8 @@ interface GroupChatTabProps {
   room: Room;
   /** Each open tab's view, by room id, kept while the tab is open so a tab drawn again opens as it was left. */
   views?: Map<string, TabView>;
+  /** Counts the times the room's item was picked: each new count takes the tab to its top, where the gate and the pause are. */
+  reveal?: number;
 }
 
 /**
@@ -39,7 +41,7 @@ interface GroupChatTabProps {
  * interjections between the cards. The interject box is under it. A new reply is announced without
  * moving focus.
  */
-export const GroupChatTab = memo(({ room, views }: GroupChatTabProps) => {
+export const GroupChatTab = memo(({ room, views, reveal = 0 }: GroupChatTabProps) => {
   const gate = gateView(room);
   const controls = controlsView(room);
   const idBase = useId();
@@ -67,6 +69,12 @@ export const GroupChatTab = memo(({ room, views }: GroupChatTabProps) => {
     if (shownAt !== null) element.scrollTop = shownAt;
     else if (firstRunningKey.current) document.getElementById(cardId(idBase, firstRunningKey.current))?.scrollIntoView?.({ block: "start" });
   }, [shownAt, idBase]);
+
+  useLayoutEffect(() => {
+    if (reveal === 0 || !scroller.current) return;
+    scroller.current.scrollTop = 0;
+    view.scrollTop = 0;
+  }, [reveal, view]);
 
   const onScroll = () => {
     view.scrollTop = scroller.current?.scrollTop ?? null;

@@ -6,15 +6,30 @@ use serde::Serialize;
 
 use super::room::{Entry, GateResult, PauseReason, RoomState, RoomStatus, RoomView};
 
-/// Why a waiting room can't go on without the operator. The tab words each one.
+/// Why a waiting room can't go on without the operator, one for each waiting state in the spec's
+/// table. The tab words each one.
 ///
-/// The spec's table names every waiting state. Only the two gates can be reached on this build;
-/// each pause that waits joins here as the `PauseReason` that makes it does.
+/// `waiting_of` reaches the two gates. Each pause that waits is reached once the `PauseReason`
+/// that makes it exists: whoever adds that reason maps it here in `waiting_of`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WaitingReason {
     ConsensusGate,
     NoConsensusGate,
+    /// Paused: a file in the room's folder changed while it deliberated.
+    TreeChange,
+    /// Paused: the room's spend reached its budget.
+    BudgetReached,
+    /// Paused: fewer than 2 participants answered a phase.
+    TooFewAnswered,
+    /// Paused: the Synthesizer's turn failed twice.
+    SynthesizerFailed,
+    /// Paused: Quay stopped while the room was running.
+    Interrupted,
+    /// Paused: Quay couldn't save the room.
+    SaveFailed,
+    /// Paused: the room's folder couldn't be found.
+    FolderNotFound,
 }
 
 /// A waiting room's reason and when the room entered that state, in epoch milliseconds.

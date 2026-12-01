@@ -58,6 +58,19 @@ const gate = z.object({
     .default(null),
 });
 
+/** Why a waiting room can't go on without the operator, as the room manager names it. */
+const waitingReason = z.enum([
+  "consensusGate",
+  "noConsensusGate",
+  "treeChange",
+  "budgetReached",
+  "tooFewAnswered",
+  "synthesizerFailed",
+  "interrupted",
+  "saveFailed",
+  "folderNotFound",
+]);
+
 const room = z.object({
   id: z.string().uuid(),
   folder: z.string(),
@@ -70,6 +83,8 @@ const room = z.object({
   /** The process trees still alive when the room was Stopped. */
   strays: z.array(z.object({ seatId: z.string(), pid: z.number() })).default([]),
   statusSinceMs: z.number(),
+  /** Set while the room waits on the operator, and only then: why, and since when. */
+  waiting: z.object({ reason: waitingReason, sinceMs: z.number() }).nullable().default(null),
   phase,
   round: z.number(),
   setup: z.object({ problem: z.string(), roundCap: z.number() }),
@@ -84,6 +99,7 @@ export type Room = z.infer<typeof room>;
 export type RoomEntry = z.infer<typeof entry>;
 export type Phase = z.infer<typeof phase>;
 export type Verdict = z.infer<typeof verdict>;
+export type RoomWaitingReason = z.infer<typeof waitingReason>;
 export type TurnState = Room["turns"][number]["state"];
 
 /** `value` read as a room, or an error that says what in it was wrong. */

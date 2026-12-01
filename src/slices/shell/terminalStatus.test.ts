@@ -231,3 +231,16 @@ test("the previous waiting terminal is the first waiting row before the selected
   assert.equal(prevWaitingTerminal(rows, "gone"), "c");
   assert.equal(prevWaitingTerminal(statusRows([term("x", "C:/a")], [project("C:/a", "A")], {}), null), null);
 });
+
+test("a waiting Group chat room has no dot in the status list, and Next Waiting Terminal passes it by", () => {
+  const terminals = [term("done", "C:/a", "idle"), term("other", "C:/a", "working")];
+  const items: AttentionItem[] = [
+    { kind: "room", roomId: "room-1", folder: "C:/a", reason: "consensusGate", waitingSince: 0 },
+    ready("done"),
+  ];
+  const waiting = waitingTerminals(items);
+  assert.deepEqual([...waiting], [["done", "ready"]]);
+  const rows = statusRows(terminals, [project("C:/a", "A")], {}, waiting);
+  assert.deepEqual(rows.map((r) => r.status), ["ready", "working"]);
+  assert.equal(nextWaitingTerminal(rows, null), "done");
+});
