@@ -47,7 +47,7 @@ fn manager(storage: &Path, runner: Arc<Scripted>, config: &Path) -> (RoomManager
 fn codex_seats(count: usize) -> SetupInput {
     SetupInput {
         problem: PROBLEM.to_string(),
-        participants: (0..count).map(|_| SeatInput { cli: "codex".into() }).collect(),
+        participants: (0..count).map(|_| SeatInput { cli: "codex".into(), ..Default::default() }).collect(),
         synthesizer: None,
         round_cap: None,
         turn_timeout_minutes: None,
@@ -148,7 +148,7 @@ fn before_a_room_starts_the_manager_says_which_mode_codex_seats_would_run_under(
 #[test]
 fn a_codex_synthesizer_alone_is_a_codex_seat() {
     let mut setup = claude_seats(2);
-    setup.synthesizer = Some(SeatInput { cli: "codex".into() });
+    setup.synthesizer = Some(SeatInput { cli: "codex".into(), ..Default::default() });
     let (view, _, _) = run_to_gate(&setup, Some(ELEVATED_CONFIG));
     assert_eq!(view.state.codex_windows_sandbox, Some(WindowsSandbox::Elevated));
 }

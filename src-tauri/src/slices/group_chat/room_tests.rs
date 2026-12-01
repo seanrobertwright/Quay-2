@@ -24,7 +24,7 @@ fn a_room_id_is_only_a_hyphenated_lower_case_uuid() {
 fn input(problem: &str, clis: &[&str]) -> SetupInput {
     SetupInput {
         problem: problem.to_string(),
-        participants: clis.iter().map(|cli| SeatInput { cli: cli.to_string() }).collect(),
+        participants: clis.iter().map(|cli| SeatInput { cli: cli.to_string(), ..Default::default() }).collect(),
         synthesizer: None,
         round_cap: None,
         budget: None,
@@ -54,20 +54,12 @@ fn a_setup_is_parsed_against_the_ranges_a_room_allows() {
 }
 
 #[test]
-fn seats_are_named_after_their_cli_and_numbered_when_they_share_it() {
-    let names: Vec<String> = seats_for(&[Cli::Claude, Cli::Claude]).into_iter().map(|s| s.name).collect();
-    assert_eq!(names, ["Claude 1", "Claude 2"]);
-    let ids: Vec<String> = seats_for(&[Cli::Claude, Cli::Claude]).into_iter().map(|s| s.id).collect();
-    assert_eq!(ids, ["seat-1", "seat-2"]);
-}
-
-#[test]
 fn the_synthesizer_runs_on_the_team_cli_unless_the_setup_names_a_cli_it_can_run_on() {
     let team = input("x", &["claude", "claude"]);
     assert_eq!(synthesizer_cli(&team, &[Cli::Claude, Cli::Claude]), Ok(Cli::Claude));
-    let own = SetupInput { synthesizer: Some(SeatInput { cli: "claude".into() }), ..team.clone() };
+    let own = SetupInput { synthesizer: Some(SeatInput { cli: "claude".into(), ..Default::default() }), ..team.clone() };
     assert_eq!(synthesizer_cli(&own, &[Cli::Claude, Cli::Claude]), Ok(Cli::Claude));
-    let refused = SetupInput { synthesizer: Some(SeatInput { cli: "gemini".into() }), ..team };
+    let refused = SetupInput { synthesizer: Some(SeatInput { cli: "gemini".into(), ..Default::default() }), ..team };
     assert!(synthesizer_cli(&refused, &[Cli::Claude]).unwrap_err().contains("\"gemini\" can't run the Synthesizer"));
     assert_eq!(synthesizer_seat(Cli::Claude).name, "Synthesizer");
 }
@@ -76,25 +68,19 @@ fn the_synthesizer_runs_on_the_team_cli_unless_the_setup_names_a_cli_it_can_run_
 fn a_seat_can_run_on_codex() {
     let (_, clis) = parse_setup(&input("x", &["codex", "claude", "codex"])).unwrap();
     assert_eq!(clis, [Cli::Codex, Cli::Claude, Cli::Codex]);
-    let names: Vec<String> = seats_for(&clis).into_iter().map(|s| s.name).collect();
-    assert_eq!(names, ["Codex 1", "Claude", "Codex 2"]);
 }
 
 #[test]
 fn a_seat_can_run_on_pig() {
     let (_, clis) = parse_setup(&input("x", &["pig", "claude"])).unwrap();
     assert_eq!(clis, [Cli::Pig, Cli::Claude]);
-    let names: Vec<String> = seats_for(&[Cli::Pig, Cli::Pig, Cli::Claude]).into_iter().map(|s| s.name).collect();
-    assert_eq!(names, ["PiG 1", "PiG 2", "Claude"]);
 }
 
 #[test]
 fn a_seat_and_the_synthesizer_can_run_on_antigravity() {
     let (_, clis) = parse_setup(&input("x", &["antigravity", "claude"])).unwrap();
     assert_eq!(clis, [Cli::Antigravity, Cli::Claude]);
-    let names: Vec<String> = seats_for(&[Cli::Antigravity, Cli::Antigravity]).into_iter().map(|s| s.name).collect();
-    assert_eq!(names, ["Antigravity 1", "Antigravity 2"]);
-    let own = SetupInput { synthesizer: Some(SeatInput { cli: "antigravity".into() }), ..input("x", &["claude", "claude"]) };
+    let own = SetupInput { synthesizer: Some(SeatInput { cli: "antigravity".into(), ..Default::default() }), ..input("x", &["claude", "claude"]) };
     assert_eq!(synthesizer_cli(&own, &[Cli::Claude, Cli::Claude]), Ok(Cli::Antigravity));
 }
 

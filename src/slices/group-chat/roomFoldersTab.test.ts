@@ -69,6 +69,9 @@ function typeInto(field: HTMLTextAreaElement, value: string) {
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+/** The room commands among `sent`: all but the dialog's look for the installed seat CLIs. */
+const roomCommands = (sent: string[]) => sent.filter((cmd) => cmd !== "group_chat_seat_clis");
+
 async function startRoom() {
   await act(async () => typeInto(document.querySelector("textarea")!, PROBLEM));
   await act(async () => button("Start Group chat")!.click());
@@ -123,7 +126,7 @@ test("closing a running room's tab only closes the view, shows the notice and as
   assert.equal(text("[data-tabs]"), "");
   assert.equal(text("[data-notice]"), "Still running. Reopen it from the Agents panel.");
   assert.equal(document.querySelector("[role=dialog] [role=alertdialog]"), null, "nothing is asked");
-  assert.deepEqual(sent, ["group_chat_rooms", "group_chat_start"], "no room command is sent");
+  assert.deepEqual(roomCommands(sent), ["group_chat_rooms", "group_chat_start"], "no room command is sent");
 });
 
 test("closing a paused room's tab shows no notice", async () => {
@@ -155,5 +158,5 @@ test("switching projects hides a room's tab and sends nothing; switching back sh
   assert.equal(text("[data-notice]"), "", "switching away is not closing");
   await select(FOLDER);
   assert.equal(text("[data-tabs]"), "Group chatClose tab");
-  assert.deepEqual(sent, ["group_chat_rooms", "group_chat_start"], "no room command is sent");
+  assert.deepEqual(roomCommands(sent), ["group_chat_rooms", "group_chat_start"], "no room command is sent");
 });

@@ -8,9 +8,14 @@ const PARTICIPANT_COLOURS = ["#58a6ff", "#3fb950", "#d29922", "#bc8cff", "#ff7b7
 /** The Synthesizer's colour, apart from every participant's. */
 const SYNTHESIZER_COLOUR = "#8b949e";
 
+/** The colour of the participant seat at place `at` in its room, from 0, which the New Group chat dialog shows beside its row. */
+export function participantColour(at: number): string {
+  return PARTICIPANT_COLOURS[at % PARTICIPANT_COLOURS.length];
+}
+
 /** The colour of the seat `seatId` in `room`: the Synthesizer's own, or a participant's by its place in the room. */
 export function seatColour(room: Room, seatId: string): string {
   if (seatId === room.synthesizer.id) return SYNTHESIZER_COLOUR;
   const at = room.seats.findIndex((seat) => seat.id === seatId);
-  return at < 0 ? SYNTHESIZER_COLOUR : PARTICIPANT_COLOURS[at % PARTICIPANT_COLOURS.length];
+  return at < 0 ? SYNTHESIZER_COLOUR : participantColour(at);
 }
