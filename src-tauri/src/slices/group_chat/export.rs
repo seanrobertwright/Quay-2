@@ -9,7 +9,7 @@ use super::adapters::Usage;
 use super::replies::Verdict;
 use super::gate_plan::{chosen_plan, PlanSource};
 use super::rounds::extra_round::OPERATOR_ID;
-use super::room::{Entry, Gate, GateResult, PauseReason, Phase, RoomStatus, RoomView};
+use super::room::{Entry, ExtraRoundAction, Gate, GateResult, PauseReason, Phase, RoomStatus, RoomView};
 use crate::dates::{day_to_string, format_timestamp, utc_day};
 
 /// What an export makes: the room's plan, or its whole transcript.
@@ -197,10 +197,10 @@ fn entry_block(view: &RoomView, entry: &Entry) -> Option<String> {
         Entry::BudgetSet { budget_usd: Some(budget), .. } => notice(&format!("The operator set the budget to {}.", dollars(*budget))),
         Entry::BudgetSet { budget_usd: None, .. } => notice("The operator cleared the budget."),
         Entry::GoingToGate { .. } => notice("The operator chose Go to the gate now."),
-        Entry::ExtraRound { round, edited: false, .. } => {
+        Entry::ExtraRound { round, action: ExtraRoundAction::AnotherRound, .. } => {
             notice(&format!("At the gate, the operator asked for another round: round {round}."))
         }
-        Entry::ExtraRound { round, edited: true, .. } => {
+        Entry::ExtraRound { round, action: ExtraRoundAction::SendToReview, .. } => {
             notice(&format!("At the gate, the operator sent an edited plan to Review: round {round}."))
         }
         Entry::TreeChange { change, .. } => {
@@ -246,27 +246,35 @@ fn spend_table(view: &RoomView) -> String {
 
 /// Where the plan came from.
 fn provenance(view: &RoomView) -> String {
-    let Some(gate) = view.state.gate.as_ref() else {
-        return format!("The draft of round {}, before the gate", view.state.round);
-    };
-    match (gate.facts.result, gate.facts.plan) {
-        (_, Some(PlanSource::EditedByOperator)) => "Approved as edited by the operator".to_string(),
-        (_, Some(PlanSource::LeadingDraft)) => "Chosen at a No-consensus gate: the leading draft".to_string(),
-        (_, Some(PlanSource::Option { number })) => format!("Chosen at a No-consensus gate: option {number}"),
-        (GateResult::Consensus, _) => "Consensus".to_string(),
-        (GateResult::NoConsensus, _) => "No consensus: the leading draft".to_string(),
+    match view.state.gate.as_ref() {
+        Some(gate) => plan_origin(gate).provenance,
+        None => format!("The draft of round {}, before the gate", view.state.round),
     }
 }
 
-/// Where the plan at the gate came from, as the facts name it.
-fn plan_words(gate: &Gate) -> String {
-    match (gate.facts.result, gate.facts.plan) {
-        (_, Some(PlanSource::EditedByOperator)) => "Edited by the operator".to_string(),
-        (_, Some(PlanSource::LeadingDraft)) => "Chosen: the leading draft".to_string(),
-        (_, Some(PlanSource::Option { number })) => format!("Chosen from option {number}"),
-        (GateResult::Consensus, _) => "As agreed".to_string(),
-        (GateResult::NoConsensus, _) => "Not chosen yet".to_string(),
-    }
+/// Where the plan at the gate came from, said two ways: in the export's Provenance line, and as the
+/// facts list's Plan line.
+struct PlanOrigin {
+    provenance: String,
+    fact: String,
+}
+
+/// Where the plan at `gate` came from, one row per plan source.
+fn plan_origin(gate: &Gate) -> PlanOrigin {
+    let (provenance, fact) = match (gate.facts.result, gate.facts.plan) {
+        (_, Some(PlanSource::EditedByOperator)) => {
+            ("Approved as edited by the operator".to_string(), "Edited by the operator".to_string())
+        }
+        (_, Some(PlanSource::LeadingDraft)) => {
+            ("Chosen at a No-consensus gate: the leading draft".to_string(), "Chosen: the leading draft".to_string())
+        }
+        (_, Some(PlanSource::Option { number })) => {
+            (format!("Chosen at a No-consensus gate: option {number}"), format!("Chosen from option {number}"))
+        }
+        (GateResult::Consensus, _) => ("Consensus".to_string(), "As agreed".to_string()),
+        (GateResult::NoConsensus, _) => ("No consensus: the leading draft".to_string(), "Not chosen yet".to_string()),
+    };
+    PlanOrigin { provenance, fact }
 }
 
 /// How a phase is named in the export: Proposals, Round N: Synthesis or Review, or the deadlock
@@ -374,7 +382,7 @@ fn facts(view: &RoomView) -> String {
     lines.push(format!("**Result:** {result}"));
     lines.push(format!("**Rounds run:** {rounds}"));
     if let Some(gate) = &state.gate {
-        lines.push(format!("**Plan:** {}", plan_words(gate)));
+        lines.push(format!("**Plan:** {}", plan_origin(gate).fact));
     }
     for (seat_id, verdict) in latest_verdicts(view) {
         lines.push(format!("**{}:** {}", inline(&seat_name(view, &seat_id)), verdict_words(verdict)));

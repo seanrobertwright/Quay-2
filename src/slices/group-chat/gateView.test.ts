@@ -155,11 +155,8 @@ test("at a No-consensus gate every action is off until the operator picks, and t
   assert.equal(picked?.planLabel, "Option 2, written into the leading draft");
 });
 
-test("while the budget is reached, Another round and Send to Review are off with the reason", () => {
-  const raw = gateRoom("consensus");
-  raw.budgetUsd = 0.02;
-  raw.seats = raw.seats.map((seat) => ({ ...seat, spend: { inputTokens: 1, outputTokens: 1, costUsd: 0.01 } }));
-  const actions = gateView(parseRoom(raw))?.actions;
+test("while the room reports its budget reached, Another round and Send to Review are off with the reason", () => {
+  const actions = gateView(parseRoom({ ...gateRoom("consensus"), budgetReached: true }))?.actions;
   assert.equal(actions?.anotherRound.enabled, false);
   assert.equal(actions?.sendToReview.enabled, false);
   assert.equal(actions?.anotherRound.reason, "Off: the room has reached its budget. Raise or clear the budget first.");

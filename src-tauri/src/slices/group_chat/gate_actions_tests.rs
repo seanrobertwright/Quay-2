@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::slices::group_chat::gate_plan::{PlanChoice, PlanSource};
-use crate::slices::group_chat::room::{Entry, GateResult, Phase, RoomStatus, RoomView, SetupInput};
+use crate::slices::group_chat::room::{Entry, ExtraRoundAction, GateResult, Phase, RoomStatus, RoomView, SetupInput};
 use crate::slices::group_chat::waiting::WaitingReason;
 use crate::test_support::TempDir;
 
@@ -110,7 +110,7 @@ fn another_round_turns_the_answer_into_an_interjection_and_runs_one_synthesis_an
         e,
         Entry::Interjection { phase: Phase::Synthesis, round: 2, text, .. } if text == "Mind the tests."
     )));
-    assert!(view.transcript.iter().any(|e| matches!(e, Entry::ExtraRound { round: 2, edited: false, .. })));
+    assert!(view.transcript.iter().any(|e| matches!(e, Entry::ExtraRound { round: 2, action: ExtraRoundAction::AnotherRound, from_gate: GateResult::Consensus, .. })));
     let gate = view.state.gate.clone().unwrap();
     assert_eq!(gate.facts.result, GateResult::Consensus);
     assert_eq!(gate.facts.rounds_run, 2);
@@ -210,9 +210,7 @@ fn at_a_no_consensus_gate_the_actions_are_off_until_the_operator_picks_and_then_
     assert_eq!(gate.plan, kept("DRAFT-ROUND-1"), "the leading draft is untouched");
     // The room as reported carries the plan the actions apply to, so the tab only draws it
     let reported = serde_json::to_value(&picked).unwrap();
-    assert_eq!(reported["chosenPlan"], kept("**Option 1: Rebuild nightly**
-
-Rebuild once a day.").as_str());
+    assert_eq!(reported["chosenPlan"], kept("**Option 1: Rebuild nightly**\n\nRebuild once a day.").as_str());
     let unpicked = serde_json::to_value(rooms.choose_plan(&id, PlanChoice::LeadingDraft).unwrap()).unwrap();
     assert_eq!(unpicked["chosenPlan"], kept("DRAFT-ROUND-1").as_str());
     rooms.choose_plan(&id, PlanChoice::Option { number: 1 }).unwrap();
@@ -260,7 +258,7 @@ fn send_to_review_puts_the_edit_straight_into_a_review_as_the_draft_and_runs_at_
         Entry::Draft { round: 2, seat_id, plan, .. } if seat_id == "operator" && *plan == kept("OPERATOR-EDIT")
     )));
     assert_eq!(view.state.plan_edit, None, "the edit was sent");
-    assert!(view.transcript.iter().any(|e| matches!(e, Entry::ExtraRound { round: 2, edited: true, .. })));
+    assert!(view.transcript.iter().any(|e| matches!(e, Entry::ExtraRound { round: 2, action: ExtraRoundAction::SendToReview, from_gate: GateResult::NoConsensus, .. })));
     assert_eq!(view.state.extra_rounds, 1);
     assert_eq!(view.state.gate.unwrap().deadlock.unwrap().leading_draft, kept("OPERATOR-EDIT"));
 }
@@ -336,8 +334,12 @@ fn while_the_budget_is_reached_another_round_and_send_to_review_are_refused_with
     let (rooms, changes) = manager(&storage, agreeing());
     let id = rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap().state.id.to_string();
     wait_for(&changes, at_gate_after(&id, 1));
+    let under = serde_json::to_value(rooms.room(&id).unwrap()).unwrap();
+    assert_eq!(under["budgetReached"], false, "the tab turns the actions off by what the room reports");
     rooms.set_budget(&id, Some(0.01)).unwrap();
     rooms.save_plan_edit(&id, &draft(1)).unwrap();
+    let reached = serde_json::to_value(rooms.room(&id).unwrap()).unwrap();
+    assert_eq!(reached["budgetReached"], true);
 
     let reason = "The room has reached its budget: raise or clear the budget first.";
     assert_eq!(rooms.another_round(&id, "More.").unwrap_err(), reason);

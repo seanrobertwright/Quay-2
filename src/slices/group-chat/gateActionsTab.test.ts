@@ -165,9 +165,7 @@ test("Another round asks what should change and sends the answer", async () => {
 
 test("while the budget is reached, Another round and Send to Review are off with the reason", async () => {
   recordCommands();
-  const raw = { ...gateRoom("consensus"), budgetUsd: 0.01 };
-  raw.seats = raw.seats.map((seat) => ({ ...seat, spend: { inputTokens: 1, outputTokens: 1, costUsd: 0.01 } }));
-  const tab = await render(raw);
+  const tab = await render({ ...gateRoom("consensus"), budgetReached: true });
   assert.equal(button(tab, "Another round")?.disabled, true);
   assert.ok(tab.textContent?.includes(BUDGET_REACHED));
   await click(button(tab, "Edit"));

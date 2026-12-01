@@ -271,7 +271,7 @@ export function streamCards(room: Room): StreamItem[] {
       // After the card the room left its gate from
       const key = lastOf(order)?.key ?? add("opening", 0);
       const title = cardTitle("synthesis", entry.round).replace(/ · .*$/, "");
-      const text = entry.edited
+      const text = entry.action === "sendToReview"
         ? `At the gate, the operator sent an edited plan to Review: ${title}.`
         : `At the gate, the operator asked for another round: ${title}.`;
       after.set(key, [...(after.get(key) ?? []), { kind: "notice", key: `notice:extra-round:${entry.round}:${index}`, text }]);
@@ -310,14 +310,16 @@ export function streamCards(room: Room): StreamItem[] {
   const drafts = room.transcript.filter((e): e is Extract<RoomEntry, { kind: "draft" }> => e.kind === "draft");
   const latestDraftRound = lastOf(drafts)?.round ?? null;
   const items: StreamItem[] = [];
-  // The rounds the operator granted at the gate: their Review led to the gate, not the round cap
-  const extraRounds = new Set(room.transcript.flatMap((entry) => (entry.kind === "extraRound" ? [entry.round] : [])));
+  // The rounds the operator granted at the gate, each with how the room reached the gate it left:
+  // their Review led to the gate, not the round cap
+  const extraRounds = new Map(room.transcript.flatMap((entry) => (entry.kind === "extraRound" ? [[entry.round, entry.fromGate] as const] : [])));
   order.forEach(({ phase, round, key }, at) => {
-    // A Review with a phase after it either went on to another round or reached a gate the operator
-    // left with an extra round, so the consensus rule says which; the room's last one ends at the gate
+    // A Review with a phase after it either went on to another round without consensus, or reached
+    // a gate the operator left with an extra round, whose result the room manager recorded; the
+    // room's last one ends at the gate
     const result =
       at < order.length - 1
-        ? reachesConsensus(room, entries.get(key) ?? [])
+        ? extraRounds.get(round + 1) === "consensus"
           ? "Consensus"
           : "No consensus"
         : room.gate
@@ -334,18 +336,6 @@ export function streamCards(room: Room): StreamItem[] {
     items.push(roundCapNotice(room.gate.facts.roundsRun, false));
   }
   return items;
-}
-
-/**
- * Whether a Review's answers in `entries` reached consensus, by the room manager's rule: every
- * participant who answered agreed, and at least two-thirds of the participant seats answered.
- */
-function reachesConsensus(room: Room, entries: RoomEntry[]): boolean {
-  const verdicts = room.seats.flatMap((seat) => {
-    const reply = lastOf(entries.filter((e) => e.kind === "reply" && e.seatId === seat.id));
-    return reply?.kind === "reply" && reply.verdict ? [reply.verdict] : [];
-  });
-  return verdicts.length > 0 && verdicts.length * 3 >= room.seats.length * 2 && verdicts.every((verdict) => verdict === "agree");
 }
 
 /** The notice that the room ran `rounds` rounds, its round cap, without consensus, or that the extra round the operator granted ended without it. */

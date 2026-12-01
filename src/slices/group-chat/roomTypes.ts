@@ -27,6 +27,9 @@ const treeChange = z.object({
   error: z.string().nullable().default(null),
 });
 
+/** How a room reached its gate. */
+const gateResult = z.enum(["consensus", "noConsensus"]);
+
 const entry = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("problem"), atMs: z.number(), text: z.string() }),
   z.object({ kind: z.literal("prompt"), atMs: z.number(), phase, round: z.number(), seatId: z.string().nullable(), text: z.string() }),
@@ -74,8 +77,8 @@ const entry = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("benched"), atMs: z.number(), phase, round: z.number(), seatId: z.string() }),
   // Quay paused the room after this phase, for this reason
   z.object({ kind: z.literal("paused"), atMs: z.number(), phase, round: z.number(), reason: pauseReason }),
-  // The operator granted one extra round at the gate: Another round, or Send to Review with an edited plan
-  z.object({ kind: z.literal("extraRound"), atMs: z.number(), round: z.number(), edited: z.boolean() }),
+  // The operator granted one extra round at the gate the room reached with `fromGate`: Another round, or Send to Review with an edited plan
+  z.object({ kind: z.literal("extraRound"), atMs: z.number(), round: z.number(), action: z.enum(["anotherRound", "sendToReview"]), fromGate: gateResult }),
 ]);
 
 const seat = z.object({
@@ -100,7 +103,7 @@ const planSource = z.discriminatedUnion("kind", [
 const gate = z.object({
   plan: z.string(),
   facts: z.object({
-    result: z.enum(["consensus", "noConsensus"]),
+    result: gateResult,
     roundsRun: z.number(),
     finalVerdicts: z.array(z.object({ seatId: z.string(), verdict: verdict.nullable() })),
     /** The benched participant seats. */
@@ -166,6 +169,8 @@ const room = z.object({
   gate: gate.nullable(),
   /** The plan the gate's actions apply to: the agreed plan, or the operator's pick at a No-consensus gate; null until there is one. */
   chosenPlan: z.string().nullable().default(null),
+  /** Whether the room's spend has reached its budget: the room manager refuses Another round and Send to Review then. */
+  budgetReached: z.boolean().default(false),
   /** The operator's unfinished edit of the gate plan, kept with the room. */
   planEdit: z.string().nullable().default(null),
   /** How many extra rounds the operator granted at the gate. */

@@ -403,7 +403,7 @@ fn the_transcript_of_a_no_consensus_gate_has_the_deadlock_summary_and_the_open_o
 #[test]
 fn an_extra_round_shows_as_a_notice_and_the_plan_says_where_it_came_from() {
     let mut view = gate_room(Verdict::Object);
-    view.transcript.push(Entry::ExtraRound { at_ms: 5, round: 2, edited: true });
+    view.transcript.push(Entry::ExtraRound { at_ms: 5, round: 2, action: ExtraRoundAction::SendToReview, from_gate: GateResult::Consensus });
     view.transcript.push(Entry::Draft {
         at_ms: 5,
         round: 2,
@@ -412,11 +412,9 @@ fn an_extra_round_shows_as_a_notice_and_the_plan_says_where_it_came_from() {
         disagreements: String::new(),
         usage: usage(0, 0, Some(0.0)),
     });
-    view.transcript.push(Entry::ExtraRound { at_ms: 6, round: 3, edited: false });
+    view.transcript.push(Entry::ExtraRound { at_ms: 6, round: 3, action: ExtraRoundAction::AnotherRound, from_gate: GateResult::NoConsensus });
     let markdown = transcript_markdown(&view, DEC_1);
-    assert!(markdown.contains("### The operator: draft
-
-"), "{markdown}");
+    assert!(markdown.contains("### The operator: draft\n\n"), "{markdown}");
     assert!(markdown.contains("> **Notice:** At the gate, the operator sent an edited plan to Review: round 2.\n"), "{markdown}");
     assert!(markdown.contains("> **Notice:** At the gate, the operator asked for another round: round 3.\n"), "{markdown}");
 

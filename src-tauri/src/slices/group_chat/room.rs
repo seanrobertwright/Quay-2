@@ -577,9 +577,19 @@ pub enum Entry {
     Benched { at_ms: i64, phase: Phase, round: u32, seat_id: String },
     /// Quay paused the room after `phase` in `round` ended, for `reason`.
     Paused { at_ms: i64, phase: Phase, round: u32, reason: PauseReason },
-    /// The operator granted one extra round, `round`, at the gate: Another round, or Send to Review
-    /// with the operator's edited plan when `edited`.
-    ExtraRound { at_ms: i64, round: u32, edited: bool },
+    /// The operator granted one extra round, `round`, with `action` at the gate the room reached with
+    /// `from_gate`, so the stream can name that Review's result.
+    ExtraRound { at_ms: i64, round: u32, action: ExtraRoundAction, from_gate: GateResult },
+}
+
+/// The gate action that granted an extra round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExtraRoundAction {
+    /// Another round: Synthesis, then Review.
+    AnotherRound,
+    /// Send to Review: the operator's edited plan goes straight into a Review.
+    SendToReview,
 }
 
 /// How a room reached its gate.

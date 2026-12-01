@@ -91,41 +91,26 @@ export const BUDGET_REACHED = "Off: the room has reached its budget. Raise or cl
 
 const STATUSES = { atTheGate: "At the gate", planSaved: "Plan saved", discarded: "Discarded" } as const;
 
-/** Where the plan came from, as the facts say it. */
-function planWords(source: PlanSource | null, result: GateView["result"]): string {
+/** Where the plan came from, said two ways: what the plan shown is (`label`), and the facts panel's Plan line (`fact`). */
+interface PlanOrigin {
+  label: string;
+  fact: string;
+}
+
+/** Where the plan came from, one row per plan source. A gate with none yet is as agreed at Consensus, and not picked at No consensus. */
+function planOrigin(source: PlanSource | null, result: GateView["result"]): PlanOrigin {
   switch (source?.kind) {
     case "leadingDraft":
-      return "Chosen: the leading draft";
+      return { label: "Leading draft", fact: "Chosen: the leading draft" };
     case "option":
-      return `Chosen from option ${source.number}`;
+      return { label: `Option ${source.number}, written into the leading draft`, fact: `Chosen from option ${source.number}` };
     case "editedByOperator":
-      return "Edited by the operator";
+      return { label: "Gate plan, edited by the operator", fact: "Edited by the operator" };
     case "asAgreed":
-      return "As agreed";
+      return { label: "Gate plan", fact: "As agreed" };
     default:
-      return result === "Consensus" ? "As agreed" : "Not picked yet";
+      return result === "Consensus" ? { label: "Gate plan", fact: "As agreed" } : { label: "Leading draft", fact: "Not picked yet" };
   }
-}
-
-/** What the plan shown is. */
-function planLabel(source: PlanSource | null, result: GateView["result"]): string {
-  switch (source?.kind) {
-    case "option":
-      return `Option ${source.number}, written into the leading draft`;
-    case "editedByOperator":
-      return "Gate plan, edited by the operator";
-    case "leadingDraft":
-      return "Leading draft";
-    default:
-      return result === "Consensus" ? "Gate plan" : "Leading draft";
-  }
-}
-
-/** Whether the room's priced spend has reached its budget. The room manager refuses the actions that run turns then, whatever the tab shows. */
-function budgetReached(room: Room): boolean {
-  if (room.budgetUsd === null) return false;
-  const dollars = [...room.seats, room.synthesizer].reduce((sum, seat) => sum + (seat.spend.costUsd ?? 0), 0);
-  return dollars >= room.budgetUsd;
 }
 
 const RESULTS = { consensus: "Consensus", noConsensus: "No consensus" } as const;
@@ -136,21 +121,22 @@ export function gateView(room: Room): GateView | null {
   if (!gate) return null;
   const result = RESULTS[gate.facts.result];
   const source = gate.facts.plan;
+  const origin = planOrigin(source, result);
   const waits = room.status === "atTheGate";
   const off = (reason: string): GateAction => ({ enabled: false, reason });
   const on: GateAction = { enabled: true, reason: null };
   const unpicked = gate.facts.result === "noConsensus" && source === null;
   const gated = unpicked ? off(PICK_FIRST) : on;
-  const spending = unpicked ? off(PICK_FIRST) : budgetReached(room) ? off(BUDGET_REACHED) : on;
+  const spending = unpicked ? off(PICK_FIRST) : room.budgetReached ? off(BUDGET_REACHED) : on;
   return {
     status: room.status === "planSaved" || room.status === "discarded" ? STATUSES[room.status] : "At the gate",
     result,
-    planLabel: planLabel(source, result),
+    planLabel: origin.label,
     plan: room.chosenPlan ?? gate.plan,
     facts: [
       { key: "result", label: "Result", value: result },
       { key: "rounds", label: "Rounds run", value: String(gate.facts.roundsRun) },
-      { key: "plan", label: "Plan", value: planWords(source, result) },
+      { key: "plan", label: "Plan", value: origin.fact },
       ...gate.facts.finalVerdicts.map(({ seatId, verdict }) => ({
         key: `verdict:${seatId}`,
         label: seatName(room, seatId),

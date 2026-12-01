@@ -10,11 +10,14 @@ import { draftEntry, gateRoom, plan, reviewEntry, USAGE } from "./roomFixtures.t
 const cards = (items: StreamItem[]) => items.filter((item): item is PhaseCard => item.kind === "card");
 const texts = (items: StreamItem[]) => items.flatMap((item) => (item.kind === "notice" ? [item.text] : []));
 
-/** A room that agreed in round 1, then ran round 2 from the gate, which `edited` sent straight to Review, and ended at a No-consensus gate. */
-function extraRoundRoom(edited: boolean) {
+/**
+ * A room whose round-1 Review agreed, then ran round 2 from the gate it reached with `fromGate`, which
+ * `edited` sent straight to Review, and ended at a No-consensus gate.
+ */
+function extraRoundRoom(edited: boolean, fromGate: "consensus" | "noConsensus" = "consensus") {
   const raw = gateRoom("consensus");
   const transcript = raw.transcript as unknown[];
-  transcript.push({ kind: "extraRound", atMs: 10, round: 2, edited });
+  transcript.push({ kind: "extraRound", atMs: 10, round: 2, action: edited ? "sendToReview" : "anotherRound", fromGate });
   if (edited) {
     transcript.push({ kind: "draft", atMs: 10, round: 2, seatId: "operator", plan: plan("Mine."), disagreements: "", usage: { ...USAGE, inputTokens: 0, outputTokens: 0, costUsd: 0 } });
   } else {
@@ -45,6 +48,12 @@ test("an extra round shows as a notice, and the Review that agreed before it kee
   const reviews = cards(items).filter((card) => card.phase === "review");
   assert.deepEqual(reviews.map((card) => card.result), ["Consensus", "No consensus"]);
   assert.equal(new Set(items.map((item) => item.key)).size, items.length, "every item has a key of its own");
+});
+
+test("a Review before an extra round shows the result of the gate the room reached, as the room manager recorded it", () => {
+  // The seats agreed, but the operator chose Go to the gate now, so the room reached a No-consensus gate
+  const reviews = cards(streamCards(parseRoom(extraRoundRoom(false, "noConsensus")))).filter((card) => card.phase === "review");
+  assert.deepEqual(reviews.map((card) => card.result), ["No consensus", "No consensus"]);
 });
 
 test("the deadlock summary after an extra round says the extra round ended, not the round cap", () => {

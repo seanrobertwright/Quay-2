@@ -9,6 +9,7 @@
 //! - **Save plan** writes the plan to the file the operator confirmed and ends the room as Plan
 //!   saved; **Discard** (in `manager.rs`) ends it as Discarded.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use super::controls::{join_interjections, not_open};
@@ -19,7 +20,7 @@ use crate::slices::group_chat::failed_turns::bench_turns;
 use crate::slices::group_chat::gate_plan::{choose, chosen_plan, parse_plan_edit, PlanChoice, PlanSource, PICK_FIRST};
 use crate::slices::group_chat::interjections::parse_interjection;
 use crate::slices::group_chat::replies::parse_draft;
-use crate::slices::group_chat::room::{Entry, Gate, Phase, RoomId, RoomStatus, RoomView};
+use crate::slices::group_chat::room::{Entry, ExtraRoundAction, Gate, Phase, RoomId, RoomStatus, RoomView};
 use crate::slices::group_chat::rounds::{extra_round, Run};
 
 /// Why Another round and Send to Review are off while the room's spend has reached its budget.
@@ -79,7 +80,7 @@ impl RoomManager {
     /// written it: one extra round, after which the room returns to its gate.
     pub fn send_to_review(&self, id: &str) -> Result<RoomView, String> {
         self.leave_gate(id, |room, now| {
-            picked(room)?;
+            let from_gate = picked(room)?.facts.result;
             let edit = room.state.plan_edit.clone().ok_or_else(|| NO_EDIT.to_string())?;
             budget_allows(room)?;
             let draft = parse_draft(&edit, &room.state.setup.problem)
@@ -87,7 +88,7 @@ impl RoomManager {
             room.state.plan_edit = None;
             let round = room.state.round + 1;
             let (entries, runs) = extra_round::send_to_review(room, draft, now);
-            let mut all = vec![Entry::ExtraRound { at_ms: now, round, edited: true }];
+            let mut all = vec![Entry::ExtraRound { at_ms: now, round, action: ExtraRoundAction::SendToReview, from_gate }];
             all.extend(entries);
             Ok((all, runs))
         })
@@ -100,12 +101,13 @@ impl RoomManager {
         self.leave_gate(id, |room, now| {
             let gate = picked(room)?;
             budget_allows(room)?;
+            let from_gate = gate.facts.result;
             let pick = extra_round::pick_note(gate);
             let round = room.state.round + 1;
             let (entries, runs) = extra_round::another_round(room, pick, now);
             room.state.pending_interjections.push(text.clone());
             let mut all = vec![
-                Entry::ExtraRound { at_ms: now, round, edited: false },
+                Entry::ExtraRound { at_ms: now, round, action: ExtraRoundAction::AnotherRound, from_gate },
                 Entry::Interjection { at_ms: now, phase: Phase::Synthesis, round, text },
             ];
             all.extend(entries);
@@ -143,16 +145,9 @@ impl RoomManager {
         change: impl FnOnce(&mut RoomView, i64) -> Result<Vec<Entry>, String>,
     ) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
-        let inner = &self.inner;
-        let mut rooms = inner.rooms.lock();
-        let room = rooms.get_mut(&id).ok_or_else(not_open)?;
-        if room.state.status != RoomStatus::AtTheGate {
-            return Err(only_at_gate());
-        }
-        let mut changed = room.clone();
-        let entries = change(&mut changed, (inner.clock)())?;
-        *room = changed;
-        inner.keep(room, entries);
+        let mut rooms = self.inner.rooms.lock();
+        let (room, entries) = change_at_gate(&mut rooms, &id, (self.inner.clock)(), change)?;
+        self.inner.keep(room, entries);
         Ok(room.clone())
     }
 
@@ -166,13 +161,7 @@ impl RoomManager {
         let id = RoomId::parse(id)?;
         let inner = &self.inner;
         let mut rooms = inner.rooms.lock();
-        let room = rooms.get_mut(&id).ok_or_else(not_open)?;
-        if room.state.status != RoomStatus::AtTheGate {
-            return Err(only_at_gate());
-        }
-        let mut changed = room.clone();
-        let (mut entries, mut runs) = start(&mut changed, (inner.clock)())?;
-        *room = changed;
+        let (room, (mut entries, mut runs)) = change_at_gate(&mut rooms, &id, (inner.clock)(), start)?;
         bench_turns(&mut room.state, &mut runs);
         join_interjections(&mut room.state, &mut entries, &mut runs);
         inner.keep(room, entries);
@@ -180,6 +169,24 @@ impl RoomManager {
         inner.queue_runs(&mut rooms, id, phase, round, runs);
         Ok(rooms[&id].clone())
     }
+}
+
+/// Applies `change` at `now` to a copy of room `id`, which must be at its gate, and swaps the copy in
+/// only when `change` succeeds, so a refused action leaves the room as it was.
+fn change_at_gate<'a, T>(
+    rooms: &'a mut HashMap<RoomId, RoomView>,
+    id: &RoomId,
+    now: i64,
+    change: impl FnOnce(&mut RoomView, i64) -> Result<T, String>,
+) -> Result<(&'a mut RoomView, T), String> {
+    let room = rooms.get_mut(id).ok_or_else(not_open)?;
+    if room.state.status != RoomStatus::AtTheGate {
+        return Err(only_at_gate());
+    }
+    let mut changed = room.clone();
+    let out = change(&mut changed, now)?;
+    *room = changed;
+    Ok((room, out))
 }
 
 /// The gate of `room` once the plan its actions apply to is settled: at a No-consensus gate, once

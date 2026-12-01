@@ -4,6 +4,7 @@
 
 use serde::Serialize;
 
+use super::budget::{level, BudgetLevel};
 use super::gate_plan::chosen_plan;
 use super::room::{Entry, GateResult, PauseReason, RoomState, RoomStatus, RoomView};
 
@@ -78,7 +79,8 @@ impl RoomView {
 }
 
 /// A room as the room manager reports it: its state, whether it waits and why, the plan its gate's
-/// actions apply to once there is one, and its transcript.
+/// actions apply to once there is one, whether its spend has reached its budget (so the gate turns
+/// off the actions the room manager refuses then), and its transcript.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Reported<'a> {
@@ -86,12 +88,15 @@ struct Reported<'a> {
     state: &'a RoomState,
     waiting: Option<Waiting>,
     chosen_plan: Option<String>,
+    budget_reached: bool,
     transcript: &'a [Entry],
 }
 
 impl Serialize for RoomView {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let chosen_plan = self.state.gate.as_ref().and_then(chosen_plan);
-        Reported { state: &self.state, waiting: self.waiting(), chosen_plan, transcript: &self.transcript }.serialize(serializer)
+        let budget_reached = level(self.state.spent_usd(), self.state.budget_usd) == BudgetLevel::Reached;
+        Reported { state: &self.state, waiting: self.waiting(), chosen_plan, budget_reached, transcript: &self.transcript }
+            .serialize(serializer)
     }
 }
