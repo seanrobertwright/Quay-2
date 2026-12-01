@@ -469,3 +469,7 @@ mod folders;
 #[cfg(test)]
 #[path = "folders_tests.rs"]
 mod folders_tests;
+
+#[cfg(test)]
+#[path = "attention_tests.rs"]
+mod attention_tests;

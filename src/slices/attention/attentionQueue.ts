@@ -1,9 +1,11 @@
 import { isAgentRunKind, type TerminalInfo } from "../terminal/types.ts";
+import type { RoomWaitingReason } from "../group-chat/roomTypes.ts";
 
 /**
  * The attention queue: everything waiting on the user. Permission requests and asking surfaces
  * come from plain events; a terminal's own item comes from its status, so the queue lists an
- * agent exactly while its terminal reads Ready or Waiting. It knows nothing of Tauri or React;
+ * agent exactly while its terminal reads Ready or Waiting. A Group chat room's item comes from its
+ * room's status in the same way, so the queue lists a room exactly while it waits. It knows nothing of Tauri or React;
  * the hook that feeds it (`useAttentionQueue`) turns backend events into these events. The module
  * bar's Agents icon renders its count, the Agents panel's Waiting on you its rows, and the
  * companion's Activity view a terminal's permission requests. An asking surface's item says only
@@ -75,12 +77,29 @@ export interface SurfaceItem extends AskingSurface {
   waitingSince: number;
 }
 
+/**
+ * A Group chat room that can't go on without the user: at its gate, or paused for any reason but
+ * the user's own pause. It has no terminal: a seat runs headless.
+ */
+export interface RoomItem {
+  kind: "room";
+  roomId: string;
+  /** The folder the room belongs to: a project, or a worktree of one. */
+  folder: string;
+  reason: RoomWaitingReason;
+  /** When the room entered the state it waits in, in epoch milliseconds. */
+  waitingSince: number;
+}
+
 /** One thing waiting on the user. A tagged union on `kind`, so more kinds can join later. */
-export type AttentionItem = PermissionItem | SurfaceItem | BlockedItem | ReadyItem;
+export type AttentionItem = PermissionItem | SurfaceItem | BlockedItem | ReadyItem | RoomItem;
+
+/** An item that belongs to a terminal: every kind but a room. */
+export type TerminalAttentionItem = Exclude<AttentionItem, RoomItem>;
 
 /**
- * How an item waits: `blocked` on a decision (a permission request, an asking surface or a
- * Waiting terminal), or `ready` for the next prompt. Blocked items come first.
+ * How an item waits: `blocked` on a decision (a permission request, an asking surface, a
+ * Waiting terminal or a waiting room), or `ready` for the next prompt. Blocked items come first.
  */
 export type AttentionLevel = "blocked" | "ready";
 
@@ -93,6 +112,16 @@ export type QueuedTerminal = Pick<
   TerminalInfo,
   "id" | "project_path" | "run_kind" | "claude_status" | "status_since" | "current_tool"
 >;
+
+/**
+ * A Group chat room as the queue reads it: whether it waits, why, and since when, as the room
+ * manager reports it. A room that doesn't wait has no `waiting`.
+ */
+export interface QueuedRoom {
+  id: string;
+  folder: string;
+  waiting: { reason: RoomWaitingReason; sinceMs: number } | null;
+}
 
 /**
  * An answer the user gave that reached no agent, because the agent had stopped waiting for it.
@@ -310,13 +339,21 @@ export function pendingPermissionIds(queue: AttentionQueue): string[] {
  * Waiting a blocked item, unless the queue holds a permission request or an asking surface of its
  * own, which stands for it instead. No other terminal has a status item: not a shell, nor one
  * that is starting, working, exited or Unknown.
+ *
+ * Each room in `rooms` that waits has one room item, at the blocked level, waiting from when the
+ * room entered the state it waits in. A room that doesn't wait has none.
  */
-export function attentionItems(queue: AttentionQueue, terminals: readonly QueuedTerminal[]): AttentionItem[] {
+export function attentionItems(
+  queue: AttentionQueue,
+  terminals: readonly QueuedTerminal[],
+  rooms: readonly QueuedRoom[] = []
+): AttentionItem[] {
   const surfaces = [...queue.surfaces.values()].sort((a, b) => a.order - b.order);
   const held = [...queue.permissions.values(), ...surfaces];
   const holding = new Set(held.map((item) => item.terminalId));
   const fromStatus = terminals.flatMap((t) => (holding.has(t.id) ? [] : statusItem(t)));
-  const all = [...held, ...fromStatus].sort((a, b) => a.waitingSince - b.waitingSince);
+  const fromRooms = rooms.flatMap(roomItem);
+  const all = [...held, ...fromStatus, ...fromRooms].sort((a, b) => a.waitingSince - b.waitingSince);
   return [...all.filter((item) => attentionLevel(item) === "blocked"), ...all.filter((item) => attentionLevel(item) === "ready")];
 }
 
@@ -334,10 +371,15 @@ function statusItem(terminal: QueuedTerminal): (ReadyItem | BlockedItem)[] {
   }
 }
 
+/** The item `room`'s status makes: one while it waits, none otherwise. */
+function roomItem({ id, folder, waiting }: QueuedRoom): RoomItem[] {
+  return waiting ? [{ kind: "room", roomId: id, folder, reason: waiting.reason, waitingSince: waiting.sinceMs }] : [];
+}
+
 /**
  * A key for `item` that names the thing waiting, never its place in the list: the request id
  * for a permission, the terminal for a ready or blocked item (a terminal has at most one), and
- * the terminal, id and order of a surface.
+ * the terminal, id and order of a surface, and the room for a room item (a room has at most one).
  */
 export function attentionItemKey(item: AttentionItem): string {
   switch (item.kind) {
@@ -349,6 +391,8 @@ export function attentionItemKey(item: AttentionItem): string {
       return `blocked:${item.terminalId}`;
     case "surface":
       return `surface:${surfaceKey(item)}`;
+    case "room":
+      return `room:${item.roomId}`;
   }
 }
 

@@ -6,6 +6,7 @@ import type { TrailMessage } from "../orchestrator/trailMessages.ts";
 import type { SwarmPreset } from "../orchestrator/swarmTypes.ts";
 import type { ClaudeSessionSummary } from "../sessions/types.ts";
 import { attentionItemKey, attentionLevel, waitedLabel, type AttentionItem } from "../attention/attentionQueue.ts";
+import { roomItemTitle, waitingWords } from "../group-chat/roomAttention.ts";
 import { lookOf } from "../surface/looks/index.ts";
 import { waitingTerminals, DOT_STATUS_LABELS } from "../shell/terminalStatus.ts";
 import { formatRelative } from "../../lib/dates.ts";
@@ -34,7 +35,7 @@ interface AgentsPanelProps {
   selectedTerminalId: string | null;
   sessionHistoryRequest: SessionHistoryRequest | null;
   onSelectTerminal: (terminalId: string) => void;
-  /** Opens a waiting item: its terminal, a permission request in the companion's Activity view and a surface in its Surface view or its stage tab. */
+  /** Opens a waiting item: its terminal, a permission request in the companion's Activity view, a surface in its Surface view or its stage tab, and a Group chat room in its stage tab. */
   onOpenWaiting: (item: AttentionItem) => void;
   /** Opens the message an agent's latest reply answered in the companion's Activity view. */
   onOpenReply: (terminalId: string, messageId: string) => void;
@@ -167,6 +168,8 @@ function whatWaits(item: AttentionItem): string {
       return item.tool ? `waiting for a decision (${item.tool})` : "waiting for a decision";
     case "surface":
       return `${lookOf(item.tool).kind.toLowerCase()} for you`;
+    case "room":
+      return waitingWords(item.reason);
   }
 }
 
@@ -191,7 +194,7 @@ const WaitingRows = ({
       className="px-2 pb-2"
     >
       {waiting.map((item) => {
-        const name = nameOf(item.terminalId);
+        const name = item.kind === "room" ? roomItemTitle(item.folder) : nameOf(item.terminalId);
         const what = whatWaits(item);
         let dropped = 0;
         if (item.kind === "permission" && !counted.has(item.terminalId)) {

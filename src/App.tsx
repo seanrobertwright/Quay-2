@@ -56,6 +56,7 @@ import { NewGroupChatDialog } from "./slices/group-chat/NewGroupChatDialog";
 import { removalWords } from "./slices/group-chat/roomFolders";
 import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
 import { changeTerminalOf } from "./slices/group-chat/changeTerminal";
+import { useWaitingRooms } from "./slices/group-chat/useWaitingRooms";
 import type { AttentionItem } from "./slices/attention/attentionQueue";
 import type { TicketActions, TicketToStart } from "./slices/companion/TicketView";
 import { useDiffLens } from "./slices/companion/useDiffLens";
@@ -223,7 +224,9 @@ export function App() {
 
   const { events, activeTools, getTerminalEvents } = useBridgeEvents();
   useEffect(startSurfaces, []);
-  const attentionQueue = useAttentionQueue(terminals);
+  // Group chat rooms that wait on the operator: each is a room item in the attention queue
+  const waitingRooms = useWaitingRooms();
+  const attentionQueue = useAttentionQueue(terminals, waitingRooms);
   const { items: waitingItems } = attentionQueue;
   // The A2A trail, newest first: the Activity view's messages and the Agents panel's reply previews.
   const trailMessages = useTrailMessages();
@@ -963,8 +966,20 @@ export function App() {
   openSurfaceRef.current = openSurface;
   useEffect(() => onSurfaceRequest((key) => openSurfaceRef.current({ ...key, moved: true })), []);
   // A Waiting on you row selects its terminal; a permission request opens in Activity to answer, and
-  // an asking surface in the Surface view or its stage tab.
+  // an asking surface in the Surface view or its stage tab. A room item selects the room's folder and
+  // brings the room's tab in front on its gate or pause; it selects no terminal of its own.
   const openWaiting = (item: AttentionItem) => {
+    if (item.kind === "room") {
+      const room = waitingRooms.find((r) => r.id === item.roomId);
+      if (!room) return;
+      if (!isSamePath(room.folder, activeProject)) setActiveProject(room.folder);
+      groupChatTabs.reveal(room);
+      // A lens lies over the stage, and over the tab with it
+      companionLens.dismiss();
+      dismissTopos();
+      setIsRunLensOpen(false);
+      return;
+    }
     if (!item.terminalId) return;
     if (item.kind === "permission") openActivity(item.terminalId);
     else if (item.kind === "surface") openSurface({ terminal_id: item.terminalId, id: item.surfaceId });
