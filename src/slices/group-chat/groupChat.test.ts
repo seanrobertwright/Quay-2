@@ -248,3 +248,18 @@ test("a Discard the room manager refuses says why", async () => {
   await act(async () => button("Discard room")!.click());
   assert.ok(text("[role=alert]").includes("only at the gate"));
 });
+
+test("a room at its No-consensus gate shows the leading draft, the competing options with their backers and the open objections, as text", async () => {
+  const { deadlockGateRoom, OBJECTION } = await import("./roomFixtures.ts");
+  const container = await render(createElement(GroupChatTab, { room: parseRoom(deadlockGateRoom()) }));
+  assert.ok((container.querySelector("[role=status]")?.textContent ?? "").includes("At the gate · No consensus"));
+  assert.equal(container.querySelector("[aria-label='Leading draft']")?.textContent, plan());
+  const options = [...container.querySelectorAll("[aria-label='Competing options'] li")].map((li) => li.textContent ?? "");
+  assert.equal(options.length, 2);
+  assert.ok(options[0].includes("Option 1: Rebuild nightly") && options[0].includes("Rebuild once a day.") && options[0].includes("Backed by Claude 2"));
+  assert.ok(options[1].includes("Backed by Claude 1, Claude 2"));
+  const objections = [...container.querySelectorAll("[aria-label='Open objections'] li")].map((li) => li.textContent ?? "");
+  assert.deepEqual(objections.length, 1);
+  assert.ok(objections[0].includes("Claude 2") && objections[0].includes(OBJECTION), "the objection is drawn word for word, as text");
+  assert.equal(container.querySelector("[aria-label='Open objections'] b"), null, "markup in a reply is never drawn as markup");
+});

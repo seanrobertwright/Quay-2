@@ -3,9 +3,11 @@
 import { z } from "zod";
 import { SEAT_CLI_IDS } from "./seatClis.ts";
 
-const phase = z.enum(["opening", "proposals", "synthesis", "review"]);
+const phase = z.enum(["opening", "proposals", "synthesis", "review", "deadlock"]);
 const verdict = z.enum(["agree", "object"]);
 const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().nullable() });
+
+const deadlockOption = z.object({ number: z.number(), title: z.string(), text: z.string(), backers: z.array(z.string()) });
 
 const entry = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("problem"), atMs: z.number(), text: z.string() }),
@@ -22,6 +24,16 @@ const entry = z.discriminatedUnion("kind", [
     verdict: verdict.nullable(),
   }),
   z.object({ kind: z.literal("draft"), atMs: z.number(), round: z.number(), seatId: z.string(), plan: z.string(), disagreements: z.string(), usage }),
+  z.object({
+    kind: z.literal("deadlock"),
+    atMs: z.number(),
+    round: z.number(),
+    seatId: z.string(),
+    text: z.string(),
+    truncated: z.boolean(),
+    usage,
+    options: z.array(deadlockOption),
+  }),
   z.object({ kind: z.literal("failed"), atMs: z.number(), phase, round: z.number(), seatId: z.string(), reason: z.string() }),
 ]);
 
@@ -34,6 +46,15 @@ const gate = z.object({
     roundsRun: z.number(),
     finalVerdicts: z.array(z.object({ seatId: z.string(), verdict: verdict.nullable() })),
   }),
+  // At a No-consensus gate: the leading draft, the competing options and the open objections
+  deadlock: z
+    .object({
+      leadingDraft: z.string(),
+      options: z.array(deadlockOption),
+      objections: z.array(z.object({ seatId: z.string(), text: z.string() })),
+    })
+    .nullable()
+    .default(null),
 });
 
 const room = z.object({
