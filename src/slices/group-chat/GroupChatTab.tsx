@@ -30,8 +30,8 @@ interface GroupChatTabProps {
   room: Room;
   /** Each open tab's view, by room id, kept while the tab is open so a tab drawn again opens as it was left. */
   views?: Map<string, TabView>;
-  /** Opens Quay's view of the room folder's working-tree changes, for a room paused by a tree change. */
-  onViewChange?: () => void;
+  /** Opens Quay's view of a folder's working-tree changes, for a room paused by a tree change; absent when it can't. */
+  onViewChange?: (folder: string) => void;
 }
 
 /**
@@ -80,7 +80,7 @@ export const GroupChatTab = memo(({ room, views, onViewChange }: GroupChatTabPro
       <p role="status" className="mx-auto mb-2 w-full max-w-3xl text-xs text-[#8b949e]">
         {gate ? `${gate.status} · ${gate.result}` : controls.status}
       </p>
-      <GroupChatControls roomId={room.id} view={controls} onViewChange={onViewChange} />
+      <GroupChatControls roomId={room.id} view={controls} onViewChange={onViewChange && (() => onViewChange(room.folder))} />
       <p aria-live="polite" className="sr-only">
         {latestReply(room) ?? ""}
       </p>

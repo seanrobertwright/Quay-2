@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // A room paused for a tree change, on its stage tab: what changed, and View the change, Resume the
-// room and Stop. View the change opens Quay's existing view of the folder's changes, which the tab
-// is handed. Only Tauri's `invoke` is faked.
+// room and Stop. View the change opens Quay's existing view of the room folder's changes, through
+// the opener the tab is handed. Only Tauri's `invoke` is faked.
 import { fakeInvoke } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -33,7 +33,7 @@ afterEach(() => {
   }
 });
 
-async function render(raw: unknown, onViewChange?: () => void) {
+async function render(raw: unknown, onViewChange?: (folder: string) => void) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -55,8 +55,8 @@ test("the pause names the phase, its seats and the changed files, and offers Vie
     calls.push([cmd, args]);
     return CHANGED();
   });
-  let viewed = 0;
-  const tab = await render(CHANGED(), () => (viewed += 1));
+  const viewed: string[] = [];
+  const tab = await render(CHANGED(), (folder) => viewed.push(folder));
   const text = tab.textContent ?? "";
   assert.ok(text.includes("The working tree changed during Proposals, in which Claude 1 and Claude 2 took turns."), text);
   assert.ok(text.includes("src/lib.rs") && text.includes("notes/plan.md"), text);
@@ -64,7 +64,7 @@ test("the pause names the phase, its seats and the changed files, and offers Vie
   assert.equal(button(tab, "Resume"), undefined, "Resume is named for the room");
 
   await click(button(tab, "View the change"));
-  assert.equal(viewed, 1);
+  assert.equal(viewed.map(String).join(" | "), "E:/Projects/alpha", "View the change opens the room's folder");
   assert.deepEqual(calls, [], "viewing the change sends no room command");
 
   await click(button(tab, "Resume the room"));

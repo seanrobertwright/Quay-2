@@ -22,8 +22,10 @@ interface GroupChatTabsOptions {
   /** The stage tab in front, or null while the terminals are. */
   frontId: string | null;
   onFront: (id: string | null) => void;
-  /** Opens Quay's view of the selected folder's working-tree changes: a tab's View the change. */
-  onViewChange?: () => void;
+  /** Opens Quay's view of a folder's working-tree changes: a tab's View the change. */
+  onViewChange?: (folder: string) => void;
+  /** Whether `onViewChange` can show `folder`. A tab whose folder it can't show offers no View the change. */
+  canViewChange?: (folder: string) => boolean;
 }
 
 export interface GroupChatTabs {
@@ -37,7 +39,7 @@ export interface GroupChatTabs {
   close: (id: string) => boolean;
 }
 
-export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange }: GroupChatTabsOptions): GroupChatTabs {
+export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange, canViewChange }: GroupChatTabsOptions): GroupChatTabs {
   const [rooms, setRooms] = useState<ReadonlyMap<string, Room>>(new Map());
   const [openIds, setOpenIds] = useState<readonly string[]>([]);
   // Each open tab's view, which lasts until its tab is closed and is never saved
@@ -99,7 +101,7 @@ export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange
       label: "Group chat",
       name: `Group chat: ${room.setup.problem.slice(0, NAME_CHARS)}`,
       icon: <MessagesSquare className="h-3.5 w-3.5 text-[#58a6ff]" />,
-      content: <GroupChatTab room={room} views={views} onViewChange={onViewChange} />,
+      content: <GroupChatTab room={room} views={views} onViewChange={canViewChange?.(room.folder) ? onViewChange : undefined} />,
     }),
   );
   return { tools, open, select, close };
