@@ -141,7 +141,7 @@ A turn fails when its run reaches the turn timeout, exits with an error, returns
 - A seat that sits out 2 phases in a row is **benched**: it gets no more turns in the room, and it still counts toward the quorum.
 - The room pauses when fewer than 2 participants answered a phase, or when the Synthesizer's turn failed twice.
 
-Codex runs started beside other Codex runs have been seen to give no reply for several minutes before answering. When a Codex seat's run reaches a turn timeout under 12 minutes, the failure says so and suggests a longer timeout.
+Codex runs started beside other Codex runs have been seen to give no reply for several minutes before answering. When a Codex seat's run reaches a turn timeout under 12 minutes, the failure says so and suggests a longer timeout. So in the New Group chat dialog the turn timeout defaults to 12 minutes while any seat, the Synthesizer included, runs on Codex, and follows the seats' CLIs until you type a timeout or apply a preset.
 
 ---
 
@@ -151,7 +151,7 @@ Codex runs started beside other Codex runs have been seen to give no reply for s
 | --- | --- | --- |
 | Participant seats | 2 | 2 to 9, plus the Synthesizer |
 | Round cap | 3 | 1 to 5, fixed once the room starts |
-| Turn timeout | 10 minutes | 2 to 30 minutes, fixed once the room starts. One value covers every phase, and time spent queued for a pool slot doesn't count |
+| Turn timeout | 10 minutes, or 12 with a Codex seat | 2 to 30 minutes, fixed once the room starts. One value covers every phase, and time spent queued for a pool slot doesn't count |
 | Room budget | $10 | More than $0 and at most $10,000, or empty for No budget. It can change at any time |
 | Runs at once, across every room | 5 | Fixed |
 | Runs per seat per phase | 3 | Fixed |
@@ -177,7 +177,7 @@ At the gate the tab shows the **gate plan** in place of the stream. A **Plan** a
 - **The gate plan** is the draft the seats agreed to, word for word, except **Reservations**, which Quay fills with the reasons the seats gave with their Agree in the final Review, word for word under each seat's name. A reason with a line that would read as a heading, or with a code block of its own, is shown as a quoted code block, so it can't add a heading to the plan.
 - **The facts panel**, written by Quay from the room's own record, gives the result, the rounds run, each seat's final verdict, the seats that sat out or were benched, the interjections, the token and dollar totals, the turns cut off when Quay stopped, and whether the plan is as agreed, edited by you, or chosen from an option.
 
-A **No-consensus gate** adds a row of cards above the plan, the leading draft and each competing option with the seats that back it, and the open objections word for word. The actions stay off until you pick a card, and then apply to your choice.
+A **No-consensus gate** adds a row of cards above the plan, the leading draft and each competing option with the seats that back it, and the open objections word for word. Every action but Discard stays off until you pick a card, and then applies to your choice. Discard needs no pick.
 
 The gate's actions:
 
@@ -195,7 +195,7 @@ Save plan and Discard confirm in the action bar. While the room budget is reache
 
 **Approve and start work** opens a picker with two targets.
 
-**Run in one terminal**, the default, opens one terminal on the stage in the room's folder. It resumes one seat's session, the Synthesizer's unless you pick another seat, with the CLI's normal interactive flags: none of the deliberation's read-only flags or deny settings carry over. Its first message is the brief: the gate plan word for word under a header that says where the plan came from and that the agent may now change files and should work through the Work breakdown in order. A seat with no session to resume starts fresh, with the transcript. A seat on Antigravity can't take the handoff, because Antigravity takes no first message on its command line. The picker's permission mode defaults to **Interactive Approvals**, never to Skip, and PiG, which never asks before a tool call, has no mode to choose. After launch it is an ordinary Quay terminal.
+**Run in one terminal**, the default, opens one terminal on the stage in the room's folder. It resumes one seat's session, with the CLI's normal interactive flags: none of the deliberation's read-only flags or deny settings carry over. Its first message is the brief: the gate plan word for word under a header that says where the plan came from and that the agent may now change files and should work through the Work breakdown in order. A seat with no session to resume starts fresh, with the transcript. A seat on Antigravity can't take the handoff, because Antigravity takes no first message on its command line. The picker pre-selects the first seat, the Synthesizer first, whose CLI asks before a tool call, and you can pick any other seat that can take the handoff. Its permission mode defaults to **Interactive Approvals**, never to Skip. PiG, which never asks before a tool call, has no mode to choose, so a PiG seat is pre-selected only when every seat that can take the handoff is on PiG, and the picker then says so. After launch it is an ordinary Quay terminal.
 
 **Submit as Machina work orders** is off until the repository has an approved Machina factory config, and says why. It asks the Synthesizer for one read-only turn that turns each Work breakdown task into a draft work order, which Quay parses at the boundary: one draft per task, dependencies only on earlier tasks and with no cycles, and allowed output paths relative to the repository. A reply that fails gets one corrective re-prompt, then Quay falls back to blank drafts. The review list shows the drafts as an editable table: title, allowed output paths, depends on, author, budget and correction limit. The author starts as the team CLI, and the budget and correction limit start from Machina's own New work order defaults, $5 and 3. **Back** returns to the picker and keeps the drafts, and **Draft again** asks the Synthesizer for a fresh turn. Nothing is submitted until you confirm, and Machina's own admission checks still run.
 

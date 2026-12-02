@@ -30,7 +30,10 @@ export interface HandoffPicker {
   targets: HandoffTarget[];
   /** The Synthesizer first, then the participants in seat order. */
   seats: HandoffSeat[];
-  /** The Synthesizer, or the first seat that can take the handoff when it can't; null when none can. */
+  /**
+   * The first seat, the Synthesizer first, that can take the handoff and whose CLI has an
+   * Interactive Approvals mode; the first that can take it when none has one; null when none can.
+   */
   defaultSeat: string | null;
 }
 
@@ -78,7 +81,8 @@ export function handoffPicker(room: Room, factory: FactoryReadiness = FACTORY_CH
       },
     ],
     seats,
-    defaultSeat: seats.find((seat) => seat.enabled)?.id ?? null,
+    // A CLI that never asks before a tool call would start the handoff with no approvals, as Skip would
+    defaultSeat: (seats.find((seat) => seat.enabled && !neverAsksBeforeTools(seat.cli)) ?? seats.find((seat) => seat.enabled))?.id ?? null,
   };
 }
 

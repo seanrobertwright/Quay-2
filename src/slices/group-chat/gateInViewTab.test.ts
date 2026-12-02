@@ -146,7 +146,7 @@ test("Save plan, Discard and Another round give focus to the confirmation that o
 const PICK_FIRST = "Pick the leading draft or one of the competing options first.";
 const count = (text: string, part: string) => text.split(part).length - 1;
 
-test("when every action is off for one reason, the bar says it once and each off action refers to it", async () => {
+test("when the off actions share one reason, the bar says it once and each off action refers to it", async () => {
   fakeInvoke(async () => null);
   const tab = await render(deadlockGateRoom());
   const actions = tab.querySelector<HTMLElement>("[aria-label='Gate actions']");

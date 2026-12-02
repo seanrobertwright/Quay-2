@@ -41,6 +41,12 @@ export const MIN_ROUND_CAP = 1;
 export const MAX_ROUND_CAP = 5;
 /** The turn timeout's default and range, in minutes. */
 export const DEFAULT_TURN_TIMEOUT = 10;
+/**
+ * The turn timeout's default while any seat, the Synthesizer included, runs on Codex: the turn
+ * watch's `CODEX_STALL_OUTLASTED_MINUTES`, which outlasted every stalled Codex run seen. The
+ * dialog's turn timeout test reads that constant, and fails when the two drift apart.
+ */
+export const CODEX_TURN_TIMEOUT = 12;
 export const MIN_TURN_TIMEOUT = 2;
 export const MAX_TURN_TIMEOUT = 30;
 /** The room budget's default, and the most it can be set to, in dollars. The least is anything above $0. */
@@ -78,6 +84,12 @@ export function resizeSeats(form: SetupForm, count: number, newKey: (at: number)
 /** The CLI a seat or the Synthesizer runs on: its override, or the team CLI. */
 export function cliOf(form: SetupForm, choice: SeatChoice): SeatCli {
   return choice === "team" ? form.teamCli : choice;
+}
+
+/** The turn timeout `form` defaults to, in minutes: `CODEX_TURN_TIMEOUT` when any seat or the Synthesizer runs on Codex, else `DEFAULT_TURN_TIMEOUT`. */
+export function defaultTurnTimeout(form: SetupForm): number {
+  const clis = [...form.seats.map((s) => cliOf(form, s.cli)), cliOf(form, form.synthesizer.cli)];
+  return clis.includes("codex") ? CODEX_TURN_TIMEOUT : DEFAULT_TURN_TIMEOUT;
 }
 
 /** `text` read as a whole number from `min` to `max`, or null. */

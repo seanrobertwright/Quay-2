@@ -214,7 +214,8 @@ test("each seat takes a perspective and its CLI, the team default or an override
         ],
         synthesizer: { cli: "pig", flags: "--thinking high" },
         roundCap: 2,
-        turnTimeoutMinutes: 10,
+        // A Codex seat's room defaults to the longer turn timeout
+        turnTimeoutMinutes: 12,
         budget: null,
       },
     },
@@ -329,10 +330,8 @@ test("a Discard the room manager refuses says why", async () => {
   fakeInvoke(async () => {
     throw "A room can be discarded only at the gate.";
   });
-  // At a No-consensus gate Discard waits for the operator's pick, like every gate action
-  const raw = gateRoom("noConsensus");
-  (raw.gate.facts as Record<string, unknown>).plan = { kind: "leadingDraft" };
-  await render(createElement(GroupChatTab, { room: parseRoom(raw) }));
+  // At a No-consensus gate Discard needs no pick
+  await render(createElement(GroupChatTab, { room: parseRoom(gateRoom("noConsensus")) }));
   assert.ok((document.querySelector("[role=status]")?.textContent ?? "").includes("At the gate · No consensus"));
   await act(async () => button("Discard")!.click());
   await act(async () => button("Discard room")!.click());
