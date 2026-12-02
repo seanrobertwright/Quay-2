@@ -42,7 +42,8 @@ function useFactoryReadiness(folder: string, machina: MachinaHandoff | undefined
  * Synthesizer's by default, with why each seat that can't take it is off, and the permission mode it
  * launches in, Interactive Approvals by default; Open terminal sends the choice to the room manager,
  * which opens the terminal and hands the room off. For work orders: Draft the work orders asks the Synthesizer for drafts and opens the
- * review list, which a room with drafts opens on.
+ * review list, which a room with drafts opens on. In a short gate the choices scroll inside the
+ * picker, and its buttons stay in view at its bottom.
  */
 export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: HandoffWorkspace; onBack: () => void }) {
   const headingId = useId();
@@ -87,7 +88,7 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
   };
 
   return (
-    <section aria-labelledby={headingId} className="mt-3 flex flex-col gap-3 rounded border border-[#30363d] p-3 text-xs">
+    <section aria-labelledby={headingId} className="mt-3 flex min-h-0 flex-col gap-3 overflow-y-auto rounded border border-[#30363d] p-3 text-xs">
       <h3 id={headingId} className="text-sm font-semibold text-[#c9d1d9]">
         Approve and start work
       </h3>
@@ -185,7 +186,8 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
           )}
         </>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* The choices scroll under the buttons, which stay in view at the picker's bottom */}
+      <div className="sticky -bottom-3 -mb-3 flex flex-wrap items-center gap-2 bg-[#161b22] pb-3">
         {machinaChosen ? (
           <button type="button" disabled={busy} onClick={draft} className={GATE_BUTTON}>
             {hasDrafts ? "Review the drafts" : "Draft the work orders"}

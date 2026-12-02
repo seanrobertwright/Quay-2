@@ -76,7 +76,7 @@ export function GroupChatBudget({ roomId, meter, view }: { roomId: string; meter
     );
   }
   return (
-    <div className="relative">
+    <div>
       <button
         ref={meterButton}
         type="button"
@@ -99,7 +99,7 @@ export function GroupChatBudget({ roomId, meter, view }: { roomId: string; meter
           event.stopPropagation();
           close();
         }}
-        className={`${POPOVER} w-72 rounded border border-[#30363d] bg-[#161b22] p-3 text-[#8b949e] shadow-lg`}
+        className={`${POPOVER} w-72 max-w-full rounded border border-[#30363d] bg-[#161b22] p-3 text-[#8b949e] shadow-lg`}
       >
         {open && (
           <>

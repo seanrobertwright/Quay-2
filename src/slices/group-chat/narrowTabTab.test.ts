@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // A stage tab keeps room for its stream and keeps keyboard focus in place: a pause band's Resume
-// hands focus to the room's status line, the control bar wraps into at most two rows at any width
-// with every control still reachable, and a long band scrolls inside itself. Only Tauri's `invoke`
+// hands focus to the room's status line, the control bar has two rows with every control still
+// reachable, and a long band scrolls inside itself. Only Tauri's `invoke`
 // is faked.
 import { fakeInvoke } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
@@ -75,10 +75,9 @@ test("the control bar's parts wrap into at most two rows: the room's state on on
   const tab = await render(RUNNING());
   const rows = [...(tab.querySelector("[data-control-bar]")?.children ?? [])];
   assert.equal(rows.length, 2, "the bar has two rows");
-  for (const row of rows) {
-    const classes = row.getAttribute("class") ?? "";
-    assert.equal(classes.includes("flex-nowrap"), true, "a row never wraps into another");
-  }
+  // The controls' row wraps only to give Stop's confirmation a row of its own; tabLayout.test.ts
+  // measures in a real browser that the bar stays two rows tall at every tab width
+  assert.equal((rows[0]?.getAttribute("class") ?? "").includes("flex-nowrap"), true, "the room's state never wraps into another row");
   assert.equal(button(tab, "Pause") !== undefined && button(tab, "Stop") !== undefined, true, "every control is still there");
 });
 

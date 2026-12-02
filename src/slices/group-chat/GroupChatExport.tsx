@@ -40,12 +40,12 @@ export function GroupChatExport({ roomId, view }: { roomId: string; view: Export
     }
   };
   return (
-    <div data-bar-part="export" className="relative">
+    <div data-bar-part="export">
       <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)} className={GATE_BUTTON}>
         Export
       </button>
       {open && (
-        <ul id={listId} aria-label="Export" className={`${POPOVER} flex w-max flex-col items-start gap-2 rounded border border-[#30363d] bg-[#161b22] p-2`}>
+        <ul id={listId} aria-label="Export" className={`${POPOVER} flex w-max max-w-full flex-col items-start gap-2 rounded border border-[#30363d] bg-[#161b22] p-2`}>
           <li>
             <button
               type="button"
