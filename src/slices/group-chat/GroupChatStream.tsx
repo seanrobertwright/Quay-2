@@ -256,13 +256,16 @@ function Draft({ cardKey, draft, toggles }: { cardKey: string; draft: DraftView;
   const id = useId();
   const key = toggleKey.sections(cardKey);
   const all = toggles.isOpen(key, false);
+  const shown = draft.sections.filter((section) => all || section.lead);
+  const changed = (section: DraftView["sections"][number]) => section.runs.some((run) => run.changed);
+  // The caption speaks of a highlight only while one is in view; changes folded away are named on the control that unfolds them
+  const highlightInView = draft.changedSince !== null && shown.some(changed);
+  const changesFolded = draft.changedSince !== null && !all && draft.sections.some((section) => !section.lead && changed(section));
   return (
     <div className="space-y-2">
-      {draft.changedSince !== null && <p className="text-[11px] text-[#8b949e]">Highlighted: changed since round {draft.changedSince}.</p>}
+      {highlightInView && <p className="text-[11px] text-[#8b949e]">Highlighted: changed since round {draft.changedSince}.</p>}
       <div id={id} className="space-y-2">
-        {draft.sections
-          .filter((section) => all || section.lead)
-          .map((section) => (
+        {shown.map((section) => (
             <div key={section.key}>
               <h4 className="mb-0.5 text-[11px] font-semibold text-[#c9d1d9]">{section.heading}</h4>
               <p className="whitespace-pre-wrap break-words text-xs text-[#c9d1d9]">
@@ -285,7 +288,7 @@ function Draft({ cardKey, draft, toggles }: { cardKey: string; draft: DraftView;
           ))}
       </div>
       <button type="button" aria-expanded={all} aria-controls={id} onClick={() => toggles.set(key, !all)} className={TOGGLE}>
-        {all ? "Show the lead sections only" : "Show all six sections"}
+        {all ? "Show the lead sections only" : changesFolded ? `Show all six sections, with changes since round ${draft.changedSince}` : "Show all six sections"}
       </button>
       <div className="rounded border border-[#30363d] p-2">
         <h4 className="mb-1 text-[11px] text-[#8b949e]">Open disagreements</h4>

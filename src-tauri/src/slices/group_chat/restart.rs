@@ -29,7 +29,7 @@ struct Back {
 impl Inner {
     /// The first steps of resuming room `id`, paused for a reason Quay stopping or a failed save
     /// left it with. A room paused as Folder not found resumes only once its folder is back, and a
-    /// room whose save failed only once Try again saves it; each then goes back to what it was. An
+    /// room whose save failed only once Resume saves it; each then goes back to what it was. An
     /// Interrupted room's working tree is checked against the saved snapshot first, and a change
     /// pauses the room for it with no seats named, since none ran. Returns the room when it is to
     /// stay as it is now, or none for Resume to go on as usual. Called with the rooms locked.

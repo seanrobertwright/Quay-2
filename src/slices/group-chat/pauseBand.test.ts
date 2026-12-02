@@ -63,8 +63,8 @@ test("each pause reason has its band, with its words and its actions", () => {
       "save failed",
       paused("saveFailed", OPENING, { saveError: "The disk is full." }),
       "Paused: Quay couldn't save the room.",
-      "The disk is full. Replies that finish are held until Try again saves them; no new turn starts.",
-      ["tryAgain", "stop"],
+      "The disk is full. Replies that finish are held until Resume saves them; no new turn starts.",
+      ["resume", "stop"],
     ],
     [
       "folder not found",

@@ -103,20 +103,20 @@ test("Edit turns the plan into a Markdown editor whose edit is saved about a sec
   const tab = await render(gateRoom("consensus"));
   await click(button(tab, "Edit"));
   const editor = field(tab, "Edit the plan in Markdown");
-  assert.equal(editor.value, plan(), "the editor starts from the plan");
+  assert.equal(editor.value, plan().replace("\n\n## Reservations\n\nnone", ""), "the editor starts from the plan, without the Reservations section Quay writes");
   await typeInto(editor, "## Problem\n\nMine");
   await act(async () => mock.timers.tick(500));
   await typeInto(editor, "## Problem\n\nMine, edited");
   await act(async () => mock.timers.tick(999));
   assert.deepEqual(calls, [], "nothing is saved while the operator types");
   await act(async () => mock.timers.tick(1));
-  assert.deepEqual(calls, [["group_chat_save_plan_edit", { roomId: ROOM_ID, text: "## Problem\n\nMine, edited" }]]);
+  assert.deepEqual(calls, [["group_chat_save_plan_edit", { roomId: ROOM_ID, text: "## Problem\n\nMine, edited\n\n## Reservations\n\nnone" }]]);
 
   assert.equal(button(tab, "Approve as edited")?.disabled, false);
   await typeInto(editor, "## Problem\n\nMine, last");
   await click(button(tab, "Send to Review"));
   assert.deepEqual(calls.slice(1), [
-    ["group_chat_save_plan_edit", { roomId: ROOM_ID, text: "## Problem\n\nMine, last" }],
+    ["group_chat_save_plan_edit", { roomId: ROOM_ID, text: "## Problem\n\nMine, last\n\n## Reservations\n\nnone" }],
     ["group_chat_send_to_review", { roomId: ROOM_ID }],
   ], "the latest text is saved before it is sent");
   await act(async () => mock.timers.tick(2_000));
@@ -132,7 +132,7 @@ test("an edit typed just before the tab closes is still saved", async () => {
   act(() => mounted?.root.unmount());
   mounted?.container.remove();
   mounted = null;
-  assert.deepEqual(calls, [["group_chat_save_plan_edit", { roomId: ROOM_ID, text: "Half" }]]);
+  assert.deepEqual(calls, [["group_chat_save_plan_edit", { roomId: ROOM_ID, text: "Half\n\n## Reservations\n\nnone" }]]);
 });
 
 test("reopening the gate with an unfinished edit offers Continue editing or Throw it away", async () => {

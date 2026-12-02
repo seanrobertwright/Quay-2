@@ -336,7 +336,7 @@ pub enum PauseReason {
     /// then takes the room back to what it was, in `resume_to`. Stop works.
     FolderNotFound,
     /// Saving the room failed. Running turns finish and their replies are held in memory, and no
-    /// new turn starts. Resume is Try again: it saves the room, then takes it back to what it was.
+    /// new turn starts. Resume saves the room, then takes it back to what it was.
     SaveFailed,
 }
 
