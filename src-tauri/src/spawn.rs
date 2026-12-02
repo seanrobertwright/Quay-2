@@ -4,7 +4,10 @@
 //! [`hidden_command`]; a test below fails if a `Command::new` appears anywhere else.
 //! [`spawn_tree`] starts a child that [`ProcessTree::kill`] can stop along with everything it
 //! started, for Machina's deadlines and Topos's Cancel. [`spawn_tree_tied`] starts one that also
-//! ends when Quay does, for a helper that must not outlive it.
+//! ends when Quay does, for a helper that must not outlive it. [`output_tied`] runs a helper to
+//! completion as `Command::output` does, and [`output_within`] does so with a timeout and input;
+//! both tie the helper to Quay as [`spawn_tree_tied`] does, so a helper Quay is waiting on when it
+//! is killed doesn't outlive it.
 
 use std::ffi::OsStr;
 use std::process::{Child, Command, Stdio};
@@ -158,6 +161,23 @@ impl ProcessTree {
     }
 }
 
+/// `Command::output` for a helper that must not outlive Quay: runs `cmd`, which should come from
+/// [`hidden_command`], to completion and returns its exit status and everything it printed. Its
+/// stdin is null and both of its outputs are captured, whatever `cmd` set.
+///
+/// The child runs as a [`spawn_tree_tied`] tree. On Windows its job ends it, and everything it
+/// started, when the job's last handle closes: when this returns, or when Quay exits, crashes or
+/// is killed while it runs. Anything the child left running when it exited ends then too.
+/// Elsewhere the child leads its own process group and nothing ends it with Quay, as with
+/// [`spawn_tree_tied`].
+pub fn output_tied(cmd: &mut Command) -> std::io::Result<std::process::Output> {
+    match run_tied(cmd, None, None) {
+        Ok(Finished { status, stdout, stderr }) => Ok(std::process::Output { status, stdout, stderr }),
+        Err(RunError::Start(e) | RunError::Wait(e)) => Err(e),
+        Err(RunError::TimedOut) => unreachable!("a run with no timeout can't time out"),
+    }
+}
+
 /// What a child that [`output_within`] ran to the end printed, and how it exited.
 pub struct Finished {
     pub status: std::process::ExitStatus,
@@ -176,19 +196,25 @@ pub enum RunError {
     Wait(std::io::Error),
 }
 
-/// Spawns `cmd` as a [`ProcessTree`] with `input`, if any, on its standard input, and returns
-/// what it printed once it exits, or kills its tree once `timeout` passes. Both pipes are read
-/// while it runs, so a child that prints a lot never blocks on a full pipe.
+/// Spawns `cmd` as a [`spawn_tree_tied`] tree with `input`, if any, on its standard input, and
+/// returns what it printed once it exits, or kills its tree once `timeout` passes. It ends with
+/// Quay as [`output_tied`]'s child does. Both pipes are read while it runs, so a child that prints
+/// a lot never blocks on a full pipe.
 ///
 /// Once the root exits, its pipes are read to the end, so a grandchild that still holds one open
 /// delays the return until it closes it. After a kill they are not read, because a surviving
 /// grandchild could hold them open for good.
 pub fn output_within(cmd: &mut Command, timeout: std::time::Duration, input: Option<Vec<u8>>) -> Result<Finished, RunError> {
+    run_tied(cmd, input, Some(timeout))
+}
+
+/// [`output_within`], with no timeout when `timeout` is `None`.
+fn run_tied(cmd: &mut Command, input: Option<Vec<u8>>, timeout: Option<std::time::Duration>) -> Result<Finished, RunError> {
     use std::io::{Read, Write};
     cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut tree = spawn_tree(cmd).map_err(RunError::Start)?;
+    let mut tree = spawn_tree_tied(cmd).map_err(RunError::Start)?;
     if let (Some(input), Some(mut stdin)) = (input, tree.child().stdin.take()) {
         // Written beside the readers, so a child that answers before it has read everything
         // can't stall on a full output pipe while Quay stalls on a full input pipe.
@@ -211,7 +237,7 @@ pub fn output_within(cmd: &mut Command, timeout: std::time::Duration, input: Opt
     let status = loop {
         match tree.child().try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() < timeout => std::thread::sleep(std::time::Duration::from_millis(10)),
+            Ok(None) if timeout.is_none_or(|timeout| started.elapsed() < timeout) => std::thread::sleep(std::time::Duration::from_millis(10)),
             Ok(None) => {
                 tree.kill();
                 return Err(RunError::TimedOut);
@@ -474,6 +500,110 @@ mod tests {
         let mut rest = Vec::new();
         let _ = out.read_to_end(&mut rest);
         assert!(started.elapsed() < std::time::Duration::from_secs(60), "the tree outlived its handle");
+    }
+
+    /// Names the helper, `output_tied` or `output_within`, that the child test process
+    /// [`run_a_minute_long_helper`] runs a helper through before its parent test kills it.
+    #[cfg(windows)]
+    const CHILD_QUAY_VAR: &str = "QUAY_TEST_OUTPUT_TIED_CHILD";
+
+    /// Stands in for Quay with a helper in flight: runs `cmd`, which starts a minute of pings,
+    /// through the helper [`CHILD_QUAY_VAR`] names, and is killed by its parent test before the
+    /// pings end.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "run as a child process by the tests that a helper ends when Quay is killed"]
+    fn run_a_minute_long_helper() {
+        let Some(helper) = std::env::var_os(CHILD_QUAY_VAR) else { return };
+        let mut cmd = super::hidden_command("cmd.exe");
+        cmd.args(["/c", "ping -n 61 127.0.0.1"]);
+        match helper.to_str() {
+            Some("output_tied") => drop(super::output_tied(&mut cmd)),
+            Some("output_within") => drop(super::output_within(&mut cmd, std::time::Duration::from_secs(600), None)),
+            other => panic!("no helper named {other:?}"),
+        }
+    }
+
+    /// Every running process's id and its parent's id.
+    #[cfg(windows)]
+    fn process_table() -> Vec<(u32, u32)> {
+        let out = super::hidden_command("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "could not list processes: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| {
+                let mut ids = line.split_whitespace().map(|id| id.parse::<u32>());
+                match (ids.next(), ids.next()) {
+                    (Some(Ok(pid)), Some(Ok(ppid))) => Some((pid, ppid)),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    #[cfg(windows)]
+    fn process_alive(pid: u32) -> bool {
+        process_table().iter().any(|(p, _)| *p == pid)
+    }
+
+    /// Quay stopped by its process id while a helper it runs through `output_tied` is in flight
+    /// leaves neither the helper nor what the helper started running.
+    #[cfg(windows)]
+    #[test]
+    fn a_helper_run_through_output_tied_ends_when_quay_is_killed() {
+        assert_a_helper_in_flight_ends_with_a_killed_quay("output_tied");
+    }
+
+    /// As [`a_helper_run_through_output_tied_ends_when_quay_is_killed`], for `output_within`,
+    /// which Quay's `gh` calls run through.
+    #[cfg(windows)]
+    #[test]
+    fn a_helper_run_through_output_within_ends_when_quay_is_killed() {
+        assert_a_helper_in_flight_ends_with_a_killed_quay("output_within");
+    }
+
+    /// Starts a stand-in Quay running [`run_a_minute_long_helper`] through `helper`, kills it by
+    /// its process id once the helper's grandchild runs, and asserts the helper and grandchild end.
+    #[cfg(windows)]
+    fn assert_a_helper_in_flight_ends_with_a_killed_quay(helper: &str) {
+        let mut quay = super::hidden_command(std::env::current_exe().unwrap());
+        quay.args(["--exact", "spawn::tests::run_a_minute_long_helper", "--ignored", "--test-threads=1"])
+            .env(CHILD_QUAY_VAR, helper)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        let mut quay = quay.spawn().unwrap();
+        let quay_pid = quay.id();
+
+        // Wait for the helper (cmd, a child of the stand-in Quay) and its grandchild (ping).
+        let since = std::time::Instant::now();
+        let (helper, grandchild) = loop {
+            let table = process_table();
+            let found = table.iter().filter(|(_, ppid)| *ppid == quay_pid).find_map(|(helper, _)| {
+                table.iter().find(|(_, ppid)| ppid == helper).map(|(grandchild, _)| (*helper, *grandchild))
+            });
+            if let Some(found) = found {
+                break found;
+            }
+            assert!(since.elapsed() < std::time::Duration::from_secs(30), "the helper never started its grandchild");
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        };
+
+        quay.kill().unwrap();
+        quay.wait().unwrap();
+
+        // The job's processes end a little after its last handle closes.
+        let since = std::time::Instant::now();
+        while (process_alive(helper) || process_alive(grandchild)) && since.elapsed() < std::time::Duration::from_secs(20) {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        let survivors: Vec<u32> = [helper, grandchild].into_iter().filter(|pid| process_alive(*pid)).collect();
+        for pid in &survivors {
+            let _ = super::hidden_command("taskkill").args(["/F", "/PID", &pid.to_string()]).output();
+        }
+        assert!(survivors.is_empty(), "outlived the killed Quay: {survivors:?}");
     }
 
     #[cfg(windows)]
