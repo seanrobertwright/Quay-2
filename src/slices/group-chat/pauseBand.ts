@@ -39,7 +39,8 @@ export interface PauseBand {
   actions: BandAction[];
 }
 
-const LABELS: Record<BandActionKind, string> = {
+/** The words of each band action's button. */
+export const BAND_LABELS: Record<BandActionKind, string> = {
   resume: "Resume",
   resumeRoom: "Resume the room",
   viewChange: "View the change",
@@ -50,7 +51,7 @@ const LABELS: Record<BandActionKind, string> = {
   deleteRecord: "Delete record",
 };
 
-const action = (kind: BandActionKind, label = LABELS[kind], off = false): BandAction => ({ kind, label, off });
+const action = (kind: BandActionKind, label = BAND_LABELS[kind], off = false): BandAction => ({ kind, label, off });
 
 /**
  * `budgetUsd` raised by 50%, to the cent and at most `MAX_BUDGET`: the amount Raise the budget
@@ -105,7 +106,7 @@ function pausedBand(room: Room, reason: PauseReason, folderFound: boolean | null
     case "budget": {
       const { spent } = spendMeter(room);
       const budget = room.budgetUsd;
-      const raise = budget === null ? [] : [action("raiseBudget", `${LABELS.raiseBudget}, to ${formatUsd(raised(budget))}`)];
+      const raise = budget === null ? [] : [action("raiseBudget", `${BAND_LABELS.raiseBudget}, to ${formatUsd(raised(budget))}`)];
       return band(
         "amber",
         `Paused: the room budget is reached, ${spent} of ${budget === null ? "no budget" : formatUsd(budget)}.`,
@@ -153,7 +154,7 @@ function pausedBand(room: Room, reason: PauseReason, folderFound: boolean | null
         folderFound
           ? `${room.folder} is back. Resume takes the room on from where it was; Stop works now.`
           : `${room.folder} isn't there. Resume is off until the folder is back; Stop works now.`,
-        [action("resume", LABELS.resume, folderFound !== true), action("stop")],
+        [action("resume", BAND_LABELS.resume, folderFound !== true), action("stop")],
       );
   }
 }

@@ -31,6 +31,7 @@ This document captures the strategic features, architectural proposals, and futu
 * **The Companion Folds**: `Ctrl+Shift+B b`, the **Fold companion** command and a toggle at the right end of the stage tab bar fold the companion, so the stage and any lens run to the window's edge. It unfolds when you ask for something in it, not when an agent does; the toggle shows the amber waiting dot instead. The fold is kept between launches (#861). This covers enhancement 13 below.
 * **Settings Dialog**: A dedicated two-column, instant-apply **Settings dialog** (`src/slices/shell/SettingsDialog.tsx`) opened from its own gear button on the module bar, `Ctrl+,`, or **Open Settings** in the command palette. Groups Quay's app-wide settings into **General** (companion default view, merge undo window, status bar toggle, sound chime toggle, chime volume and test chimes moved out of `TokenSpendModal`), **Pie menu** (live preview, palette, label outline, display delay), **Connections** (Antigravity `Connect` row), and **Quay** (Token spend, Logs folder, Check for updates), leaving the **Project** panel (`FolderCog` icon) scoped strictly to the selected project. This covers enhancement 7 and priority P10 below.
 * **Status Bar**: A 26 px full-width bar along the bottom edge of Quay's window (`src/slices/shell/StatusBar.tsx`) showing the selected project and checked-out git branch on the left, and Archon server health (via a lightweight `archon_check_health` probe that hides itself when Archon is not installed), the Waiting on you count, and today's spend on the right. Each item opens its panel or modal when pressed, right-clicking offers **Hide status bar**, and the **Status bar** toggle lives in Settings → General and the Command Palette (on by default; while visible, the module bar hides its duplicate spend ticker). This covers enhancement 6 and priority P12 below (agent usage & rate-limit meters and plugin items remain follow-ups).
+* **Group chat**: A team of 2 to 9 agent seats plus a Synthesizer deliberates on one problem in a stage tab, read-only, through fixed phases (Proposals, then rounds of Synthesis and Review) up to a gate where the operator approves, edits, saves or discards the plan. Approving hands it to one terminal or to Machina as work orders. Spec #882; see [the Group chat feature page](docs/features/group-chat.md). This covers notebook idea 2 and priority P17 below.
 
 ---
 
@@ -201,6 +202,8 @@ Two notebook pages, kept in `.ideas/`. The numbers are the notebook's own.
   * Every agent recommends how it would tackle the problem.
   * The team reaches consensus and begins the work.
   * Builds on the A2A bus and the Tri-Agent Council preset.
+  * Built as Group chat (spec #882); see the status overview. The team doesn't
+    begin the work on consensus: the operator approves the plan at a gate first.
 * **3.** **Quay mobile app for Android, built with Tauri.** Quay's core is Windows
   ConPTY terminals, so a phone app is a remote client for a desktop Quay.
   It depends on a server like idea 1.
@@ -262,7 +265,7 @@ or L.
 | **P14** | **Visual "What's Next?" Pipeline Runner** | M | Removes prompt copy-pasting from the `/ask-sean` workflow. The Projects panel's ticket pipeline lanes (#651) and the attention queue already cover part of it; what is left is the action cards that send a prompt to a terminal. |
 | **P15** | **"System One" Laya Process Supervisor** | M | Self-contained in the backend, but no current work depends on it. |
 | **P16** | **Administrator PowerShell** (idea 9) | M–L | Needed for admin tasks such as the kill audit, but a security boundary; design first. |
-| **P17** | **Agentic group chat** (idea 2) | L | High value, and builds on the A2A bus and council preset, but needs a design for turns, consensus, and cost limits. |
+| **P17** ✅ | **Agentic group chat** (idea 2) | L | **Built as Group chat** from spec #882: a read-only deliberation in a stage tab with fixed phases, a round cap, a room budget and a gate the operator decides at. See [the Group chat feature page](docs/features/group-chat.md). |
 | **P18** | **Observability** (idea 5) | L | Cross-repo with AI-WS-SDK; the error logs it builds on are done. |
 | **P19** | **Praxis server** (idea 1) and **Android app** (idea 3) | L | Largest scope; the server comes first. |
 
