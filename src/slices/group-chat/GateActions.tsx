@@ -318,8 +318,9 @@ export type BarFocus = "editOpener" | "approve";
  * unfinished edit is kept), Another round, Save plan and Discard. Save plan and Discard ask first.
  * Another round asks "What should change?"; its answer is not saved, and once it is sent the bar
  * calls `onLeftGate`. A reason every off action shares is said once, after them and before
- * Discard, and each off action refers to it; actions off for different reasons each show their own. A confirmation takes
- * focus as it opens, and its Cancel gives it back to the action that opened it. Drawn again after
+ * Discard, and each off action refers to it; actions off for different reasons each show their
+ * own. A confirmation takes focus as it opens, and its Cancel gives it back to the action that
+ * opened it. Drawn again after
  * Cancel closed the editor, the bar takes focus back to the control that opens the editor, Edit or
  * Continue editing, and follows it when the room's report of the kept edit swaps one for the other;
  * drawn again after the handoff picker's Back, it takes focus to Approve and start work. Either way

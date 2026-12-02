@@ -238,13 +238,15 @@ test("a handed-off room's gate is a record: its status says so and it offers no 
   assert.equal(view?.pick, null);
 });
 
+const PICK_FIRST = "Pick the leading draft or one of the competing options first.";
+
 test("at a No-consensus gate every action but Discard is off until the operator picks, and the pick is offered", () => {
   const open = gateView(parseRoom(deadlockGateRoom()));
   for (const [name, action] of Object.entries(open?.actions ?? {})) {
     if (name === "discard") assert.deepEqual(action, { enabled: true, reason: null }, "Discard needs no pick");
-    else assert.deepEqual(action, { enabled: false, reason: "Pick the leading draft or one of the competing options first." }, name);
+    else assert.deepEqual(action, { enabled: false, reason: PICK_FIRST }, name);
   }
-  assert.equal(open?.actions?.edit.reason, "Pick the leading draft or one of the competing options first.");
+  assert.equal(open?.actions?.edit.reason, PICK_FIRST);
   assert.deepEqual(
     open?.pick?.map(({ key, label, picked }) => [key, label, picked]),
     [
