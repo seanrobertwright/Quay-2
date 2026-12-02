@@ -124,7 +124,15 @@ fn run_in_one_terminal_resumes_the_synthesizers_session_with_the_brief_and_hands
     assert_eq!(launch.resume_args, ["--resume", session.as_str()]);
     // Never Skip by default, and none of the deliberation's read-only flags
     assert_eq!(launch.permission_mode, PermissionMode::Normal);
-    assert!(!launch.resume_args.iter().any(|a| a.contains("plan") || a.starts_with("--permission-mode")));
+    assert!(
+        !launch
+            .resume_args
+            .iter()
+            .any(|a| a.contains("plan")
+                || a.starts_with("--permission-mode")
+                || a == "--strict-mcp-config"
+                || a == "--disable-slash-commands")
+    );
     assert!(launch.prompt.contains("- **Provenance:** Consensus"), "{}", launch.prompt);
     assert!(launch.prompt.contains("Deliberation is over"), "{}", launch.prompt);
     assert!(launch.prompt.contains("Work through the Work breakdown below in order, and report when each task is done."), "{}", launch.prompt);

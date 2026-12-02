@@ -1,6 +1,8 @@
-//! Claude Code, headless: `claude -p --output-format json --permission-mode plan`, with
-//! `--resume <session id>` after the seat's first run. Plan mode keeps the run read-only. The
-//! prompt goes to standard input, so no operator text is ever an argument.
+//! Claude Code, headless: `claude -p --output-format json --permission-mode plan
+//! --strict-mcp-config --disable-slash-commands`, with `--resume <session id>` after the seat's
+//! first run. Plan mode keeps the run read-only; `--strict-mcp-config` with no `--mcp-config`
+//! leaves the run without the operator's MCP servers; `--disable-slash-commands` drops skills and
+//! slash commands. The prompt goes to standard input, so no operator text is ever an argument.
 
 use serde::Deserialize;
 
@@ -23,7 +25,11 @@ pub const ADAPTER: CliAdapter = CliAdapter {
 
 /// The command for one run of a Claude seat.
 pub fn command(input: &RunInput) -> CliCommand {
-    let args = run_args(&["-p", "--output-format", "json", "--permission-mode", "plan"], "--resume", input.resume);
+    let args = run_args(
+        &["-p", "--output-format", "json", "--permission-mode", "plan", "--strict-mcp-config", "--disable-slash-commands"],
+        "--resume",
+        input.resume,
+    );
     CliCommand { program: "claude", args, stdin: input.prompt.to_string() }
 }
 

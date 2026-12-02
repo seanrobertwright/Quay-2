@@ -88,7 +88,7 @@ Each seat run is one headless CLI process, started from an argument list with th
 
 | CLI | How a seat runs | What keeps it read-only |
 | --- | --- | --- |
-| Claude | `claude -p --output-format json --permission-mode plan`, then `--resume <session id>` | Plan mode |
+| Claude | `claude -p --output-format json --permission-mode plan --strict-mcp-config --disable-slash-commands`, then `--resume <session id>` | Plan mode, running without your MCP servers and skills |
 | Codex | `codex exec --json --sandbox read-only --ignore-user-config`, then `codex exec resume <session id>` | Codex's read-only sandbox. Your Codex configuration is left out, except the Windows sandbox mode you set up for Codex |
 | PiG | `pig -p --mode json --tools read,grep,find,ls --no-mcp`, then `--session-id <session id>` | A tool list with no write, edit or shell tool, and no MCP servers. PiG has no sandbox, so the working-tree check is what enforces it |
 | OpenCode | `opencode run --format json --agent plan --pure`, then `-s <session id>` | A per-launch configuration that denies every tool except reading and searching files, with the folder's own OpenCode configuration left out |
