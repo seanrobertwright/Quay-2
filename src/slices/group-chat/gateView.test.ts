@@ -25,9 +25,13 @@ test("a Consensus gate shows the plan word for word and the facts", () => {
       { key: "plan", label: "Plan", value: "As agreed" },
       { key: "verdict:seat-1", label: "Claude 1", value: "Agree" },
       { key: "verdict:seat-2", label: "Claude 2", value: "Agree" },
-      { key: "tokens", label: "Tokens", value: "0 tokens" },
-      { key: "dollars", label: "Dollars", value: "Not known: no seat's CLI reports dollars" },
+      { key: "satOut", label: "Sat out", value: "No seat" },
+      { key: "interjections", label: "Interjections", value: "None" },
+      { key: "tokens", label: "Tokens", value: "0 in, 0 out" },
+      { key: "dollars", label: "Dollars", value: "$0.00" },
+      { key: "unpriced", label: "Unpriced", value: "Claude 1, 0 tokens; Claude 2, 0 tokens; Synthesizer, 0 tokens; not counted in the dollars" },
     ],
+    interjections: [],
     deadlock: null,
     pick: null,
     planEdit: null,
@@ -40,8 +44,8 @@ test("a room that didn't agree is marked No consensus, and a seat with no answer
   const view = gateView(parseRoom(raw));
   assert.equal(view?.result, "No consensus");
   assert.deepEqual(
-    view?.facts.map((f) => f.value),
-    ["No consensus", "3", "Not picked yet", "Agree", "No answer", "0 tokens", "Not known: no seat's CLI reports dollars"],
+    view?.facts.slice(0, 5).map((f) => f.value),
+    ["No consensus", "3", "Not picked yet", "Agree", "No answer"],
   );
 });
 
@@ -93,49 +97,103 @@ test("the facts list the benched seats by name, and say nothing of benching when
   );
 });
 
-test("the facts list the seats that sat out by name, each once, and say nothing of sitting out when none did", () => {
-  const raw = gateRoom("consensus");
-  assert.equal(gateView(parseRoom(raw))?.facts.some((f) => f.key === "satOut"), false);
-  (raw.transcript as unknown[]).push(...satOutEntries("seat-2", "timed out"), ...satOutEntries("seat-1", "timed out"), ...satOutEntries("seat-2", "timed out", "review", 1));
-  assert.deepEqual(
-    gateView(parseRoom(raw))?.facts.find((f) => f.key === "satOut"),
-    { key: "satOut", label: "Sat out", value: "Claude 2, Claude 1" },
-  );
+/** `raw`'s gate with the facts Quay writes from the room's record: who sat out, the interjections and the spend totals. */
+function withRecordFacts(raw: ReturnType<typeof gateRoom>, record: Record<string, unknown>) {
+  Object.assign(raw.gate.facts, record);
+  return parseRoom(raw);
+}
+
+const NO_SPEND = { inputTokens: 0, outputTokens: 0, costUsd: 0, unpriced: [] };
+
+test("the facts list each seat that sat out with the phases it sat out, and say so when none did", () => {
+  const fact = (record: Record<string, unknown>, benched: string[] = []) =>
+    gateView(withRecordFacts(gateRoom("consensus"), { benched, interjections: [], spend: NO_SPEND, ...record }))?.facts.filter((f) => f.label === "Sat out");
+  assert.deepEqual(fact({ satOut: [] }), [{ key: "satOut", label: "Sat out", value: "No seat" }]);
+  assert.deepEqual(fact({ satOut: [] }, ["seat-1"]), [{ key: "satOut", label: "Sat out", value: "No other seat" }]);
+  const satOut = [
+    { seatId: "seat-2", phases: [{ phase: "proposals", round: 0 }, { phase: "review", round: 1 }] },
+    { seatId: "seat-1", phases: [{ phase: "review", round: 2 }] },
+  ];
+  assert.deepEqual(fact({ satOut }), [
+    { key: "satOut:seat-2", label: "Sat out", value: "Claude 2, in Proposals and Round 1 · Review" },
+    { key: "satOut:seat-1", label: "Sat out", value: "Claude 1, in Round 2 · Review" },
+  ]);
 });
 
-test("the facts hold each interjection word for word, and say nothing of interjections when there were none", () => {
-  const raw = gateRoom("consensus");
-  assert.equal(gateView(parseRoom(raw))?.facts.some((f) => f.label === "Interjection"), false);
+test("the facts count the interjections, and the gate lists each word for word with the phase it joined, in the order sent", () => {
   const first = "Mind the <b>Windows</b> paths.";
-  (raw.transcript as unknown[]).splice(3, 0, { kind: "interjection", atMs: 2, phase: "proposals", round: 0, text: first });
-  (raw.transcript as unknown[]).push({ kind: "interjection", atMs: 5, phase: "review", round: 1, text: "Keep it small." });
-  const interjections = gateView(parseRoom(raw))?.facts.filter((f) => f.label === "Interjection");
-  assert.deepEqual(interjections?.map((f) => f.value), [first, "Keep it small."]);
-  assert.equal(new Set(interjections?.map((f) => f.key)).size, 2);
+  const room = withRecordFacts(gateRoom("consensus"), {
+    satOut: [],
+    spend: NO_SPEND,
+    interjections: [
+      { phase: "synthesis", round: 1, text: first },
+      { phase: "review", round: 1, text: "Keep it small." },
+    ],
+  });
+  const view = gateView(room);
+  assert.deepEqual(view?.facts.find((f) => f.key === "interjections"), { key: "interjections", label: "Interjections", value: "2" });
+  assert.deepEqual(view?.interjections, [
+    { key: "interjection:synthesis:1:1", label: "1 · For Round 1 · Synthesis", text: first },
+    { key: "interjection:review:1:1", label: "2 · For Round 1 · Review", text: "Keep it small." },
+  ]);
+  const none = gateView(withRecordFacts(gateRoom("consensus"), { satOut: [], spend: NO_SPEND, interjections: [] }));
+  assert.deepEqual(none?.facts.find((f) => f.key === "interjections")?.value, "None");
+  assert.deepEqual(none?.interjections, []);
 });
 
-test("the facts total the tokens and dollars every seat spent, the Synthesizer included, and name the seats whose dollars aren't known", () => {
+test("the facts hold the room's tokens in and out and its dollars, and name the unpriced seats' tokens", () => {
+  const value = (spend: Record<string, unknown>) => {
+    const view = gateView(withRecordFacts(gateRoom("consensus"), { satOut: [], interjections: [], spend }));
+    return view?.facts.filter((f) => ["tokens", "dollars", "unpriced"].includes(f.key)).map((f) => `${f.label}: ${f.value}`);
+  };
+  assert.deepEqual(value({ inputTokens: 4_550, outputTokens: 705, costUsd: 1.75, unpriced: [] }), [
+    "Tokens: 4,550 in, 705 out",
+    "Dollars: $1.75",
+  ]);
+  const unpriced = [
+    { seatId: "seat-2", inputTokens: 3_000, outputTokens: 400 },
+    { seatId: "synthesizer", inputTokens: 50, outputTokens: 5 },
+  ];
+  assert.deepEqual(value({ inputTokens: 4_550, outputTokens: 705, costUsd: 1.75, unpriced }), [
+    "Tokens: 4,550 in, 705 out",
+    "Dollars: $1.75",
+    "Unpriced: Claude 2, 3,400 tokens; Synthesizer, 55 tokens; not counted in the dollars",
+  ]);
+});
+
+test("a gate saved before Quay wrote these facts shows them worked out from the room's record, as Quay would have written them", () => {
   const raw = gateRoom("consensus");
+  (raw.transcript as unknown[]).push(
+    ...satOutEntries("seat-2", "timed out"),
+    { kind: "interjection", atMs: 5, phase: "review", round: 1, text: "Keep it small." },
+    { kind: "interjection", atMs: 6, phase: "review", round: 1, text: "And tested." },
+  );
   const spends = [
     { inputTokens: 1_000, outputTokens: 200, costUsd: 1.25 },
     { inputTokens: 3_000, outputTokens: 400, costUsd: null },
   ];
-  const priced = parseRoom({
-    ...raw,
-    seats: raw.seats.map((seat) => ({ ...seat, spend: spends[0] })),
-    synthesizer: { ...raw.synthesizer, spend: { inputTokens: 500, outputTokens: 100, costUsd: 0.5 } },
-  });
-  const value = (room: ReturnType<typeof parseRoom>, key: string) => gateView(room)?.facts.find((f) => f.key === key)?.value;
-  assert.equal(value(priced, "tokens"), "3,000 tokens");
-  assert.equal(value(priced, "dollars"), "$3.00");
-  const mixed = parseRoom({
+  const spent = {
     ...raw,
     seats: raw.seats.map((seat, at) => ({ ...seat, spend: spends[at] })),
     synthesizer: { ...raw.synthesizer, spend: { inputTokens: 500, outputTokens: 100, costUsd: 0.5 } },
-  });
-  assert.equal(value(mixed, "tokens"), "5,200 tokens");
-  assert.equal(value(mixed, "dollars"), "$1.75, not counting Claude 2, whose CLI reports no dollars");
-  assert.equal(value(parseRoom(raw), "dollars"), "Not known: no seat's CLI reports dollars");
+  };
+  const old = gateView(parseRoom(spent));
+  const recorded = gateView(
+    withRecordFacts(structuredClone(spent), {
+      satOut: [{ seatId: "seat-2", phases: [{ phase: "proposals", round: 0 }] }],
+      interjections: [
+        { phase: "review", round: 1, text: "Keep it small." },
+        { phase: "review", round: 1, text: "And tested." },
+      ],
+      spend: { inputTokens: 4_500, outputTokens: 700, costUsd: 1.75, unpriced: [{ seatId: "seat-2", inputTokens: 3_000, outputTokens: 400 }] },
+    }),
+  );
+  assert.deepEqual(old?.facts, recorded?.facts);
+  assert.deepEqual(old?.interjections, recorded?.interjections);
+  assert.deepEqual(
+    old?.facts.filter((f) => ["satOut:seat-2", "interjections", "tokens", "dollars", "unpriced"].includes(f.key)).map((f) => `${f.label}: ${f.value}`),
+    ["Sat out: Claude 2, in Proposals", "Interjections: 2", "Tokens: 4,500 in, 700 out", "Dollars: $1.75", "Unpriced: Claude 2, 3,400 tokens; not counted in the dollars"],
+  );
 });
 
 test("the facts say where the plan came from", () => {

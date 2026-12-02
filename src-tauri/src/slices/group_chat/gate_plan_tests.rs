@@ -19,6 +19,9 @@ fn gate(result: GateResult, source: Option<PlanSource>) -> Gate {
             benched: Vec::new(),
             cut_off_turns: 0,
             plan: source,
+            sat_out: None,
+            interjections: None,
+            spend: None,
         },
         deadlock: (result == GateResult::NoConsensus).then(|| DeadlockSummary {
             leading_draft: plan("Cache the index."),

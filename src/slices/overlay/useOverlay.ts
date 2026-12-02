@@ -56,42 +56,56 @@ export function usePopupLayer(isOpen: boolean, onClose: () => void, popupRef: Re
   }, [isOpen, popupRef]);
 }
 
-/** The controls a dialog's focus trap moves between: enabled, visible, and in the tab order. */
-const DIALOG_CONTROLS = "input:not(:disabled), select:not(:disabled), button:not(:disabled)";
+/** What Tab can reach inside a dialog: enabled controls and links, and anything given a place in the tab order. */
+const TABBABLE =
+  "input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled), a[href], [tabindex]";
 
 function tabbableDialogControls(node: HTMLElement): HTMLElement[] {
-  return [...node.querySelectorAll<HTMLElement>(DIALOG_CONTROLS)].filter(
+  return [...node.querySelectorAll<HTMLElement>(TABBABLE)].filter(
     (el) => el.tabIndex >= 0 && el.closest("[hidden]") === null
   );
 }
 
 /**
+ * Keeps Tab inside the dialog panel `panelRef` while `isOpen`: from its last tabbable control Tab
+ * goes to its first, Shift+Tab from its first to its last, and from the panel itself to the near
+ * end. Tab between two controls inside is left to the browser, and so is Tab with Alt, Ctrl or
+ * Meta held. Focus on open and on close is left to the caller.
+ */
+export function useTabTrap(isOpen: boolean, panelRef: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!isOpen || panel === null) return;
+    const trap = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = trapTabTarget(tabbableDialogControls(panel), document.activeElement, e.shiftKey);
+      if (target === null) return;
+      e.preventDefault();
+      target.focus();
+    };
+    panel.addEventListener("keydown", trap);
+    return () => panel.removeEventListener("keydown", trap);
+  }, [isOpen, panelRef]);
+}
+
+/**
  * Focus for a modal dialog drawn inside an overlay while `isOpen`: it starts on the first enabled
- * control, Tab and Shift+Tab stay among the enabled tabbable controls, and on close it goes back
- * where it was, or to `fallbackRef` when that has gone.
+ * control, Tab and Shift+Tab stay among the tabbable controls (`useTabTrap`), and on close it goes
+ * back where it was, or to `fallbackRef` when that has gone.
  */
 export function useDialogFocus(
   isOpen: boolean,
   panelRef: RefObject<HTMLElement | null>,
   fallbackRef?: RefObject<HTMLElement | null>
 ) {
+  useTabTrap(isOpen, panelRef);
   useEffect(() => {
     if (!isOpen) return;
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const fallback = fallbackRef?.current ?? null;
     const node = panelRef.current;
     if (node) tabbableDialogControls(node)[0]?.focus();
-    const trap = (e: KeyboardEvent) => {
-      if (e.key !== "Tab" || node === null) return;
-      const controls = tabbableDialogControls(node);
-      const target = trapTabTarget(controls, document.activeElement, e.shiftKey);
-      if (target === null) return;
-      e.preventDefault();
-      target.focus();
-    };
-    node?.addEventListener("keydown", trap);
     return () => {
-      node?.removeEventListener("keydown", trap);
       if (before?.isConnected) before.focus();
       else fallback?.focus();
     };
