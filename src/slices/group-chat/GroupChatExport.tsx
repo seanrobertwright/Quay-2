@@ -39,6 +39,7 @@ export function GroupChatExport({ roomId, view }: { roomId: string; view: Export
       if (id === request.current) setBusy(false);
     }
   };
+  // The menu and the saved and error lines are POPOVERs: they open from the bar's POPOVER_ANCHOR row
   return (
     <div data-bar-part="export">
       <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)} className={GATE_BUTTON}>

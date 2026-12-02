@@ -75,6 +75,7 @@ export function GroupChatBudget({ roomId, meter, view }: { roomId: string; meter
       </p>
     );
   }
+  // The editor is a POPOVER: it opens from the bar's POPOVER_ANCHOR row
   return (
     <div>
       <button

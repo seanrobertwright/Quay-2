@@ -3,7 +3,7 @@ import { progressChips, roundLine, type ChipState } from "./controlBarView.ts";
 import type { ControlsView } from "./controlsView.ts";
 import { exportView } from "./exportView.ts";
 import { GroupChatBudget } from "./GroupChatBudget.tsx";
-import { GroupChatControls } from "./GroupChatControls.tsx";
+import { GroupChatControls, POPOVER_ANCHOR } from "./GroupChatControls.tsx";
 import { GroupChatExport } from "./GroupChatExport.tsx";
 import type { Room } from "./roomTypes.ts";
 import { spendMeter } from "./spendMeter.ts";
@@ -76,7 +76,7 @@ export function GroupChatControlBar({ room, controls, status, statusRef, stopAsk
         </span>
       </div>
       {/* Its popovers open from its right edge, so they open inside the tab; Stop's confirmation takes a row of its own */}
-      <div className="relative flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+      <div className={`${POPOVER_ANCHOR} flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1.5`}>
         <GroupChatBudget roomId={room.id} meter={spendMeter(room)} view={spendView(room)} />
         <GroupChatExport roomId={room.id} view={exportView(room)} />
         <GroupChatControls
