@@ -39,9 +39,9 @@ function useFactoryReadiness(folder: string, machina: MachinaHandoff | undefined
  * Approve and start work's picker: two target cards, Run in one terminal (the default) and Submit as
  * Machina work orders, on once the repository's factory config is approved and otherwise off with
  * the reason and a link to Factory config. For a terminal: whose session it resumes, the
- * Synthesizer's by default, with why each seat that can't take it is off, and the permission mode it launches in, Interactive Approvals by
- * default; Open terminal sends the choice to the room manager, which opens the terminal and hands
- * the room off. For work orders: Draft the work orders asks the Synthesizer for drafts and opens the
+ * Synthesizer's by default, with why each seat that can't take it is off, and the permission mode it
+ * launches in, Interactive Approvals by default; Open terminal sends the choice to the room manager,
+ * which opens the terminal and hands the room off. For work orders: Draft the work orders asks the Synthesizer for drafts and opens the
  * review list, which a room with drafts opens on.
  */
 export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: HandoffWorkspace; onBack: () => void }) {
