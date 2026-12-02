@@ -270,7 +270,7 @@ pub(super) fn run_process(
     if input.is_some() {
         cmd.stdin(Stdio::piped());
     }
-    let mut tree = crate::spawn::spawn_tree(&mut cmd)
+    let mut tree = crate::spawn::spawn_tied(&mut cmd)
         .map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
 
     if let (Some(input), Some(mut stdin)) = (input, tree.child().stdin.take()) {

@@ -1,5 +1,6 @@
 //! Topos's git version gate (#369): one floor, checked once per app run on Topos's first open.
 
+use crate::spawn::Tied;
 use std::io::Read;
 use std::process::Stdio;
 use std::sync::Mutex;
@@ -89,7 +90,7 @@ fn run_version_check() -> Result<GitVersionStatus, GitError> {
         .arg("--version")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .spawn_tied()
     {
         Ok(child) => child,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(GitVersionStatus::Missing),

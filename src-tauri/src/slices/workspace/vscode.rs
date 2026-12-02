@@ -292,6 +292,7 @@ pub fn open_or_focus_vscode(path: &str) -> Result<VscodeOpenResult, String> {
     let mut cmd = crate::spawn::hidden_command(&binary);
     cmd.arg(&target_path);
 
+    // untied: VS Code is the operator's editor, opened to outlive Quay.
     cmd.spawn().map_err(|e| {
         format!(
             "Failed to launch VS Code ('{}'): {}",

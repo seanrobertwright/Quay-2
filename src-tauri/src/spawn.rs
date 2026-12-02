@@ -2,9 +2,8 @@
 //! console, so on Windows any console program it starts without `CREATE_NO_WINDOW` gets a
 //! console window of its own that flashes up and closes. Every spawn goes through
 //! [`hidden_command`]; a test below fails if a `Command::new` appears anywhere else.
-//! [`spawn_tree`] starts a child that [`ProcessTree::kill`] can stop along with everything it
-//! started, for Machina's deadlines and Topos's Cancel. [`spawn_tree_tied`] starts one that also
-//! ends when Quay does, for a helper that must not outlive it. [`output_tied`] runs a helper to
+//! [`spawn_tree_tied`] starts a child that [`ProcessTree::kill`] can stop along with everything it
+//! started, and that ends when Quay does. [`output_tied`] runs a helper to
 //! completion as `Command::output` does, [`output_within`] does so with a timeout and input, and
 //! [`spawn_tied`] starts one as `Command::spawn` does. Each ties the helper to Quay while Quay
 //! waits on it, so a helper in flight when Quay is killed doesn't outlive it.
@@ -38,26 +37,22 @@ pub struct ProcessTree {
     job: Option<windows::Job>,
 }
 
-/// Spawns `cmd`, which should come from [`hidden_command`], as the root of a [`ProcessTree`].
-pub fn spawn_tree(cmd: &mut Command) -> std::io::Result<ProcessTree> {
-    spawn_tree_with(cmd, false, false)
-}
-
-/// [`spawn_tree`], for a tree that must not outlive Quay. On Windows its job kills it when the
-/// last handle to the job closes, which Quay exiting or crashing does, as dropping the
-/// [`ProcessTree`] unkilled also does. Elsewhere it is [`spawn_tree`].
+/// Spawns `cmd`, which should come from [`hidden_command`], as the root of a [`ProcessTree`] that
+/// must not outlive Quay. On Windows its job kills it when the last handle to the job closes,
+/// which Quay exiting or crashing does, as dropping the [`ProcessTree`] unkilled also does; if no
+/// job can be made, it runs untied. Elsewhere nothing ends it with Quay.
 pub fn spawn_tree_tied(cmd: &mut Command) -> std::io::Result<ProcessTree> {
-    spawn_tree_with(cmd, true, false)
+    spawn_tree_with(cmd, false)
 }
 
 /// [`spawn_tree_tied`], for a tree that must never run untied. On Windows, when the child can't
 /// join a job that ends it with Quay, the child is killed while still suspended, before it runs
 /// any of its code, and this fails. Elsewhere it is [`spawn_tree_tied`].
 pub fn spawn_tree_tied_or_refuse(cmd: &mut Command) -> std::io::Result<ProcessTree> {
-    spawn_tree_with(cmd, true, true)
+    spawn_tree_with(cmd, true)
 }
 
-fn spawn_tree_with(cmd: &mut Command, tied: bool, refuse_untied: bool) -> std::io::Result<ProcessTree> {
+fn spawn_tree_with(cmd: &mut Command, refuse_untied: bool) -> std::io::Result<ProcessTree> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -66,7 +61,7 @@ fn spawn_tree_with(cmd: &mut Command, tied: bool, refuse_untied: bool) -> std::i
         let mut child = cmd.spawn()?;
         // Without a job, Cancel falls back to `taskkill /T`, which still reaches most trees.
         let job = windows::Job::new()
-            .filter(|job| !tied || job.kill_on_close())
+            .filter(|job| job.kill_on_close())
             .filter(|job| job.assign(&child));
         if refuse_untied && job.is_none() {
             let _ = child.kill();
@@ -83,7 +78,7 @@ fn spawn_tree_with(cmd: &mut Command, tied: bool, refuse_untied: bool) -> std::i
     #[cfg(not(windows))]
     {
         use std::os::unix::process::CommandExt;
-        let _ = (tied, refuse_untied);
+        let _ = refuse_untied;
         cmd.process_group(0);
         Ok(ProcessTree { child: cmd.spawn()? })
     }
@@ -178,6 +173,11 @@ pub fn spawn_tied(cmd: &mut Command) -> std::io::Result<TiedChild> {
 }
 
 impl TiedChild {
+    /// The helper's process, for its pipes, `wait` and `try_wait`.
+    pub fn child(&mut self) -> &mut Child {
+        &mut self.0.child
+    }
+
     /// Kills the helper and everything it started, as [`ProcessTree::kill`] does.
     pub fn kill(&mut self) {
         self.0.kill();
@@ -220,6 +220,32 @@ pub fn output_tied(cmd: &mut Command) -> std::io::Result<std::process::Output> {
         Ok(Finished { status, stdout, stderr }) => Ok(std::process::Output { status, stdout, stderr }),
         Err(RunError::Start(e) | RunError::Wait(e)) => Err(e),
         Err(RunError::TimedOut) => unreachable!("a run with no timeout can't time out"),
+    }
+}
+
+/// `Command`'s `output`, `status` and `spawn`, tied to Quay as a [`TiedChild`] is, for a call
+/// chain on a [`hidden_command`]. A test below fails on an untied one outside this file.
+pub trait Tied {
+    /// [`output_tied`].
+    fn output_tied(&mut self) -> std::io::Result<std::process::Output>;
+    /// `Command::status`: runs the helper to completion with the stdio it was given (inherited
+    /// unless set) and returns how it exited.
+    fn status_tied(&mut self) -> std::io::Result<std::process::ExitStatus>;
+    /// [`spawn_tied`].
+    fn spawn_tied(&mut self) -> std::io::Result<TiedChild>;
+}
+
+impl Tied for Command {
+    fn output_tied(&mut self) -> std::io::Result<std::process::Output> {
+        output_tied(self)
+    }
+
+    fn status_tied(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        spawn_tied(self)?.wait()
+    }
+
+    fn spawn_tied(&mut self) -> std::io::Result<TiedChild> {
+        spawn_tied(self)
     }
 }
 
@@ -314,21 +340,6 @@ mod windows {
 
     type Handle = *mut c_void;
 
-    const TH32CS_SNAPTHREAD: u32 = 0x00000004;
-    const THREAD_SUSPEND_RESUME: u32 = 0x0002;
-    const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
-
-    #[repr(C)]
-    struct ThreadEntry32 {
-        size: u32,
-        usage: u32,
-        thread_id: u32,
-        owner_process_id: u32,
-        base_priority: i32,
-        delta_priority: i32,
-        flags: u32,
-    }
-
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn CreateJobObjectW(attributes: *const c_void, name: *const u16) -> Handle;
@@ -337,11 +348,13 @@ mod windows {
         fn QueryInformationJobObject(job: Handle, class: i32, info: *mut c_void, length: u32, returned: *mut u32) -> i32;
         fn SetInformationJobObject(job: Handle, class: i32, info: *const c_void, length: u32) -> i32;
         fn CloseHandle(handle: Handle) -> i32;
-        fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> Handle;
-        fn Thread32First(snapshot: Handle, entry: *mut ThreadEntry32) -> i32;
-        fn Thread32Next(snapshot: Handle, entry: *mut ThreadEntry32) -> i32;
-        fn OpenThread(access: u32, inherit: i32, thread_id: u32) -> Handle;
-        fn ResumeThread(thread: Handle) -> u32;
+    }
+
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        /// Resumes every thread of a process. Undocumented, but stable since Windows XP; it does
+        /// in one call what walking a system-wide thread snapshot does in one per thread.
+        fn NtResumeProcess(process: Handle) -> i32;
     }
 
     const JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION: i32 = 1;
@@ -463,41 +476,11 @@ mod windows {
 
     /// Resumes the threads of `child`, which was created suspended.
     pub fn resume(child: &Child) -> std::io::Result<()> {
-        let pid = child.id();
-        // SAFETY: the snapshot handle is checked, read with a sized entry, and closed below.
-        unsafe {
-            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-            if snapshot == INVALID_HANDLE_VALUE {
-                return Err(std::io::Error::last_os_error());
-            }
-            let mut entry = ThreadEntry32 {
-                size: std::mem::size_of::<ThreadEntry32>() as u32,
-                usage: 0,
-                thread_id: 0,
-                owner_process_id: 0,
-                base_priority: 0,
-                delta_priority: 0,
-                flags: 0,
-            };
-            let mut resumed = 0;
-            let mut more = Thread32First(snapshot, &mut entry) != 0;
-            while more {
-                if entry.owner_process_id == pid {
-                    let thread = OpenThread(THREAD_SUSPEND_RESUME, 0, entry.thread_id);
-                    if !thread.is_null() {
-                        if ResumeThread(thread) != u32::MAX {
-                            resumed += 1;
-                        }
-                        CloseHandle(thread);
-                    }
-                }
-                more = Thread32Next(snapshot, &mut entry) != 0;
-            }
-            CloseHandle(snapshot);
-            match resumed {
-                0 => Err(std::io::Error::other(format!("could not resume process {pid}"))),
-                _ => Ok(()),
-            }
+        // SAFETY: `child` owns its process handle, which is open.
+        let status = unsafe { NtResumeProcess(child.as_raw_handle() as Handle) };
+        match status {
+            0 => Ok(()),
+            _ => Err(std::io::Error::other(format!("could not resume process {} (NTSTATUS {status:#x})", child.id()))),
         }
     }
 }
@@ -716,6 +699,53 @@ mod tests {
         assert!(!tree.alive());
     }
 
+    /// Lines of Quay's own (not test) code that start or wait on a child untied: `Command`'s own
+    /// `.output()` or `.spawn()`, or a `.status()` that continues a call chain (so not
+    /// `self.status()`), outside this file. A line marked `// untied:` with a
+    /// reason, or below such a comment, is let through. Test files, and everything from a file's
+    /// `#[cfg(test)] mod`, are skipped.
+    fn untied_waits() -> Vec<String> {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        rust_files(&src, &mut files);
+        let calls = [[".output", "()"].concat(), [".spawn", "()"].concat()];
+        let status = [".status", "()"].concat();
+        let chained_status = |line: &str| {
+            line.trim_start().starts_with(&status) || line.match_indices(&status).any(|(at, _)| line[..at].ends_with(')'))
+        };
+        let marker = ["// untied", ":"].concat();
+        let mut offenders = Vec::new();
+        for file in files.iter().filter(|f| {
+            let name = f.file_name().unwrap().to_string_lossy();
+            !(name == "spawn.rs" || name == "tests.rs" || name.ends_with("_tests.rs") || f.components().any(|c| c.as_os_str() == "test_support"))
+        }) {
+            let text = std::fs::read_to_string(file).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            for (n, line) in lines.iter().enumerate() {
+                if line.trim() == "#[cfg(test)]" && lines.get(n + 1).is_some_and(|next| next.trim_start().starts_with("mod ")) {
+                    break;
+                }
+                let marked = line.contains(&marker) || (n > 0 && lines[n - 1].trim_start().starts_with(&marker));
+                if !marked && (calls.iter().any(|call| line.contains(call.as_str())) || chained_status(line)) {
+                    offenders.push(format!("{}:{}: {}", file.display(), n + 1, line.trim()));
+                }
+            }
+        }
+        offenders
+    }
+
+    /// Every helper Quay starts and waits on goes through `output_tied`, `status_tied`,
+    /// `spawn_tied` or another tied path, so none outlives a killed Quay (#967).
+    #[test]
+    fn every_helper_quay_waits_on_is_tied() {
+        let offenders = untied_waits();
+        assert!(
+            offenders.is_empty(),
+            "run the child through crate::spawn::Tied (output_tied, status_tied, spawn_tied), or mark the line `// untied: <why>`:\n{}",
+            offenders.join("\n")
+        );
+    }
+
     #[test]
     fn every_spawn_goes_through_hidden_command() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -741,3 +771,4 @@ mod tests {
         );
     }
 }
+

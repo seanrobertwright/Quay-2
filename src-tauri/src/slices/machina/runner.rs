@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::spawn::{hidden_command, spawn_tree};
+use crate::spawn::{hidden_command, spawn_tied};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -81,7 +81,7 @@ pub fn run_shell(
         cmd.env(k, v);
     }
 
-    let mut tree = match spawn_tree(&mut cmd) {
+    let mut tree = match spawn_tied(&mut cmd) {
         Ok(c) => c,
         Err(e) => {
             return CommandRun {

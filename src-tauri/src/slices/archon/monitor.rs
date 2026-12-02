@@ -2,6 +2,7 @@
 //! Archon web UI does, and condenses a run's events into node states, a log, the run's
 //! conversation and any pending approval.
 
+use crate::spawn::Tied;
 use std::collections::HashMap;
 
 use serde_json::Value;
@@ -55,7 +56,7 @@ pub fn archon_request(
     cmd.arg(&url);
 
     let out = cmd
-        .output()
+        .output_tied()
         .map_err(|e| format!("Could not run curl for {}: {}", path, e))?;
     if !out.status.success() {
         return Err(format!(

@@ -11,10 +11,10 @@
 //! `git log` and keeps the old walk going. After 20k rows with no match it sends `Reset` and then
 //! the rows laid out so far, and the new walk takes over, loading up to the rows granted before.
 
+use crate::spawn::{Tied, TiedChild};
 use std::collections::HashMap;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::Child;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -113,7 +113,7 @@ impl Control {
 
 /// The two `git log` processes a session may run at once: its walk's and a refresh's. Either may
 /// hold the walk; closing the session kills both.
-type Slots = [Arc<Mutex<Option<Child>>>; 2];
+type Slots = [Arc<Mutex<Option<TiedChild>>>; 2];
 
 struct Session {
     id: u32,
@@ -143,10 +143,9 @@ impl Drop for Session {
     }
 }
 
-fn kill(child: &Mutex<Option<Child>>) {
+fn kill(child: &Mutex<Option<TiedChild>>) {
     if let Some(mut child) = child.lock().unwrap_or_else(|p| p.into_inner()).take() {
-        let _ = child.kill();
-        let _ = child.wait();
+        child.kill();
     }
 }
 
@@ -460,7 +459,7 @@ impl Walk {
             return Ok(Stream::empty(slot));
         }
         let mut child = log_command(&self.repo, self.order, &revs.args)
-            .spawn()
+            .spawn_tied()
             .map_err(|e| GitError::Other { stderr: format!("could not run git log: {e}") })?;
         let (Some(stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take()) else {
             let _ = child.kill();
@@ -869,6 +868,6 @@ pub(super) fn head_is_born(repo: &Path) -> bool {
         .args(["rev-parse", "--verify", "-q", "HEAD^{commit}"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .status()
+        .status_tied()
         .is_ok_and(|s| s.success())
 }

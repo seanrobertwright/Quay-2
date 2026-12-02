@@ -6,6 +6,7 @@
 //! `git restore --worktree`, and an untracked file goes to the Recycle Bin, never deleted outright.
 //! Every discard and restore runs in the worktree's staging slot.
 
+use crate::spawn::Tied;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -80,7 +81,7 @@ pub(super) fn run_piped(worktree: &Path, args: &[&str], input: Vec<u8>) -> Resul
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .spawn_tied()
         .map_err(|e| other(format!("could not run git: {e}")))?;
     let mut stdin = child.stdin.take();
     let writer = std::thread::spawn(move || {

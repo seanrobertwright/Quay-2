@@ -6,6 +6,7 @@
 //! op id and a `Channel<OpEvent>` to the network operations, and #366 gives Cancel to hooks. So
 //! they skip [`super::op_runner::GitOps::run`], which also has no way to feed pathspecs on stdin.
 
+use crate::spawn::Tied;
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
@@ -209,7 +210,7 @@ pub fn read_status(worktree: &Path, request_id: u32, folder: Option<&str>) -> Re
         }
     }
     git.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = git.spawn().map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
+    let mut child = git.spawn_tied().map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
     let stderr = child.stderr.take().map(|mut err| {
         std::thread::spawn(move || {
             let mut buf = Vec::new();
@@ -302,16 +303,20 @@ pub(super) fn run_write_input(worktree: &Path, args: &[&str], input: Option<&[u8
         let mut git = worktree_git(worktree);
         git.args(args).stdout(Stdio::null()).stderr(Stdio::piped());
         git.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
-        let mut child = git.spawn().map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
+        let mut child = git.spawn_tied().map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
         if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
             // A git that fails early closes its stdin; its stderr says why.
             let _ = stdin.write_all(input);
         }
-        let out = child.wait_with_output().map_err(|e| GitError::Other { stderr: format!("could not wait for git: {e}") })?;
-        if out.status.success() {
+        let mut stderr = Vec::new();
+        if let Some(mut err) = child.stderr.take() {
+            let _ = err.read_to_end(&mut stderr);
+        }
+        let status = child.wait().map_err(|e| GitError::Other { stderr: format!("could not wait for git: {e}") })?;
+        if status.success() {
             return Ok(());
         }
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stderr = String::from_utf8_lossy(&stderr).trim().to_string();
         if !stderr.contains("index.lock") {
             return Err(GitError::Other { stderr });
         }
@@ -347,7 +352,7 @@ pub(super) fn has_head(worktree: &Path) -> bool {
         .args(["rev-parse", "--verify", "--quiet", "HEAD"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
+        .status_tied()
         .is_ok_and(|s| s.success())
 }
 

@@ -5,6 +5,7 @@
 //! nothing for signing, so `commit.gpgSign` and `gpg.format` in git config apply, and it never
 //! skips hooks.
 
+use crate::spawn::Tied;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -55,7 +56,7 @@ pub(super) fn read_git(worktree: &Path, args: &[&str]) -> Result<Option<Vec<u8>>
     let out = worktree_git(worktree)
         .args(args)
         .stderr(Stdio::null())
-        .output()
+        .output_tied()
         .map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
     Ok(out.status.success().then_some(out.stdout))
 }

@@ -1,3 +1,4 @@
+use crate::spawn::Tied;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -102,7 +103,7 @@ pub async fn is_git_repo(project_path: String) -> Result<bool, String> {
     tokio::task::spawn_blocking(move || {
         let mut cmd = create_git_command(&project_path);
         cmd.args(["rev-parse", "--is-inside-work-tree"]);
-        match cmd.output() {
+        match cmd.output_tied() {
             Ok(output) => Ok(output.status.success()),
             Err(_) => Ok(false),
         }
@@ -120,7 +121,7 @@ pub async fn list_git_worktrees(project_path: String) -> Result<Vec<GitWorktree>
         }
         let mut cmd = create_git_command(&project_path);
         cmd.args(["worktree", "list", "--porcelain"]);
-        let output = match cmd.output() {
+        let output = match cmd.output_tied() {
             Ok(o) => o,
             Err(e) => return Err(format!("Failed to execute git worktree: {}", e)),
         };
@@ -186,7 +187,7 @@ pub async fn create_git_worktree(
 
         cmd.args(&args);
         let output = cmd
-            .output()
+            .output_tied()
             .map_err(|e| format!("Failed to run git worktree add: {}", e))?;
 
         if !output.status.success() {
@@ -198,7 +199,7 @@ pub async fn create_git_worktree(
         let mut list_cmd = create_git_command(&request.repo_path);
         list_cmd.args(["worktree", "list", "--porcelain"]);
         let list_output = list_cmd
-            .output()
+            .output_tied()
             .map_err(|e| format!("Failed to verify new worktree: {}", e))?;
 
         let list_stdout = String::from_utf8_lossy(&list_output.stdout);
@@ -234,7 +235,7 @@ pub fn uncommitted_changes(worktree_path: &str) -> Result<Option<String>, String
     let mut cmd = create_git_command(worktree_path);
     cmd.args(["status", "--porcelain", "--ignore-submodules=none"]);
     let output = cmd
-        .output()
+        .output_tied()
         .map_err(|e| format!("Failed to run git status: {}", e))?;
 
     if !output.status.success() {
@@ -279,7 +280,7 @@ pub async fn check_git_worktree_clean(worktree_path: String) -> Result<Option<St
 fn is_registered_worktree(repo_path: &str, worktree_path: &str) -> Result<bool, String> {
     let output = create_git_command(repo_path)
         .args(["worktree", "list", "--porcelain"])
-        .output()
+        .output_tied()
         .map_err(|e| format!("Failed to list git worktrees: {}", e))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -346,7 +347,7 @@ fn remove_worktree_blocking(repo_path: &str, worktree_path: &str, force: bool) -
         }
         let output = create_git_command(repo_path)
             .args(args)
-            .output()
+            .output_tied()
             .map_err(|e| format!("Failed to remove git worktree: {}", e))?;
         if !output.status.success() && is_registered_worktree(repo_path, worktree_path)? {
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -356,7 +357,7 @@ fn remove_worktree_blocking(repo_path: &str, worktree_path: &str, force: bool) -
 
     remove_leftover_folder(Path::new(worktree_path), was_registered)?;
 
-    let _ = create_git_command(repo_path).args(["worktree", "prune"]).output();
+    let _ = create_git_command(repo_path).args(["worktree", "prune"]).output_tied();
     Ok(())
 }
 

@@ -22,7 +22,7 @@ use super::checkout::rev_oid;
 use super::error::GitError;
 use super::op_runner::headless_git;
 use super::rev_set;
-use crate::spawn::ProcessTree;
+use crate::spawn::TiedChild;
 
 /// Matches a search sends before it waits for Load more.
 pub const RESULT_CAP: u32 = 1_000;
@@ -97,7 +97,7 @@ struct LiveSearch {
     id: u32,
     control: Arc<Control>,
     /// git's process tree, shared with the walk, which reaps it when git ends on its own.
-    tree: Arc<Mutex<Option<ProcessTree>>>,
+    tree: Arc<Mutex<Option<TiedChild>>>,
     #[cfg(test)]
     pid: u32,
 }
@@ -180,7 +180,7 @@ impl GitSearches {
             old.cancel();
         }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-        let mut tree = crate::spawn::spawn_tree(&mut cmd).map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
+        let mut tree = crate::spawn::spawn_tied(&mut cmd).map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
         let stdout = tree.child().stdout.take().ok_or_else(|| GitError::Other { stderr: "git gave no output pipe".into() })?;
         let stderr = tree.child().stderr.take();
         #[cfg(test)]
@@ -233,7 +233,7 @@ impl GitSearches {
 struct Walk {
     id: u32,
     control: Arc<Control>,
-    tree: Arc<Mutex<Option<ProcessTree>>>,
+    tree: Arc<Mutex<Option<TiedChild>>>,
     channel: Channel<SearchEvent>,
 }
 

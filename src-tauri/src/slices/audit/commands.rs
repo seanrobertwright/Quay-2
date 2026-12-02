@@ -1,3 +1,4 @@
+use crate::spawn::Tied;
 use super::models::{AuditReport, AuditViolation};
 use std::collections::HashSet;
 use crate::spawn::hidden_command;
@@ -20,7 +21,7 @@ pub(crate) fn run_pre_pr_audit_sync(project_path: &str, base_branch: Option<&str
     let mut status_cmd = hidden_command("git");
     status_cmd.args(["status", "--porcelain"]).current_dir(project_path);
 
-    if let Ok(output) = status_cmd.output() {
+    if let Ok(output) = status_cmd.output_tied() {
         if output.status.success() {
             let stdout = String::from_utf8_lossy(&output.stdout);
             for line in stdout.lines() {
@@ -104,7 +105,7 @@ fn get_git_diff_output(project_path: &str, base_branch: Option<&str>) -> Result<
     let mut cmd = hidden_command("git");
     cmd.args(&args).current_dir(project_path);
 
-    let output = cmd.output().map_err(|e| format!("Failed to execute git diff: {}", e))?;
+    let output = cmd.output_tied().map_err(|e| format!("Failed to execute git diff: {}", e))?;
     let mut diff_str = String::from_utf8_lossy(&output.stdout).to_string();
 
     // If working tree vs HEAD diff is completely empty and no base branch was specified,
@@ -112,7 +113,7 @@ fn get_git_diff_output(project_path: &str, base_branch: Option<&str>) -> Result<
     if diff_str.trim().is_empty() && base_branch.is_none() {
         let mut head_cmd = hidden_command("git");
         head_cmd.args(["diff", "HEAD~1"]).current_dir(project_path);
-        if let Ok(head_output) = head_cmd.output() {
+        if let Ok(head_output) = head_cmd.output_tied() {
             diff_str = String::from_utf8_lossy(&head_output.stdout).to_string();
         }
     }

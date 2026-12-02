@@ -1,5 +1,5 @@
 //! One bounded `praxis` process (#446), on the process handling Topos's `op_runner` uses: a
-//! [`crate::spawn::spawn_tree`] child with a null stdin, its pipes read on their own threads, and
+//! [`crate::spawn::spawn_tied`] child with a null stdin, its pipes read on their own threads, and
 //! the whole tree killed on a timeout or a kill request.
 
 use std::io::Read;
@@ -75,11 +75,11 @@ fn decode_tail(bytes: &[u8]) -> String {
 
 /// Runs `cmd`, which should come from [`crate::spawn::hidden_command`], within `bounds`, until
 /// it exits or `kill` is set. Every way it stops early kills its whole process tree, and returns
-/// once the tree has exited or [`crate::spawn::ProcessTree::kill`] has stopped waiting for it.
+/// once the tree has exited or [`crate::spawn::TiedChild::kill`] has stopped waiting for it.
 /// Anything the process started that is still running once it exits is killed too.
 pub fn run(mut cmd: Command, bounds: &Bounds, kill: &AtomicBool) -> Ended {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut tree = match crate::spawn::spawn_tree(&mut cmd) {
+    let mut tree = match crate::spawn::spawn_tied(&mut cmd) {
         Ok(tree) => tree,
         Err(e) => return Ended::SpawnFailed(e.to_string()),
     };
@@ -95,7 +95,7 @@ pub fn run(mut cmd: Command, bounds: &Bounds, kill: &AtomicBool) -> Ended {
     let mut stderr = Vec::new();
     let mut pipes_open = true;
     let mut exited: Option<(std::process::ExitStatus, Instant)> = None;
-    let stopped = |tree: &mut crate::spawn::ProcessTree, why: Ended| {
+    let stopped = |tree: &mut crate::spawn::TiedChild, why: Ended| {
         // A process that outlived the kill could hold the pipes open, so they aren't drained.
         tree.kill();
         why
