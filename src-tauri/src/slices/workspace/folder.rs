@@ -8,8 +8,8 @@ const SHOWN_CHARS: usize = 260;
 
 /// Reads a project folder path as the frontend sends it, and returns it unchanged when it is the
 /// full path of a folder that exists. Refuses an empty or whitespace-only path, a relative path, a
-/// path to nothing and a path to something that is not a folder, each with a message that quotes
-/// the path.
+/// path to nothing, a path to something that is not a folder and a path it cannot read, each with
+/// a message that quotes the path, cut to its first `SHOWN_CHARS` characters.
 pub fn parse_project_folder(path: &str) -> Result<&str, String> {
     if path.trim().is_empty() {
         return Err(format!("The project folder path is empty: {}.", shown(path)));
