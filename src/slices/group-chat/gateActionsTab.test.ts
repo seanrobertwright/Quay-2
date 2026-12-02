@@ -4,6 +4,7 @@
 // Each is sent to the room manager, which alone changes the room. Only Tauri's `invoke` and the
 // timer that saves the plan edit are faked.
 import { fakeInvoke } from "../../test-support/dom.ts";
+import { eveningInNewYork } from "../../test-support/localZone.ts";
 import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -170,7 +171,8 @@ test("while the budget is reached, Another round and Send to Review are off with
   assert.equal(button(tab, "Send to Review")?.disabled, true);
 });
 
-test("Save plan asks first, then sends Save plan; cancelling asks nothing of the room manager", async () => {
+test("Save plan asks first, then sends Save plan with the operator's local day; cancelling asks nothing of the room manager", async (t) => {
+  eveningInNewYork(t);
   const calls = recordCommands((cmd) => (cmd === "group_chat_save_plan" ? { path: "E:/Projects/alpha/plan.md", room: { ...gateRoom("consensus"), status: "planSaved" } } : null));
   const tab = await render(gateRoom("consensus"));
   await click(button(tab, "Save plan"));
@@ -179,7 +181,7 @@ test("Save plan asks first, then sends Save plan; cancelling asks nothing of the
   assert.deepEqual(calls, []);
   await click(button(tab, "Save plan"));
   await click(button(tab, "Save plan…"));
-  assert.deepEqual(calls, [["group_chat_save_plan", { roomId: ROOM_ID }]]);
+  assert.deepEqual(calls, [["group_chat_save_plan", { roomId: ROOM_ID, localDay: "2026-12-01" }]]);
   assert.ok(tab.textContent?.includes("Saved E:/Projects/alpha/plan.md."), tab.textContent ?? "");
 });
 

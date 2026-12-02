@@ -138,6 +138,7 @@ pub struct Exported {
 pub async fn group_chat_export(
     room_id: String,
     kind: super::export::ExportKind,
+    local_day: String,
     window: tauri::Window,
     rooms: State<'_, RoomManager>,
 ) -> Result<Option<Exported>, String> {
@@ -145,7 +146,7 @@ pub async fn group_chat_export(
     let rooms = rooms.inner().clone();
     tokio::task::spawn_blocking(move || {
         rooms.check_export(&room_id, kind)?;
-        let (folder, name) = rooms.export_target(&room_id, kind)?;
+        let (folder, name) = rooms.export_target(&room_id, kind, &local_day)?;
         let title = match kind {
             super::export::ExportKind::Plan => "Export plan",
             super::export::ExportKind::Transcript => "Export transcript",
@@ -235,10 +236,11 @@ pub fn group_chat_another_round(room_id: String, text: String, rooms: State<'_, 
 
 /// Save plan: writes the room's plan as Markdown through a save dialog, as Export plan does, then
 /// ends the room as Plan saved. Answers none, and the room stays at its gate, when the operator
-/// cancels.
+/// cancels. The suggested name starts with `local_day`, the operator's own day.
 #[tauri::command]
 pub async fn group_chat_save_plan(
     room_id: String,
+    local_day: String,
     window: tauri::Window,
     rooms: State<'_, RoomManager>,
 ) -> Result<Option<Exported>, String> {
@@ -246,7 +248,7 @@ pub async fn group_chat_save_plan(
     let rooms = rooms.inner().clone();
     tokio::task::spawn_blocking(move || {
         rooms.check_save_plan(&room_id)?;
-        let (folder, name) = rooms.export_target(&room_id, super::export::ExportKind::Plan)?;
+        let (folder, name) = rooms.export_target(&room_id, super::export::ExportKind::Plan, &local_day)?;
         let picked = window
             .dialog()
             .file()

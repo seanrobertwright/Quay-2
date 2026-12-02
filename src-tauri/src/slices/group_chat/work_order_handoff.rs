@@ -163,7 +163,7 @@ impl RoomManager {
         // Draft again keeps the drafts on show until the fresh ones arrive
         let drafts = before.filter(|w| w.plan == plan).map(|w| w.drafts).unwrap_or_default();
         let prompt = drafting_prompt(&tasks);
-        room.state.work_orders = Some(WorkOrders { state: DraftingState::Drafting, plan, tasks, drafts, runs: 1, fell_back: None });
+        room.state.work_orders = Some(WorkOrders { state: DraftingState::Drafting, plan, tasks, drafts, runs: 1, fell_back: None, running_since_ms: None });
         let request = rounds::request(&room.state, &room.state.synthesizer, &prompt);
         let (phase, round) = (room.state.phase, room.state.round);
         inner.keep(room, Vec::new());
@@ -363,6 +363,7 @@ impl Inner {
         };
         let author = team_cli(&room.state.seats, room.state.synthesizer.cli);
         let Some(orders) = room.state.work_orders.as_mut() else { return };
+        orders.run_ended();
         let again = match parsed {
             Ok(drafts) => {
                 orders.drafts = drafts.into_iter().map(|d| WorkOrderDraft::from_parsed(d, author)).collect();
