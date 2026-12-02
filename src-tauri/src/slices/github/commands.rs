@@ -305,7 +305,7 @@ pub async fn check_gh_cli_installed()-> Result<bool, String> {
     tokio::task::spawn_blocking(|| {
         let mut cmd = hidden_command("gh");
         cmd.arg("--version");
-        match cmd.output() {
+        match crate::spawn::output_tied(&mut cmd) {
             Ok(output) => Ok(output.status.success()),
             Err(_) => Ok(false),
         }
