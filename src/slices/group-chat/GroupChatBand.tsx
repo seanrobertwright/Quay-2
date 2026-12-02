@@ -20,6 +20,8 @@ interface BandProps {
   onStop: () => void;
   /** Opens the New Group chat dialog filled in from this room, on a record. */
   onNewFrom?: (room: Room) => void;
+  /** Told once the room manager took Resume or Resume the room, so focus goes to the room's status line before the band goes. */
+  onResumed?: () => void;
   /** Told once the room's record was deleted. */
   onDeleted?: (roomId: string) => void;
 }
@@ -27,16 +29,17 @@ interface BandProps {
 /**
  * The band under the control bar: why the room isn't running, and the actions for it. A pause's
  * actions send the room manager's commands; its Stop opens the bar's confirmation. A record's band
- * carries New Group chat from this record and Delete record.
+ * carries New Group chat from this record and Delete record. Its words scroll inside the band past a
+ * few lines, so a long reason never pushes the stream out of the tab.
  */
-export function GroupChatBand({ room, band, onViewChange, onStop, onNewFrom, onDeleted }: BandProps) {
+export function GroupChatBand({ room, band, onViewChange, onStop, onNewFrom, onResumed, onDeleted }: BandProps) {
   const { busy, error, send } = useRoomCommand();
   const command = (run: () => Promise<unknown>) => () => void send(run);
   const control = (action: BandAction) => {
     switch (action.kind) {
       case "resume":
       case "resumeRoom":
-        return commandButton(action, action.off ? () => {} : command(() => resumeRoom(room.id)), true);
+        return commandButton(action, action.off ? () => {} : () => void send(() => resumeRoom(room.id)).then((sent) => sent && onResumed?.()), true);
       case "raiseBudget":
         return commandButton(action, command(() => raiseBudget(room.id)), true);
       case "goToGate":
@@ -74,23 +77,28 @@ export function GroupChatBand({ room, band, onViewChange, onStop, onNewFrom, onD
   const controls = band.actions.map(control).filter(Boolean);
   return (
     <section data-pause-band="" aria-label={band.title} className={`mb-2 border-l-4 px-3 py-2 text-xs text-[#c9d1d9] ${TONE[band.tone]}`}>
-      <p>
-        <strong>{band.title}</strong> {band.says}
-      </p>
-      {band.files.length > 0 && (
-        <ul aria-label="Changed files" className="mt-1 max-h-40 list-disc overflow-auto pl-5 font-mono">
-          {band.files.map((file) => (
-            <li key={file} className="break-all">
-              {file}
-            </li>
-          ))}
-        </ul>
-      )}
-      {band.strays.map((line) => (
-        <p key={line} className="mt-1 text-[#d29922]">
-          {line}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be reachable by keyboard */}
+      <div role="group" aria-label={`${band.title} in full`} tabIndex={0} data-band-says=""
+        className="max-h-24 overflow-y-auto pr-1 outline-none focus-visible:ring-1 focus-visible:ring-(--quay-accent)"
+      >
+        <p className="break-words">
+          <strong>{band.title}</strong> {band.says}
         </p>
-      ))}
+        {band.files.length > 0 && (
+          <ul aria-label="Changed files" className="mt-1 list-disc pl-5 font-mono">
+            {band.files.map((file) => (
+              <li key={file} className="break-all">
+                {file}
+              </li>
+            ))}
+          </ul>
+        )}
+        {band.strays.map((line) => (
+          <p key={line} className="mt-1 text-[#d29922]">
+            {line}
+          </p>
+        ))}
+      </div>
       {controls.length > 0 && (
         <div role="group" aria-label={`Actions: ${band.title}`} className="mt-2 flex flex-wrap items-center gap-2">
           {controls}

@@ -33,50 +33,57 @@ interface ControlBarProps {
 /**
  * The bar on top of a Group chat tab, left to right: the room's status, the progress chips, the
  * round against the cap, the pool line, the spend meter, the Export menu, Pause or Resume, and
- * Stop. The status is a live region, so a change of status or a pause is announced.
+ * Stop. The status is a live region, so a change of status or a pause is announced. It is two rows
+ * at most at any width, so a narrow tab keeps room for the stream: the room's state on the first,
+ * where in a narrow tab the status and the pool line shorten and the chips fold from sight, and the
+ * controls on the second, where the meter's words fold from sight. What folds is still read.
  */
 export function GroupChatControlBar({ room, controls, status, statusRef, stopAsked, onStopSent }: ControlBarProps) {
   const pool = turnsLine(room);
   return (
-    <div data-control-bar="" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[#30363d] pb-2 text-xs">
-      <p
-        ref={statusRef}
-        role="status"
-        tabIndex={-1}
-        data-bar-part="status"
-        className="rounded-full border border-[#30363d] px-2 py-0.5 font-semibold text-[#c9d1d9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]"
-      >
-        {status}
-      </p>
-      <ol data-bar-part="progress" aria-label="Room progress" className="flex flex-wrap items-center gap-1">
-        {progressChips(room).map((chip) => (
-          <li key={chip.key} className={`rounded-full border px-2 py-0.5 whitespace-nowrap ${CHIP[chip.state]}`}>
-            {chip.state === "done" && (
-              <span aria-hidden="true" className="text-[#3fb950]">
-                ✓{" "}
-              </span>
-            )}
-            {chip.label}
-            <span className="sr-only">, {chip.stateText}</span>
-          </li>
-        ))}
-      </ol>
-      <span data-bar-part="round" className="text-[#8b949e]">
-        {roundLine(room)}
-      </span>
-      <span data-bar-part="pool" className="text-[#8b949e]">
-        {pool ?? "No turns running"}
-      </span>
-      <span className="flex-1" />
-      <GroupChatBudget roomId={room.id} meter={spendMeter(room)} view={spendView(room)} />
-      <GroupChatExport roomId={room.id} view={exportView(room)} />
-      <GroupChatControls
-        roomId={room.id}
-        view={controls}
-        pausedByYou={room.status === "paused" && room.pauseReason === "operator"}
-        stopAsked={stopAsked}
-        onStopSent={onStopSent}
-      />
+    <div data-control-bar="" className="@container mb-2 flex flex-col gap-y-1.5 border-b border-[#30363d] pb-2 text-xs">
+      <div className="flex min-w-0 flex-nowrap items-center gap-x-3 overflow-hidden p-0.5">
+        <p
+          ref={statusRef}
+          role="status"
+          tabIndex={-1}
+          data-bar-part="status"
+          title={status}
+          className="max-w-[60%] shrink-0 truncate rounded-full border border-[#30363d] px-2 py-0.5 font-semibold text-[#c9d1d9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]"
+        >
+          {status}
+        </p>
+        <ol data-bar-part="progress" aria-label="Room progress" className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden @max-[44rem]:sr-only">
+          {progressChips(room).map((chip) => (
+            <li key={chip.key} className={`rounded-full border px-2 py-0.5 whitespace-nowrap ${CHIP[chip.state]}`}>
+              {chip.state === "done" && (
+                <span aria-hidden="true" className="text-[#3fb950]">
+                  ✓{" "}
+                </span>
+              )}
+              {chip.label}
+              <span className="sr-only">, {chip.stateText}</span>
+            </li>
+          ))}
+        </ol>
+        <span data-bar-part="round" className="shrink-0 whitespace-nowrap text-[#8b949e]">
+          {roundLine(room)}
+        </span>
+        <span data-bar-part="pool" className="min-w-0 truncate text-[#8b949e]">
+          {pool ?? "No turns running"}
+        </span>
+      </div>
+      <div className="flex min-w-0 flex-nowrap items-center justify-end gap-x-3">
+        <GroupChatBudget roomId={room.id} meter={spendMeter(room)} view={spendView(room)} />
+        <GroupChatExport roomId={room.id} view={exportView(room)} />
+        <GroupChatControls
+          roomId={room.id}
+          view={controls}
+          pausedByYou={room.status === "paused" && room.pauseReason === "operator"}
+          stopAsked={stopAsked}
+          onStopSent={onStopSent}
+        />
+      </div>
     </div>
   );
 }

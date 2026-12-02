@@ -163,6 +163,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
               band={band}
               onViewChange={onViewChange && (() => onViewChange(room.folder))}
               onStop={askStop}
+              onResumed={focusStatus}
               onNewFrom={onNewFrom}
               onDeleted={onDeleted}
             />
