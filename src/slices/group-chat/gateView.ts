@@ -8,7 +8,7 @@
 // deadlock summary's competing options with the seats that back each, and the open objections word
 // for word. Both gates offer the same actions; Approve and start work opens the handoff picker. At a
 // No-consensus gate the operator first picks the leading draft or an option, and the actions apply
-// to that pick.
+// to that pick; Discard alone needs no pick.
 import { seatName, STATUS_WORDS, VERDICT_WORDS } from "./roomLabels.ts";
 import type { PlanSource, Room } from "./roomTypes.ts";
 import { cardTitle } from "./phaseCards.ts";
@@ -301,7 +301,8 @@ export function gateView(room: Room): GateView | null {
           edit: gated,
           anotherRound: spending,
           savePlan: gated,
-          discard: gated,
+          // Discarding keeps the record, whatever is picked, so it never waits for a pick
+          discard: on,
           sendToReview: spending,
           approveEdited: gated,
         }

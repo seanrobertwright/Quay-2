@@ -50,7 +50,9 @@ test("the page states each limit Quay holds a room to", () => {
   const rounds = `${rustConstant("group_chat/room.rs", "MIN_ROUND_CAP")} to ${rustConstant("group_chat/room.rs", "MAX_ROUND_CAP")}`;
   states(`| Round cap | ${rustConstant("group_chat/room.rs", "DEFAULT_ROUND_CAP")} | ${rounds}, fixed`);
   const timeouts = `${rustConstant("group_chat/room.rs", "MIN_TURN_TIMEOUT_MINUTES")} to ${rustConstant("group_chat/room.rs", "MAX_TURN_TIMEOUT_MINUTES")} minutes`;
-  states(`| Turn timeout | ${rustConstant("group_chat/room.rs", "DEFAULT_TURN_TIMEOUT_MINUTES")} minutes | ${timeouts}, fixed`);
+  const codexTimeout = rustConstant("group_chat/turn_watch.rs", "CODEX_STALL_OUTLASTED_MINUTES");
+  states(`| Turn timeout | ${rustConstant("group_chat/room.rs", "DEFAULT_TURN_TIMEOUT_MINUTES")} minutes, or ${codexTimeout} with a Codex seat | ${timeouts}, fixed`);
+  states(`the turn timeout defaults to ${codexTimeout} minutes while any seat, the Synthesizer included, runs on Codex`);
   const max = rustConstant("group_chat/budget.rs", "MAX_BUDGET_USD").toLocaleString("en-US");
   states(`| Room budget | $${rustConstant("group_chat/budget.rs", "DEFAULT_BUDGET_USD")} | More than $0 and at most $${max}, or empty for No budget.`);
   states(`| Runs at once, across every room | ${rustConstant("group_chat/pool.rs", "POOL_SIZE")} | Fixed |`);
