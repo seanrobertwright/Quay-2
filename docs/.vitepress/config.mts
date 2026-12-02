@@ -107,6 +107,7 @@ export default ({ command }: ConfigEnv) => {
             { text: 'PiG (Pi in Go)', link: '/features/pig' },
             { text: 'Agent-to-Agent (A2A) Bus', link: '/features/a2a-orchestration' },
             { text: 'Swarm Presets & Splits', link: '/features/swarm-presets' },
+            { text: 'Group chat', link: '/features/group-chat' },
           ],
         },
         {
