@@ -237,6 +237,11 @@ pub(super) fn not_open() -> String {
     "That Group chat room isn't open.".to_string()
 }
 
+/// The refusal while a handoff of the room is already under way.
+pub(super) fn already_handing_off() -> String {
+    "This room is already being handed off.".to_string()
+}
+
 /// The room's status in words, for a refusal.
 fn status_words(state: &RoomState) -> &'static str {
     if state.stopping {

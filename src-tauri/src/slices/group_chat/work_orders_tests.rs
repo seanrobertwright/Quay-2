@@ -72,3 +72,19 @@ fn the_tasks_are_the_numbered_items_of_the_plans_work_breakdown() {
     );
     assert!(work_breakdown_tasks("## Work breakdown\n\nJust prose.\n\n## Reservations\n\nx").is_empty());
 }
+
+#[test]
+fn work_order_limits_match_the_review_list() {
+    use crate::slices::machina::supervisor::{MAX_BUDGET_USD, MAX_CORRECTIONS_LIMIT};
+    let source_path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/slices/group-chat/workOrdersView.ts");
+    let source = std::fs::read_to_string(&source_path).unwrap();
+    let limit = |name: &str| -> f64 {
+        let prefix = format!("export const {name} = ");
+        let line = source.lines().find_map(|line| line.trim().strip_prefix(prefix.as_str()));
+        line.unwrap_or_else(|| panic!("workOrdersView.ts has no {name}")).trim_end_matches(';').replace('_', "").parse().unwrap()
+    };
+
+    assert_eq!(limit("MAX_WORK_ORDER_BUDGET"), MAX_BUDGET_USD);
+    assert_eq!(limit("MAX_CORRECTIONS"), f64::from(MAX_CORRECTIONS_LIMIT));
+}

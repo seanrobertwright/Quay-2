@@ -18,6 +18,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use super::controls::{already_handing_off, not_open};
 use super::RoomManager;
 use crate::atomic_file::write_atomic;
 use crate::slices::group_chat::adapters::Cli;
@@ -166,11 +167,11 @@ impl RoomManager {
         let room_id = RoomId::parse(id)?;
         let (mut planned, session) = {
             let rooms = self.inner.rooms.lock();
-            let room = rooms.get(&room_id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+            let room = rooms.get(&room_id).ok_or_else(not_open)?;
             let planned = plan_launch(room, choice)?;
             let mut handing_off = self.inner.handing_off.lock();
             if handing_off.contains(&room_id) {
-                return Err("This room is already being handed off.".to_string());
+                return Err(already_handing_off());
             }
             handing_off.push(room_id);
             planned
@@ -179,7 +180,7 @@ impl RoomManager {
         let mut rooms = self.inner.rooms.lock();
         self.inner.handing_off.lock().retain(|r| *r != room_id);
         let (terminal_id, resumed, transcript_path) = outcome?;
-        let room = rooms.get_mut(&room_id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+        let room = rooms.get_mut(&room_id).ok_or_else(not_open)?;
         if room.state.status != RoomStatus::AtTheGate {
             return Err(format!(
                 "The terminal opened, but the room had already ended as {}; it stays as it ended.",

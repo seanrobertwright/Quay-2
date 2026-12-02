@@ -5,7 +5,7 @@
 import type { Room, WorkOrderDraft } from "./roomTypes.ts";
 import { SEAT_CLI_IDS, type SeatCli } from "./seatClis.ts";
 
-/** The most a work order's budget can be, in dollars, and its correction limit: Machina's own limits. */
+/** The most a work order's budget can be, in dollars, and its correction limit: Machina's `MAX_BUDGET_USD` and `MAX_CORRECTIONS_LIMIT`; `work_order_limits_match_the_review_list` fails when they drift apart. */
 export const MAX_WORK_ORDER_BUDGET = 10_000;
 export const MAX_CORRECTIONS = 10;
 

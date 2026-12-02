@@ -8,15 +8,12 @@ use serde::{Deserialize, Serialize};
 use super::adapters::Cli;
 use super::replies::{known_heading, DRAFT_HEADINGS};
 use super::room::{RoomState, Seat};
+use crate::slices::machina::supervisor::MAX_TITLE_CHARS;
 
 /// The budget a draft starts with, in dollars, and its correction limit. The factory config has no
 /// such values, so these are the ones Machina's own New work order form starts from.
 pub const DEFAULT_BUDGET_USD: f64 = 5.0;
 pub const DEFAULT_MAX_CORRECTIONS: u32 = 3;
-
-/// The most a work order's budget can be, in dollars, and its correction limit: Machina's own limits.
-pub const MAX_BUDGET_USD: f64 = 10_000.0;
-pub const MAX_CORRECTIONS: u32 = 10;
 
 /// The most runs the drafting turn takes: its first run, and one corrective re-prompt.
 pub const MAX_DRAFTING_RUNS: u32 = 2;
@@ -181,8 +178,13 @@ pub struct ParsedDraft {
     pub depends_on: Vec<u32>,
 }
 
-/// The longest work order title, in characters: Machina's own limit.
-pub const MAX_TITLE_CHARS: usize = 200;
+/// Refuses work order `number`'s `title` when it is longer than Machina takes.
+pub fn check_title_length(number: usize, title: &str) -> Result<(), String> {
+    if title.chars().count() > MAX_TITLE_CHARS {
+        return Err(format!("Work order {number}'s title is longer than {MAX_TITLE_CHARS} characters."));
+    }
+    Ok(())
+}
 
 /// The index of Work breakdown among the six headings of a plan.
 fn work_breakdown_index() -> usize {
@@ -279,9 +281,7 @@ pub fn check_drafts(drafts: Vec<ParsedDraft>, tasks: usize) -> Result<Vec<Parsed
         if title.is_empty() {
             return Err(format!("Work order {number} has no title."));
         }
-        if title.chars().count() > MAX_TITLE_CHARS {
-            return Err(format!("Work order {number}'s title is longer than {MAX_TITLE_CHARS} characters."));
-        }
+        check_title_length(number, &title)?;
         if draft.allowed_output_paths.is_empty() {
             return Err(format!("Work order {number} has no allowed output path."));
         }

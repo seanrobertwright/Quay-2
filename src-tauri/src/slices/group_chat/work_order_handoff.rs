@@ -25,12 +25,11 @@ use super::handoff::brief_header;
 use crate::slices::group_chat::room::{Handoff, HandoffTarget, RoomId, RoomStatus, RoomView, SYNTHESIZER_ID};
 use crate::slices::group_chat::rounds;
 use crate::slices::group_chat::work_orders::{
-    check_drafts, drafting_prompt, drafting_reprompt, parse_drafts, team_cli, work_breakdown_tasks, DraftingState,
-    WorkOrderDraft, WorkOrders, MAX_BUDGET_USD, MAX_CORRECTIONS, MAX_DRAFTING_RUNS, MAX_TITLE_CHARS,
+    check_drafts, check_title_length, drafting_prompt, drafting_reprompt, parse_drafts, team_cli, work_breakdown_tasks,
+    DraftingState, WorkOrderDraft, WorkOrders, MAX_DRAFTING_RUNS,
 };
-
-/// The longest objective Machina takes, in characters: its own limit.
-pub const MAX_OBJECTIVE_CHARS: usize = 20_000;
+use crate::slices::machina::supervisor::{MAX_BUDGET_USD, MAX_CORRECTIONS_LIMIT, MAX_OBJECTIVE_CHARS};
+use super::controls::{already_handing_off, not_open};
 
 /// The most allowed output paths one draft keeps, and the longest one, in characters.
 const MAX_PATHS: usize = 100;
@@ -78,8 +77,8 @@ fn check_limits(number: usize, budget_usd: f64, max_corrections: u32) -> Result<
     if !budget_usd.is_finite() || budget_usd <= 0.0 || budget_usd > MAX_BUDGET_USD {
         return Err(format!("Work order {number}'s budget must be more than $0 and at most ${MAX_BUDGET_USD}."));
     }
-    if max_corrections > MAX_CORRECTIONS {
-        return Err(format!("Work order {number}'s correction limit must be from 0 to {MAX_CORRECTIONS}."));
+    if max_corrections > MAX_CORRECTIONS_LIMIT {
+        return Err(format!("Work order {number}'s correction limit must be from 0 to {MAX_CORRECTIONS_LIMIT}."));
     }
     Ok(())
 }
@@ -91,9 +90,7 @@ fn parse_edit(number: usize, edit: DraftEdit) -> Result<WorkOrderDraft, String> 
         format!("Work order {number}'s author \"{}\" isn't a CLI a work order can run on.", edit.author.chars().take(40).collect::<String>())
     })?;
     check_limits(number, edit.budget_usd, edit.max_corrections)?;
-    if edit.title.chars().count() > MAX_TITLE_CHARS {
-        return Err(format!("Work order {number}'s title is longer than {MAX_TITLE_CHARS} characters."));
-    }
+    check_title_length(number, &edit.title)?;
     if edit.objective.chars().count() > MAX_OBJECTIVE_CHARS {
         return Err(format!("Work order {number}'s objective is longer than {MAX_OBJECTIVE_CHARS} characters."));
     }
@@ -142,14 +139,14 @@ impl RoomManager {
         let room_id = RoomId::parse(id)?;
         let inner = &self.inner;
         let mut rooms = inner.rooms.lock();
-        let room = rooms.get_mut(&room_id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+        let room = rooms.get_mut(&room_id).ok_or_else(not_open)?;
         let plan = gate_plan(room)?;
         let tasks = work_breakdown_tasks(&plan);
         if tasks.is_empty() {
             return Err("The plan's Work breakdown lists no numbered task, so there is nothing to draft.".to_string());
         }
         if inner.handing_off.lock().contains(&room_id) {
-            return Err("This room is already being handed off.".to_string());
+            return Err(already_handing_off());
         }
         let before = room.state.work_orders.take();
         let refusal = match &before {
@@ -180,10 +177,10 @@ impl RoomManager {
         let room_id = RoomId::parse(id)?;
         let inner = &self.inner;
         let mut rooms = inner.rooms.lock();
-        let room = rooms.get_mut(&room_id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+        let room = rooms.get_mut(&room_id).ok_or_else(not_open)?;
         let plan = gate_plan(room)?;
         if inner.handing_off.lock().contains(&room_id) {
-            return Err("This room is already being handed off.".to_string());
+            return Err(already_handing_off());
         }
         let orders = ready_drafts(room, &plan)?;
         if edits.len() != orders.tasks.len() {
@@ -216,7 +213,7 @@ impl RoomManager {
         let inner = &self.inner;
         let (orders, header, folder) = {
             let rooms = inner.rooms.lock();
-            let room = rooms.get(&room_id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+            let room = rooms.get(&room_id).ok_or_else(not_open)?;
             let plan = gate_plan(room)?;
             let orders = ready_drafts(room, &plan)?.clone();
             let checked = check_drafts(orders.drafts.iter().map(WorkOrderDraft::as_parsed).collect(), orders.tasks.len())?;
@@ -231,7 +228,7 @@ impl RoomManager {
             }
             let mut handing_off = inner.handing_off.lock();
             if handing_off.contains(&room_id) {
-                return Err("This room is already being handed off.".to_string());
+                return Err(already_handing_off());
             }
             handing_off.push(room_id);
             (orders, brief_header(room), room.state.folder.clone())
@@ -240,7 +237,7 @@ impl RoomManager {
         let mut rooms = inner.rooms.lock();
         inner.handing_off.lock().retain(|r| *r != room_id);
         let work_order_ids = submitted?;
-        let room = rooms.get_mut(&room_id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+        let room = rooms.get_mut(&room_id).ok_or_else(not_open)?;
         if room.state.status != RoomStatus::AtTheGate {
             return Err(format!(
                 "The work orders were submitted, but the room had already ended as {}; it stays as it ended.",
