@@ -82,7 +82,7 @@ pub fn interactive_resume_args(cli: Cli, session: &str) -> Option<Vec<String>> {
         Cli::Claude => ["--resume", session],
         Cli::Codex => ["resume", session],
         Cli::OpenCode => ["--session", session],
-        Cli::Pig => ["--session-id", session],
+        Cli::Pig => ["--session", session],
         Cli::Antigravity => return None,
     };
     Some(args.iter().map(|a| a.to_string()).collect())
