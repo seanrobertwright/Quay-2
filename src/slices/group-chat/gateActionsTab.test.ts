@@ -170,7 +170,15 @@ test("while the budget is reached, Another round and Send to Review are off with
   assert.equal(button(tab, "Send to Review")?.disabled, true);
 });
 
-test("Save plan asks first, then sends Save plan; cancelling asks nothing of the room manager", async () => {
+test("Save plan asks first, then sends Save plan with the operator's local day; cancelling asks nothing of the room manager", async (t) => {
+  // 20:11 on 1 December in New York is 01:11 on 2 December in UTC.
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  t.mock.method(Date, "now", () => Date.UTC(2026, 11, 2, 1, 11));
   const calls = recordCommands((cmd) => (cmd === "group_chat_save_plan" ? { path: "E:/Projects/alpha/plan.md", room: { ...gateRoom("consensus"), status: "planSaved" } } : null));
   const tab = await render(gateRoom("consensus"));
   await click(button(tab, "Save plan"));
@@ -179,7 +187,7 @@ test("Save plan asks first, then sends Save plan; cancelling asks nothing of the
   assert.deepEqual(calls, []);
   await click(button(tab, "Save plan"));
   await click(button(tab, "Save plan…"));
-  assert.deepEqual(calls, [["group_chat_save_plan", { roomId: ROOM_ID }]]);
+  assert.deepEqual(calls, [["group_chat_save_plan", { roomId: ROOM_ID, localDay: "2026-12-01" }]]);
   assert.ok(tab.textContent?.includes("Saved E:/Projects/alpha/plan.md."), tab.textContent ?? "");
 });
 

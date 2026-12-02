@@ -1,6 +1,7 @@
 // The room commands the Group chat tab sends, and the stream of room changes it draws from.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { formatDateStamp } from "../../lib/dates.ts";
 import { parseRoom, parseWindowsSandboxMode, type Room, type UnreadableRoom, type WindowsSandboxMode } from "./roomTypes.ts";
 import { SEAT_CLI_IDS, type SeatCli } from "./seatClis.ts";
 import type { SetupPayload } from "./setupForm.ts";
@@ -123,11 +124,12 @@ export type ExportKind = "plan" | "transcript";
 
 /**
  * Exports the room `roomId`'s plan or transcript as Markdown. The room manager opens the save
- * dialog and writes the file the operator confirms. Resolves to the file's path and the room as it
- * now is, or null when the operator cancelled the dialog.
+ * dialog and writes the file the operator confirms, suggesting a name that starts with the
+ * operator's local day. Resolves to the file's path and the room as it now is, or null when the
+ * operator cancelled the dialog.
  */
 export async function exportRoom(roomId: string, kind: ExportKind): Promise<{ path: string; room: Room } | null> {
-  const saved = await invoke<unknown>("group_chat_export", { roomId, kind });
+  const saved = await invoke<unknown>("group_chat_export", { roomId, kind, localDay: formatDateStamp(Date.now()) });
   if (saved == null) return null;
   const { path, room } = saved as { path?: unknown; room?: unknown };
   if (typeof path !== "string") throw new Error("The export didn't say where it saved the file.");
@@ -203,12 +205,12 @@ export async function anotherRound(roomId: string, text: string): Promise<Room> 
 }
 
 /**
- * Save plan: the room manager opens the save dialog, writes the plan the operator confirms, and
- * ends the room as Plan saved. Resolves to the file's path and the room, or null when the operator
+ * Save plan: the room manager opens the save dialog, suggesting a name that starts with the
+ * operator's local day, writes the plan the operator confirms, and ends the room as Plan saved. Resolves to the file's path and the room, or null when the operator
  * cancelled the dialog, and the room stays at its gate.
  */
 export async function savePlan(roomId: string): Promise<{ path: string; room: Room } | null> {
-  const saved = await invoke<unknown>("group_chat_save_plan", { roomId });
+  const saved = await invoke<unknown>("group_chat_save_plan", { roomId, localDay: formatDateStamp(Date.now()) });
   if (saved == null) return null;
   const { path, room } = saved as { path?: unknown; room?: unknown };
   if (typeof path !== "string") throw new Error("Save plan didn't say where it saved the file.");
