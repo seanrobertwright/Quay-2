@@ -1,7 +1,9 @@
 /// <reference types="node" />
 // The tab's Export menu: Export plan and Export transcript, each sent to the room manager, which
-// opens the save dialog. Only Tauri's `invoke` is faked.
+// opens the save dialog. Only Tauri's `invoke` is faked, and in the tests that send a day, the
+// time zone and the moment, an evening in New York whose UTC day is already the next one.
 import { fakeInvoke } from "../../test-support/dom.ts";
+import { eveningInNewYork } from "../../test-support/localZone.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -59,21 +61,23 @@ test("the Export menu opens and closes, and says so", async () => {
   assert.equal(button(tab, "Export transcript"), undefined);
 });
 
-test("Export transcript sends the room's export, and a saved file is named", async () => {
+test("Export transcript sends the room's export with the operator's local day, and a saved file is named", async (t) => {
+  eveningInNewYork(t);
   const calls = recordCommands({ path: "E:/Projects/alpha/notes.md", room: gateRoom("consensus") });
   const tab = await render(gateRoom("consensus"));
   await click(button(tab, "Export"));
   await click(button(tab, "Export transcript"));
-  assert.deepEqual(calls, [["group_chat_export", { roomId: ROOM_ID, kind: "transcript" }]]);
+  assert.deepEqual(calls, [["group_chat_export", { roomId: ROOM_ID, kind: "transcript", localDay: "2026-12-01" }]]);
   assert.ok(tab.textContent?.includes("Saved E:/Projects/alpha/notes.md."), tab.textContent ?? "");
 });
 
-test("Export plan sends the plan's export, and a cancelled dialog says nothing", async () => {
+test("Export plan sends the plan's export with the operator's local day, and a cancelled dialog says nothing", async (t) => {
+  eveningInNewYork(t);
   const calls = recordCommands(null);
   const tab = await render(gateRoom("consensus"));
   await click(button(tab, "Export"));
   await click(button(tab, "Export plan"));
-  assert.deepEqual(calls, [["group_chat_export", { roomId: ROOM_ID, kind: "plan" }]]);
+  assert.deepEqual(calls, [["group_chat_export", { roomId: ROOM_ID, kind: "plan", localDay: "2026-12-01" }]]);
   assert.equal(tab.textContent?.includes("Saved"), false);
   assert.equal(tab.querySelector("[role=alert]"), null);
 });

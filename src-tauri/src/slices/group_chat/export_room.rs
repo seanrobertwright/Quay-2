@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use super::RoomManager;
 use crate::atomic_file::write_atomic;
+use crate::dates::parse_day;
 use crate::slices::group_chat::export::{plan_markdown, suggested_file_name, transcript_markdown, ExportKind};
 use crate::slices::group_chat::room::{RoomId, RoomStatus, RoomView};
 use crate::slices::group_chat::store::TRANSCRIPT_MARKDOWN_FILE;
@@ -49,8 +50,12 @@ impl RoomManager {
     /// Where the save dialog for an export of `kind` of the room `id` opens, and the file name it
     /// suggests: the room's folder the first time, and the folder its last export went to after
     /// that. A transcript's name differs from the plan's, so one never offers to replace the other.
-    pub fn export_target(&self, id: &str, kind: ExportKind) -> Result<(PathBuf, String), String> {
+    /// The name starts with `local_day`, the operator's own day as the tab reads it, `YYYY-MM-DD`;
+    /// any other text is refused, since the backend doesn't know the operator's time zone.
+    pub fn export_target(&self, id: &str, kind: ExportKind, local_day: &str) -> Result<(PathBuf, String), String> {
         let room_id = RoomId::parse(id)?;
+        let day = parse_day(local_day)
+            .ok_or_else(|| format!("The export's day {local_day:?} isn't a date: Quay names an export for a day written YYYY-MM-DD."))?;
         let view = self.room(id)?;
         let folder = self
             .inner
@@ -59,7 +64,7 @@ impl RoomManager {
             .get(&room_id)
             .cloned()
             .unwrap_or_else(|| PathBuf::from(&view.state.folder));
-        Ok((folder, suggested_file_name(&view.state.setup.problem, kind, (self.inner.clock)())))
+        Ok((folder, suggested_file_name(&view.state.setup.problem, kind, day)))
     }
 
     /// Writes the room `id`'s transcript as Markdown into the room's own storage folder, never into

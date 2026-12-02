@@ -204,6 +204,8 @@ const workOrders = z.object({
   drafts: z.array(workOrderDraft),
   /** Why Quay fell back to blank drafts, when it did. */
   fellBack: z.string().nullable().default(null),
+  /** When the drafting turn's run got its pool slot, while it is working; null while it waits for one and once it ended. */
+  runningSinceMs: z.number().nullable().default(null),
 });
 
 const room = z.object({

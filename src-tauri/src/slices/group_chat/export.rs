@@ -11,7 +11,7 @@ use super::gate_facts::{SatOutSeat, SpendTotals};
 use super::gate_plan::{chosen_plan, PlanSource};
 use super::rounds::extra_round::OPERATOR_ID;
 use super::room::{Entry, ExtraRoundAction, Gate, GateResult, PauseReason, Phase, RoomStatus, RoomView};
-use crate::dates::{day_to_string, format_timestamp, utc_day};
+use crate::dates::{day_to_string, format_timestamp};
 
 /// What an export makes: the room's plan, or its whole transcript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -26,11 +26,11 @@ const NAME_WORDS: usize = 6;
 /// The longest the words part of a suggested file name gets, in bytes.
 const MAX_NAME_WORDS_BYTES: usize = 60;
 
-/// The name a save dialog suggests for an export of `kind` of the room on `problem`, at `now_ms`:
-/// the UTC date, then the problem's first words in lower case, joined by hyphens, and for a
+/// The name a save dialog suggests for an export of `kind` of the room on `problem`, on `day` (a
+/// day number from the project's date helper, the operator's local day): that date, then the problem's first words in lower case, joined by hyphens, and for a
 /// transcript `-transcript`, so the transcript never suggests the plan's name. Only letters and
 /// digits are kept, so the name is safe on every file system and can't name a folder.
-pub fn suggested_file_name(problem: &str, kind: ExportKind, now_ms: i64) -> String {
+pub fn suggested_file_name(problem: &str, kind: ExportKind, day: i64) -> String {
     let words: Vec<String> = problem
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
@@ -46,7 +46,7 @@ pub fn suggested_file_name(problem: &str, kind: ExportKind, now_ms: i64) -> Stri
         words.truncate(end);
         words.truncate(words.trim_end_matches('-').len());
     }
-    let date = day_to_string(utc_day(now_ms));
+    let date = day_to_string(day);
     let suffix = match kind {
         ExportKind::Plan => "",
         ExportKind::Transcript => "-transcript",

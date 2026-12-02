@@ -101,9 +101,26 @@ pub struct WorkOrders {
     /// Why Quay fell back to blank drafts, when it did.
     #[serde(default)]
     pub fell_back: Option<String>,
+    /// When the drafting turn's run under way got its pool slot: the turn is working. None while
+    /// its run waits for a slot and once the turn ended.
+    #[serde(default)]
+    pub running_since_ms: Option<i64>,
 }
 
 impl WorkOrders {
+    /// The drafting turn's run got its pool slot at `now_ms`: the turn is working from here. Does
+    /// nothing unless the room is drafting.
+    pub fn slot_granted(&mut self, now_ms: i64) {
+        if self.state == DraftingState::Drafting {
+            self.running_since_ms = Some(now_ms);
+        }
+    }
+
+    /// The drafting turn's run ended. A re-prompt is working again only once it gets its slot.
+    pub fn run_ended(&mut self) {
+        self.running_since_ms = None;
+    }
+
     /// Brings back drafting that Quay stopping cut off: the review list opens with the drafts from
     /// before, or blank ones, and says so. Returns whether anything changed.
     pub fn cut_off(&mut self, author: Cli) -> bool {
@@ -112,6 +129,7 @@ impl WorkOrders {
         }
         self.state = DraftingState::Ready;
         self.runs = 0;
+        self.run_ended();
         if self.drafts.len() != self.tasks.len() {
             self.drafts = self.tasks.iter().map(|_| WorkOrderDraft::blank(author)).collect();
         }

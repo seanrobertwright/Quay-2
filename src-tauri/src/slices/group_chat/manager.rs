@@ -363,6 +363,12 @@ impl Inner {
                 turn.started_at_ms = Some(now);
                 turn.runs += 1;
             }
+            // The work order drafting turn is working from here, at the gate
+            if !in_phase && run.seat_id == super::room::SYNTHESIZER_ID {
+                if let Some(orders) = room.state.work_orders.as_mut() {
+                    orders.slot_granted(now);
+                }
+            }
             room.state.cut_off_seat_ids.retain(|s| *s != run.seat_id);
             if !changed.contains(id) {
                 changed.push(*id);
@@ -700,3 +706,7 @@ pub mod work_order_handoff;
 #[cfg(test)]
 #[path = "work_order_handoff_tests.rs"]
 mod work_order_handoff_tests;
+
+#[cfg(test)]
+#[path = "gate_reasons_and_drafting_turn_tests.rs"]
+mod gate_reasons_and_drafting_turn_tests;

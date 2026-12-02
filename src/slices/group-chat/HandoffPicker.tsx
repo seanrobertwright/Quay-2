@@ -7,7 +7,7 @@ import { handedOffLine, handoffPicker, permissionModes } from "./handoffView.ts"
 import type { Room } from "./roomTypes.ts";
 import { WorkOrderReview } from "./WorkOrderReview.tsx";
 import { draftWorkOrders, type MachinaHandoff } from "./workOrdersApi.ts";
-import { FACTORY_CHECKING, factoryReadiness, factoryUnreadable, reviewList, type FactoryReadiness } from "./workOrdersView.ts";
+import { FACTORY_CHECKING, factoryReadiness, factoryUnreadable, reviewList, staleDraftsLine, type FactoryReadiness } from "./workOrdersView.ts";
 import { GATE_BUTTON } from "./gateButton.ts";
 
 /**
@@ -42,8 +42,9 @@ function useFactoryReadiness(folder: string, machina: MachinaHandoff | undefined
  * Synthesizer's by default, with why each seat that can't take it is off, and the permission mode it
  * launches in, Interactive Approvals by default; Open terminal sends the choice to the room manager,
  * which opens the terminal and hands the room off. For work orders: Draft the work orders asks the Synthesizer for drafts and opens the
- * review list, which a room with drafts opens on. In a short gate the choices scroll inside the
- * picker, and its buttons stay in view at its bottom.
+ * review list, which a room with drafts opens on; beside it, a line says when the room's drafts
+ * were made for an earlier plan. In a short gate the choices scroll inside the picker, and its
+ * buttons stay in view at its bottom.
  */
 export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: HandoffWorkspace; onBack: () => void }) {
   const headingId = useId();
@@ -54,6 +55,9 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
   const factory = useFactoryReadiness(room.folder, handoff.machina);
   const picker = handoffPicker(room, factory);
   const hasDrafts = reviewList(room) !== null;
+  // Drafts made for an earlier plan are out of date, said beside Draft the work orders
+  const stale = staleDraftsLine(room);
+  const staleId = useId();
   const [target, setTarget] = useState<"terminal" | "machina">(hasDrafts ? "machina" : "terminal");
   const [reviewing, setReviewing] = useState(hasDrafts);
   const [seatId, setSeatId] = useState(picker.defaultSeat);
@@ -189,9 +193,16 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
       {/* The choices scroll under the buttons, which stay in view at the picker's bottom */}
       <div className="sticky -bottom-3 -mb-3 flex flex-wrap items-center gap-2 bg-[#161b22] pb-3">
         {machinaChosen ? (
-          <button type="button" disabled={busy} onClick={draft} className={GATE_BUTTON}>
-            {hasDrafts ? "Review the drafts" : "Draft the work orders"}
-          </button>
+          <>
+            <button type="button" disabled={busy} onClick={draft} aria-describedby={stale ? staleId : undefined} className={GATE_BUTTON}>
+              {hasDrafts ? "Review the drafts" : "Draft the work orders"}
+            </button>
+            {stale && (
+              <p id={staleId} className="text-[#8b949e]">
+                {stale}
+              </p>
+            )}
+          </>
         ) : (
           <button type="button" disabled={busy || !seat} onClick={open} className={GATE_BUTTON}>
             Open terminal

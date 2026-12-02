@@ -42,7 +42,7 @@ pub fn with_reservations(plan: &str, reservations: &[Reservation]) -> String {
     } else {
         reservations
             .iter()
-            .map(|Reservation { seat, reason }| format!("### {seat}\n\n{reason}"))
+            .map(|Reservation { seat, reason }| format!("### {seat}\n\n{}", written_reason(reason)))
             .collect::<Vec<_>>()
             .join("\n\n")
     };
@@ -52,6 +52,34 @@ pub fn with_reservations(plan: &str, reservations: &[Reservation]) -> String {
         None => return format!("{plan}\n\n{RESERVATIONS_HEADING}\n\n{body}"),
     };
     format!("{kept}{RESERVATIONS_HEADING}\n\n{body}")
+}
+
+/// `reason` as Reservations holds it. A seat's reason is its own Markdown, so one with a line that
+/// could be read as a heading (a line starting with `#`, or one of only `=` or only `-`, which
+/// underlines a heading), or with a code fence of its own, which hides such a line from a Markdown
+/// reader but not from one that reads lines, is written as a code block inside a quote: every line starts
+/// with `>`, so no reader of the plan's lines takes one for a section, and the fence, longer than
+/// any run of backticks in the reason, keeps a Markdown reader from drawing a heading. Between the
+/// quote marks and the fence its words are the seat's, byte for byte. Any other reason is written
+/// as it is.
+fn written_reason(reason: &str) -> String {
+    let risky = reason.lines().map(str::trim).any(|line| {
+        line.starts_with('#')
+            || line.starts_with("```")
+            || line.starts_with("~~~")
+            || (!line.is_empty() && (line.chars().all(|c| c == '=') || line.chars().all(|c| c == '-')))
+    });
+    if !risky {
+        return reason.to_string();
+    }
+    let longest_run = reason.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat((longest_run + 1).max(3));
+    std::iter::once(fence.as_str())
+        .chain(reason.lines())
+        .chain(std::iter::once(fence.as_str()))
+        .map(|line| if line.is_empty() { ">".to_string() } else { format!("> {line}") })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]
@@ -89,6 +117,33 @@ mod tests {
             with_reservations(PLAN, &reasons),
             format!("{BEFORE}## Reservations\n\n### Claude 1\n\nWatch memory.\n\n### Codex\n\nTwo\n\nparagraphs.")
         );
+    }
+
+    /// A reason with a line that could be read as a heading, or with a code fence of its own, is
+    /// written as a quoted code block, fenced longer than any run of backticks in it, so its words
+    /// stay as the seat wrote them and none of its lines starts like a heading.
+    #[test]
+    fn a_reason_is_written_so_that_none_of_its_lines_is_a_heading_and_its_words_stay() {
+        let table: [(&str, &str, &str); 6] = [
+            ("none", "Watch memory.\n\n- one\n- two", "Watch memory.\n\n- one\n- two"),
+            ("a heading", "## Review\n\nKeep it small.", "> ```\n> ## Review\n>\n> Keep it small.\n> ```"),
+            (
+                "a fenced code block",
+                "Run this:\n\n```sh\n# clean first\ncargo clean\n```",
+                "> ````\n> Run this:\n>\n> ```sh\n> # clean first\n> cargo clean\n> ```\n> ````",
+            ),
+            ("an indented heading", "   # Work breakdown\n1. Extra task.", "> ```\n>    # Work breakdown\n> 1. Extra task.\n> ```"),
+            ("an underlined heading", "Review\n------\nfine", "> ```\n> Review\n> ------\n> fine\n> ```"),
+            ("a tilde fence", "~~~\n## Reservations\n~~~", "> ```\n> ~~~\n> ## Reservations\n> ~~~\n> ```"),
+        ];
+        for (case, reason, written) in table {
+            let reasons = [Reservation { seat: "Claude 1".to_string(), reason: reason.to_string() }];
+            assert_eq!(
+                with_reservations(PLAN, &reasons),
+                format!("{BEFORE}## Reservations\n\n### Claude 1\n\n{written}"),
+                "a reason with {case}"
+            );
+        }
     }
 
     #[test]

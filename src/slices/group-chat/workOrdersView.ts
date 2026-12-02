@@ -97,6 +97,18 @@ export function reviewList(room: Room): ReviewList | null {
   };
 }
 
+/**
+ * What the handoff picker says beside Draft the work orders when `room` holds drafts made for an
+ * earlier plan, which drafting replaces, or null when it holds none. Drafts any of which was
+ * submitted can't be drafted again, so they get no such line.
+ */
+export function staleDraftsLine(room: Room): string | null {
+  const orders = room.workOrders;
+  if (!orders || orders.state !== "ready" || orders.plan === planNow(room)) return null;
+  if (orders.drafts.some((draft) => draft.submittedId !== null)) return null;
+  return "The work order drafts in this room were made for an earlier plan, so they are out of date. Draft the work orders replaces them.";
+}
+
 const split = (text: string, by: RegExp) =>
   text
     .split(by)

@@ -1,6 +1,7 @@
 //! The Markdown renderers and the suggested file name, as table tests.
 
 use super::*;
+use crate::dates::utc_day;
 use crate::slices::group_chat::adapters::Usage;
 use crate::slices::group_chat::deadlock::{DeadlockOption, DeadlockSummary, Objection};
 use crate::slices::group_chat::replies::{Draft, Verdict};
@@ -162,16 +163,16 @@ fn the_suggested_name_is_the_date_and_the_first_words_of_the_problem_made_safe()
         ("", ExportKind::Transcript, "2026-12-01-transcript.md"),
     ];
     for (problem, kind, name) in cases {
-        assert_eq!(suggested_file_name(problem, kind, DEC_1), name, "for {problem:?} as {kind:?}");
+        assert_eq!(suggested_file_name(problem, kind, utc_day(DEC_1)), name, "for {problem:?} as {kind:?}");
     }
 }
 
 #[test]
 fn a_long_word_is_cut_so_the_name_stays_short() {
-    let name = suggested_file_name(&"a".repeat(500), ExportKind::Plan, DEC_1);
+    let name = suggested_file_name(&"a".repeat(500), ExportKind::Plan, utc_day(DEC_1));
     assert!(name.len() <= 80, "{name}");
     assert!(name.starts_with("2026-12-01-aaaa") && name.ends_with(".md"), "{name}");
-    let name = suggested_file_name(&"a".repeat(500), ExportKind::Transcript, DEC_1);
+    let name = suggested_file_name(&"a".repeat(500), ExportKind::Transcript, utc_day(DEC_1));
     assert!(name.len() <= 91, "{name}");
     assert!(name.starts_with("2026-12-01-aaaa") && name.ends_with("a-transcript.md"), "{name}");
 }
