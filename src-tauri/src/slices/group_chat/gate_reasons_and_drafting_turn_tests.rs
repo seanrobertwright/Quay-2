@@ -1,4 +1,5 @@
-//! The defects the sixth round of live checks found, through the room manager: built over a scripted
+//! A seat's reason in Reservations adds no heading to the gate plan, and the work order drafting turn
+//! reports when it is working, through the room manager: built over a scripted
 //! fake seat runner, a fake clock, a fake working-tree check and a temporary folder, and driven with
 //! the commands the tab sends. No test starts a real CLI.
 //!
