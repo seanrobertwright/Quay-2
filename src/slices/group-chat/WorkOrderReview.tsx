@@ -4,9 +4,8 @@ import type { Room } from "./roomTypes.ts";
 import { SEAT_CLIS, type SeatCli } from "./seatClis.ts";
 import { draftWorkOrders, editWorkOrders, handOffToWorkOrders } from "./workOrdersApi.ts";
 import { parseForms, reviewList, type DraftForm } from "./workOrdersView.ts";
+import { GATE_BUTTON } from "./gateButton.ts";
 
-const BUTTON =
-  "rounded border border-[#30363d] px-2 py-1 text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
 const FIELD =
   "h-7 w-full min-w-0 rounded-md border border-[#30363d] bg-[#0d1117] px-2 text-xs text-[#c9d1d9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-60";
 
@@ -174,13 +173,13 @@ export function WorkOrderReview({ room, onBack }: { room: Room; onBack: () => vo
       )}
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex-1 text-[#8b949e]">Author, budget and correction limit start from the team CLI and Machina's defaults.</span>
-        <button type="button" disabled={busy} onClick={onBack} className={BUTTON}>
+        <button type="button" disabled={busy} onClick={onBack} className={GATE_BUTTON}>
           Back
         </button>
-        <button type="button" disabled={busy || drafting} onClick={() => void run(() => draftWorkOrders(room.id))} className={BUTTON}>
+        <button type="button" disabled={busy || drafting} onClick={() => void run(() => draftWorkOrders(room.id))} className={GATE_BUTTON}>
           Draft again
         </button>
-        <button type="button" disabled={busy || drafting || !list} onClick={submit} className={BUTTON}>
+        <button type="button" disabled={busy || drafting || !list} onClick={submit} className={GATE_BUTTON}>
           {list?.submitLabel ?? "Submit"}
         </button>
       </div>

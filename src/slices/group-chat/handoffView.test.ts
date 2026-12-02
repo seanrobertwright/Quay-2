@@ -18,13 +18,13 @@ function room(changes: Record<string, unknown> = {}) {
   });
 }
 
-test("the picker shows two targets: Run in one terminal, the default, and Machina work orders off until the factory config is checked", () => {
+test("the picker shows two targets: Run in one terminal, and Machina work orders off until the factory config is checked", () => {
   const picker = handoffPicker(room());
   assert.deepEqual(
-    picker.targets.map((t) => [t.label, t.enabled, t.selected]),
+    picker.targets.map((t) => [t.label, t.enabled]),
     [
-      ["Run in one terminal", true, true],
-      ["Submit as Machina work orders", false, false],
+      ["Run in one terminal", true],
+      ["Submit as Machina work orders", false],
     ],
   );
   assert.match(picker.targets[1].reason ?? "", /checked this repository's factory config/);

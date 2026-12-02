@@ -2,15 +2,13 @@ import { useEffect, useId, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import type { PermissionMode } from "../terminal/types.ts";
 import { useGateCommand } from "./GateActions.tsx";
-import { handOffToTerminal, type TerminalHandoff } from "./handoffApi.ts";
+import { handOffToTerminal, type HandoffWorkspace } from "./handoffApi.ts";
 import { handedOffLine, handoffPicker, permissionModes } from "./handoffView.ts";
 import type { Room } from "./roomTypes.ts";
 import { WorkOrderReview } from "./WorkOrderReview.tsx";
 import { draftWorkOrders, type MachinaHandoff } from "./workOrdersApi.ts";
 import { FACTORY_CHECKING, factoryReadiness, factoryUnreadable, reviewList, type FactoryReadiness } from "./workOrdersView.ts";
-
-const BUTTON =
-  "rounded border border-[#30363d] px-2 py-1 text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
+import { GATE_BUTTON } from "./gateButton.ts";
 
 /**
  * What Machina says of the factory config of the repository `folder` is in, asked again when the
@@ -46,7 +44,7 @@ function useFactoryReadiness(folder: string, machina: MachinaHandoff | undefined
  * the room off. For work orders: Draft the work orders asks the Synthesizer for drafts and opens the
  * review list, which a room with drafts opens on.
  */
-export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: TerminalHandoff; onBack: () => void }) {
+export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: HandoffWorkspace; onBack: () => void }) {
   const headingId = useId();
   const targetName = useId();
   const modeName = useId();
@@ -74,8 +72,7 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
   if (reviewing) {
     return <WorkOrderReview room={room} onBack={() => setReviewing(false)} />;
   }
-  const chosen = target;
-  const machinaChosen = chosen === "machina";
+  const machinaChosen = target === "machina";
 
   const open = () => {
     if (!seat) return;
@@ -93,29 +90,29 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-[#8b949e]">Where the work runs</legend>
         <div className="grid gap-2 md:grid-cols-2">
-          {picker.targets.map((target) => (
+          {picker.targets.map((option) => (
             <label
-              key={target.key}
-              className={`flex gap-2 rounded-md border p-2 ${target.key === chosen ? "border-(--quay-accent) bg-[#161b22]" : "border-[#30363d]"} ${target.enabled ? "" : "opacity-60"}`}
+              key={option.key}
+              className={`flex gap-2 rounded-md border p-2 ${option.key === target ? "border-(--quay-accent) bg-[#161b22]" : "border-[#30363d]"} ${option.enabled ? "" : "opacity-60"}`}
             >
               <input
                 type="radio"
                 name={targetName}
-                checked={target.key === chosen}
-                disabled={!target.enabled}
-                onChange={() => setTarget(target.key)}
+                checked={option.key === target}
+                disabled={!option.enabled}
+                onChange={() => setTarget(option.key)}
                 className="mt-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]"
               />
               <span className="flex flex-col gap-0.5">
-                <span className="font-semibold text-[#c9d1d9]">{target.label}</span>
-                <span className="text-[#8b949e]">{target.description}</span>
-                {target.reason && <span className="text-[#8b949e]">{target.reason}</span>}
+                <span className="font-semibold text-[#c9d1d9]">{option.label}</span>
+                <span className="text-[#8b949e]">{option.description}</span>
+                {option.reason && <span className="text-[#8b949e]">{option.reason}</span>}
               </span>
             </label>
           ))}
         </div>
         {factory.state === "off" && handoff.machina && (
-          <button type="button" onClick={handoff.machina.onOpenFactoryConfig} className={`${BUTTON} self-start`}>
+          <button type="button" onClick={handoff.machina.onOpenFactoryConfig} className={`${GATE_BUTTON} self-start`}>
             Open Factory config
           </button>
         )}
@@ -177,15 +174,15 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
       )}
       <div className="flex flex-wrap items-center gap-2">
         {machinaChosen ? (
-          <button type="button" disabled={busy} onClick={draft} className={BUTTON}>
+          <button type="button" disabled={busy} onClick={draft} className={GATE_BUTTON}>
             {hasDrafts ? "Review the drafts" : "Draft the work orders"}
           </button>
         ) : (
-          <button type="button" disabled={busy || !seat} onClick={open} className={BUTTON}>
+          <button type="button" disabled={busy || !seat} onClick={open} className={GATE_BUTTON}>
             Open terminal
           </button>
         )}
-        <button type="button" disabled={busy} onClick={onBack} className={BUTTON}>
+        <button type="button" disabled={busy} onClick={onBack} className={GATE_BUTTON}>
           Back
         </button>
       </div>
@@ -202,7 +199,7 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
  * A Handed off room's line: the terminal its plan went to, which it focuses while the terminal is
  * open, or the work orders it went to, which it opens in the Workflows panel.
  */
-export function HandedOffLine({ room, handoff }: { room: Room; handoff?: TerminalHandoff }) {
+export function HandedOffLine({ room, handoff }: { room: Room; handoff?: HandoffWorkspace }) {
   const line = handedOffLine(room, (id) => handoff?.terminalNames.get(id) ?? null);
   if (!line) return null;
   const { terminalId, workOrderIds } = line;

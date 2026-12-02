@@ -55,7 +55,7 @@ import { GroupChatNotice } from "./slices/group-chat/GroupChatNotice";
 import { NewGroupChatDialog } from "./slices/group-chat/NewGroupChatDialog";
 import { removalWords } from "./slices/group-chat/roomFolders";
 import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
-import type { TerminalHandoff } from "./slices/group-chat/handoffApi";
+import type { HandoffWorkspace } from "./slices/group-chat/handoffApi";
 import type { MachinaHandoff } from "./slices/group-chat/workOrdersApi";
 import type { FactoryInfo } from "./slices/group-chat/workOrdersView";
 import { changeTerminalOf } from "./slices/group-chat/changeTerminal";
@@ -969,7 +969,7 @@ export function App() {
     }),
     [],
   );
-  const groupChatHandoff = useMemo<TerminalHandoff>(
+  const groupChatHandoff = useMemo<HandoffWorkspace>(
     () => ({
       machina: groupChatMachina,
       terminalNames: groupChatTerminalNames,

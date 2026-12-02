@@ -12,7 +12,6 @@ export interface HandoffTarget {
   label: string;
   description: string;
   enabled: boolean;
-  selected: boolean;
   /** Why the target is off, when it is. */
   reason: string | null;
 }
@@ -68,7 +67,6 @@ export function handoffPicker(room: Room, factory: FactoryReadiness = FACTORY_CH
         label: "Run in one terminal",
         description: "One terminal in the room's folder resumes a seat's session and gets the whole plan.",
         enabled: true,
-        selected: true,
         reason: null,
       },
       {
@@ -76,7 +74,6 @@ export function handoffPicker(room: Room, factory: FactoryReadiness = FACTORY_CH
         label: "Submit as Machina work orders",
         description: "The Work breakdown becomes work orders you review before they run in isolated worktrees.",
         enabled: factory.state === "ready",
-        selected: false,
         reason: factory.state === "ready" ? null : factory.state === "off" ? factory.reason : MACHINA_CHECKING,
       },
     ],

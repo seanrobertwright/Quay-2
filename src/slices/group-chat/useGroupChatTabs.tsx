@@ -8,7 +8,7 @@ import type { StageTool } from "../stage/stageTools.ts";
 import { followRemovedRooms, followRooms, listRooms } from "./groupChatApi.ts";
 import { roomTabLabel } from "./groupChatRows.ts";
 import { GroupChatTab, type TabView } from "./GroupChatTab.tsx";
-import type { TerminalHandoff } from "./handoffApi.ts";
+import type { HandoffWorkspace } from "./handoffApi.ts";
 import { roomTabLook } from "./roomAttention.ts";
 import { closeNotice, liveRoomsIn, roomName } from "./roomFolders.ts";
 import type { Room } from "./roomTypes.ts";
@@ -34,7 +34,7 @@ interface GroupChatTabsOptions {
   /** Opens the New Group chat dialog filled in from a room's record: a record tab's New Group chat from this record. */
   onNewFrom?: (room: Room) => void;
   /** What a tab needs to hand a plan to a terminal and to focus that terminal. */
-  handoff?: TerminalHandoff;
+  handoff?: HandoffWorkspace;
 }
 
 export interface GroupChatTabs {

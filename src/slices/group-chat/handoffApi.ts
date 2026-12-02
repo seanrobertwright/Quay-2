@@ -16,7 +16,7 @@ export interface TerminalChoice {
  * new terminal is laid out at, and the ways to take in and bring forward the terminal a handoff
  * opened, and what Submit as Machina work orders needs.
  */
-export interface TerminalHandoff {
+export interface HandoffWorkspace {
   terminalNames: ReadonlyMap<string, string>;
   terminalSize: () => { cols: number; rows: number };
   /** Takes in the terminal a handoff opened, and shows it on the stage for its folder. */

@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { GateActions, PlanEditor, PlanPick } from "./GateActions.tsx";
-import type { TerminalHandoff } from "./handoffApi.ts";
+import type { HandoffWorkspace } from "./handoffApi.ts";
 import { HandoffPicker } from "./HandoffPicker.tsx";
 import type { Room } from "./roomTypes.ts";
 import { gatePlanParts, type GateObjection, type GateOption, type GateView } from "./gateView.ts";
@@ -42,7 +42,7 @@ export function GateSwitch({ shows, onShow }: { shows: GateShows; onShow: (shows
  * Approve and start work, and Approve as edited, open the handoff picker when the tab can open a
  * terminal; a room with work order drafts opens on the picker's review list.
  */
-export function GroupChatGate({ room, view, handoff }: { room: Room; view: GateView; handoff?: TerminalHandoff }) {
+export function GroupChatGate({ room, view, handoff }: { room: Room; view: GateView; handoff?: HandoffWorkspace }) {
   const roomId = room.id;
   const headingId = useId();
   const [editing, setEditing] = useState(false);
