@@ -39,7 +39,7 @@ function useFactoryReadiness(folder: string, machina: MachinaHandoff | undefined
  * Approve and start work's picker: two target cards, Run in one terminal (the default) and Submit as
  * Machina work orders, on once the repository's factory config is approved and otherwise off with
  * the reason and a link to Factory config. For a terminal: whose session it resumes, the
- * Synthesizer's by default, and the permission mode it launches in, Interactive Approvals by
+ * Synthesizer's by default, with why each seat that can't take it is off, and the permission mode it launches in, Interactive Approvals by
  * default; Open terminal sends the choice to the room manager, which opens the terminal and hands
  * the room off. For work orders: Draft the work orders asks the Synthesizer for drafts and opens the
  * review list, which a room with drafts opens on.
@@ -57,6 +57,10 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
   const [reviewing, setReviewing] = useState(hasDrafts);
   const [seatId, setSeatId] = useState(picker.defaultSeat);
   const seat = picker.seats.find((s) => s.id === seatId) ?? null;
+  // The seats that can't take the handoff say why while another seat is selected
+  const offSeats = picker.seats.filter((s) => !s.enabled && s.id !== seat?.id);
+  const offSeatsId = useId();
+  const seatDescribedBy = [seat ? seatNoteId : null, offSeats.length > 0 ? offSeatsId : null].filter(Boolean).join(" ");
   const modes = seat ? permissionModes(seat.cli) : null;
   const [mode, setMode] = useState<PermissionMode>(modes?.defaultMode ?? "normal");
   const { busy, error, run } = useGateCommand();
@@ -126,7 +130,7 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
             <select
               id={seatFieldId}
               value={seatId ?? ""}
-              aria-describedby={seat ? seatNoteId : undefined}
+              aria-describedby={seatDescribedBy || undefined}
               onChange={(e) => setSeatId(e.target.value)}
               className="h-7 w-full max-w-xs rounded-md border border-[#30363d] bg-[#0d1117] px-2 text-xs text-[#c9d1d9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]"
             >
@@ -140,6 +144,15 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
               <p id={seatNoteId} className="text-[#8b949e]">
                 {seat.note}
               </p>
+            )}
+            {offSeats.length > 0 && (
+              <ul id={offSeatsId} aria-label="Seats that can't take the handoff" className="text-[#8b949e]">
+                {offSeats.map((s) => (
+                  <li key={s.id}>
+                    {s.label}: {s.note}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
           {modes && (
