@@ -363,8 +363,7 @@ impl Inner {
         };
         let author = team_cli(&room.state.seats, room.state.synthesizer.cli);
         let Some(orders) = room.state.work_orders.as_mut() else { return };
-        // The run ended; a re-prompt is working again only once it gets its slot
-        orders.running_since_ms = None;
+        orders.run_ended();
         let again = match parsed {
             Ok(drafts) => {
                 orders.drafts = drafts.into_iter().map(|d| WorkOrderDraft::from_parsed(d, author)).collect();
