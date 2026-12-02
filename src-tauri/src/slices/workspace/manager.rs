@@ -310,8 +310,9 @@ impl WorkspaceManager {
         self.state.lock().projects.clone()
     }
 
-    /// Adds the project at `path` and saves it, or returns the project already there.
-    pub fn add_project(&self, path: &str) -> Result<Project, String> {
+    /// Adds the project at `path` and saves it, or returns the project already there. Does not
+    /// check `path`: callers outside this module go through `add_project_folder`.
+    fn add_project(&self, path: &str) -> Result<Project, String> {
         self.change(|state| {
             if let Some(existing) = state.projects.iter().find(|p| p.path == path) {
                 return Ok(existing.clone());
@@ -350,8 +351,9 @@ impl WorkspaceManager {
     }
 
     /// Makes `path` the active project. Opening or switching to a project (not a worktree)
-    /// also moves it to the front of the recent-projects list.
-    pub fn set_active_project(&self, path: &str) {
+    /// also moves it to the front of the recent-projects list. Does not check `path`: callers
+    /// outside this module go through `set_active_project_folder`.
+    fn set_active_project(&self, path: &str) {
         self.change_and_keep(|state| {
             state.active_project = Some(path.to_string());
             if let Some(project) = state.projects.iter().find(|p| p.path == path) {
@@ -381,8 +383,9 @@ impl WorkspaceManager {
         self.state.lock().views.clone()
     }
 
-    /// Saves how `path`'s stage is laid out.
-    pub fn save_project_view(&self, path: &str, view: ProjectView) {
+    /// Saves how `path`'s stage is laid out. Does not check `path`: callers outside this module
+    /// go through `save_project_folder_view`.
+    fn save_project_view(&self, path: &str, view: ProjectView) {
         self.change_and_keep(|state| {
             state.views.insert(path.to_string(), view);
         });
