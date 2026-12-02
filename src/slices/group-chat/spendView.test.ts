@@ -43,6 +43,11 @@ test("unpriced seats show their tokens, are named, and count nothing against the
   assert.equal(spendView(room()).unpriced, null);
 });
 
+test("unpriced seats that have spent no tokens yet put no unpriced line in the budget popover", () => {
+  assert.equal(spendView(room({}, [priced(1.25), unpriced(0, 0), unpriced(0, 0)])).unpriced, null);
+  assert.equal(spendView(room({}, [priced(1.25), unpriced(0, 0), unpriced(0, 7)])).unpriced, "Unpriced, not counted against the budget: Claude 2, Synthesizer · 7 tokens");
+});
+
 test("a room paused at its budget offers the raise and Go to the gate now; any live room can change its budget", () => {
   const atBudget = spendView(room({ status: "paused", pauseReason: "budget", budgetUsd: 3 }));
   assert.deepEqual([atBudget.budgetPaused, atBudget.canEdit], [true, true]);

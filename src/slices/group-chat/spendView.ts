@@ -44,7 +44,7 @@ export function spendView(room: Room): SpendView {
     room.budgetUsd === null ? "No budget" : `of the ${formatUsd(room.budgetUsd)} budget (${Math.floor((dollars / room.budgetUsd) * 100)}%)`;
   const readout = `Spend: ${formatUsd(dollars)}${room.budgetUsd === null ? " · " : " "}${budget} · ${formatTokens(tokens)}`;
   const unpriced =
-    unpricedSeats.length === 0
+    tokensOf(unpricedSeats) === 0
       ? null
       : `Unpriced, not counted against the budget: ${unpricedSeats.map((seat) => seatName(room, seat.id)).join(", ")} · ${formatTokens(tokensOf(unpricedSeats))}`;
   const live = room.status === "running" || room.status === "paused" || room.status === "atTheGate";
