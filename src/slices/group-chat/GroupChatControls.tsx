@@ -6,7 +6,12 @@ export const BUTTON =
   "rounded border border-[#30363d] px-2 py-1 text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
 export const DANGER =
   "rounded border border-[#f85149]/60 px-2 py-1 text-[#ff7b72] hover:bg-[#f85149]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
-/** Where a control bar part's popover sits: under the part, right-aligned, over the content below. */
+/**
+ * The control bar's row of controls, which every control bar part's popover is placed against, so
+ * a popover opens inside the tab however narrow its part is. Its parts set no position of their own.
+ */
+export const POPOVER_ANCHOR = "relative";
+/** Where a control bar part's popover sits: under the `POPOVER_ANCHOR` row, from its right edge, over the content below. */
 export const POPOVER = "absolute right-0 top-full z-10 mt-1";
 
 /**
@@ -112,7 +117,7 @@ export function GroupChatControls({ roomId, view, pausedByYou, stopAsked = 0, on
         </button>
       )}
       {view.canStop && confirming && (
-        <div role="group" aria-label="Confirm stop" data-bar-part="stop" className="flex min-w-0 flex-wrap items-center gap-2">
+        <div role="group" aria-label="Confirm stop" data-bar-part="stop" className="flex min-w-0 basis-full flex-wrap items-center justify-end gap-2">
           <span className="text-[#c9d1d9]">Stop this room? Running turns are killed and their partial replies thrown away.</span>
           {/* The two buttons stay together on one line whatever the width */}
           <span className="flex shrink-0 items-center gap-2 whitespace-nowrap">

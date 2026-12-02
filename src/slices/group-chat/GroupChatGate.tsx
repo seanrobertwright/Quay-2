@@ -140,14 +140,15 @@ export function GroupChatGate({
           )}
         </div>
       </div>
-      <div className="flex shrink-0 flex-col">
+      {/* The picker in it shrinks to the height the gate leaves it, so its buttons stay in view */}
+      <div className="flex min-h-0 flex-col">
         {savedTo && (
           <p role="status" className="px-3 pt-2 text-xs text-[#8b949e]">
             Saved {savedTo}.
           </p>
         )}
         {showsPicker && handoff && (
-          <div ref={pickerPlace} data-gate-picker="" className="max-h-[60vh] overflow-y-auto border-t border-[#30363d] px-3 pb-3">
+          <div ref={pickerPlace} data-gate-picker="" className="flex max-h-[60vh] min-h-0 flex-col overflow-y-auto border-t border-[#30363d] px-3 pb-3">
             <HandoffPicker
               room={room}
               handoff={handoff}

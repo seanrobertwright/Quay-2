@@ -5,69 +5,24 @@
 // drives it in Edge (WebView2's engine), or Chrome where Edge isn't installed.
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { createReadStream, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
-import { dirname, extname, join, resolve, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type Browser, type Page } from "playwright-core";
-import { build } from "vite";
-import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
+import type { Page } from "playwright-core";
+import { openFixturePage, type FixturePage } from "../../../test-support/fixturePage.ts";
 import type { ModalPageState } from "./fixtures/modalPage/main.tsx";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const outDir = mkdtempSync(join(tmpdir(), "quay-topos-modal-"));
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css" };
 
-let server: Server;
-let browser: Browser;
+let fixture: FixturePage;
 let page: Page;
 
-async function launch(): Promise<Browser> {
-  const failures: string[] = [];
-  for (const channel of ["msedge", "chrome"]) {
-    try {
-      return await chromium.launch({ channel, headless: true });
-    } catch (e) {
-      failures.push(`${channel}: ${String(e).split("\n")[0]}`);
-    }
-  }
-  throw new Error(`no browser to drive the modal page: ${failures.join("; ")}`);
-}
-
 before(async () => {
-  await build({
-    root: join(here, "fixtures/modalPage"),
-    configFile: false,
-    base: "./",
-    plugins: [react(), tailwindcss()],
-    logLevel: "warn",
-    build: { outDir, emptyOutDir: true },
-  });
-  server = createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
-    const file = resolve(outDir, `.${path === "/" ? "/index.html" : path}`);
-    const headers = { "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" };
-    if (!file.startsWith(outDir + sep) || !existsSync(file) || !statSync(file).isFile()) {
-      res.writeHead(404, headers).end();
-      return;
-    }
-    res.writeHead(200, { ...headers, "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
-    createReadStream(file).pipe(res);
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("the server has no port");
-  browser = await launch();
-  page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:${address.port}/`);
+  fixture = await openFixturePage(join(here, "fixtures/modalPage"));
+  page = fixture.page;
 });
 
 after(async () => {
-  await browser?.close();
-  await new Promise<void>((done) => (server ? server.close(() => done()) : done()));
-  rmSync(outDir, { recursive: true, force: true });
+  await fixture?.close();
 });
 
 // Each test starts on a fresh page, so one that fails with its confirm open can't break the next.

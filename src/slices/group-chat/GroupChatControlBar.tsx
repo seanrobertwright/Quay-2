@@ -3,7 +3,7 @@ import { progressChips, roundLine, type ChipState } from "./controlBarView.ts";
 import type { ControlsView } from "./controlsView.ts";
 import { exportView } from "./exportView.ts";
 import { GroupChatBudget } from "./GroupChatBudget.tsx";
-import { GroupChatControls } from "./GroupChatControls.tsx";
+import { GroupChatControls, POPOVER_ANCHOR } from "./GroupChatControls.tsx";
 import { GroupChatExport } from "./GroupChatExport.tsx";
 import type { Room } from "./roomTypes.ts";
 import { spendMeter } from "./spendMeter.ts";
@@ -34,9 +34,11 @@ interface ControlBarProps {
  * The bar on top of a Group chat tab, left to right: the room's status, the progress chips, the
  * round against the cap, the pool line, the spend meter, the Export menu, Pause or Resume, and
  * Stop. The status is a live region, so a change of status or a pause is announced. It is two rows
- * at most at any width, so a narrow tab keeps room for the stream: the room's state on the first,
- * where in a narrow tab the status and the pool line shorten and the chips fold from sight, and the
- * controls on the second, where the meter's words fold from sight. What folds is still read.
+ * at most from the narrowest tab the stage gives it up, so a narrow tab keeps room for the stream:
+ * the room's state on the first, where in a narrow tab the status and the pool line shorten and the
+ * chips fold from sight, and the controls on the second, where the meter's words fold from sight.
+ * What folds or shortens is still read. Stop's confirmation takes a row of its own under the
+ * controls, and the meter's editor and Export's menu open from the controls' right edge.
  */
 export function GroupChatControlBar({ room, controls, status, statusRef, stopAsked, onStopSent }: ControlBarProps) {
   const pool = turnsLine(room);
@@ -69,11 +71,12 @@ export function GroupChatControlBar({ room, controls, status, statusRef, stopAsk
         <span data-bar-part="round" className="shrink-0 whitespace-nowrap text-[#8b949e]">
           {roundLine(room)}
         </span>
-        <span data-bar-part="pool" className="min-w-0 truncate text-[#8b949e]">
+        <span data-bar-part="pool" title={pool ?? "No turns running"} className="min-w-0 truncate text-[#8b949e]">
           {pool ?? "No turns running"}
         </span>
       </div>
-      <div className="flex min-w-0 flex-nowrap items-center justify-end gap-x-3">
+      {/* Its popovers open from its right edge, so they open inside the tab; Stop's confirmation takes a row of its own */}
+      <div className={`${POPOVER_ANCHOR} flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1.5`}>
         <GroupChatBudget roomId={room.id} meter={spendMeter(room)} view={spendView(room)} />
         <GroupChatExport roomId={room.id} view={exportView(room)} />
         <GroupChatControls

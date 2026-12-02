@@ -54,10 +54,10 @@ interface GroupChatTabProps {
 }
 
 /**
- * A Group chat room's stage tab. On top, the control bar: the room's status, its progress, the
- * round against the cap, the pool line, the spend meter, the Export menu, Pause or Resume, and
- * Stop. Under it, the band that says why the room isn't running and carries the actions for it,
- * New Group chat from this record and Delete record on a record. Then which Windows sandbox mode
+ * A Group chat room's stage tab. On top, across the whole tab, the control bar: the room's status,
+ * its progress, the round against the cap, the pool line, the spend meter, the Export menu, Pause or
+ * Resume, and Stop. Under it, the band that says why the room isn't running and carries the
+ * actions for it, New Group chat from this record and Delete record on a record. Then which Windows sandbox mode
  * its Codex seats run under, and the stream: one card per phase, with a tile per seat in Proposals
  * and Review and the draft in Synthesis, and the operator's interjections between the cards. The
  * interject box is at the bottom, with a hint that names the phase a message joins. A new reply is
@@ -146,52 +146,55 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
   const band = pauseBand(room, folderFound);
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="px-4 pt-3">
-          <GroupChatControlBar
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* The bar and the band span the whole tab, over the stream and the roster rail, so a narrow tab keeps them whole */}
+      <div className="px-4 pt-3">
+        <GroupChatControlBar
+          room={room}
+          controls={controls}
+          status={gate ? `${gate.status} · ${gate.result}` : controls.status}
+          statusRef={status}
+          stopAsked={stopAsked}
+          onStopSent={focusStatus}
+        />
+        {band && (
+          <GroupChatBand
             room={room}
-            controls={controls}
-            status={gate ? `${gate.status} · ${gate.result}` : controls.status}
-            statusRef={status}
-            stopAsked={stopAsked}
-            onStopSent={focusStatus}
+            band={band}
+            onViewChange={onViewChange && (() => onViewChange(room.folder))}
+            onStop={askStop}
+            onResumed={focusStatus}
+            onNewFrom={onNewFrom}
+            onDeleted={onDeleted}
           />
-          {band && (
-            <GroupChatBand
-              room={room}
-              band={band}
-              onViewChange={onViewChange && (() => onViewChange(room.folder))}
-              onStop={askStop}
-              onResumed={focusStatus}
-              onNewFrom={onNewFrom}
-              onDeleted={onDeleted}
-            />
-          )}
-          <HandedOffLine room={room} handoff={handoff} />
-        </div>
-        {/* At the gate the stream's place holds still, and the gate scrolls its plan above its pinned action bar */}
-        <div
-          ref={scroller}
-          onScroll={onScroll}
-          data-stream-scroller=""
-          className={`flex min-h-0 min-w-0 flex-1 flex-col px-4 pb-2 select-text ${showsGate ? "overflow-hidden" : "overflow-auto"}`}
-        >
-          <p aria-live="polite" className="sr-only">
-            {latestReply(room) ?? ""}
-          </p>
-          <p data-gate-announcement="" aria-live="polite" className="sr-only">
-            {gateAnnouncement(room)}
-          </p>
-          <CodexSandboxLine room={room} />
-          {gate && <GateSwitch shows={gateShows} onShow={setGateShows} />}
-          {showsGate ? <GroupChatGate room={room} view={gate} handoff={handoff} onLeftGate={focusStatus} /> : <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />}
-        </div>
-        <div className="border-t border-[#30363d] px-4 pb-3">
-          <GroupChatInterject roomId={room.id} view={controls} />
-        </div>
+        )}
+        <HandedOffLine room={room} handoff={handoff} />
       </div>
-      {!showsGate && <GroupChatRoster room={room} inspected={inspected} onInspect={setInspected} />}
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {/* At the gate the stream's place holds still, and the gate scrolls its plan above its pinned action bar */}
+          <div
+            ref={scroller}
+            onScroll={onScroll}
+            data-stream-scroller=""
+            className={`flex min-h-0 min-w-0 flex-1 flex-col px-4 pb-2 select-text ${showsGate ? "overflow-hidden" : "overflow-auto"}`}
+          >
+            <p aria-live="polite" className="sr-only">
+              {latestReply(room) ?? ""}
+            </p>
+            <p data-gate-announcement="" aria-live="polite" className="sr-only">
+              {gateAnnouncement(room)}
+            </p>
+            <CodexSandboxLine room={room} />
+            {gate && <GateSwitch shows={gateShows} onShow={setGateShows} />}
+            {showsGate ? <GroupChatGate room={room} view={gate} handoff={handoff} onLeftGate={focusStatus} /> : <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />}
+          </div>
+          <div className="border-t border-[#30363d] px-4 pb-3">
+            <GroupChatInterject roomId={room.id} view={controls} />
+          </div>
+        </div>
+        {!showsGate && <GroupChatRoster room={room} inspected={inspected} onInspect={setInspected} />}
+      </div>
     </div>
   );
 });

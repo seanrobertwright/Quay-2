@@ -20,7 +20,7 @@ interface BandProps {
   onStop: () => void;
   /** Opens the New Group chat dialog filled in from this room, on a record. */
   onNewFrom?: (room: Room) => void;
-  /** Told once the room manager took Resume or Resume the room, so focus goes to the room's status line before the band goes. */
+  /** Told once the room manager took Resume or Resume the room, so focus goes to the room's status line, even when the band went first. */
   onResumed?: () => void;
   /** Told once the room's record was deleted. */
   onDeleted?: (roomId: string) => void;
@@ -39,7 +39,18 @@ export function GroupChatBand({ room, band, onViewChange, onStop, onNewFrom, onR
     switch (action.kind) {
       case "resume":
       case "resumeRoom":
-        return commandButton(action, action.off ? () => {} : () => void send(() => resumeRoom(room.id)).then((sent) => sent && onResumed?.()), true);
+        // Told from inside the command, so it is told even when the room's report of running again
+        // took the band away before the room manager's answer came
+        return commandButton(
+          action,
+          action.off
+            ? () => {}
+            : command(async () => {
+                await resumeRoom(room.id);
+                onResumed?.();
+              }),
+          true,
+        );
       case "raiseBudget":
         return commandButton(action, command(() => raiseBudget(room.id)), true);
       case "goToGate":
