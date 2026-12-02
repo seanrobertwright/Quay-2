@@ -52,6 +52,26 @@ test("a seat on Antigravity can't take the brief, so the default falls to the fi
   assert.equal(picker.defaultSeat, "seat-1");
 });
 
+test("a PiG Synthesizer listed before a Claude participant leaves the default to the Claude seat, which asks before a tool call", () => {
+  const raw = gateRoom("consensus");
+  const picker = handoffPicker(room({ synthesizer: { ...raw.synthesizer, cli: "pig", sessionId: SESSION } }));
+  assert.equal(picker.seats.find((s) => s.id === "synthesizer")?.enabled, true, "PiG can still be picked");
+  assert.equal(picker.defaultSeat, "seat-1");
+  assert.equal(permissionModes("claude").defaultMode, "normal");
+});
+
+test("with every seat on PiG the default is the first seat, and the picker says PiG never asks before a tool call", () => {
+  const raw = gateRoom("consensus");
+  const picker = handoffPicker(
+    room({
+      synthesizer: { ...raw.synthesizer, cli: "pig", sessionId: SESSION },
+      seats: raw.seats.map((seat) => ({ ...seat, cli: "pig" })),
+    }),
+  );
+  assert.equal(picker.defaultSeat, "synthesizer");
+  assert.match(permissionModes("pig").note ?? "", /PiG never asks before a tool call/);
+});
+
 test("the permission mode offers Quay's launch modes and defaults to Interactive Approvals, never Skip", () => {
   for (const cli of ["claude", "codex", "opencode"] as const) {
     const modes = permissionModes(cli);

@@ -317,9 +317,10 @@ export type BarFocus = "editOpener" | "approve";
  * The gate's action bar: Approve and start work, Edit (or Continue editing and Throw it away when an
  * unfinished edit is kept), Another round, Save plan and Discard. Save plan and Discard ask first.
  * Another round asks "What should change?"; its answer is not saved, and once it is sent the bar
- * calls `onLeftGate`. A reason every off action shares is said once, after them, and each off
- * action refers to it; actions off for different reasons each show their own. A confirmation takes
- * focus as it opens, and its Cancel gives it back to the action that opened it. Drawn again after
+ * calls `onLeftGate`. A reason every off action shares is said once, after them and before
+ * Discard, and each off action refers to it; actions off for different reasons each show their
+ * own. A confirmation takes focus as it opens, and its Cancel gives it back to the action that
+ * opened it. Drawn again after
  * Cancel closed the editor, the bar takes focus back to the control that opens the editor, Edit or
  * Continue editing, and follows it when the room's report of the kept edit swaps one for the other;
  * drawn again after the handoff picker's Back, it takes focus to Approve and start work. Either way
@@ -380,7 +381,8 @@ export function GateActions({
   // A reason every off action in the bar shares is said once, after them
   const reasonOnceId = useId();
   const showsEdit = planEdit === null && !editing;
-  const once = sharedReason([actions.approve, ...(showsEdit ? [actions.edit] : []), actions.anotherRound, actions.savePlan, actions.discard]);
+  // Discard is never off while the room waits at the gate, so the reason said once comes before it
+  const once = sharedReason([actions.approve, ...(showsEdit ? [actions.edit] : []), actions.anotherRound, actions.savePlan]);
   const saidOnce = once === null ? null : { id: reasonOnceId, reason: once };
 
   // Focus moves only while it has nowhere else to be: the control that held it (the editor's Cancel,
@@ -499,12 +501,12 @@ export function GateActions({
             {showsEdit && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} buttonRef={editButton} saidOnce={saidOnce} />}
             <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => ask("anotherRound")} buttonRef={openers.anotherRound} saidOnce={saidOnce} />
             <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => ask("savePlan")} buttonRef={openers.savePlan} saidOnce={saidOnce} />
-            <ActionButton label="Discard" action={actions.discard} busy={busy} onClick={() => ask("discard")} buttonRef={openers.discard} saidOnce={saidOnce} />
             {saidOnce && (
               <span id={saidOnce.id} className="text-[#8b949e]">
                 {saidOnce.reason}
               </span>
             )}
+            <ActionButton label="Discard" action={actions.discard} busy={busy} onClick={() => ask("discard")} buttonRef={openers.discard} />
           </>
         )}
       </div>

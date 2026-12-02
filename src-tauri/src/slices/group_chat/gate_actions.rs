@@ -1,6 +1,7 @@
 //! The gate's actions, through the room manager. The room waits at its gate with no timeout and runs
 //! no turn until the operator acts. At a No-consensus gate the operator first picks the leading
-//! draft or a competing option, and every action applies to that pick; until then each is refused.
+//! draft or a competing option, and every action here applies to that pick; until then each is
+//! refused. Discard, in `manager.rs`, needs no pick.
 //!
 //! - **Edit** keeps the operator's unfinished edit with the room; the plan itself is untouched until
 //!   the edit is approved as edited, which the facts record and no seat reviews, or sent to Review.

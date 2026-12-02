@@ -382,7 +382,7 @@ _Avoid_: approval screen, checkpoint; and Machina's gate, which checks a deliver
 
 **No-consensus gate**:
 The gate a room reaches without consensus: the operator picks the leading draft or a competing option
-before acting.
+before acting on it. Discard needs no pick.
 _Avoid_: deadlock screen
 
 **Deadlock summary**:
