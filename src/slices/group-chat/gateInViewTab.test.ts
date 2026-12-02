@@ -142,3 +142,31 @@ test("Save plan, Discard and Another round give focus to the confirmation that o
     assert.equal(focused()?.textContent === action, true, `${action}: Cancel gives focus back to it`);
   }
 });
+
+const PICK_FIRST = "Pick the leading draft or one of the competing options first.";
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+test("when every action is off for one reason, the bar says it once and each off action refers to it", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render(deadlockGateRoom());
+  const actions = tab.querySelector<HTMLElement>("[aria-label='Gate actions']");
+  assert.equal(count(actions?.textContent ?? "", PICK_FIRST), 1, "the reason is said once");
+  const off = [...(actions?.querySelectorAll("button") ?? [])].filter((b) => b.disabled);
+  assert.equal(off.length >= 2, true, "several actions are off");
+  for (const action of off) {
+    const reason = document.getElementById(action.getAttribute("aria-describedby") ?? "");
+    assert.equal(reason?.textContent === PICK_FIRST, true, `${action.textContent} refers to the reason`);
+  }
+});
+
+test("actions off for different reasons each show their own", async () => {
+  fakeInvoke(async () => null);
+  const raw = gateRoom("consensus");
+  const tab = await render({ ...raw, budgetReached: true, setup: { ...raw.setup, roundCap: 1 } });
+  const actions = tab.querySelector<HTMLElement>("[aria-label='Gate actions']");
+  const off = [...(actions?.querySelectorAll("button") ?? [])].filter((b) => b.disabled);
+  for (const action of off) {
+    const reason = document.getElementById(action.getAttribute("aria-describedby") ?? "");
+    assert.equal(reason?.parentElement === action.parentElement, true, `${action.textContent}'s reason sits beside it`);
+  }
+});

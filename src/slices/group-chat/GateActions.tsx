@@ -4,6 +4,7 @@ import { approveEdit } from "./handoffApi.ts";
 import { anotherRound, choosePlan, discardRoom, savePlan, savePlanEdit, sendToReview, throwAwayPlanEdit } from "./groupChatApi.ts";
 import type { GateAction, GateActions as Actions, GateChoice } from "./gateView.ts";
 import { GATE_BUTTON } from "./gateButton.ts";
+import { sharedReason } from "./gateReasons.ts";
 import { joinReservations, reservationsBody, splitReservations } from "./planReservations.ts";
 
 /** How long after the operator stops typing the plan edit is saved with the room. */
@@ -56,27 +57,43 @@ function Alert({ error }: { error: string | null }) {
   ) : null;
 }
 
-/** A gate action's button, with the reason beside it when it is off. */
+/** A reason the bar says once for every action it keeps off, and the id of the line that says it. */
+interface SaidOnce {
+  id: string;
+  reason: string;
+}
+
+/** A gate action's button, with the reason beside it when it is off, or tied to the bar's line when the bar says it once. */
 function ActionButton({
   label,
   action,
   busy,
   onClick,
   buttonRef,
+  saidOnce,
 }: {
   label: string;
   action: GateAction;
   busy?: boolean;
   onClick: () => void;
   buttonRef?: Ref<HTMLButtonElement>;
+  saidOnce?: SaidOnce | null;
 }) {
   const reasonId = useId();
+  const shared = saidOnce && !action.enabled && action.reason === saidOnce.reason ? saidOnce : null;
   return (
     <span className="flex flex-wrap items-center gap-1">
-      <button ref={buttonRef} type="button" disabled={!action.enabled || busy} aria-describedby={action.reason ? reasonId : undefined} onClick={onClick} className={GATE_BUTTON}>
+      <button
+        ref={buttonRef}
+        type="button"
+        disabled={!action.enabled || busy}
+        aria-describedby={shared ? shared.id : action.reason ? reasonId : undefined}
+        onClick={onClick}
+        className={GATE_BUTTON}
+      >
         {label}
       </button>
-      {action.reason && (
+      {action.reason && !shared && (
         <span id={reasonId} className="text-[#8b949e]">
           {action.reason}
         </span>
@@ -290,7 +307,8 @@ type Asking = "anotherRound" | "savePlan" | "discard";
  * The gate's action bar: Approve and start work, Edit (or Continue editing and Throw it away when an
  * unfinished edit is kept), Another round, Save plan and Discard. Save plan and Discard ask first.
  * Another round asks "What should change?"; its answer is not saved, and once it is sent the bar
- * calls `onLeftGate`. A confirmation takes focus as it opens, and its Cancel gives it back to the
+ * calls `onLeftGate`. A reason every off action shares is said once, after them, and each off
+ * action refers to it; actions off for different reasons each show their own. A confirmation takes focus as it opens, and its Cancel gives it back to the
  * action that opened it. Drawn again after Cancel closed the editor, the bar takes focus back to the
  * control that opens the editor, Edit or Continue editing, and follows it when the room's report of
  * the kept edit swaps one for the other; drawn again after the handoff picker's Back, it takes focus
@@ -346,6 +364,11 @@ export function GateActions({
   const continueButton = useRef<HTMLButtonElement>(null);
   const approveButton = useRef<HTMLButtonElement>(null);
   const hasEdit = planEdit !== null;
+  // A reason every off action in the bar shares is said once, after them
+  const reasonOnceId = useId();
+  const showsEdit = planEdit === null && !editing;
+  const once = sharedReason([actions.approve, ...(showsEdit ? [actions.edit] : []), actions.anotherRound, actions.savePlan, actions.discard]);
+  const saidOnce = once === null ? null : { id: reasonOnceId, reason: once };
 
   useEffect(() => {
     if (focusApprove) approveButton.current?.focus();
@@ -469,11 +492,16 @@ export function GateActions({
           </div>
         ) : (
           <>
-            <ActionButton label="Approve and start work" action={actions.approve} busy={busy} onClick={() => onApprove?.()} buttonRef={approveButton} />
-            {planEdit === null && !editing && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} buttonRef={editButton} />}
-            <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => ask("anotherRound")} buttonRef={openers.anotherRound} />
-            <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => ask("savePlan")} buttonRef={openers.savePlan} />
-            <ActionButton label="Discard" action={actions.discard} busy={busy} onClick={() => ask("discard")} buttonRef={openers.discard} />
+            <ActionButton label="Approve and start work" action={actions.approve} busy={busy} onClick={() => onApprove?.()} buttonRef={approveButton} saidOnce={saidOnce} />
+            {showsEdit && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} buttonRef={editButton} saidOnce={saidOnce} />}
+            <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => ask("anotherRound")} buttonRef={openers.anotherRound} saidOnce={saidOnce} />
+            <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => ask("savePlan")} buttonRef={openers.savePlan} saidOnce={saidOnce} />
+            <ActionButton label="Discard" action={actions.discard} busy={busy} onClick={() => ask("discard")} buttonRef={openers.discard} saidOnce={saidOnce} />
+            {saidOnce && (
+              <span id={saidOnce.id} className="text-[#8b949e]">
+                {saidOnce.reason}
+              </span>
+            )}
           </>
         )}
       </div>
