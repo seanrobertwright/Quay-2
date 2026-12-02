@@ -79,7 +79,8 @@ pub enum Counted {
 }
 
 /// How a CLI counts the tokens and the dollars it reports. A CLI that reports no dollars has none,
-/// and its seats are unpriced.
+/// and its seats are unpriced. A run of a CLI that does, which used tokens but came to $0, is
+/// unpriced too: see `spend`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UsageCounting {
     pub tokens: Counted,

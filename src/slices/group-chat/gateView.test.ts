@@ -196,6 +196,25 @@ test("a gate saved before Quay wrote these facts shows them worked out from the 
   );
 });
 
+test("a gate saved before Quay wrote its facts names a priced seat's $0 runs' tokens as unpriced, not its whole total", () => {
+  const raw = gateRoom("consensus");
+  const spends = [
+    { inputTokens: 1_000, outputTokens: 200, costUsd: 1.25 },
+    { inputTokens: 3_000, outputTokens: 400, costUsd: 0.5, unpricedInputTokens: 2_000, unpricedOutputTokens: 100 },
+  ];
+  const view = gateView(
+    parseRoom({
+      ...raw,
+      seats: raw.seats.map((seat, at) => ({ ...seat, spend: spends[at] })),
+      synthesizer: { ...raw.synthesizer, spend: { inputTokens: 500, outputTokens: 100, costUsd: 0.25 } },
+    }),
+  );
+  assert.deepEqual(
+    view?.facts.filter((f) => ["dollars", "unpriced"].includes(f.key)).map((f) => `${f.label}: ${f.value}`),
+    ["Dollars: $2.00", "Unpriced: Claude 2, 2,100 tokens; not counted in the dollars"],
+  );
+});
+
 test("the facts say where the plan came from", () => {
   const value = (raw: ReturnType<typeof gateRoom> | ReturnType<typeof deadlockGateRoom>) => gateView(parseRoom(raw))?.facts.find((f) => f.key === "plan")?.value;
   assert.equal(value(gateRoom("consensus")), "As agreed");

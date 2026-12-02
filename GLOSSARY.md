@@ -416,6 +416,8 @@ _Avoid_: cost cap; and daily spend limit, which is Quay-wide
 
 **Unpriced seat**:
 A seat whose CLI reports tokens and no dollars. Quay shows its tokens and never guesses a price.
+A seat whose CLI reports dollars has unpriced tokens too when a turn used tokens but reported
+exactly $0: Quay names those tokens and counts none of that turn's dollars.
 _Avoid_: free seat
 
 **Limits line**:

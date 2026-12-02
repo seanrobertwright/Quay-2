@@ -11,6 +11,8 @@ interface Spend {
   inputTokens: number;
   outputTokens: number;
   costUsd: number | null;
+  unpricedInputTokens?: number;
+  unpricedOutputTokens?: number;
 }
 const priced = (costUsd: number, inputTokens = 1000, outputTokens = 200): Spend => ({ inputTokens, outputTokens, costUsd });
 const unpriced = (inputTokens: number, outputTokens: number): Spend => ({ inputTokens, outputTokens, costUsd: null });
@@ -41,6 +43,13 @@ test("unpriced seats show their tokens, are named, and count nothing against the
   assert.equal(view.readout, "Spend: $1.25 of the $10.00 budget (12%) · 47,200 tokens");
   assert.equal(view.unpriced, "Unpriced, not counted against the budget: Claude 2, Synthesizer · 46,000 tokens");
   assert.equal(spendView(room()).unpriced, null);
+});
+
+test("a priced seat's runs that used tokens but came to $0 are named with their tokens, and its priced dollars still count", () => {
+  const mixed: Spend = { inputTokens: 3_000, outputTokens: 300, costUsd: 0.5, unpricedInputTokens: 2_000, unpricedOutputTokens: 200 };
+  const view = spendView(room({}, [priced(1.25), mixed, priced(0.25)]));
+  assert.equal(view.readout, "Spend: $2.00 of the $10.00 budget (20%) · 5,700 tokens");
+  assert.equal(view.unpriced, "Unpriced, not counted against the budget: Claude 2 · 2,200 tokens");
 });
 
 test("unpriced seats that have spent no tokens yet put no unpriced line in the budget popover", () => {

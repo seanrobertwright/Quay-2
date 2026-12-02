@@ -75,6 +75,23 @@ test("an unpriced seat's tokens show beside the dollars", () => {
   assert.equal(row.spend, "$0.50 · 1,200 tokens unpriced");
 });
 
+test("a priced seat's runs that used tokens but came to $0 show as unpriced tokens beside its dollars", () => {
+  const listed = room(1, {
+    status: "stopped",
+    seats: [
+      {
+        id: "seat-1",
+        name: "OpenCode",
+        cli: "opencode",
+        sessionId: null,
+        spend: { inputTokens: 3000, outputTokens: 300, costUsd: 0.3, unpricedInputTokens: 2000, unpricedOutputTokens: 200 },
+      },
+    ],
+  });
+  const [row] = roomRows(groupChatRows([listed], [], FOLDER, NOW));
+  assert.equal(row.spend, "$0.30 · 2,200 tokens unpriced");
+});
+
 test("each status reads as in the spec's table for the section", () => {
   const cases: [Record<string, unknown>, string, string][] = [
     [{ status: "running", phase: "proposals", round: 0 }, "Proposals", "orb"],
