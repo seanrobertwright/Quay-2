@@ -11,6 +11,7 @@ import { STILL_RUNNING } from "./roomFolders.ts";
 import { STATUS_WORDS } from "./roomLabels.ts";
 import { SEAT_CLIS } from "./seatClis.ts";
 import { limitsLine, newForm } from "./setupForm.ts";
+import { rustConstant } from "../../test-support/rustConstant.ts";
 
 const at = (path: string) => new URL(`../../../${path}`, import.meta.url);
 const read = (path: string) => readFileSync(at(path), "utf8");
@@ -37,50 +38,34 @@ test("the page says perspective, never lens", () => {
   assert.equal(/\blens(es)?\b/i.test(page()), false, "lens");
 });
 
-/**
- * The constant `name` of a Group chat Rust file: a number, a product of numbers, a shift, or a
- * `Duration::from_secs` of one.
- */
-function rustConstant(file: string, name: string): number {
-  const source = read(`src-tauri/src/slices/group_chat/${file}`);
-  const [, value] = new RegExp(`const ${name}: [\\w:]+ = (?:Duration::from_secs\\()?([\\d_. *<]+?)\\)?;`).exec(source) ?? [];
-  assert.ok(value !== undefined, `${name} in ${file}`);
-  const number = (text: string) => Number(text.trim().replace(/_/g, ""));
-  if (value.includes("<<")) {
-    const [base, shift] = value.split("<<").map(number);
-    return base * 2 ** shift;
-  }
-  return value.split("*").reduce((product, factor) => product * number(factor), 1);
-}
-
 test("the page states each limit Quay holds a room to", () => {
-  const least = rustConstant("room.rs", "MIN_PARTICIPANTS");
-  const seats = `${least} to ${rustConstant("room.rs", "MAX_PARTICIPANTS")}`;
+  const least = rustConstant("group_chat/room.rs", "MIN_PARTICIPANTS");
+  const seats = `${least} to ${rustConstant("group_chat/room.rs", "MAX_PARTICIPANTS")}`;
   states(`a team of ${seats} participant`);
   states(`| Participant seats | ${least} | ${seats}, plus the Synthesizer |`);
-  const rounds = `${rustConstant("room.rs", "MIN_ROUND_CAP")} to ${rustConstant("room.rs", "MAX_ROUND_CAP")}`;
-  states(`| Round cap | ${rustConstant("room.rs", "DEFAULT_ROUND_CAP")} | ${rounds}, fixed`);
-  const timeouts = `${rustConstant("room.rs", "MIN_TURN_TIMEOUT_MINUTES")} to ${rustConstant("room.rs", "MAX_TURN_TIMEOUT_MINUTES")} minutes`;
-  states(`| Turn timeout | ${rustConstant("room.rs", "DEFAULT_TURN_TIMEOUT_MINUTES")} minutes | ${timeouts}, fixed`);
-  const max = rustConstant("budget.rs", "MAX_BUDGET_USD").toLocaleString("en-US");
-  states(`| Room budget | $${rustConstant("budget.rs", "DEFAULT_BUDGET_USD")} | More than $0 and at most $${max}, or empty for No budget.`);
-  states(`| Runs at once, across every room | ${rustConstant("pool.rs", "POOL_SIZE")} | Fixed |`);
-  const runs = rustConstant("failed_turns.rs", "MAX_RUNS_PER_TURN");
+  const rounds = `${rustConstant("group_chat/room.rs", "MIN_ROUND_CAP")} to ${rustConstant("group_chat/room.rs", "MAX_ROUND_CAP")}`;
+  states(`| Round cap | ${rustConstant("group_chat/room.rs", "DEFAULT_ROUND_CAP")} | ${rounds}, fixed`);
+  const timeouts = `${rustConstant("group_chat/room.rs", "MIN_TURN_TIMEOUT_MINUTES")} to ${rustConstant("group_chat/room.rs", "MAX_TURN_TIMEOUT_MINUTES")} minutes`;
+  states(`| Turn timeout | ${rustConstant("group_chat/room.rs", "DEFAULT_TURN_TIMEOUT_MINUTES")} minutes | ${timeouts}, fixed`);
+  const max = rustConstant("group_chat/budget.rs", "MAX_BUDGET_USD").toLocaleString("en-US");
+  states(`| Room budget | $${rustConstant("group_chat/budget.rs", "DEFAULT_BUDGET_USD")} | More than $0 and at most $${max}, or empty for No budget.`);
+  states(`| Runs at once, across every room | ${rustConstant("group_chat/pool.rs", "POOL_SIZE")} | Fixed |`);
+  const runs = rustConstant("group_chat/failed_turns.rs", "MAX_RUNS_PER_TURN");
   states(`| Runs per seat per phase | ${runs} | Fixed |`);
   states(`at most ${runs} runs per phase`);
-  states(`A retry starts ${rustConstant("failed_turns.rs", "RETRY_DELAY_MS") / 1000} seconds after the failure`);
-  states(`sits out ${rustConstant("failed_turns.rs", "SIT_OUTS_TO_BENCH")} phases in a row`);
-  states(`fewer than ${rustConstant("rounds.rs", "FEWEST_ANSWERS")} participants answered`);
-  states(`**At ${rustConstant("budget.rs", "NOTICE_SHARE") * 100}%** of the budget`);
-  states(`up to ${rustConstant("deadlock.rs", "MAX_OPTIONS")} competing options`);
-  states(`turn timeout under ${rustConstant("turn_watch.rs", "CODEX_STALL_OUTLASTED_MINUTES")} minutes`);
-  states(`at most ${rustConstant("manager.rs", "MAX_REPLY_BYTES") / 2 ** 20} MB of any one reply`);
-  states(`alive ${rustConstant("controls.rs", "STOP_PATIENCE_MS") / 1000} seconds after Stop`);
-  states(`kept for ${rustConstant("room_records.rs", "ROOM_RECORD_KEEP_MS") / (24 * 60 * 60 * 1000)} days`);
-  states(`at most the newest ${rustConstant("room_records.rs", "ROOM_RECORDS_LISTED")} rooms of a folder`);
-  const orders = `$${rustConstant("work_orders.rs", "DEFAULT_BUDGET_USD")} and ${rustConstant("work_orders.rs", "DEFAULT_MAX_CORRECTIONS")}.`;
+  states(`A retry starts ${rustConstant("group_chat/failed_turns.rs", "RETRY_DELAY_MS") / 1000} seconds after the failure`);
+  states(`sits out ${rustConstant("group_chat/failed_turns.rs", "SIT_OUTS_TO_BENCH")} phases in a row`);
+  states(`fewer than ${rustConstant("group_chat/rounds.rs", "FEWEST_ANSWERS")} participants answered`);
+  states(`**At ${rustConstant("group_chat/budget.rs", "NOTICE_SHARE") * 100}%** of the budget`);
+  states(`up to ${rustConstant("group_chat/deadlock.rs", "MAX_OPTIONS")} competing options`);
+  states(`turn timeout under ${rustConstant("group_chat/turn_watch.rs", "CODEX_STALL_OUTLASTED_MINUTES")} minutes`);
+  states(`at most ${rustConstant("group_chat/manager.rs", "MAX_REPLY_BYTES") / 2 ** 20} MB of any one reply`);
+  states(`alive ${rustConstant("group_chat/controls.rs", "STOP_PATIENCE_MS") / 1000} seconds after Stop`);
+  states(`kept for ${rustConstant("group_chat/room_records.rs", "ROOM_RECORD_KEEP_MS") / (24 * 60 * 60 * 1000)} days`);
+  states(`at most the newest ${rustConstant("group_chat/room_records.rs", "ROOM_RECORDS_LISTED")} rooms of a folder`);
+  const orders = `$${rustConstant("group_chat/work_orders.rs", "DEFAULT_BUDGET_USD")} and ${rustConstant("group_chat/work_orders.rs", "DEFAULT_MAX_CORRECTIONS")}.`;
   states(`defaults, ${orders}`);
-  const caps = ["PROPOSAL_WORDS", "REVIEW_WORDS", "SYNTHESIS_WORDS"].map((name) => rustConstant("prompts.rs", name).toLocaleString("en-US"));
+  const caps = ["PROPOSAL_WORDS", "REVIEW_WORDS", "SYNTHESIS_WORDS"].map((name) => rustConstant("group_chat/prompts.rs", name).toLocaleString("en-US"));
   states(`${caps[0]} for a proposal, ${caps[1]} for a Review answer and ${caps[2]} for a draft`);
 });
 

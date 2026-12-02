@@ -3,19 +3,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { rustConstant } from "../../test-support/rustConstant.ts";
 
 const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
 
 const GUIDE = read("docs/guide/surfaces.md");
 const CLIS = read("docs/features/agent-support.md");
 const TOOLS = read("docs/features/a2a-orchestration.md");
-
-/** The constant `name` of a Rust file: a number, a product of numbers, or a count of seconds. */
-function rustConstant(file: string, name: string): number {
-  const [, value] = new RegExp(`const ${name}: \\w+ = (?:Duration::from_secs\\()?([\\d_]+(?: \\* [\\d_]+)*)\\)?;`).exec(read(`src-tauri/src/slices/${file}`)) ?? [];
-  assert.ok(value !== undefined, `${name} in ${file}`);
-  return value.split(" * ").reduce((product, factor) => product * Number(factor.replace(/_/g, "")), 1);
-}
 
 /** The constant `name`, a number, of a TypeScript file of the front end's slices. */
 function pageConstant(file: string, name: string): number {
