@@ -4,6 +4,7 @@
 // Each is sent to the room manager, which alone changes the room. Only Tauri's `invoke` and the
 // timer that saves the plan edit are faked.
 import { fakeInvoke } from "../../test-support/dom.ts";
+import { eveningInNewYork } from "../../test-support/localZone.ts";
 import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -171,14 +172,7 @@ test("while the budget is reached, Another round and Send to Review are off with
 });
 
 test("Save plan asks first, then sends Save plan with the operator's local day; cancelling asks nothing of the room manager", async (t) => {
-  // 20:11 on 1 December in New York is 01:11 on 2 December in UTC.
-  const zone = process.env.TZ;
-  process.env.TZ = "America/New_York";
-  t.after(() => {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
-  });
-  t.mock.method(Date, "now", () => Date.UTC(2026, 11, 2, 1, 11));
+  eveningInNewYork(t);
   const calls = recordCommands((cmd) => (cmd === "group_chat_save_plan" ? { path: "E:/Projects/alpha/plan.md", room: { ...gateRoom("consensus"), status: "planSaved" } } : null));
   const tab = await render(gateRoom("consensus"));
   await click(button(tab, "Save plan"));

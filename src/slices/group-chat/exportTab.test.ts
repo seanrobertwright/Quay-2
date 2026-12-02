@@ -3,7 +3,8 @@
 // opens the save dialog. Only Tauri's `invoke` is faked, and in the tests that send a day, the
 // time zone and the moment, an evening in New York whose UTC day is already the next one.
 import { fakeInvoke } from "../../test-support/dom.ts";
-import { afterEach, test, type TestContext } from "node:test";
+import { eveningInNewYork } from "../../test-support/localZone.ts";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -28,20 +29,6 @@ async function render(raw: unknown) {
   mounted = { root, container };
   await act(async () => root.render(createElement(GroupChatTab, { room: parseRoom(raw) })));
   return container;
-}
-
-// 20:11 on 1 December in New York is 01:11 on 2 December in UTC.
-const NEW_YORK_EVENING = Date.UTC(2026, 11, 2, 1, 11);
-
-/** Puts the test in New York at `NEW_YORK_EVENING`, until it ends. */
-function eveningInNewYork(t: TestContext) {
-  const zone = process.env.TZ;
-  process.env.TZ = "America/New_York";
-  t.after(() => {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
-  });
-  t.mock.method(Date, "now", () => NEW_YORK_EVENING);
 }
 
 const button = (container: HTMLElement, name: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === name);
