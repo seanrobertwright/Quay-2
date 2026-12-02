@@ -360,6 +360,13 @@ impl WorkspaceManager {
         });
     }
 
+    /// Makes the folder `path` the frontend sent the active project, as `set_active_project`,
+    /// once it is the full path of a folder that exists.
+    pub fn set_active_project_folder(&self, path: &str) -> Result<(), String> {
+        self.set_active_project(parse_project_folder(path)?);
+        Ok(())
+    }
+
     /// Recently opened projects, newest first.
     pub fn list_recent_projects(&self) -> Vec<RecentProject> {
         self.state.lock().recent.clone()
@@ -379,6 +386,13 @@ impl WorkspaceManager {
         self.change_and_keep(|state| {
             state.views.insert(path.to_string(), view);
         });
+    }
+
+    /// Saves how the stage of the folder `path` the frontend sent is laid out, as
+    /// `save_project_view`, once it is the full path of a folder that exists.
+    pub fn save_project_folder_view(&self, path: &str, view: ProjectView) -> Result<(), String> {
+        self.save_project_view(parse_project_folder(path)?, view);
+        Ok(())
     }
 
     pub fn associate_terminal(&self, project_path: &str, terminal_id: &str) {
@@ -883,6 +897,65 @@ mod tests {
 
         assert_eq!(paths(&left), vec!["C:\\A"]);
         assert_eq!(saved_paths(&file), vec!["C:\\A".to_string()]);
+    }
+
+    #[test]
+    fn making_a_path_that_is_not_a_folder_active_is_refused_and_nothing_is_saved() {
+        let dir = crate::test_support::TempDir::new("workspace-active");
+        let missing = dir.join("gone").to_string_lossy().to_string();
+        let file = test_file("active");
+        let manager = manager_at(file.clone(), &["C:\\A"]);
+
+        for (path, says) in [("", "empty"), ("App", "relative"), (missing.as_str(), "no folder")] {
+            let refusal = manager.set_active_project_folder(path).expect_err(path);
+            assert!(refusal.contains(says), "{path:?} was refused with {refusal:?}");
+        }
+
+        assert_eq!(manager.get_active_project(), None);
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn an_existing_folder_is_made_active_and_saved() {
+        let dir = crate::test_support::TempDir::new("workspace-active-ok");
+        let folder = dir.display().to_string();
+        let file = test_file("active-ok");
+        let manager = manager_at(file.clone(), &["C:\\A"]);
+
+        manager.set_active_project_folder(&folder).unwrap();
+
+        assert_eq!(manager.get_active_project(), Some(folder.clone()));
+        let saved: PersistedWorkspaces = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(saved.active_project, Some(folder));
+    }
+
+    #[test]
+    fn a_view_for_a_path_that_is_not_a_folder_is_refused_and_nothing_is_saved() {
+        let dir = crate::test_support::TempDir::new("workspace-view");
+        let missing = dir.join("gone").to_string_lossy().to_string();
+        let file = test_file("view");
+        let manager = manager_at(file.clone(), &["C:\\A"]);
+
+        for (path, says) in [("", "empty"), ("App", "relative"), (missing.as_str(), "no folder")] {
+            let refusal = manager.save_project_folder_view(path, ProjectView::default()).expect_err(path);
+            assert!(refusal.contains(says), "{path:?} was refused with {refusal:?}");
+        }
+
+        assert!(manager.get_project_views().is_empty());
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_view_for_an_existing_folder_is_saved() {
+        let dir = crate::test_support::TempDir::new("workspace-view-ok");
+        let folder = dir.display().to_string();
+        let file = test_file("view-ok");
+        let manager = manager_at(file.clone(), &["C:\\A"]);
+
+        manager.save_project_folder_view(&folder, ProjectView::default()).unwrap();
+
+        let saved: PersistedWorkspaces = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(saved.views.contains_key(&folder));
     }
 }
 
