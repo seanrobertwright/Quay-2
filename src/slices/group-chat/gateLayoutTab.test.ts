@@ -93,7 +93,7 @@ test("the five actions are pinned along the bottom, under the plan and the facts
   assert.deepEqual(namesIn(bar(tab)), ["Approve and start work", "Edit", "Another round", "Save plan", "Discard"]);
   const facts = tab.querySelector("[aria-label='Facts']");
   assert.equal(Boolean(facts && bar(tab) && facts.compareDocumentPosition(bar(tab)!) & Node.DOCUMENT_POSITION_FOLLOWING), true, "the bar comes after the facts");
-  assert.equal(bar(tab)?.closest("[data-gate-bar]")?.className.includes("sticky"), true, "the bar stays pinned while the plan scrolls");
+  assert.equal(bar(tab)?.closest("[data-gate-scroller]") === null, true, "the bar stays pinned outside the part that scrolls");
 });
 
 test("Save plan and Discard confirm in the action bar itself, and Cancel brings the actions back", async () => {

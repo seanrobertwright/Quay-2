@@ -60,3 +60,40 @@ test("a seat that can't take the handoff says why in the picker while another se
   const describedBy = (select?.getAttribute("aria-describedby") ?? "").split(" ");
   assert.equal(reasons !== null && describedBy.includes(reasons.id), true, "the seat choice refers to the reasons");
 });
+
+/** Whether `element` scrolls its content: its classes give it an auto or scroll overflow. */
+const scrolls = (element: Element) => /(^|\s)overflow(-y)?-(auto|scroll)(\s|$)/.test(element.getAttribute("class") ?? "");
+function ancestors(element: Element | null): Element[] {
+  const out: Element[] = [];
+  for (let at = element?.parentElement ?? null; at; at = at.parentElement) out.push(at);
+  return out;
+}
+const gateBar = (container: HTMLElement) => container.querySelector("[data-gate-bar]");
+
+for (const [name, raw] of [
+  ["Consensus", () => gateRoom("consensus")],
+  ["No-consensus", () => deadlockGateRoom()],
+] as const) {
+  test(`at a ${name} gate the action bar is outside the part that scrolls, and nothing of it is drawn below the bar`, async () => {
+    fakeInvoke(async () => null);
+    const tab = await render(raw());
+    const bar = gateBar(tab);
+    assert.equal(bar !== null, true, "the bar is there");
+    assert.equal(ancestors(bar).some(scrolls), false, "no element around the bar scrolls");
+    const plan = tab.querySelector("[aria-label='Gate plan'], [aria-label='Leading draft']");
+    const scroller = ancestors(plan).find(scrolls);
+    assert.equal(scroller !== undefined, true, "the plan scrolls");
+    assert.equal(Boolean(scroller && bar && scroller.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING), true, "the bar comes after the scrolling part");
+    assert.equal(scroller?.contains(bar ?? null), false);
+    assert.equal(bar?.nextElementSibling === null && bar?.parentElement?.nextElementSibling === null, true, "the bar ends the gate");
+  });
+}
+
+test("the plan's scrolling area is in the tab order, has a name and shows a focus mark", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render(gateRoom("consensus"));
+  const scroller = ancestors(tab.querySelector("[aria-label='Gate plan']")).find(scrolls) as HTMLElement | undefined;
+  assert.equal(scroller?.tabIndex, 0);
+  assert.equal((scroller?.getAttribute("aria-label") ?? "").length > 0, true, "it has a name");
+  assert.equal(/focus-visible:(outline|ring)/.test(scroller?.getAttribute("class") ?? ""), true, "it shows a focus mark");
+});

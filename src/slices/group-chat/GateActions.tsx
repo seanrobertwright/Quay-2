@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { approveEdit } from "./handoffApi.ts";
 import { anotherRound, choosePlan, discardRoom, savePlan, savePlanEdit, sendToReview, throwAwayPlanEdit } from "./groupChatApi.ts";
 import type { GateAction, GateActions as Actions, GateChoice } from "./gateView.ts";
@@ -11,8 +12,11 @@ export const PLAN_EDIT_SAVE_MS = 1_000;
 const DANGER =
   "rounded border border-[#f85149]/60 px-2 py-1 text-[#ff7b72] hover:bg-[#f85149]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
 
-/** The gate's action bar, pinned along the bottom of the tab while the plan above it scrolls. */
-const PINNED = "sticky bottom-0 z-10 -mx-3 -mb-3 flex md:col-span-2 flex-col gap-2 border-t border-[#30363d] bg-[#161b22] px-3 py-2 text-xs";
+/** The gate's action bar, pinned along the bottom of the gate under the part that scrolls. */
+const PINNED = "flex flex-col gap-2 border-t border-[#30363d] bg-[#161b22] px-3 py-2 text-xs";
+
+/** Draws an action bar into the gate's place for it, under the part that scrolls, once that place is drawn. */
+const inBar = (content: ReactNode, bar: HTMLElement | null) => (bar ? createPortal(content, bar) : null);
 
 /**
  * Runs the room commands of one part of the gate: one at a time, keeping only the latest one's
@@ -139,7 +143,7 @@ export const RESERVATIONS_WRITTEN_AGAIN = "Your saved edit changed this section.
  * The edit is saved with the room about a second after typing stops, before it is sent, when Cancel
  * closes the editor, and when the tab closes; Cancel keeps it as an unfinished edit. Send to Review
  * puts it straight into a Review, then calls `onLeftGate`; Approve as edited makes it the plan,
- * then opens the handoff picker. It is drawn inside the gate's grid.
+ * then opens the handoff picker. The editor is drawn inside the gate's grid, its actions in `bar`.
  */
 export function PlanEditor({
   roomId,
@@ -149,6 +153,7 @@ export function PlanEditor({
   onClose,
   onApproved,
   onLeftGate,
+  bar,
 }: {
   roomId: string;
   /** The plan the gate's actions apply to. */
@@ -161,6 +166,8 @@ export function PlanEditor({
   onApproved?: () => void;
   /** Takes focus to the room's status line once Send to Review has taken the room on from its gate. */
   onLeftGate?: () => void;
+  /** Where the gate draws its action bar, under the part that scrolls. */
+  bar: HTMLElement | null;
 }) {
   const fieldId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -229,6 +236,7 @@ export function PlanEditor({
           </section>
         )}
       </div>
+      {inBar(
       <div data-gate-bar="" className={PINNED}>
         <div role="group" aria-label="Edit actions" className="flex flex-wrap items-center gap-2">
           <ActionButton
@@ -268,7 +276,9 @@ export function PlanEditor({
           </button>
         </div>
         <Alert error={error} />
-      </div>
+      </div>,
+      bar,
+      )}
     </>
   );
 }
@@ -279,7 +289,8 @@ export function PlanEditor({
  * Another round asks "What should change?"; its answer is not saved, and once it is sent the bar
  * calls `onLeftGate`. Drawn again after Cancel closed the editor, the bar takes focus back to the
  * control that opens the editor, Edit or Continue editing, and follows it when the room's report of
- * the kept edit swaps one for the other.
+ * the kept edit swaps one for the other; drawn again after the handoff picker's Back, it takes focus
+ * to Approve and start work. It draws into `bar`, under the part of the gate that scrolls.
  */
 export function GateActions({
   roomId,
@@ -290,7 +301,9 @@ export function GateActions({
   onSaved,
   onApprove,
   returnFocus = false,
+  focusApprove = false,
   onLeftGate,
+  bar,
 }: {
   roomId: string;
   actions: Actions;
@@ -302,8 +315,12 @@ export function GateActions({
   onApprove?: () => void;
   /** Whether Cancel just closed the editor, so focus goes back to the control that opens it. */
   returnFocus?: boolean;
+  /** Whether the handoff picker's Back just closed it, so focus goes to Approve and start work. */
+  focusApprove?: boolean;
   /** Takes focus to the room's status line once Another round has taken the room on from its gate. */
   onLeftGate?: () => void;
+  /** Where the gate draws its action bar, under the part that scrolls. */
+  bar: HTMLElement | null;
 }) {
   const answerId = useId();
   const [asking, setAsking] = useState<null | "anotherRound" | "savePlan" | "discard">(null);
@@ -311,7 +328,12 @@ export function GateActions({
   const { busy, error, run } = useGateCommand();
   const editButton = useRef<HTMLButtonElement>(null);
   const continueButton = useRef<HTMLButtonElement>(null);
+  const approveButton = useRef<HTMLButtonElement>(null);
   const hasEdit = planEdit !== null;
+
+  useEffect(() => {
+    if (focusApprove) approveButton.current?.focus();
+  }, [focusApprove, bar]);
 
   // Focus goes back only while it has nowhere else to be: the editor's Cancel, or the button the kept edit swapped out, is gone
   useEffect(() => {
@@ -321,7 +343,7 @@ export function GateActions({
     (hasEdit ? continueButton : editButton).current?.focus();
   }, [returnFocus, hasEdit]);
 
-  return (
+  return inBar(
     <div data-gate-bar="" className={PINNED}>
       {planEdit !== null && !editing && (
         <div role="group" aria-label="Unfinished edit" className="flex flex-wrap items-center gap-2">
@@ -410,7 +432,7 @@ export function GateActions({
           </div>
         ) : (
           <>
-            <ActionButton label="Approve and start work" action={actions.approve} busy={busy} onClick={() => onApprove?.()} />
+            <ActionButton label="Approve and start work" action={actions.approve} busy={busy} onClick={() => onApprove?.()} buttonRef={approveButton} />
             {planEdit === null && !editing && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} buttonRef={editButton} />}
             <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => setAsking("anotherRound")} />
             <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => setAsking("savePlan")} />
@@ -419,6 +441,7 @@ export function GateActions({
         )}
       </div>
       <Alert error={error} />
-    </div>
+    </div>,
+    bar,
   );
 }
