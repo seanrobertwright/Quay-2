@@ -68,19 +68,22 @@ pub fn interjections(transcript: &[Entry]) -> Vec<InterjectionFact> {
 }
 
 /// A room's token and dollar totals, by the same sums as its spend meter: every seat's tokens, the
-/// Synthesizer's included, the priced seats' dollars, and each unpriced seat's tokens by name.
+/// Synthesizer's included, the priced runs' dollars, and each seat's unpriced tokens by name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpendTotals {
     pub input_tokens: u64,
     pub output_tokens: u64,
-    /// The priced seats' dollars. Unpriced seats count nothing: no price is guessed for them.
+    /// The priced runs' dollars. Unpriced seats and runs count nothing: no price is guessed for them.
     pub cost_usd: f64,
-    /// The seats whose CLI reports no dollars, in seat order, and their tokens.
+    /// The seats with unpriced tokens, in seat order, and those tokens: every seat whose CLI reports
+    /// no dollars, with all its tokens, and every other seat with runs that used tokens but came to
+    /// $0, with those runs' tokens.
     pub unpriced: Vec<UnpricedSeat>,
 }
 
-/// A seat whose CLI reports no dollars, and the tokens it spent.
+/// A seat with unpriced tokens, and those tokens: all of a seat whose CLI reports no dollars, or
+/// those of a seat's runs that used tokens but came to $0.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnpricedSeat {
@@ -98,11 +101,10 @@ pub fn spend_totals<'a>(seats: impl IntoIterator<Item = &'a Seat>) -> SpendTotal
         cost_usd: room_dollars(seats.iter().map(|seat| &seat.spend)),
         unpriced: seats
             .iter()
-            .filter(|seat| seat.spend.cost_usd.is_none())
-            .map(|seat| UnpricedSeat {
-                seat_id: seat.id.clone(),
-                input_tokens: seat.spend.input_tokens,
-                output_tokens: seat.spend.output_tokens,
+            .filter_map(|seat| {
+                let (input_tokens, output_tokens) = seat.spend.unpriced_tokens();
+                let unpriced = seat.spend.cost_usd.is_none() || input_tokens + output_tokens > 0;
+                unpriced.then(|| UnpricedSeat { seat_id: seat.id.clone(), input_tokens, output_tokens })
             })
             .collect(),
     }
