@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { GateActions, PlanEditor, PlanPick } from "./GateActions.tsx";
+import { useId, useRef, useState } from "react";
+import { GateActions, PlanEditor, PlanPick, type BarFocus } from "./GateActions.tsx";
+import { useFocusRequest } from "./useFocusRequest.ts";
 import type { HandoffWorkspace } from "./handoffApi.ts";
 import { HandoffPicker } from "./HandoffPicker.tsx";
 import type { Room } from "./roomTypes.ts";
@@ -35,10 +36,10 @@ export function GateSwitch({ shows, onShow }: { shows: GateShows; onShow: (shows
 /**
  * A room's gate, in the tab in the stream's place: the plan the actions apply to on the left, each
  * of its sections under its heading and word for word, the facts Quay wrote on the right, and the
- * actions in a bar pinned along the bottom, outside the part that scrolls, which takes keyboard focus. At a No-consensus gate a row of cards above the plan
- * offers the leading draft and each competing option with the seats that back it, followed by the
- * open objections word for word, all drawn as plain text; the operator picks a card before any
- * action is on. Edit turns the plan into a Markdown editor in place, with its own actions in the bar.
+ * actions in a bar pinned along the bottom, outside the part that scrolls, which takes keyboard
+ * focus. At a No-consensus gate a row of cards above the plan offers the leading draft and each
+ * competing option with the seats that back it, followed by the open objections word for word, all
+ * drawn as plain text; the operator picks a card before any action is on. Edit turns the plan into a Markdown editor in place, with its own actions in the bar.
  * Approve and start work, and Approve as edited, open the handoff picker in the bar's place, with
  * focus on its first control, when the tab can open a terminal; its Back gives focus to Approve and
  * start work. A room with work order drafts opens on the picker's review list.
@@ -58,13 +59,13 @@ export function GroupChatGate({
   const roomId = room.id;
   const headingId = useId();
   const [editing, setEditing] = useState(false);
-  // Whether Cancel closed the editor, so the action bar takes focus back to the control that opened it
-  const [cancelled, setCancelled] = useState(false);
+  // Where the action bar puts focus as it is drawn again: none until the editor's Cancel or the picker's Back
+  const [barFocus, setBarFocus] = useState<BarFocus | null>(null);
   const [savedTo, setSavedTo] = useState<string | null>(null);
   // A room with work order drafts at its gate reopens on their review list
   const [picking, setPicking] = useState(() => reviewList(room) !== null);
-  // Where focus goes once the picker opens or closes: none until the operator opens or leaves it
-  const [focusTo, setFocusTo] = useState<"picker" | "approve" | null>(null);
+  // The picker takes focus on its first control as it opens
+  const requestFocus = useFocusRequest();
   // Where the action bar draws, under the part that scrolls
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
   const pickerPlace = useRef<HTMLDivElement>(null);
@@ -74,14 +75,10 @@ export function GroupChatGate({
   const showsPicker = actions !== null && picking && handoff !== undefined;
   const openPicker = () => {
     setPicking(true);
-    setFocusTo("picker");
+    requestFocus(() =>
+      pickerPlace.current?.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)"),
+    );
   };
-
-  useEffect(() => {
-    if (focusTo !== "picker" || !showsPicker) return;
-    setFocusTo(null);
-    pickerPlace.current?.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)")?.focus();
-  }, [focusTo, showsPicker]);
 
   return (
     <section aria-labelledby={headingId} className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col rounded-md border border-[#30363d] bg-[#161b22]">
@@ -103,7 +100,7 @@ export function GroupChatGate({
               actions={actions}
               onClose={(byCancel) => {
                 setEditing(false);
-                setCancelled(byCancel);
+                setBarFocus(byCancel ? "editOpener" : null);
               }}
               onApproved={canHandOff ? openPicker : undefined}
               onLeftGate={onLeftGate}
@@ -132,12 +129,11 @@ export function GroupChatGate({
               editing={editorOpen}
               onEdit={() => {
                 setEditing(true);
-                setFocusTo(null);
+                setBarFocus(null);
               }}
               onSaved={setSavedTo}
               onApprove={canHandOff ? openPicker : undefined}
-              returnFocus={cancelled}
-              focusApprove={focusTo === "approve"}
+              focusOnDraw={barFocus}
               onLeftGate={onLeftGate}
               bar={bar}
             />
@@ -157,7 +153,7 @@ export function GroupChatGate({
               handoff={handoff}
               onBack={() => {
                 setPicking(false);
-                setFocusTo("approve");
+                setBarFocus("approve");
               }}
             />
           </div>

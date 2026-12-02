@@ -6,6 +6,7 @@ import type { GateAction, GateActions as Actions, GateChoice } from "./gateView.
 import { GATE_BUTTON } from "./gateButton.ts";
 import { sharedReason } from "./gateReasons.ts";
 import { joinReservations, reservationsBody, splitReservations } from "./planReservations.ts";
+import { useFocusRequest } from "./useFocusRequest.ts";
 
 /** How long after the operator stops typing the plan edit is saved with the room. */
 export const PLAN_EDIT_SAVE_MS = 1_000;
@@ -63,7 +64,10 @@ interface SaidOnce {
   reason: string;
 }
 
-/** A gate action's button, with the reason beside it when it is off, or tied to the bar's line when the bar says it once. */
+/**
+ * A gate action's button, with the reason beside it when it is off, or tied to the bar's line when
+ * the bar says it once.
+ */
 function ActionButton({
   label,
   action,
@@ -304,15 +308,23 @@ export function PlanEditor({
 type Asking = "anotherRound" | "savePlan" | "discard";
 
 /**
+ * Where the action bar puts focus as it is drawn again: the control that opens the editor, after the
+ * editor's Cancel, or Approve and start work, after the handoff picker's Back.
+ */
+export type BarFocus = "editOpener" | "approve";
+
+/**
  * The gate's action bar: Approve and start work, Edit (or Continue editing and Throw it away when an
  * unfinished edit is kept), Another round, Save plan and Discard. Save plan and Discard ask first.
  * Another round asks "What should change?"; its answer is not saved, and once it is sent the bar
  * calls `onLeftGate`. A reason every off action shares is said once, after them, and each off
- * action refers to it; actions off for different reasons each show their own. A confirmation takes focus as it opens, and its Cancel gives it back to the
- * action that opened it. Drawn again after Cancel closed the editor, the bar takes focus back to the
- * control that opens the editor, Edit or Continue editing, and follows it when the room's report of
- * the kept edit swaps one for the other; drawn again after the handoff picker's Back, it takes focus
- * to Approve and start work. It draws into `bar`, under the part of the gate that scrolls.
+ * action refers to it; actions off for different reasons each show their own. A confirmation takes
+ * focus as it opens, and its Cancel gives it back to the action that opened it. Drawn again after
+ * Cancel closed the editor, the bar takes focus back to the control that opens the editor, Edit or
+ * Continue editing, and follows it when the room's report of the kept edit swaps one for the other;
+ * drawn again after the handoff picker's Back, it takes focus to Approve and start work. Either way
+ * it moves focus only while focus has nowhere else to be. It draws into `bar`, under the part of the
+ * gate that scrolls.
  */
 export function GateActions({
   roomId,
@@ -322,8 +334,7 @@ export function GateActions({
   onEdit,
   onSaved,
   onApprove,
-  returnFocus = false,
-  focusApprove = false,
+  focusOnDraw = null,
   onLeftGate,
   bar,
 }: {
@@ -335,10 +346,8 @@ export function GateActions({
   onSaved: (path: string) => void;
   /** Approve and start work: opens the handoff picker. */
   onApprove?: () => void;
-  /** Whether Cancel just closed the editor, so focus goes back to the control that opens it. */
-  returnFocus?: boolean;
-  /** Whether the handoff picker's Back just closed it, so focus goes to Approve and start work. */
-  focusApprove?: boolean;
+  /** Where focus goes as the bar is drawn again, or null to leave it where it is. */
+  focusOnDraw?: BarFocus | null;
   /** Takes focus to the room's status line once Another round has taken the room on from its gate. */
   onLeftGate?: () => void;
   /** Where the gate draws its action bar, under the part that scrolls. */
@@ -346,16 +355,20 @@ export function GateActions({
 }) {
   const answerId = useId();
   const [asking, setAsking] = useState<Asking | null>(null);
-  // Where focus goes once a confirmation opens or its Cancel closes it; none until a press
-  const [focusAsk, setFocusAsk] = useState<{ to: "confirmation" | "opener"; which: Asking } | null>(null);
+  // A confirmation takes focus as it opens, and its Cancel gives focus back to the action that opened it
+  const requestFocus = useFocusRequest();
   const openers = { anotherRound: useRef<HTMLButtonElement>(null), savePlan: useRef<HTMLButtonElement>(null), discard: useRef<HTMLButtonElement>(null) };
   const confirmations = { anotherRound: useRef<HTMLTextAreaElement>(null), savePlan: useRef<HTMLDivElement>(null), discard: useRef<HTMLDivElement>(null) };
   const ask = (which: Asking) => {
     setAsking(which);
-    setFocusAsk({ to: "confirmation", which });
+    const confirmation = confirmations[which];
+    requestFocus(() => confirmation.current);
   };
   const cancelAsk = () => {
-    if (asking !== null) setFocusAsk({ to: "opener", which: asking });
+    if (asking !== null) {
+      const opener = openers[asking];
+      requestFocus(() => opener.current);
+    }
     setAsking(null);
   };
   const [answer, setAnswer] = useState("");
@@ -370,25 +383,15 @@ export function GateActions({
   const once = sharedReason([actions.approve, ...(showsEdit ? [actions.edit] : []), actions.anotherRound, actions.savePlan, actions.discard]);
   const saidOnce = once === null ? null : { id: reasonOnceId, reason: once };
 
+  // Focus moves only while it has nowhere else to be: the control that held it (the editor's Cancel,
+  // the picker's Back, or the button the kept edit swapped out) is gone
   useEffect(() => {
-    if (focusApprove) approveButton.current?.focus();
-  }, [focusApprove, bar]);
-
-  useEffect(() => {
-    if (!focusAsk) return;
-    setFocusAsk(null);
-    (focusAsk.to === "confirmation" ? confirmations : openers)[focusAsk.which].current?.focus();
-    // The refs are stable; only a new press moves focus
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusAsk]);
-
-  // Focus goes back only while it has nowhere else to be: the editor's Cancel, or the button the kept edit swapped out, is gone
-  useEffect(() => {
-    if (!returnFocus) return;
+    if (focusOnDraw === null) return;
     const active = document.activeElement;
     if (active !== null && active !== document.body && active.isConnected) return;
-    (hasEdit ? continueButton : editButton).current?.focus();
-  }, [returnFocus, hasEdit]);
+    const target = focusOnDraw === "approve" ? approveButton : hasEdit ? continueButton : editButton;
+    target.current?.focus();
+  }, [focusOnDraw, hasEdit, bar]);
 
   return inBar(
     <div data-gate-bar="" className={PINNED}>
