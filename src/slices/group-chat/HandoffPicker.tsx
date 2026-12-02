@@ -92,7 +92,7 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
   };
 
   return (
-    <section aria-labelledby={headingId} className="mt-3 flex min-h-0 flex-col gap-3 overflow-y-auto rounded border border-[#30363d] p-3 text-xs">
+    <section aria-labelledby={headingId} className="mt-3 flex min-h-0 scroll-pb-12 flex-col gap-3 overflow-y-auto rounded border border-[#30363d] p-3 text-xs">
       <h3 id={headingId} className="text-sm font-semibold text-[#c9d1d9]">
         Approve and start work
       </h3>
@@ -190,8 +190,8 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
           )}
         </>
       )}
-      {/* The choices scroll under the buttons, which stay in view at the picker's bottom */}
-      <div className="sticky -bottom-3 -mb-3 flex flex-wrap items-center gap-2 bg-[#161b22] pb-3">
+      {/* The choices scroll under the buttons, which stay in view at the picker's bottom; the picker's scroll padding keeps a focused choice clear of them */}
+      <div data-picker-buttons="" className="sticky -bottom-3 -mb-3 flex flex-wrap items-center gap-2 bg-[#161b22] pb-3">
         {machinaChosen ? (
           <>
             <button type="button" disabled={busy} onClick={draft} aria-describedby={stale ? staleId : undefined} className={GATE_BUTTON}>

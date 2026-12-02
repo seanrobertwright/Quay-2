@@ -214,3 +214,26 @@ for (const width of PICKER_WIDTHS) {
     assert.equal(presses > 2, true, "Tab went through the picker's controls");
   });
 }
+
+for (const width of PICKER_WIDTHS) {
+  test(`with the picker open in a tab ${width} pixels wide, a choice that Tab reaches is never under the picker's pinned buttons`, async () => {
+    await openPicker(width);
+    /** How far the focused choice reaches under the pinned buttons' row, in pixels; null once focus is on a button of that row or outside the picker. */
+    const hidden = () =>
+      page.evaluate(() => {
+        const row = document.querySelector("[data-gate-picker] [data-picker-buttons]");
+        const focused = document.activeElement;
+        if (!row || !focused || !document.querySelector("[data-gate-picker]")?.contains(focused) || row.contains(focused)) return null;
+        return Math.max(0, Math.round(focused.getBoundingClientRect().bottom - row.getBoundingClientRect().top));
+      });
+    let choices = 0;
+    for (let presses = 0; presses < 40; presses += 1) {
+      await page.keyboard.press("Tab");
+      const under = await hidden();
+      if (under === null) break;
+      choices += 1;
+      assert.equal(under, 0, `the choice Tab ${presses + 1} reached lies ${under} pixels under the pinned buttons`);
+    }
+    assert.equal(choices > 0, true, "Tab reached a choice of the picker");
+  });
+}
