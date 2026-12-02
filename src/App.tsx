@@ -1485,7 +1485,7 @@ export function App() {
               onOpenSwarmBuilder={openSwarmBuilder}
               onNewGroupChat={() => openNewGroupChat()}
               groupChats={{
-                rows: groupChatRows(groupChatTabs.rooms, unreadableRooms.unreadable, activeProject, Date.now()),
+                rows: groupChatRows(groupChatTabs.rooms, unreadableRooms.unreadable, activeProject, Date.now(), (id) => groupChatTerminalNames.get(id) ?? null),
                 onOpen: (roomId) => {
                   const room = groupChatTabs.rooms.find((r) => r.id === roomId);
                   if (room) groupChatTabs.open(room);

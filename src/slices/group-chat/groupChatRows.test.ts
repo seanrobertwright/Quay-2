@@ -3,7 +3,7 @@
 // manager reports.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { groupChatRows, ROOMS_LOADED, roomTabLabel, type GroupChatRow } from "./groupChatRows.ts";
+import { groupChatRows, handedOffStatus, ROOMS_LOADED, roomTabLabel, type GroupChatRow } from "./groupChatRows.ts";
 import type { UnreadableRoom } from "./roomTypes.ts";
 import { OPENING, rawRoom } from "./roomFixtures.ts";
 import { parseRoom, type Room } from "./roomTypes.ts";
@@ -128,4 +128,24 @@ test("a record's tab shows its status after the label; a live room's tab doesn't
   assert.equal(roomTabLabel(room(1, { status: "discarded" })), "Group chat · Discarded");
   assert.equal(roomTabLabel(room(1, { status: "running" })), "Group chat");
   assert.equal(roomTabLabel(room(1, { status: "atTheGate" })), "Group chat");
+  const handoff = { atMs: NOW, target: { kind: "workOrders", workOrderIds: ["wo-1"] } };
+  assert.equal(roomTabLabel(room(1, { status: "handedOff", handoff })), "Group chat · Handed off", "a tab's label leaves the target to its Handed off to line");
+});
+
+test("a Handed off room's row reads Handed off and its target: the open terminal's name, a closed terminal, or work orders", () => {
+  const toTerminal = { atMs: NOW, target: { kind: "terminal", terminalId: "term-7", seatId: "synthesizer", resumed: true } };
+  const toWorkOrders = { atMs: NOW, target: { kind: "workOrders", workOrderIds: ["wo-1", "wo-2"] } };
+  const open = new Map([["term-7", "Claude · plan"]]);
+  const table: [string, Record<string, unknown> | null, ReadonlyMap<string, string>, string][] = [
+    ["to a terminal that is open", toTerminal, open, "Handed off · Claude · plan"],
+    ["to a terminal that has since closed", toTerminal, new Map(), "Handed off · a closed terminal"],
+    ["to work orders", toWorkOrders, open, "Handed off · work orders"],
+    ["with no handoff recorded", null, open, "Handed off"],
+  ];
+  for (const [name, handoff, names, status] of table) {
+    const handedOff = room(1, { status: "handedOff", handoff });
+    assert.equal(handedOffStatus(handedOff, (id) => names.get(id) ?? null), status, name);
+    const [row] = roomRows(groupChatRows([handedOff], [], FOLDER, NOW, (id) => names.get(id) ?? null));
+    assert.deepEqual([row.status, row.mark], [status, "none"], `the row, ${name}`);
+  }
 });
