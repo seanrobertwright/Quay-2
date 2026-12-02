@@ -269,6 +269,8 @@ export type RoomEntry = z.infer<typeof entry>;
 export type Phase = z.infer<typeof phase>;
 export type Verdict = z.infer<typeof verdict>;
 export type RoomWaitingReason = z.infer<typeof waitingReason>;
+/** Every reason a room can wait on the operator, in the order the schema lists them. */
+export const WAITING_REASONS: readonly RoomWaitingReason[] = waitingReason.options;
 export type TurnState = Room["turns"][number]["state"];
 export type TreeChange = z.infer<typeof treeChange>;
 export type PauseReason = z.infer<typeof pauseReason>;
