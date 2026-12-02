@@ -282,10 +282,15 @@ export function unpricedTokens(spend: SeatSpend): { inputTokens: number; outputT
     : { inputTokens: spend.unpricedInputTokens, outputTokens: spend.unpricedOutputTokens };
 }
 
+/** How many of a seat's tokens are unpriced, in and out together: see `unpricedTokens`. */
+export function unpricedCount(spend: SeatSpend): number {
+  const { inputTokens, outputTokens } = unpricedTokens(spend);
+  return inputTokens + outputTokens;
+}
+
 /** Whether a seat has unpriced tokens to name: always when its CLI reports no dollars, otherwise once a run came to $0 for tokens. */
 export function hasUnpriced(spend: SeatSpend): boolean {
-  const { inputTokens, outputTokens } = unpricedTokens(spend);
-  return spend.costUsd === null || inputTokens + outputTokens > 0;
+  return spend.costUsd === null || unpricedCount(spend) > 0;
 }
 export type RoomEntry = z.infer<typeof entry>;
 export type Phase = z.infer<typeof phase>;

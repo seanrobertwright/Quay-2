@@ -2,7 +2,7 @@
 // priced runs' dollars against the budget, the unpriced tokens by seat, and which budget actions
 // the tab offers. The room manager totals the spend and decides when the budget is reached.
 import { seatName } from "./roomLabels.ts";
-import { hasUnpriced, unpricedTokens, type Room } from "./roomTypes.ts";
+import { hasUnpriced, unpricedCount, type Room } from "./roomTypes.ts";
 
 export interface SpendView {
   /** "Spend: $3.75 of the $10.00 budget (37%) · 3,600 tokens", or "… · No budget · …". */
@@ -42,10 +42,7 @@ export interface Unpriced {
 export function spendTotals(room: Room): { dollars: number; tokens: number; unpriced: Unpriced | null } {
   const seats = [...room.seats, room.synthesizer];
   const unpricedSeats = seats.filter((seat) => hasUnpriced(seat.spend));
-  const unpriced = unpricedSeats.reduce((sum, seat) => {
-    const { inputTokens, outputTokens } = unpricedTokens(seat.spend);
-    return sum + inputTokens + outputTokens;
-  }, 0);
+  const unpriced = unpricedSeats.reduce((sum, seat) => sum + unpricedCount(seat.spend), 0);
   return {
     dollars: seats.reduce((sum, seat) => sum + (seat.spend.costUsd ?? 0), 0),
     tokens: tokensOf(seats),

@@ -6,7 +6,7 @@ import { streamCards, type PhaseCard, type SeatTile, type TileState } from "./ph
 import { seatColour } from "./seatColours.ts";
 import { seatCliLabel } from "./seatClis.ts";
 import { formatTokens, formatUsd } from "./spendView.ts";
-import { unpricedTokens, type Room } from "./roomTypes.ts";
+import { unpricedCount, type Room } from "./roomTypes.ts";
 
 /** Where a seat's turn stands, as the roster shows it. */
 export type RosterState = "working" | "queued" | "held" | "satOut" | "done" | "benched" | "stopped" | "waiting";
@@ -76,12 +76,6 @@ function spendText(spend: Seat["spend"]): string {
   if (spend.costUsd === null) return `${formatTokens(spend.inputTokens + spend.outputTokens)} · unpriced`;
   const unpriced = unpricedCount(spend);
   return unpriced > 0 ? `${formatUsd(spend.costUsd)} · ${formatTokens(unpriced)} unpriced` : formatUsd(spend.costUsd);
-}
-
-/** How many of a seat's tokens are unpriced, in and out together. */
-function unpricedCount(spend: Seat["spend"]): number {
-  const { inputTokens, outputTokens } = unpricedTokens(spend);
-  return inputTokens + outputTokens;
 }
 
 function identity(room: Room, seat: Seat): SeatIdentity {
