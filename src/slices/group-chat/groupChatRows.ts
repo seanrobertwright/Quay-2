@@ -49,10 +49,27 @@ const MARKS: Record<Room["status"], RowMark> = {
   handedOff: "none",
 };
 
-/** What a row says of `room`'s status, and how it marks it. A running room's row says where it is. */
-function statusOf(room: Room): { status: string; mark: RowMark } {
+/** The name of the open terminal with an id, or null once it has closed. */
+export type TerminalName = (terminalId: string) => string | null;
+
+const NO_TERMINALS: TerminalName = () => null;
+
+/**
+ * What a row says of a Handed off room: "Handed off" and its target, the name of the terminal its
+ * plan went to while that terminal is open, "a closed terminal" after, or "work orders".
+ */
+export function handedOffStatus(room: Room, terminalName: TerminalName): string {
+  const target = room.handoff?.target;
+  if (!target) return STATUS_WORDS.handedOff;
+  if (target.kind === "workOrders") return `${STATUS_WORDS.handedOff} · work orders`;
+  return `${STATUS_WORDS.handedOff} · ${terminalName(target.terminalId) ?? "a closed terminal"}`;
+}
+
+/** What a row says of `room`'s status, and how it marks it. A running room's row says where it is, a Handed off room's its target. */
+function statusOf(room: Room, terminalName: TerminalName = NO_TERMINALS): { status: string; mark: RowMark } {
   if (room.stopping) return { status: "Stopping…", mark: "muted" };
   if (room.waiting) return { status: waitingWords(room.waiting.reason), mark: "waiting" };
+  if (room.status === "handedOff") return { status: handedOffStatus(room, terminalName), mark: MARKS.handedOff };
   return { status: room.status === "running" ? whereItIs(room) : STATUS_WORDS[room.status], mark: MARKS[room.status] };
 }
 
@@ -77,13 +94,14 @@ function spendOf(room: Room): string {
 /**
  * The Group chats rows of `folder`, as of `now`: its live room on top, then its other rooms newest
  * first, at most `ROOMS_LOADED` of them, then the rooms that couldn't be read whose folder is
- * `folder` or unknown.
+ * `folder` or unknown. `terminalName` names the open terminals a Handed off room's row names.
  */
 export function groupChatRows(
   rooms: Iterable<Room>,
   unreadable: readonly UnreadableRoom[],
   folder: string,
   now: number,
+  terminalName: TerminalName = NO_TERMINALS,
 ): GroupChatRow[] {
   const mine = [...rooms]
     .filter((room) => isSamePath(room.folder, folder))
@@ -94,7 +112,7 @@ export function groupChatRows(
     key: `room:${room.id}`,
     roomId: room.id,
     problem: room.setup.problem.replace(/\s+/g, " ").trim(),
-    ...statusOf(room),
+    ...statusOf(room, terminalName),
     started: formatRelative(room.createdAtMs, now),
     spend: spendOf(room),
   }));
@@ -108,5 +126,5 @@ export function groupChatRows(
 /** A room tab's label: "Group chat", and for a record its status after it, such as "Group chat · Stopped". */
 export function roomTabLabel(room: Room): string {
   if (isLive(room)) return "Group chat";
-  return `Group chat · ${statusOf({ ...room, stopping: false, waiting: null }).status}`;
+  return `Group chat · ${statusOf({ ...room, stopping: false, waiting: null, handoff: null }).status}`;
 }

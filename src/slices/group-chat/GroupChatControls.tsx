@@ -112,7 +112,7 @@ export function GroupChatControls({ roomId, view, pausedByYou, stopAsked = 0, on
         </button>
       )}
       {view.canStop && confirming && (
-        <div role="group" aria-label="Confirm stop" data-bar-part="stop" className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Confirm stop" data-bar-part="stop" className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-[#c9d1d9]">Stop this room? Running turns are killed and their partial replies thrown away.</span>
           {/* The two buttons stay together on one line whatever the width */}
           <span className="flex shrink-0 items-center gap-2 whitespace-nowrap">

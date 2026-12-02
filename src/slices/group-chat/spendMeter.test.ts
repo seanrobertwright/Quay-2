@@ -51,3 +51,10 @@ test("the meter's accessible name says the whole reading", () => {
   assert.equal(spendMeter(room(8, 10, 3600)).label, "Spend $8.00 of $10.00, 80% of the budget: nearing it, +3,600 tokens unpriced. Change the room budget");
   assert.equal(spendMeter(room(1, null)).label, "Spend $1.00, No budget. Change the room budget");
 });
+
+test("an unpriced seat that has spent no tokens yet puts no unpriced text on the meter", () => {
+  const meter = spendMeter(room(1, 10, 0));
+  assert.equal(meter.unpriced, null);
+  assert.equal(meter.label, "Spend $1.00 of $10.00, 10% of the budget. Change the room budget");
+  assert.equal(spendMeter(room(1, 10, 1)).unpriced, "+1 tokens unpriced");
+});

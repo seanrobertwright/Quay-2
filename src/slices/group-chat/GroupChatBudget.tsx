@@ -20,8 +20,9 @@ function MeterFace({ meter }: { meter: SpendMeter }) {
           <span className={`block h-full ${FILL[meter.level]}`} style={{ width: `${meter.fillPercent}%` }} />
         </span>
       )}
-      <span className="text-[#8b949e]">{meter.levelText}</span>
-      {meter.unpriced && <span className="text-[#8b949e]">{meter.unpriced}</span>}
+      {/* In a narrow tab the words fold away from sight, and are still read */}
+      <span className="text-[#8b949e] @max-[36rem]:sr-only">{meter.levelText}</span>
+      {meter.unpriced && <span className="text-[#8b949e] @max-[36rem]:sr-only">{meter.unpriced}</span>}
     </>
   );
 }
@@ -66,7 +67,7 @@ export function GroupChatBudget({ roomId, meter, view }: { roomId: string; meter
     await sendBudget(parsed.usd);
   };
   const shown = refused ?? error;
-  const face = `inline-flex flex-wrap items-center gap-2 rounded border px-2 py-1 ${BORDER[meter.level]}`;
+  const face = `inline-flex flex-nowrap items-center gap-2 whitespace-nowrap rounded border px-2 py-1 ${BORDER[meter.level]}`;
   if (!view.canEdit) {
     return (
       <p data-bar-part="meter" className={face}>

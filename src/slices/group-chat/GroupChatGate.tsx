@@ -1,5 +1,6 @@
-import { useId, useState } from "react";
-import { GateActions, PlanEditor, PlanPick } from "./GateActions.tsx";
+import { useId, useRef, useState } from "react";
+import { GateActions, PlanEditor, PlanPick, type BarFocus } from "./GateActions.tsx";
+import { useFocusRequest } from "./useFocusRequest.ts";
 import type { HandoffWorkspace } from "./handoffApi.ts";
 import { HandoffPicker } from "./HandoffPicker.tsx";
 import type { Room } from "./roomTypes.ts";
@@ -35,12 +36,13 @@ export function GateSwitch({ shows, onShow }: { shows: GateShows; onShow: (shows
 /**
  * A room's gate, in the tab in the stream's place: the plan the actions apply to on the left, each
  * of its sections under its heading and word for word, the facts Quay wrote on the right, and the
- * actions in a bar pinned along the bottom. At a No-consensus gate a row of cards above the plan
- * offers the leading draft and each competing option with the seats that back it, followed by the
- * open objections word for word, all drawn as plain text; the operator picks a card before any
- * action is on. Edit turns the plan into a Markdown editor in place, with its own actions in the bar.
- * Approve and start work, and Approve as edited, open the handoff picker when the tab can open a
- * terminal; a room with work order drafts opens on the picker's review list.
+ * actions in a bar pinned along the bottom, outside the part that scrolls, which takes keyboard
+ * focus. At a No-consensus gate a row of cards above the plan offers the leading draft and each
+ * competing option with the seats that back it, followed by the open objections word for word, all
+ * drawn as plain text; the operator picks a card before any action is on. Edit turns the plan into a Markdown editor in place, with its own actions in the bar.
+ * Approve and start work, and Approve as edited, open the handoff picker in the bar's place, with
+ * focus on its first control, when the tab can open a terminal; its Back gives focus to Approve and
+ * start work. A room with work order drafts opens on the picker's review list.
  */
 export function GroupChatGate({
   room,
@@ -57,71 +59,107 @@ export function GroupChatGate({
   const roomId = room.id;
   const headingId = useId();
   const [editing, setEditing] = useState(false);
-  // Whether Cancel closed the editor, so the action bar takes focus back to the control that opened it
-  const [cancelled, setCancelled] = useState(false);
+  // Where the action bar puts focus as it is drawn again: none until the editor's Cancel or the picker's Back
+  const [barFocus, setBarFocus] = useState<BarFocus | null>(null);
   const [savedTo, setSavedTo] = useState<string | null>(null);
   // A room with work order drafts at its gate reopens on their review list
   const [picking, setPicking] = useState(() => reviewList(room) !== null);
+  // The picker takes focus on its first control as it opens
+  const requestFocus = useFocusRequest();
+  // Where the action bar draws, under the part that scrolls
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
+  const pickerPlace = useRef<HTMLDivElement>(null);
   const canHandOff = handoff !== undefined;
   const { actions } = view;
   const editorOpen = editing && actions !== null;
+  const showsPicker = actions !== null && picking && handoff !== undefined;
+  const openPicker = () => {
+    setPicking(true);
+    requestFocus(() =>
+      pickerPlace.current?.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)"),
+    );
+  };
 
   return (
-    <section aria-labelledby={headingId} className="mx-auto mb-4 w-full max-w-5xl rounded-md border border-[#30363d] bg-[#161b22] p-3">
-      <h2 id={headingId} className="mb-2 text-sm font-semibold text-[#c9d1d9]">
-        {view.heading}
-      </h2>
-      {view.pick ? <PlanPick roomId={roomId} choices={view.pick} /> : view.deadlock && <DeadlockOptions options={view.deadlock.options} />}
-      {view.deadlock && <OpenObjections objections={view.deadlock.objections} />}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_16rem]">
-        {editorOpen ? (
-          <PlanEditor
-            roomId={roomId}
-            plan={view.plan}
-            planEdit={view.planEdit}
-            actions={actions}
-            onClose={(byCancel) => {
-              setEditing(false);
-              setCancelled(byCancel);
-            }}
-            onApproved={canHandOff ? () => setPicking(true) : undefined}
-            onLeftGate={onLeftGate}
-          />
-        ) : (
-          <GatePlan label={view.planLabel} plan={view.plan} />
-        )}
-        <div aria-label="Facts" role="group" className="border-[#30363d] md:col-start-2 md:row-start-1 md:border-l md:pl-3">
-          <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#8b949e]">Facts · written by Quay, not by a model</h3>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-            {view.facts.map((fact) => (
-              <div key={fact.key} className="contents">
-                <dt className="text-[#8b949e]">{fact.label}</dt>
-                <dd className="text-[#c9d1d9]">{fact.value}</dd>
-              </div>
-            ))}
-          </dl>
-          {view.interjections.length > 0 && <InterjectionList interjections={view.interjections} />}
+    <section aria-labelledby={headingId} className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col rounded-md border border-[#30363d] bg-[#161b22]">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be reachable by keyboard */}
+      <div role="region" aria-label="Plan and facts" tabIndex={0} data-gate-scroller=""
+        className="min-h-0 flex-1 overflow-y-auto p-3 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-(--quay-accent)"
+      >
+        <h2 id={headingId} className="mb-2 text-sm font-semibold text-[#c9d1d9]">
+          {view.heading}
+        </h2>
+        {view.pick ? <PlanPick roomId={roomId} choices={view.pick} /> : view.deadlock && <DeadlockOptions options={view.deadlock.options} />}
+        {view.deadlock && <OpenObjections objections={view.deadlock.objections} />}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_16rem]">
+          {editorOpen ? (
+            <PlanEditor
+              roomId={roomId}
+              plan={view.plan}
+              planEdit={view.planEdit}
+              actions={actions}
+              onClose={(byCancel) => {
+                setEditing(false);
+                setBarFocus(byCancel ? "editOpener" : null);
+              }}
+              onApproved={canHandOff ? openPicker : undefined}
+              onLeftGate={onLeftGate}
+              bar={bar}
+            />
+          ) : (
+            <GatePlan label={view.planLabel} plan={view.plan} />
+          )}
+          <div aria-label="Facts" role="group" className="border-[#30363d] md:col-start-2 md:row-start-1 md:border-l md:pl-3">
+            <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#8b949e]">Facts · written by Quay, not by a model</h3>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+              {view.facts.map((fact) => (
+                <div key={fact.key} className="contents">
+                  <dt className="text-[#8b949e]">{fact.label}</dt>
+                  <dd className="text-[#c9d1d9]">{fact.value}</dd>
+                </div>
+              ))}
+            </dl>
+            {view.interjections.length > 0 && <InterjectionList interjections={view.interjections} />}
+          </div>
+          {actions && !editorOpen && !showsPicker && (
+            <GateActions
+              roomId={roomId}
+              actions={actions}
+              planEdit={view.planEdit}
+              editing={editorOpen}
+              onEdit={() => {
+                setEditing(true);
+                setBarFocus(null);
+              }}
+              onSaved={setSavedTo}
+              onApprove={canHandOff ? openPicker : undefined}
+              focusOnDraw={barFocus}
+              onLeftGate={onLeftGate}
+              bar={bar}
+            />
+          )}
         </div>
-        {actions && !editorOpen && (
-          <GateActions
-            roomId={roomId}
-            actions={actions}
-            planEdit={view.planEdit}
-            editing={editorOpen}
-            onEdit={() => setEditing(true)}
-            onSaved={setSavedTo}
-            onApprove={canHandOff ? () => setPicking(true) : undefined}
-            returnFocus={cancelled}
-            onLeftGate={onLeftGate}
-          />
-        )}
       </div>
-      {actions && picking && handoff && <HandoffPicker room={room} handoff={handoff} onBack={() => setPicking(false)} />}
-      {savedTo && (
-        <p role="status" className="mt-2 text-xs text-[#8b949e]">
-          Saved {savedTo}.
-        </p>
-      )}
+      <div className="flex shrink-0 flex-col">
+        {savedTo && (
+          <p role="status" className="px-3 pt-2 text-xs text-[#8b949e]">
+            Saved {savedTo}.
+          </p>
+        )}
+        {showsPicker && handoff && (
+          <div ref={pickerPlace} data-gate-picker="" className="max-h-[60vh] overflow-y-auto border-t border-[#30363d] px-3 pb-3">
+            <HandoffPicker
+              room={room}
+              handoff={handoff}
+              onBack={() => {
+                setPicking(false);
+                setBarFocus("approve");
+              }}
+            />
+          </div>
+        )}
+        <div ref={setBar} />
+      </div>
     </section>
   );
 }

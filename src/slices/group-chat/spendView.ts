@@ -7,7 +7,7 @@ import type { Room } from "./roomTypes.ts";
 export interface SpendView {
   /** "Spend: $3.75 of the $10.00 budget (37%) · 3,600 tokens", or "… · No budget · …". */
   readout: string;
-  /** The seats whose CLI reports no dollars, and their tokens, or null when every seat is priced. */
+  /** The seats whose CLI reports no dollars, and their tokens, or null when every seat is priced or the unpriced seats have spent no tokens. */
   unpriced: string | null;
   /** The room is paused because its spend reached its budget. */
   budgetPaused: boolean;
@@ -28,25 +28,37 @@ type Seat = Room["seats"][number];
 
 const tokensOf = (seats: Seat[]) => seats.reduce((sum, seat) => sum + seat.spend.inputTokens + seat.spend.outputTokens, 0);
 
-/** What every seat of `room` has spent, the Synthesizer included: the priced seats' dollars, everyone's tokens, and the seats whose CLI reports no dollars. */
-export function spendTotals(room: Room): { dollars: number; tokens: number; unpricedSeats: Seat[] } {
+/** The seats whose CLI reports no dollars, and the tokens they have spent between them. */
+export interface Unpriced {
+  seats: Seat[];
+  tokens: number;
+}
+
+/**
+ * What every seat of `room` has spent, the Synthesizer included: the priced seats' dollars,
+ * everyone's tokens, and the unpriced seats with their tokens, or null until those seats have spent
+ * a token, so nothing says "0 tokens" unpriced.
+ */
+export function spendTotals(room: Room): { dollars: number; tokens: number; unpriced: Unpriced | null } {
   const seats = [...room.seats, room.synthesizer];
+  const unpricedSeats = seats.filter((seat) => seat.spend.costUsd === null);
+  const unpricedTokens = tokensOf(unpricedSeats);
   return {
     dollars: seats.reduce((sum, seat) => sum + (seat.spend.costUsd ?? 0), 0),
     tokens: tokensOf(seats),
-    unpricedSeats: seats.filter((seat) => seat.spend.costUsd === null),
+    unpriced: unpricedTokens === 0 ? null : { seats: unpricedSeats, tokens: unpricedTokens },
   };
 }
 
 export function spendView(room: Room): SpendView {
-  const { dollars, tokens, unpricedSeats } = spendTotals(room);
+  const totals = spendTotals(room);
+  const { dollars, tokens } = totals;
   const budget =
     room.budgetUsd === null ? "No budget" : `of the ${formatUsd(room.budgetUsd)} budget (${Math.floor((dollars / room.budgetUsd) * 100)}%)`;
   const readout = `Spend: ${formatUsd(dollars)}${room.budgetUsd === null ? " · " : " "}${budget} · ${formatTokens(tokens)}`;
   const unpriced =
-    unpricedSeats.length === 0
-      ? null
-      : `Unpriced, not counted against the budget: ${unpricedSeats.map((seat) => seatName(room, seat.id)).join(", ")} · ${formatTokens(tokensOf(unpricedSeats))}`;
+    totals.unpriced &&
+    `Unpriced, not counted against the budget: ${totals.unpriced.seats.map((seat) => seatName(room, seat.id)).join(", ")} · ${formatTokens(totals.unpriced.tokens)}`;
   const live = room.status === "running" || room.status === "paused" || room.status === "atTheGate";
   return {
     readout,

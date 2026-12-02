@@ -2,7 +2,7 @@
 // the room budget, the level of the bar in words as well as colour, and the unpriced seats' tokens.
 // The room manager totals the spend and decides when the budget is reached.
 import type { Room } from "./roomTypes.ts";
-import { formatTokens, formatUsd } from "./spendView.ts";
+import { formatTokens, formatUsd, spendTotals } from "./spendView.ts";
 
 /** Under 80% of the budget, from 80%, at 100% or over, or a room with no budget. */
 export type MeterLevel = "under" | "near" | "reached" | "none";
@@ -17,7 +17,7 @@ export interface SpendMeter {
   level: MeterLevel;
   /** "37% of the budget", "84% of the budget: nearing it", "104% of the budget: reached", or "No budget". */
   levelText: string;
-  /** "+3,600 tokens unpriced", or null when every seat is priced. */
+  /** "+3,600 tokens unpriced", or null when every seat is priced or the unpriced seats have spent no tokens. */
   unpriced: string | null;
   /** The meter's accessible name: the whole reading, and what pressing it does. */
   label: string;
@@ -27,11 +27,9 @@ export interface SpendMeter {
 const NEAR_PERCENT = 80;
 
 export function spendMeter(room: Room): SpendMeter {
-  const seats = [...room.seats, room.synthesizer];
-  const dollars = seats.reduce((sum, seat) => sum + (seat.spend.costUsd ?? 0), 0);
-  const unpricedSeats = seats.filter((seat) => seat.spend.costUsd === null);
-  const unpricedTokens = unpricedSeats.reduce((sum, seat) => sum + seat.spend.inputTokens + seat.spend.outputTokens, 0);
-  const unpriced = unpricedSeats.length === 0 ? null : `+${formatTokens(unpricedTokens)} unpriced`;
+  const totals = spendTotals(room);
+  const dollars = totals.dollars;
+  const unpriced = totals.unpriced && `+${formatTokens(totals.unpriced.tokens)} unpriced`;
   const spent = formatUsd(dollars);
   if (room.budgetUsd === null) {
     return {

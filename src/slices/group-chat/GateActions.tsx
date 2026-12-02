@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useId, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { approveEdit } from "./handoffApi.ts";
 import { anotherRound, choosePlan, discardRoom, savePlan, savePlanEdit, sendToReview, throwAwayPlanEdit } from "./groupChatApi.ts";
 import type { GateAction, GateActions as Actions, GateChoice } from "./gateView.ts";
 import { GATE_BUTTON } from "./gateButton.ts";
+import { sharedReason } from "./gateReasons.ts";
 import { joinReservations, reservationsBody, splitReservations } from "./planReservations.ts";
+import { useFocusRequest } from "./useFocusRequest.ts";
 
 /** How long after the operator stops typing the plan edit is saved with the room. */
 export const PLAN_EDIT_SAVE_MS = 1_000;
@@ -11,8 +14,11 @@ export const PLAN_EDIT_SAVE_MS = 1_000;
 const DANGER =
   "rounded border border-[#f85149]/60 px-2 py-1 text-[#ff7b72] hover:bg-[#f85149]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
 
-/** The gate's action bar, pinned along the bottom of the tab while the plan above it scrolls. */
-const PINNED = "sticky bottom-0 z-10 -mx-3 -mb-3 flex md:col-span-2 flex-col gap-2 border-t border-[#30363d] bg-[#161b22] px-3 py-2 text-xs";
+/** The gate's action bar, pinned along the bottom of the gate under the part that scrolls. */
+const PINNED = "flex flex-col gap-2 border-t border-[#30363d] bg-[#161b22] px-3 py-2 text-xs";
+
+/** Draws an action bar into the gate's place for it, under the part that scrolls, once that place is drawn. */
+const inBar = (content: ReactNode, bar: HTMLElement | null) => (bar ? createPortal(content, bar) : null);
 
 /**
  * Runs the room commands of one part of the gate: one at a time, keeping only the latest one's
@@ -52,27 +58,46 @@ function Alert({ error }: { error: string | null }) {
   ) : null;
 }
 
-/** A gate action's button, with the reason beside it when it is off. */
+/** A reason the bar says once for every action it keeps off, and the id of the line that says it. */
+interface SaidOnce {
+  id: string;
+  reason: string;
+}
+
+/**
+ * A gate action's button, with the reason beside it when it is off, or tied to the bar's line when
+ * the bar says it once.
+ */
 function ActionButton({
   label,
   action,
   busy,
   onClick,
   buttonRef,
+  saidOnce,
 }: {
   label: string;
   action: GateAction;
   busy?: boolean;
   onClick: () => void;
   buttonRef?: Ref<HTMLButtonElement>;
+  saidOnce?: SaidOnce | null;
 }) {
   const reasonId = useId();
+  const shared = saidOnce && !action.enabled && action.reason === saidOnce.reason ? saidOnce : null;
   return (
     <span className="flex flex-wrap items-center gap-1">
-      <button ref={buttonRef} type="button" disabled={!action.enabled || busy} aria-describedby={action.reason ? reasonId : undefined} onClick={onClick} className={GATE_BUTTON}>
+      <button
+        ref={buttonRef}
+        type="button"
+        disabled={!action.enabled || busy}
+        aria-describedby={shared ? shared.id : action.reason ? reasonId : undefined}
+        onClick={onClick}
+        className={GATE_BUTTON}
+      >
         {label}
       </button>
-      {action.reason && (
+      {action.reason && !shared && (
         <span id={reasonId} className="text-[#8b949e]">
           {action.reason}
         </span>
@@ -139,7 +164,7 @@ export const RESERVATIONS_WRITTEN_AGAIN = "Your saved edit changed this section.
  * The edit is saved with the room about a second after typing stops, before it is sent, when Cancel
  * closes the editor, and when the tab closes; Cancel keeps it as an unfinished edit. Send to Review
  * puts it straight into a Review, then calls `onLeftGate`; Approve as edited makes it the plan,
- * then opens the handoff picker. It is drawn inside the gate's grid.
+ * then opens the handoff picker. The editor is drawn inside the gate's grid, its actions in `bar`.
  */
 export function PlanEditor({
   roomId,
@@ -149,6 +174,7 @@ export function PlanEditor({
   onClose,
   onApproved,
   onLeftGate,
+  bar,
 }: {
   roomId: string;
   /** The plan the gate's actions apply to. */
@@ -161,6 +187,8 @@ export function PlanEditor({
   onApproved?: () => void;
   /** Takes focus to the room's status line once Send to Review has taken the room on from its gate. */
   onLeftGate?: () => void;
+  /** Where the gate draws its action bar, under the part that scrolls. */
+  bar: HTMLElement | null;
 }) {
   const fieldId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -229,6 +257,7 @@ export function PlanEditor({
           </section>
         )}
       </div>
+      {inBar(
       <div data-gate-bar="" className={PINNED}>
         <div role="group" aria-label="Edit actions" className="flex flex-wrap items-center gap-2">
           <ActionButton
@@ -268,18 +297,34 @@ export function PlanEditor({
           </button>
         </div>
         <Alert error={error} />
-      </div>
+      </div>,
+      bar,
+      )}
     </>
   );
 }
+
+/** The confirmations the action bar opens in its own place. */
+type Asking = "anotherRound" | "savePlan" | "discard";
+
+/**
+ * Where the action bar puts focus as it is drawn again: the control that opens the editor, after the
+ * editor's Cancel, or Approve and start work, after the handoff picker's Back.
+ */
+export type BarFocus = "editOpener" | "approve";
 
 /**
  * The gate's action bar: Approve and start work, Edit (or Continue editing and Throw it away when an
  * unfinished edit is kept), Another round, Save plan and Discard. Save plan and Discard ask first.
  * Another round asks "What should change?"; its answer is not saved, and once it is sent the bar
- * calls `onLeftGate`. Drawn again after Cancel closed the editor, the bar takes focus back to the
- * control that opens the editor, Edit or Continue editing, and follows it when the room's report of
- * the kept edit swaps one for the other.
+ * calls `onLeftGate`. A reason every off action shares is said once, after them, and each off
+ * action refers to it; actions off for different reasons each show their own. A confirmation takes
+ * focus as it opens, and its Cancel gives it back to the action that opened it. Drawn again after
+ * Cancel closed the editor, the bar takes focus back to the control that opens the editor, Edit or
+ * Continue editing, and follows it when the room's report of the kept edit swaps one for the other;
+ * drawn again after the handoff picker's Back, it takes focus to Approve and start work. Either way
+ * it moves focus only while focus has nowhere else to be. It draws into `bar`, under the part of the
+ * gate that scrolls.
  */
 export function GateActions({
   roomId,
@@ -289,8 +334,9 @@ export function GateActions({
   onEdit,
   onSaved,
   onApprove,
-  returnFocus = false,
+  focusOnDraw = null,
   onLeftGate,
+  bar,
 }: {
   roomId: string;
   actions: Actions;
@@ -300,28 +346,54 @@ export function GateActions({
   onSaved: (path: string) => void;
   /** Approve and start work: opens the handoff picker. */
   onApprove?: () => void;
-  /** Whether Cancel just closed the editor, so focus goes back to the control that opens it. */
-  returnFocus?: boolean;
+  /** Where focus goes as the bar is drawn again, or null to leave it where it is. */
+  focusOnDraw?: BarFocus | null;
   /** Takes focus to the room's status line once Another round has taken the room on from its gate. */
   onLeftGate?: () => void;
+  /** Where the gate draws its action bar, under the part that scrolls. */
+  bar: HTMLElement | null;
 }) {
   const answerId = useId();
-  const [asking, setAsking] = useState<null | "anotherRound" | "savePlan" | "discard">(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // A confirmation takes focus as it opens, and its Cancel gives focus back to the action that opened it
+  const requestFocus = useFocusRequest();
+  const openers = { anotherRound: useRef<HTMLButtonElement>(null), savePlan: useRef<HTMLButtonElement>(null), discard: useRef<HTMLButtonElement>(null) };
+  const confirmations = { anotherRound: useRef<HTMLTextAreaElement>(null), savePlan: useRef<HTMLDivElement>(null), discard: useRef<HTMLDivElement>(null) };
+  const ask = (which: Asking) => {
+    setAsking(which);
+    const confirmation = confirmations[which];
+    requestFocus(() => confirmation.current);
+  };
+  const cancelAsk = () => {
+    if (asking !== null) {
+      const opener = openers[asking];
+      requestFocus(() => opener.current);
+    }
+    setAsking(null);
+  };
   const [answer, setAnswer] = useState("");
   const { busy, error, run } = useGateCommand();
   const editButton = useRef<HTMLButtonElement>(null);
   const continueButton = useRef<HTMLButtonElement>(null);
+  const approveButton = useRef<HTMLButtonElement>(null);
   const hasEdit = planEdit !== null;
+  // A reason every off action in the bar shares is said once, after them
+  const reasonOnceId = useId();
+  const showsEdit = planEdit === null && !editing;
+  const once = sharedReason([actions.approve, ...(showsEdit ? [actions.edit] : []), actions.anotherRound, actions.savePlan, actions.discard]);
+  const saidOnce = once === null ? null : { id: reasonOnceId, reason: once };
 
-  // Focus goes back only while it has nowhere else to be: the editor's Cancel, or the button the kept edit swapped out, is gone
+  // Focus moves only while it has nowhere else to be: the control that held it (the editor's Cancel,
+  // the picker's Back, or the button the kept edit swapped out) is gone
   useEffect(() => {
-    if (!returnFocus) return;
+    if (focusOnDraw === null) return;
     const active = document.activeElement;
     if (active !== null && active !== document.body && active.isConnected) return;
-    (hasEdit ? continueButton : editButton).current?.focus();
-  }, [returnFocus, hasEdit]);
+    const target = focusOnDraw === "approve" ? approveButton : hasEdit ? continueButton : editButton;
+    target.current?.focus();
+  }, [focusOnDraw, hasEdit, bar]);
 
-  return (
+  return inBar(
     <div data-gate-bar="" className={PINNED}>
       {planEdit !== null && !editing && (
         <div role="group" aria-label="Unfinished edit" className="flex flex-wrap items-center gap-2">
@@ -340,6 +412,7 @@ export function GateActions({
               What should change?
             </label>
             <textarea
+              ref={confirmations.anotherRound}
               id={answerId}
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
@@ -367,13 +440,19 @@ export function GateActions({
               >
                 Start another round
               </button>
-              <button type="button" onClick={() => setAsking(null)} className={GATE_BUTTON}>
+              <button type="button" onClick={cancelAsk} className={GATE_BUTTON}>
                 Cancel
               </button>
             </div>
           </div>
         ) : asking === "savePlan" && actions.savePlan.enabled ? (
-          <div role="group" aria-label="Confirm save plan" className="flex flex-wrap items-center gap-2">
+          <div
+            ref={confirmations.savePlan}
+            role="group"
+            tabIndex={-1}
+            aria-label="Confirm save plan"
+            className="flex flex-wrap items-center gap-2 outline-none focus-visible:ring-1 focus-visible:ring-(--quay-accent)"
+          >
             <span className="text-[#c9d1d9]">Save the plan to a file? The room then ends as Plan saved. The transcript and the plan are kept.</span>
             <button
               type="button"
@@ -394,31 +473,43 @@ export function GateActions({
             >
               Save plan…
             </button>
-            <button type="button" onClick={() => setAsking(null)} className={GATE_BUTTON}>
+            <button type="button" onClick={cancelAsk} className={GATE_BUTTON}>
               Cancel
             </button>
           </div>
         ) : asking === "discard" && actions.discard.enabled ? (
-          <div role="group" aria-label="Confirm discard" className="flex flex-wrap items-center gap-2">
+          <div
+            ref={confirmations.discard}
+            role="group"
+            tabIndex={-1}
+            aria-label="Confirm discard"
+            className="flex flex-wrap items-center gap-2 outline-none focus-visible:ring-1 focus-visible:ring-(--quay-accent)"
+          >
             <span className="text-[#c9d1d9]">Discard this room? It ends as Discarded. The transcript and the plan are kept.</span>
             <button type="button" disabled={busy} onClick={() => void run(() => discardRoom(roomId), () => setAsking(null))} className={DANGER}>
               Discard room
             </button>
-            <button type="button" onClick={() => setAsking(null)} className={GATE_BUTTON}>
+            <button type="button" onClick={cancelAsk} className={GATE_BUTTON}>
               Cancel
             </button>
           </div>
         ) : (
           <>
-            <ActionButton label="Approve and start work" action={actions.approve} busy={busy} onClick={() => onApprove?.()} />
-            {planEdit === null && !editing && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} buttonRef={editButton} />}
-            <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => setAsking("anotherRound")} />
-            <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => setAsking("savePlan")} />
-            <ActionButton label="Discard" action={actions.discard} busy={busy} onClick={() => setAsking("discard")} />
+            <ActionButton label="Approve and start work" action={actions.approve} busy={busy} onClick={() => onApprove?.()} buttonRef={approveButton} saidOnce={saidOnce} />
+            {showsEdit && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} buttonRef={editButton} saidOnce={saidOnce} />}
+            <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => ask("anotherRound")} buttonRef={openers.anotherRound} saidOnce={saidOnce} />
+            <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => ask("savePlan")} buttonRef={openers.savePlan} saidOnce={saidOnce} />
+            <ActionButton label="Discard" action={actions.discard} busy={busy} onClick={() => ask("discard")} buttonRef={openers.discard} saidOnce={saidOnce} />
+            {saidOnce && (
+              <span id={saidOnce.id} className="text-[#8b949e]">
+                {saidOnce.reason}
+              </span>
+            )}
           </>
         )}
       </div>
       <Alert error={error} />
-    </div>
+    </div>,
+    bar,
   );
 }

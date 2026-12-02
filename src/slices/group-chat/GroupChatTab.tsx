@@ -163,13 +163,20 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
               band={band}
               onViewChange={onViewChange && (() => onViewChange(room.folder))}
               onStop={askStop}
+              onResumed={focusStatus}
               onNewFrom={onNewFrom}
               onDeleted={onDeleted}
             />
           )}
           <HandedOffLine room={room} handoff={handoff} />
         </div>
-        <div ref={scroller} onScroll={onScroll} data-stream-scroller="" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto px-4 pb-2 select-text">
+        {/* At the gate the stream's place holds still, and the gate scrolls its plan above its pinned action bar */}
+        <div
+          ref={scroller}
+          onScroll={onScroll}
+          data-stream-scroller=""
+          className={`flex min-h-0 min-w-0 flex-1 flex-col px-4 pb-2 select-text ${showsGate ? "overflow-hidden" : "overflow-auto"}`}
+        >
           <p aria-live="polite" className="sr-only">
             {latestReply(room) ?? ""}
           </p>
