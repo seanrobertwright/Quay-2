@@ -6,9 +6,13 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { GROUP_CHAT_ROWS_SHOWN } from "./groupChatRows.ts";
 import { BUILTIN_PRESETS } from "./presets.ts";
+import { handoffPicker, permissionModes } from "./handoffView.ts";
+import { BAND_LABELS } from "./pauseBand.ts";
 import { waitingWords } from "./roomAttention.ts";
+import { gateRoom } from "./roomFixtures.ts";
 import { STILL_RUNNING } from "./roomFolders.ts";
 import { STATUS_WORDS } from "./roomLabels.ts";
+import { parseRoom, WAITING_REASONS } from "./roomTypes.ts";
 import { SEAT_CLIS } from "./seatClis.ts";
 import { limitsLine, newForm } from "./setupForm.ts";
 import { rustConstant } from "../../test-support/rustConstant.ts";
@@ -83,32 +87,15 @@ test("the page names each CLI a seat can run on and the built-in presets' perspe
 
 test("the page uses the tab's own words for statuses, waiting rows, gate and band actions", () => {
   for (const [status, words] of Object.entries(STATUS_WORDS)) states(status === "paused" ? "**Paused**" : `**${words}**`);
-  const reasons = [
-    "consensusGate",
-    "noConsensusGate",
-    "treeChange",
-    "budgetReached",
-    "tooFewAnswered",
-    "synthesizerFailed",
-    "interrupted",
-    "saveFailed",
-    "folderNotFound",
-  ] as const;
-  for (const reason of reasons) states(` | ${waitingWords(reason)} |`);
+  for (const reason of WAITING_REASONS) states(` | ${waitingWords(reason)} |`);
   states(`says "${STILL_RUNNING}"`);
   const gate = read("src/slices/group-chat/GateActions.tsx");
   for (const label of ["Approve and start work", "Edit", "Another round", "Save plan", "Discard", "Approve as edited", "Send to Review"]) {
     assert.ok(gate.includes(`label="${label}"`), `gate action ${label}`);
     states(`**${label}**`);
   }
-  const band = read("src/slices/group-chat/pauseBand.ts");
-  for (const label of ["View the change", "Resume the room", "Raise the budget by 50%", "Go to the gate now", "New Group chat from this record", "Delete record"]) {
-    assert.ok(band.includes(`"${label}"`), `band action ${label}`);
-    states(label);
-  }
-  const handoff = read("src/slices/group-chat/handoffView.ts");
-  for (const label of ["Run in one terminal", "Submit as Machina work orders", "Interactive Approvals"]) {
-    assert.ok(handoff.includes(`label: "${label}"`), `handoff ${label}`);
-    states(`**${label}**`);
-  }
+  for (const label of Object.values(BAND_LABELS)) states(label);
+  const picker = handoffPicker(parseRoom(gateRoom("consensus")));
+  for (const target of picker.targets) states(`**${target.label}**`);
+  states(`**${permissionModes("claude").options[0].label}**`);
 });
