@@ -5,6 +5,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
+use super::folder::parse_project_folder;
 use super::models::{Project, ProjectView};
 use super::recents::{self, RecentProject};
 
@@ -319,6 +320,12 @@ impl WorkspaceManager {
             state.projects.push(project.clone());
             Ok(project)
         })
+    }
+
+    /// Adds the project at the folder `path` the frontend sent and saves it, or returns the
+    /// project already there.
+    pub fn add_project_folder(&self, path: &str) -> Result<Project, String> {
+        self.add_project(parse_project_folder(path)?)
     }
 
     /// Removes the project at `path`, with its views, and saves. Returns the projects left.
@@ -779,6 +786,103 @@ mod tests {
         let mut left: Vec<&str> = views.keys().map(|k| k.as_str()).collect();
         left.sort();
         assert_eq!(left, vec!["C:\\Repos\\Other", "C:\\Repos\\Quay-2"]);
+    }
+
+    /// Asserts that adding the project folder `path` is refused with a message containing each
+    /// of `says`, and that nothing is added or saved.
+    fn assert_add_refused(path: &str, says: &[&str]) {
+        let file = test_file("refused");
+        let manager = manager_at(file.clone(), &["C:\\A"]);
+
+        let refusal = manager.add_project_folder(path).expect_err(&format!("{path:?} was added"));
+
+        for part in says {
+            assert!(refusal.contains(part), "{path:?} was refused with {refusal:?}, which lacks {part:?}");
+        }
+        assert_eq!(paths(&manager.list_projects()), vec!["C:\\A"], "{path:?}");
+        assert!(!file.exists(), "refusing {path:?} wrote the workspaces file");
+    }
+
+    #[test]
+    fn an_empty_project_folder_path_is_refused_and_nothing_is_saved() {
+        assert_add_refused("", &["empty", "\"\""]);
+    }
+
+    #[test]
+    fn a_whitespace_only_project_folder_path_is_refused_and_nothing_is_saved() {
+        assert_add_refused(" \t ", &["empty", "\" \t \""]);
+    }
+
+    #[test]
+    fn a_relative_project_folder_path_is_refused_and_nothing_is_saved() {
+        // "." is a folder that exists, so only its being relative refuses it.
+        assert!(Path::new(".").is_dir());
+        assert_add_refused(".", &["relative", "\".\""]);
+        assert_add_refused("Projects\\App", &["relative", "\"Projects\\App\""]);
+        // Rooted, but on no drive: it depends on the current drive.
+        assert_add_refused("\\Projects\\App", &["relative", "\"\\Projects\\App\""]);
+    }
+
+    #[test]
+    fn a_project_folder_path_to_nothing_is_refused_and_nothing_is_saved() {
+        let dir = crate::test_support::TempDir::new("workspace-missing");
+        let missing = dir.join("gone").to_string_lossy().to_string();
+
+        assert_add_refused(&missing, &["no folder", &format!("\"{missing}\"")]);
+    }
+
+    #[test]
+    fn a_project_folder_path_to_a_file_is_refused_and_nothing_is_saved() {
+        let dir = crate::test_support::TempDir::new("workspace-file");
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "not a folder").unwrap();
+        let file = file.to_string_lossy().to_string();
+
+        assert_add_refused(&file, &["not a folder", &format!("\"{file}\"")]);
+    }
+
+    #[test]
+    fn a_refusal_quotes_only_the_start_of_a_runaway_path() {
+        let runaway = format!("C:\\{}", "x".repeat(1000));
+        let file = test_file("runaway");
+        let manager = manager_at(file, &[]);
+
+        let refusal = manager.add_project_folder(&runaway).unwrap_err();
+
+        assert!(refusal.contains(&format!("\"C:\\{}...\"", "x".repeat(257))), "{refusal}");
+        assert!(!refusal.contains(&"x".repeat(258)), "{refusal}");
+    }
+
+    #[test]
+    fn an_existing_folder_is_added_and_saved_as_its_path_was_sent() {
+        let dir = crate::test_support::TempDir::new("workspace-add");
+        // Sent with a trailing slash, which is kept: the stored form is what was sent.
+        let sent = format!("{}\\", dir.display());
+        let file = test_file("added");
+        let manager = manager_at(file.clone(), &["C:\\A"]);
+
+        let added = manager.add_project_folder(&sent).unwrap();
+
+        assert_eq!(added.path, sent);
+        assert_eq!(paths(&manager.list_projects()), vec!["C:\\A", sent.as_str()]);
+        assert_eq!(saved_paths(&file), vec!["C:\\A".to_string(), sent.clone()]);
+    }
+
+    #[test]
+    fn a_project_whose_folder_was_deleted_can_still_be_removed() {
+        let dir = crate::test_support::TempDir::new("workspace-deleted");
+        let folder = dir.join("app");
+        std::fs::create_dir_all(&folder).unwrap();
+        let folder = folder.to_string_lossy().to_string();
+        let file = test_file("deleted");
+        let manager = manager_at(file.clone(), &["C:\\A"]);
+        manager.add_project_folder(&folder).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+
+        let left = manager.remove_project(&folder).unwrap();
+
+        assert_eq!(paths(&left), vec!["C:\\A"]);
+        assert_eq!(saved_paths(&file), vec!["C:\\A".to_string()]);
     }
 }
 

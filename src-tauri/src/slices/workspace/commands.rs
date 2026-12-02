@@ -17,7 +17,7 @@ pub async fn add_project(
     path: String,
     manager: State<'_, WorkspaceManager>,
 ) -> Result<Project, String> {
-    manager.add_project(&path)
+    manager.add_project_folder(&path)
 }
 
 #[tauri::command]

@@ -1,5 +1,6 @@
 pub mod browse;
 pub mod commands;
+pub mod folder;
 pub mod manager;
 pub mod models;
 pub mod recents;
