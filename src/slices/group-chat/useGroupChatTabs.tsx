@@ -177,8 +177,8 @@ export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange
     return {
       id: groupChatTabId(room.id),
       label: roomTabLabel(room),
-      // A record's label carries its status, and its accessible name reads as its label does
-      name: isLive(room) ? `Group chat: ${roomName(room)}` : undefined,
+      // A record's accessible name starts as its label does, status included, then names the room
+      name: isLive(room) ? `Group chat: ${roomName(room)}` : `${roomTabLabel(room)}: ${roomName(room)}`,
       waits: look.waits,
       icon: look.orb ? (
         <ThinkingOrb design="connecting" size="small" className="h-3.5 w-3.5" />

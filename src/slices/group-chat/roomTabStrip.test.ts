@@ -1,5 +1,5 @@
 /// <reference types="node" />
-// A room's tab in the stage's tab strip: a record tab's accessible name is its visible label, and a
+// A room's tab in the stage's tab strip: a record tab's accessible name starts with its visible label, and a
 // room's tab selected when the operator left its folder is selected again on coming back. The
 // harness puts the tabs in the real tab strip, as App does. Only Tauri's `invoke` and its events
 // are faked.
@@ -83,13 +83,16 @@ async function open(roomId: string) {
   await act(async () => document.querySelector<HTMLButtonElement>(`[data-open="${roomId}"]`)?.click());
 }
 
-test("a record tab's accessible name is its visible label, status included", async () => {
+test("a record tab's accessible name starts with its visible label, status included, and names the room", async () => {
   await render(ALPHA, [{ ...rawRoom(OPENING, [], ALPHA, ALPHA_ROOM), status: "discarded" }]);
   await open(ALPHA_ROOM);
   const tab = tabOf(ALPHA_ROOM);
   assert.ok(tab, "the record's tab is in the strip");
   assert.equal(tab.textContent, "Group chat · Discarded");
-  assert.equal(tab.getAttribute("aria-label"), "Group chat · Discarded");
+  const name = tab.getAttribute("aria-label") ?? "";
+  assert.ok(name.startsWith("Group chat · Discarded: "), name);
+  assert.ok(name.length > "Group chat · Discarded: ".length, "the name carries the room's problem statement");
+  assert.equal(tab.title, name);
 });
 
 test("a room's tab selected when its folder was left is selected again on coming back", async () => {
