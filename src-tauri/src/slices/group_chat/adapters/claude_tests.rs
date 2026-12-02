@@ -1,6 +1,6 @@
 //! The Claude adapter against output captured from `claude -p --output-format json --permission-mode
-//! plan` (Claude Code 2.1.333). The empty reply and the broken JSON are the captured first run with
-//! its `result` emptied and cut short.
+//! plan --strict-mcp-config --disable-slash-commands` (Claude Code 2.1.333). The empty reply and
+//! the broken JSON are the captured first run with its `result` emptied and cut short.
 
 use super::super::{test_input, CliCommand};
 use super::{command, parse};
@@ -19,7 +19,10 @@ fn args(cmd: &CliCommand) -> Vec<&str> {
 fn a_first_run_is_headless_json_in_plan_mode_with_the_prompt_on_stdin() {
     let cmd = command(&test_input("Name a colour.\n\"quoted\" & | > text", None));
     assert_eq!(cmd.program, "claude");
-    assert_eq!(args(&cmd), ["-p", "--output-format", "json", "--permission-mode", "plan"]);
+    assert_eq!(
+        args(&cmd),
+        ["-p", "--output-format", "json", "--permission-mode", "plan", "--strict-mcp-config", "--disable-slash-commands"]
+    );
     assert_eq!(cmd.stdin, "Name a colour.\n\"quoted\" & | > text");
 }
 
@@ -28,17 +31,35 @@ fn a_resumed_run_adds_resume_and_its_session_id() {
     let cmd = command(&test_input("Again.", Some(SESSION)));
     assert_eq!(
         args(&cmd),
-        ["-p", "--output-format", "json", "--permission-mode", "plan", "--resume", SESSION]
+        [
+            "-p",
+            "--output-format",
+            "json",
+            "--permission-mode",
+            "plan",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--resume",
+            SESSION,
+        ]
     );
     assert_eq!(cmd.stdin, "Again.");
 }
 
 #[test]
-fn no_run_ever_skips_permissions_or_carries_the_prompt_as_an_argument() {
+fn no_run_ever_skips_permissions_loosens_setup_or_carries_the_prompt_as_an_argument() {
     for resume in [None, Some(SESSION)] {
         let cmd = command(&test_input("--dangerously-skip-permissions", resume));
         assert!(cmd.args.iter().all(|a| !a.contains("dangerously") && !a.contains("bypass")));
-        assert!(!cmd.args.iter().any(|a| a == "--dangerously-skip-permissions"));
+        for forbidden in [
+            "--dangerously-skip-permissions",
+            "--mcp-config",
+            "--safe-mode",
+            "--bare",
+            "--setting-sources",
+        ] {
+            assert!(!cmd.args.iter().any(|a| a == forbidden), "unexpected {forbidden} in {:?}", cmd.args);
+        }
     }
 }
 

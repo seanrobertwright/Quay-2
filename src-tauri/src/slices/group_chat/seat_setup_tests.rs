@@ -97,11 +97,15 @@ fn the_synthesizer_can_be_overridden_like_any_seat() {
 
 #[test]
 fn a_seat_takes_only_the_flags_listed_for_its_cli_and_every_other_is_refused_by_name() {
-    let refused: [(&str, &str, &str); 34] = [
+    let refused: [(&str, &str, &str); 38] = [
         // Flags the seat's own adapter sets
         ("claude", "--permission-mode default", "--permission-mode"),
         ("claude", "--output-format=text", "--output-format=text"),
         ("claude", "-p", "-p"),
+        ("claude", "--strict-mcp-config", "--strict-mcp-config"),
+        ("claude", "--disable-slash-commands", "--disable-slash-commands"),
+        ("claude", "--mcp-config mcp.json", "--mcp-config"),
+        ("claude", "--settings other.json", "--settings"),
         ("codex", "--json", "--json"),
         ("pig", "--tools read,write,bash", "--tools"),
         ("pig", "--no-mcp", "--no-mcp"),
