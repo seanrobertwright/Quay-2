@@ -42,10 +42,23 @@ export function GateSwitch({ shows, onShow }: { shows: GateShows; onShow: (shows
  * Approve and start work, and Approve as edited, open the handoff picker when the tab can open a
  * terminal; a room with work order drafts opens on the picker's review list.
  */
-export function GroupChatGate({ room, view, handoff }: { room: Room; view: GateView; handoff?: HandoffWorkspace }) {
+export function GroupChatGate({
+  room,
+  view,
+  handoff,
+  onLeftGate,
+}: {
+  room: Room;
+  view: GateView;
+  handoff?: HandoffWorkspace;
+  /** Takes focus to the room's status line once Send to Review or Another round has taken the room on from its gate. */
+  onLeftGate?: () => void;
+}) {
   const roomId = room.id;
   const headingId = useId();
   const [editing, setEditing] = useState(false);
+  // Whether Cancel closed the editor, so the action bar takes focus back to the control that opened it
+  const [cancelled, setCancelled] = useState(false);
   const [savedTo, setSavedTo] = useState<string | null>(null);
   // A room with work order drafts at its gate reopens on their review list
   const [picking, setPicking] = useState(() => reviewList(room) !== null);
@@ -64,10 +77,15 @@ export function GroupChatGate({ room, view, handoff }: { room: Room; view: GateV
         {editorOpen ? (
           <PlanEditor
             roomId={roomId}
-            initial={view.planEdit ?? view.plan}
+            plan={view.plan}
+            planEdit={view.planEdit}
             actions={actions}
-            onClose={() => setEditing(false)}
+            onClose={(byCancel) => {
+              setEditing(false);
+              setCancelled(byCancel);
+            }}
             onApproved={canHandOff ? () => setPicking(true) : undefined}
+            onLeftGate={onLeftGate}
           />
         ) : (
           <GatePlan label={view.planLabel} plan={view.plan} />
@@ -93,6 +111,8 @@ export function GroupChatGate({ room, view, handoff }: { room: Room; view: GateV
             onEdit={() => setEditing(true)}
             onSaved={setSavedTo}
             onApprove={canHandOff ? () => setPicking(true) : undefined}
+            returnFocus={cancelled}
+            onLeftGate={onLeftGate}
           />
         )}
       </div>

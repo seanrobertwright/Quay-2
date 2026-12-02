@@ -15,7 +15,6 @@ use std::path::Path;
 use super::controls::{join_interjections, not_open};
 use super::RoomManager;
 use crate::slices::group_chat::budget::{level, BudgetLevel};
-use crate::slices::group_chat::export::ExportKind;
 use crate::slices::group_chat::failed_turns::bench_turns;
 use crate::slices::group_chat::gate_plan::{choose, chosen_plan, parse_plan_edit, PlanChoice, PlanSource, PICK_FIRST};
 use crate::slices::group_chat::interjections::parse_interjection;
@@ -126,10 +125,11 @@ impl RoomManager {
     }
 
     /// Save plan: writes the plan of room `id` as Markdown to `path`, the file the operator
-    /// confirmed in a save dialog, then ends the room as Plan saved.
+    /// confirmed in a save dialog, with Plan saved as the status in its header, then ends the room
+    /// as Plan saved.
     pub fn save_plan_to(&self, id: &str, path: &Path) -> Result<RoomView, String> {
         self.check_save_plan(id)?;
-        self.export_to(id, ExportKind::Plan, path)?;
+        self.export_plan_as(id, RoomStatus::PlanSaved, path)?;
         self.at_gate(id, |room, now| {
             room.state.status = RoomStatus::PlanSaved;
             room.state.status_since_ms = now;

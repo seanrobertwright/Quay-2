@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type Ref } from "react";
 import { approveEdit } from "./handoffApi.ts";
 import { anotherRound, choosePlan, discardRoom, savePlan, savePlanEdit, sendToReview, throwAwayPlanEdit } from "./groupChatApi.ts";
 import type { GateAction, GateActions as Actions, GateChoice } from "./gateView.ts";
 import { GATE_BUTTON } from "./gateButton.ts";
+import { joinReservations, reservationsBody, splitReservations } from "./planReservations.ts";
 
 /** How long after the operator stops typing the plan edit is saved with the room. */
 export const PLAN_EDIT_SAVE_MS = 1_000;
@@ -52,11 +53,23 @@ function Alert({ error }: { error: string | null }) {
 }
 
 /** A gate action's button, with the reason beside it when it is off. */
-function ActionButton({ label, action, busy, onClick }: { label: string; action: GateAction; busy?: boolean; onClick: () => void }) {
+function ActionButton({
+  label,
+  action,
+  busy,
+  onClick,
+  buttonRef,
+}: {
+  label: string;
+  action: GateAction;
+  busy?: boolean;
+  onClick: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
+}) {
   const reasonId = useId();
   return (
     <span className="flex flex-wrap items-center gap-1">
-      <button type="button" disabled={!action.enabled || busy} aria-describedby={action.reason ? reasonId : undefined} onClick={onClick} className={GATE_BUTTON}>
+      <button ref={buttonRef} type="button" disabled={!action.enabled || busy} aria-describedby={action.reason ? reasonId : undefined} onClick={onClick} className={GATE_BUTTON}>
         {label}
       </button>
       {action.reason && (
@@ -112,30 +125,58 @@ function PickCard({ name, choice, busy, onPick }: { name: string; choice: GateCh
   );
 }
 
+/** What the plan editor says of the Reservations section beside it. */
+export const QUAY_WRITES_RESERVATIONS = "Quay writes this section from the seats' own reasons.";
+/** What it adds when the saved edit it opened had changed that section. */
+export const RESERVATIONS_WRITTEN_AGAIN = "Your saved edit changed this section. It will be written again from the seats' reasons.";
+
 /**
  * The plan as a Markdown editor in the plan's place, with its own actions in the pinned bar in the
- * place of the gate's: Approve as edited, Send to Review and Cancel. The edit is saved with the room
- * about a second after typing stops, before it is sent, when Cancel closes the editor, and when the
- * tab closes; Cancel keeps it as an unfinished edit. Send to Review puts it straight into a Review;
- * Approve as edited makes it the plan, then opens the handoff picker. It is drawn inside the gate's
- * grid.
+ * place of the gate's: Approve as edited, Send to Review and Cancel. The editor opens with focus in
+ * it, on the operator's unfinished edit when one is kept, otherwise on `plan`. It offers every
+ * section but Reservations, which Quay writes from the seats' reasons: that section shows under the
+ * editor as text, and every save puts the plan's own Reservations back after the operator's text.
+ * The edit is saved with the room about a second after typing stops, before it is sent, when Cancel
+ * closes the editor, and when the tab closes; Cancel keeps it as an unfinished edit. Send to Review
+ * puts it straight into a Review, then calls `onLeftGate`; Approve as edited makes it the plan,
+ * then opens the handoff picker. It is drawn inside the gate's grid.
  */
 export function PlanEditor({
   roomId,
-  initial,
+  plan,
+  planEdit,
   actions,
   onClose,
   onApproved,
+  onLeftGate,
 }: {
   roomId: string;
-  initial: string;
+  /** The plan the gate's actions apply to. */
+  plan: string;
+  /** The operator's unfinished edit kept with the room, or null. */
+  planEdit: string | null;
   actions: Actions;
-  onClose: () => void;
+  /** Closes the editor: `cancelled` when Cancel closed it, so focus goes back to the control that opened it. */
+  onClose: (cancelled: boolean) => void;
   onApproved?: () => void;
+  /** Takes focus to the room's status line once Send to Review has taken the room on from its gate. */
+  onLeftGate?: () => void;
 }) {
   const fieldId = useId();
-  const [text, setText] = useState(initial);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const quays = splitReservations(plan).reservations;
+  // What the editor opened on, and whether the kept edit it opened had changed Quay's section
+  const [opened] = useState(() => {
+    const edit = planEdit === null ? null : splitReservations(planEdit);
+    if (quays === null) return { text: planEdit ?? plan, rewritten: false };
+    return { text: (edit ?? splitReservations(plan)).editable, rewritten: edit !== null && edit.reservations !== quays };
+  });
+  const [text, setText] = useState(opened.text);
   const { busy, error, run } = useGateCommand();
+
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
   // The text typed since the last save, and the timer that saves it
   const pending = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -145,8 +186,8 @@ export function PlanEditor({
     timer.current = null;
     const unsaved = pending.current;
     pending.current = null;
-    if (unsaved !== null) await savePlanEdit(roomId, unsaved);
-  }, [roomId]);
+    if (unsaved !== null) await savePlanEdit(roomId, joinReservations(unsaved, quays));
+  }, [roomId, quays]);
 
   // Closing the tab keeps what was typed: the timer is cleared and its save sent now
   useEffect(
@@ -170,12 +211,23 @@ export function PlanEditor({
           Edit the plan in Markdown
         </label>
         <textarea
+          ref={field}
           id={fieldId}
           value={text}
           onChange={(e) => onChange(e.target.value)}
           rows={18}
           className="w-full rounded border border-[#30363d] bg-[#0d1117] p-2 font-mono text-xs text-[#c9d1d9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]"
         />
+        {quays !== null && (
+          <section aria-label="Reservations, written by Quay" className="space-y-1 rounded border border-[#30363d] p-2 text-[#c9d1d9]">
+            <h3 className="text-sm font-semibold">Reservations</h3>
+            <p className="text-[#8b949e]">
+              {QUAY_WRITES_RESERVATIONS}
+              {opened.rewritten && ` ${RESERVATIONS_WRITTEN_AGAIN}`}
+            </p>
+            <p className="whitespace-pre-wrap break-words">{reservationsBody(quays)}</p>
+          </section>
+        )}
       </div>
       <div data-gate-bar="" className={PINNED}>
         <div role="group" aria-label="Edit actions" className="flex flex-wrap items-center gap-2">
@@ -191,7 +243,7 @@ export function PlanEditor({
                   await approveEdit(roomId);
                 },
                 () => {
-                  onClose();
+                  onClose(false);
                   onApproved?.();
                 },
               )
@@ -206,10 +258,12 @@ export function PlanEditor({
                 pending.current ??= text;
                 await flush();
                 await sendToReview(roomId);
+                // The room leaves its gate: focus goes where its status shows, even if the editor is gone by now
+                onLeftGate?.();
               })
             }
           />
-          <button type="button" disabled={busy} onClick={() => void run(flush, onClose)} className={GATE_BUTTON}>
+          <button type="button" disabled={busy} onClick={() => void run(flush, () => onClose(true))} className={GATE_BUTTON}>
             Cancel
           </button>
         </div>
@@ -222,7 +276,10 @@ export function PlanEditor({
 /**
  * The gate's action bar: Approve and start work, Edit (or Continue editing and Throw it away when an
  * unfinished edit is kept), Another round, Save plan and Discard. Save plan and Discard ask first.
- * Another round asks "What should change?"; its answer is not saved.
+ * Another round asks "What should change?"; its answer is not saved, and once it is sent the bar
+ * calls `onLeftGate`. Drawn again after Cancel closed the editor, the bar takes focus back to the
+ * control that opens the editor, Edit or Continue editing, and follows it when the room's report of
+ * the kept edit swaps one for the other.
  */
 export function GateActions({
   roomId,
@@ -232,6 +289,8 @@ export function GateActions({
   onEdit,
   onSaved,
   onApprove,
+  returnFocus = false,
+  onLeftGate,
 }: {
   roomId: string;
   actions: Actions;
@@ -241,18 +300,33 @@ export function GateActions({
   onSaved: (path: string) => void;
   /** Approve and start work: opens the handoff picker. */
   onApprove?: () => void;
+  /** Whether Cancel just closed the editor, so focus goes back to the control that opens it. */
+  returnFocus?: boolean;
+  /** Takes focus to the room's status line once Another round has taken the room on from its gate. */
+  onLeftGate?: () => void;
 }) {
   const answerId = useId();
   const [asking, setAsking] = useState<null | "anotherRound" | "savePlan" | "discard">(null);
   const [answer, setAnswer] = useState("");
   const { busy, error, run } = useGateCommand();
+  const editButton = useRef<HTMLButtonElement>(null);
+  const continueButton = useRef<HTMLButtonElement>(null);
+  const hasEdit = planEdit !== null;
+
+  // Focus goes back only while it has nowhere else to be: the editor's Cancel, or the button the kept edit swapped out, is gone
+  useEffect(() => {
+    if (!returnFocus) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && active.isConnected) return;
+    (hasEdit ? continueButton : editButton).current?.focus();
+  }, [returnFocus, hasEdit]);
 
   return (
     <div data-gate-bar="" className={PINNED}>
       {planEdit !== null && !editing && (
         <div role="group" aria-label="Unfinished edit" className="flex flex-wrap items-center gap-2">
           <span className="text-[#c9d1d9]">You have an unfinished edit of the plan. The plan above is as it was.</span>
-          <ActionButton label="Continue editing" action={actions.edit} onClick={onEdit} />
+          <ActionButton label="Continue editing" action={actions.edit} onClick={onEdit} buttonRef={continueButton} />
           <button type="button" disabled={busy} onClick={() => void run(() => throwAwayPlanEdit(roomId))} className={GATE_BUTTON}>
             Throw it away
           </button>
@@ -278,7 +352,11 @@ export function GateActions({
                 disabled={busy || answer.trim() === ""}
                 onClick={() =>
                   void run(
-                    () => anotherRound(roomId, answer),
+                    async () => {
+                      await anotherRound(roomId, answer);
+                      // The room leaves its gate: focus goes where its status shows, even if the bar is gone by now
+                      onLeftGate?.();
+                    },
                     () => {
                       setAnswer("");
                       setAsking(null);
@@ -333,7 +411,7 @@ export function GateActions({
         ) : (
           <>
             <ActionButton label="Approve and start work" action={actions.approve} busy={busy} onClick={() => onApprove?.()} />
-            {planEdit === null && !editing && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} />}
+            {planEdit === null && !editing && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} buttonRef={editButton} />}
             <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => setAsking("anotherRound")} />
             <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => setAsking("savePlan")} />
             <ActionButton label="Discard" action={actions.discard} busy={busy} onClick={() => setAsking("discard")} />

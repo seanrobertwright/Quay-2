@@ -63,6 +63,7 @@ fn export_plan_writes_the_gate_plan_and_the_facts_and_leaves_the_room_as_it_was(
     let written = std::fs::read_to_string(&file).unwrap();
     assert!(written.starts_with("# Group chat plan\n"), "{written}");
     assert!(written.contains("- **Provenance:** Consensus\n"), "{written}");
+    assert!(written.contains("- **Status:** At the gate\n"), "a plan exported at the gate says so: {written}");
     assert!(written.contains("## Agreed approach\n\nDRAFT-APPROACH"), "{written}");
     assert!(written.contains("## Facts\n\n- **Result:** Consensus\n"), "{written}");
     assert_eq!(after, before, "an export outside the room's folder changes nothing about the room");
@@ -139,12 +140,25 @@ fn the_save_dialog_opens_in_the_rooms_folder_first_then_where_the_last_export_we
     let storage = TempDir::new("gc-storage");
     let (rooms, id, _) = gate_room(&project, &storage);
 
-    let (folder, name) = rooms.export_target(&id).unwrap();
+    let (folder, name) = rooms.export_target(&id, ExportKind::Plan).unwrap();
     assert_eq!(folder, project.to_path_buf());
     assert_eq!(name, "2025-11-30-why-is-the-build-slow.md");
 
     rooms.export_to(&id, ExportKind::Transcript, &elsewhere.join("t.md")).unwrap();
-    assert_eq!(rooms.export_target(&id).unwrap().0, elsewhere.to_path_buf());
+    assert_eq!(rooms.export_target(&id, ExportKind::Transcript).unwrap().0, elsewhere.to_path_buf());
+}
+
+#[test]
+fn export_transcript_suggests_its_own_name_so_it_never_offers_to_replace_the_exported_plan() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let (rooms, id, _) = gate_room(&project, &storage);
+
+    let (_, plan) = rooms.export_target(&id, ExportKind::Plan).unwrap();
+    let (_, transcript) = rooms.export_target(&id, ExportKind::Transcript).unwrap();
+
+    assert_eq!(plan, "2025-11-30-why-is-the-build-slow.md");
+    assert_eq!(transcript, "2025-11-30-why-is-the-build-slow-transcript.md");
 }
 
 #[test]
@@ -168,7 +182,7 @@ fn an_export_names_a_room_by_an_id_quay_made() {
     for bad in ["../x", "", "0193D1F2-7A6B-4C8D-9E0F-1A2B3C4D5E6F"] {
         assert!(rooms.export_to(bad, ExportKind::Plan, &storage.join("x.md")).is_err());
         assert!(rooms.write_transcript_file(bad).is_err());
-        assert!(rooms.export_target(bad).is_err());
+        assert!(rooms.export_target(bad, ExportKind::Plan).is_err());
     }
     assert!(!storage.join("x.md").exists());
 }

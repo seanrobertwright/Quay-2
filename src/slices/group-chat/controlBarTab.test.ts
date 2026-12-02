@@ -152,7 +152,7 @@ test("each band's actions send the room's commands", async () => {
     [PAUSED("tooFewAnswers"), "Resume", "group_chat_resume"],
     [PAUSED("synthesizerFailed"), "Resume", "group_chat_resume"],
     [PAUSED("interrupted"), "Resume", "group_chat_resume"],
-    [PAUSED("saveFailed", { saveError: "The disk is full." }), "Try again", "group_chat_resume"],
+    [PAUSED("saveFailed", { saveError: "The disk is full." }), "Resume", "group_chat_resume"],
     [PAUSED("budget"), "Raise the budget by 50%, to $15.00", "group_chat_raise_budget"],
     [PAUSED("budget"), "Go to the gate now", "group_chat_go_to_gate_now"],
   ];

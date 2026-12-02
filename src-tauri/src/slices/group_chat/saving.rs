@@ -1,8 +1,8 @@
 //! Saving a room, and what a save that fails does. The room is saved after every change: the
 //! entries it gained go on the end of its transcript, then its state file is replaced whole. A save
 //! that fails pauses the room: running turns finish, their replies are held in memory, and no new
-//! turn starts. Nothing more of the room is written until the operator's Try again, which is Resume
-//! on a room paused for it: it writes what was held, then takes the room back to what it was. Stop
+//! turn starts. Nothing more of the room is written until the operator's Resume on
+//! the room paused for it: it writes what was held, then takes the room back to what it was. Stop
 //! on such a room tries the write once more, so that it never comes back live after a restart.
 
 use super::Inner;
@@ -10,7 +10,7 @@ use crate::slices::group_chat::room::{Entry, PauseReason, ResumeTo, RoomStatus, 
 
 impl Inner {
     /// Saves `room`, whose transcript gained the entries from `first_new` on. A room whose save
-    /// already failed writes nothing until Try again, unless it is stopping or has ended: that
+    /// already failed writes nothing until Resume, unless it is stopping or has ended: that
     /// tries the write once more. Returns whether the room is saved; when it isn't, the room has
     /// paused for it. Called with the rooms locked.
     pub(super) fn save(&self, room: &mut RoomView, first_new: usize) -> bool {
@@ -39,9 +39,9 @@ impl Inner {
         }
     }
 
-    /// Try again: writes what `room` holds in memory since its save failed. On success the room
-    /// saves as usual again and no longer holds a save error; on failure it holds the new one.
-    /// Called with the rooms locked.
+    /// Resume after a failed save: writes what `room` holds in memory since its save failed. On
+    /// success the room saves as usual again and no longer holds a save error; on failure it holds
+    /// the new one. Called with the rooms locked.
     pub(super) fn save_again(&self, room: &mut RoomView) -> Result<(), String> {
         let id = room.state.id;
         let Some(from) = self.unsaved.lock().get(&id).copied() else { return Ok(()) };
@@ -71,7 +71,7 @@ impl Inner {
     }
 
     /// Pauses `room`, whose save just failed with `error`, unless it has ended or is stopping: no
-    /// new turn starts, the runs it had queued are held, and the room holds the error. Try again
+    /// new turn starts, the runs it had queued are held, and the room holds the error. Resume
     /// takes it back to what it was: Running, paused as before, or At the gate. A room paused as
     /// Folder not found stays so.
     fn pause_for_save(&self, room: &mut RoomView, error: String) {

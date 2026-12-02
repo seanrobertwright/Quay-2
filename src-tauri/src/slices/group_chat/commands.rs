@@ -145,7 +145,7 @@ pub async fn group_chat_export(
     let rooms = rooms.inner().clone();
     tokio::task::spawn_blocking(move || {
         rooms.check_export(&room_id, kind)?;
-        let (folder, name) = rooms.export_target(&room_id)?;
+        let (folder, name) = rooms.export_target(&room_id, kind)?;
         let title = match kind {
             super::export::ExportKind::Plan => "Export plan",
             super::export::ExportKind::Transcript => "Export transcript",
@@ -246,7 +246,7 @@ pub async fn group_chat_save_plan(
     let rooms = rooms.inner().clone();
     tokio::task::spawn_blocking(move || {
         rooms.check_save_plan(&room_id)?;
-        let (folder, name) = rooms.export_target(&room_id)?;
+        let (folder, name) = rooms.export_target(&room_id, super::export::ExportKind::Plan)?;
         let picked = window
             .dialog()
             .file()
