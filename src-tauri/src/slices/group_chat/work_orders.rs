@@ -101,6 +101,10 @@ pub struct WorkOrders {
     /// Why Quay fell back to blank drafts, when it did.
     #[serde(default)]
     pub fell_back: Option<String>,
+    /// When the drafting turn's run under way got its pool slot: the turn is working. None while
+    /// its run waits for a slot and once the turn ended.
+    #[serde(default)]
+    pub running_since_ms: Option<i64>,
 }
 
 impl WorkOrders {
@@ -112,6 +116,7 @@ impl WorkOrders {
         }
         self.state = DraftingState::Ready;
         self.runs = 0;
+        self.running_since_ms = None;
         if self.drafts.len() != self.tasks.len() {
             self.drafts = self.tasks.iter().map(|_| WorkOrderDraft::blank(author)).collect();
         }

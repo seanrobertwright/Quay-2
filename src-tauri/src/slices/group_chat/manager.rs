@@ -363,6 +363,12 @@ impl Inner {
                 turn.started_at_ms = Some(now);
                 turn.runs += 1;
             }
+            // The work order drafting turn is working from here, at the gate
+            if !in_phase && run.seat_id == super::room::SYNTHESIZER_ID {
+                if let Some(orders) = room.state.work_orders.as_mut().filter(|o| o.state == super::work_orders::DraftingState::Drafting) {
+                    orders.running_since_ms = Some(now);
+                }
+            }
             room.state.cut_off_seat_ids.retain(|s| *s != run.seat_id);
             if !changed.contains(id) {
                 changed.push(*id);
