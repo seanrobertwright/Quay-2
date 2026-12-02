@@ -125,3 +125,20 @@ test("after Approve as edited focus is in the picker, and its Back gives focus t
   await click(button(tab, "Back"));
   assert.equal(focused()?.textContent === "Approve and start work", true, "focus is on Approve and start work");
 });
+
+test("Save plan, Discard and Another round give focus to the confirmation that opened in the bar, and its Cancel gives it back", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render(gateRoom("consensus"));
+  const cases: [string, (element: HTMLElement | null) => boolean][] = [
+    ["Save plan", (element) => element?.getAttribute("aria-label") === "Confirm save plan"],
+    ["Discard", (element) => element?.getAttribute("aria-label") === "Confirm discard"],
+    ["Another round", (element) => element?.tagName === "TEXTAREA" && (element as HTMLTextAreaElement).labels?.[0]?.textContent === "What should change?"],
+  ];
+  for (const [action, isConfirmation] of cases) {
+    await click(button(tab, action));
+    assert.equal(isConfirmation(focused()), true, `${action}: focus is on its confirmation`);
+    assert.equal(gateBar(tab)?.contains(focused()), true, `${action}: in the bar`);
+    await click(button(tab, "Cancel"));
+    assert.equal(focused()?.textContent === action, true, `${action}: Cancel gives focus back to it`);
+  }
+});

@@ -283,11 +283,15 @@ export function PlanEditor({
   );
 }
 
+/** The confirmations the action bar opens in its own place. */
+type Asking = "anotherRound" | "savePlan" | "discard";
+
 /**
  * The gate's action bar: Approve and start work, Edit (or Continue editing and Throw it away when an
  * unfinished edit is kept), Another round, Save plan and Discard. Save plan and Discard ask first.
  * Another round asks "What should change?"; its answer is not saved, and once it is sent the bar
- * calls `onLeftGate`. Drawn again after Cancel closed the editor, the bar takes focus back to the
+ * calls `onLeftGate`. A confirmation takes focus as it opens, and its Cancel gives it back to the
+ * action that opened it. Drawn again after Cancel closed the editor, the bar takes focus back to the
  * control that opens the editor, Edit or Continue editing, and follows it when the room's report of
  * the kept edit swaps one for the other; drawn again after the handoff picker's Back, it takes focus
  * to Approve and start work. It draws into `bar`, under the part of the gate that scrolls.
@@ -323,7 +327,19 @@ export function GateActions({
   bar: HTMLElement | null;
 }) {
   const answerId = useId();
-  const [asking, setAsking] = useState<null | "anotherRound" | "savePlan" | "discard">(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // Where focus goes once a confirmation opens or its Cancel closes it; none until a press
+  const [focusAsk, setFocusAsk] = useState<{ to: "confirmation" | "opener"; which: Asking } | null>(null);
+  const openers = { anotherRound: useRef<HTMLButtonElement>(null), savePlan: useRef<HTMLButtonElement>(null), discard: useRef<HTMLButtonElement>(null) };
+  const confirmations = { anotherRound: useRef<HTMLTextAreaElement>(null), savePlan: useRef<HTMLDivElement>(null), discard: useRef<HTMLDivElement>(null) };
+  const ask = (which: Asking) => {
+    setAsking(which);
+    setFocusAsk({ to: "confirmation", which });
+  };
+  const cancelAsk = () => {
+    if (asking !== null) setFocusAsk({ to: "opener", which: asking });
+    setAsking(null);
+  };
   const [answer, setAnswer] = useState("");
   const { busy, error, run } = useGateCommand();
   const editButton = useRef<HTMLButtonElement>(null);
@@ -334,6 +350,14 @@ export function GateActions({
   useEffect(() => {
     if (focusApprove) approveButton.current?.focus();
   }, [focusApprove, bar]);
+
+  useEffect(() => {
+    if (!focusAsk) return;
+    setFocusAsk(null);
+    (focusAsk.to === "confirmation" ? confirmations : openers)[focusAsk.which].current?.focus();
+    // The refs are stable; only a new press moves focus
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusAsk]);
 
   // Focus goes back only while it has nowhere else to be: the editor's Cancel, or the button the kept edit swapped out, is gone
   useEffect(() => {
@@ -362,6 +386,7 @@ export function GateActions({
               What should change?
             </label>
             <textarea
+              ref={confirmations.anotherRound}
               id={answerId}
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
@@ -389,13 +414,19 @@ export function GateActions({
               >
                 Start another round
               </button>
-              <button type="button" onClick={() => setAsking(null)} className={GATE_BUTTON}>
+              <button type="button" onClick={cancelAsk} className={GATE_BUTTON}>
                 Cancel
               </button>
             </div>
           </div>
         ) : asking === "savePlan" && actions.savePlan.enabled ? (
-          <div role="group" aria-label="Confirm save plan" className="flex flex-wrap items-center gap-2">
+          <div
+            ref={confirmations.savePlan}
+            role="group"
+            tabIndex={-1}
+            aria-label="Confirm save plan"
+            className="flex flex-wrap items-center gap-2 outline-none focus-visible:ring-1 focus-visible:ring-(--quay-accent)"
+          >
             <span className="text-[#c9d1d9]">Save the plan to a file? The room then ends as Plan saved. The transcript and the plan are kept.</span>
             <button
               type="button"
@@ -416,17 +447,23 @@ export function GateActions({
             >
               Save plan…
             </button>
-            <button type="button" onClick={() => setAsking(null)} className={GATE_BUTTON}>
+            <button type="button" onClick={cancelAsk} className={GATE_BUTTON}>
               Cancel
             </button>
           </div>
         ) : asking === "discard" && actions.discard.enabled ? (
-          <div role="group" aria-label="Confirm discard" className="flex flex-wrap items-center gap-2">
+          <div
+            ref={confirmations.discard}
+            role="group"
+            tabIndex={-1}
+            aria-label="Confirm discard"
+            className="flex flex-wrap items-center gap-2 outline-none focus-visible:ring-1 focus-visible:ring-(--quay-accent)"
+          >
             <span className="text-[#c9d1d9]">Discard this room? It ends as Discarded. The transcript and the plan are kept.</span>
             <button type="button" disabled={busy} onClick={() => void run(() => discardRoom(roomId), () => setAsking(null))} className={DANGER}>
               Discard room
             </button>
-            <button type="button" onClick={() => setAsking(null)} className={GATE_BUTTON}>
+            <button type="button" onClick={cancelAsk} className={GATE_BUTTON}>
               Cancel
             </button>
           </div>
@@ -434,9 +471,9 @@ export function GateActions({
           <>
             <ActionButton label="Approve and start work" action={actions.approve} busy={busy} onClick={() => onApprove?.()} buttonRef={approveButton} />
             {planEdit === null && !editing && <ActionButton label="Edit" action={actions.edit} onClick={onEdit} buttonRef={editButton} />}
-            <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => setAsking("anotherRound")} />
-            <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => setAsking("savePlan")} />
-            <ActionButton label="Discard" action={actions.discard} busy={busy} onClick={() => setAsking("discard")} />
+            <ActionButton label="Another round" action={actions.anotherRound} busy={busy} onClick={() => ask("anotherRound")} buttonRef={openers.anotherRound} />
+            <ActionButton label="Save plan" action={actions.savePlan} busy={busy} onClick={() => ask("savePlan")} buttonRef={openers.savePlan} />
+            <ActionButton label="Discard" action={actions.discard} busy={busy} onClick={() => ask("discard")} buttonRef={openers.discard} />
           </>
         )}
       </div>
