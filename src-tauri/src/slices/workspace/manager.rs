@@ -531,10 +531,14 @@ mod tests {
         paths.iter().map(|p| p.to_string()).collect()
     }
 
+    /// The workspaces file at `file`, as saved.
+    fn saved_workspaces(file: &Path) -> PersistedWorkspaces {
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+    }
+
     /// The paths of the projects in the workspaces file at `file`.
     fn saved_paths(file: &Path) -> Vec<String> {
-        let saved: PersistedWorkspaces = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
-        saved.projects.into_iter().map(|p| p.path).collect()
+        saved_workspaces(file).projects.into_iter().map(|p| p.path).collect()
     }
 
     #[test]
@@ -902,6 +906,15 @@ mod tests {
         assert_eq!(saved_paths(&file), vec!["C:\\A".to_string()]);
     }
 
+    /// Asserts that `refuse` refuses an empty path, a relative path and `missing`, each with a
+    /// message naming the problem.
+    fn assert_not_folders_refused(missing: &str, refuse: impl Fn(&str) -> Result<(), String>) {
+        for (path, says) in [("", "empty"), ("App", "relative"), (missing, "no folder")] {
+            let refusal = refuse(path).expect_err(path);
+            assert!(refusal.contains(says), "{path:?} was refused with {refusal:?}");
+        }
+    }
+
     #[test]
     fn making_a_path_that_is_not_a_folder_active_is_refused_and_nothing_is_saved() {
         let dir = crate::test_support::TempDir::new("workspace-active");
@@ -909,10 +922,7 @@ mod tests {
         let file = test_file("active");
         let manager = manager_at(file.clone(), &["C:\\A"]);
 
-        for (path, says) in [("", "empty"), ("App", "relative"), (missing.as_str(), "no folder")] {
-            let refusal = manager.set_active_project_folder(path).expect_err(path);
-            assert!(refusal.contains(says), "{path:?} was refused with {refusal:?}");
-        }
+        assert_not_folders_refused(&missing, |path| manager.set_active_project_folder(path));
 
         assert_eq!(manager.get_active_project(), None);
         assert!(!file.exists());
@@ -928,8 +938,7 @@ mod tests {
         manager.set_active_project_folder(&folder).unwrap();
 
         assert_eq!(manager.get_active_project(), Some(folder.clone()));
-        let saved: PersistedWorkspaces = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        assert_eq!(saved.active_project, Some(folder));
+        assert_eq!(saved_workspaces(&file).active_project, Some(folder));
     }
 
     #[test]
@@ -939,10 +948,7 @@ mod tests {
         let file = test_file("view");
         let manager = manager_at(file.clone(), &["C:\\A"]);
 
-        for (path, says) in [("", "empty"), ("App", "relative"), (missing.as_str(), "no folder")] {
-            let refusal = manager.save_project_folder_view(path, ProjectView::default()).expect_err(path);
-            assert!(refusal.contains(says), "{path:?} was refused with {refusal:?}");
-        }
+        assert_not_folders_refused(&missing, |path| manager.save_project_folder_view(path, ProjectView::default()));
 
         assert!(manager.get_project_views().is_empty());
         assert!(!file.exists());
@@ -957,8 +963,7 @@ mod tests {
 
         manager.save_project_folder_view(&folder, ProjectView::default()).unwrap();
 
-        let saved: PersistedWorkspaces = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        assert!(saved.views.contains_key(&folder));
+        assert!(saved_workspaces(&file).views.contains_key(&folder));
     }
 }
 
