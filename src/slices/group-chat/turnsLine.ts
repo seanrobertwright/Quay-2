@@ -11,19 +11,27 @@ import type { Room, TurnState } from "./roomTypes.ts";
  * turns say.
  */
 export function turnsLine(room: Room): string | null {
-  if (room.status === "atTheGate") return draftingLine(room);
+  if (room.status === "atTheGate") return poolLine(draftingCounts(room), "working", "queued");
   if (room.status !== "running" && room.status !== "paused") return null;
-  const working = turnsIn(room, "running");
-  const queued = turnsIn(room, "queued");
+  const counts = { working: turnsIn(room, "running"), queued: turnsIn(room, "queued") };
+  return room.status === "paused" ? poolLine(counts, "finishing", "held") : poolLine(counts, "working", "queued");
+}
+
+interface PoolCounts {
+  working: number;
+  queued: number;
+}
+
+/** "N turns <doing> · M <waiting>", or null when no turn is working or queued. */
+function poolLine({ working, queued }: PoolCounts, doing: string, waiting: string): string | null {
   if (working === 0 && queued === 0) return null;
-  const [doing, waiting] = room.status === "paused" ? ["finishing", "held"] : ["working", "queued"];
   return `${working} ${working === 1 ? "turn" : "turns"} ${doing} · ${queued} ${waiting}`;
 }
 
-/** The work order drafting turn of `room`, at its gate, as the pool line counts it, or null when it isn't under way. */
-function draftingLine(room: Room): string | null {
-  if (room.workOrders?.state !== "drafting") return null;
-  return room.workOrders.runningSinceMs === null ? "0 turns working · 1 queued" : "1 turn working · 0 queued";
+/** The work order drafting turn of `room`, at its gate: working once its run has a slot, queued before. */
+function draftingCounts(room: Room): PoolCounts {
+  if (room.workOrders?.state !== "drafting") return { working: 0, queued: 0 };
+  return room.workOrders.runningSinceMs === null ? { working: 0, queued: 1 } : { working: 1, queued: 0 };
 }
 
 function turnsIn(room: Room, state: TurnState): number {
