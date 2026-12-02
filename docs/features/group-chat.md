@@ -141,7 +141,7 @@ A turn fails when its run reaches the turn timeout, exits with an error, returns
 - A seat that sits out 2 phases in a row is **benched**: it gets no more turns in the room, and it still counts toward the quorum.
 - The room pauses when fewer than 2 participants answered a phase, or when the Synthesizer's turn failed twice.
 
-Codex runs started beside other Codex runs have been seen to give no reply for several minutes before answering. When a Codex seat's run reaches a turn timeout under 12 minutes, the failure says so and suggests a longer timeout.
+Codex runs started beside other Codex runs have been seen to give no reply for several minutes before answering. When a Codex seat's run reaches a turn timeout under 12 minutes, the failure says so and suggests a longer timeout. So in the New Group chat dialog the turn timeout defaults to 12 minutes while any seat, the Synthesizer included, runs on Codex, and follows the seats' CLIs until you type a timeout or apply a preset.
 
 ---
 
@@ -151,7 +151,7 @@ Codex runs started beside other Codex runs have been seen to give no reply for s
 | --- | --- | --- |
 | Participant seats | 2 | 2 to 9, plus the Synthesizer |
 | Round cap | 3 | 1 to 5, fixed once the room starts |
-| Turn timeout | 10 minutes | 2 to 30 minutes, fixed once the room starts. One value covers every phase, and time spent queued for a pool slot doesn't count |
+| Turn timeout | 10 minutes, or 12 with a Codex seat | 2 to 30 minutes, fixed once the room starts. One value covers every phase, and time spent queued for a pool slot doesn't count |
 | Room budget | $10 | More than $0 and at most $10,000, or empty for No budget. It can change at any time |
 | Runs at once, across every room | 5 | Fixed |
 | Runs per seat per phase | 3 | Fixed |

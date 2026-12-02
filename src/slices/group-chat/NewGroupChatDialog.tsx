@@ -11,6 +11,7 @@ import { SEAT_CLIS, seatCliLabel, type SeatCli } from "./seatClis.ts";
 import { participantColour } from "./seatColours.ts";
 import {
   cliOf,
+  defaultTurnTimeout,
   formFromRoom,
   limitsLine,
   MAX_PERSPECTIVE_CHARS,
@@ -96,7 +97,8 @@ const Field = ({ id, label, children, className = "" }: { id: string; label: str
  * New Group chat, opened from the Agents panel or the palette, for the selected folder: the
  * problem; the team CLI, its flags and the Synthesizer's CLI; the seat count; one row per seat with
  * its perspective and its CLI, the team default or an override with its own flags; and the round
- * cap, the turn timeout and the room budget. The footer's limits line shows the worst case as the
+ * cap, the turn timeout and the room budget. Until the operator types a turn timeout, or a preset
+ * or a record sets one, it is `defaultTurnTimeout` for the seats' CLIs. The footer's limits line shows the worst case as the
  * form changes. Start is the confirmation, for a room of any size. A folder has one live room: when
  * the room manager refuses a start because of it, the dialog offers to open that room. A CLI that
  * isn't installed is listed and off. Once a seat, the Synthesizer included, is on Codex, it says
@@ -138,7 +140,11 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
   // Each seat row's key, which names it for React and never changes
   const rows = useRef(0);
   const newKey = () => `${idBase}-seat-${(rows.current += 1)}`;
-  const [form, setForm] = useState<SetupForm>(() => (from ? formFromRoom(from, newKey) : newForm("claude", newKey)));
+  const [entered, setForm] = useState<SetupForm>(() => (from ? formFromRoom(from, newKey) : newForm("claude", newKey)));
+  // Until the operator types a turn timeout, or a preset or a record sets one, it is the default
+  // for the seats' CLIs, and follows them as they change
+  const [timeoutSet, setTimeoutSet] = useState(Boolean(from));
+  const form: SetupForm = timeoutSet ? entered : { ...entered, turnTimeout: String(defaultTurnTimeout(entered)) };
   // The CLIs found installed, or null until they are known; until then none is marked off
   const [installed, setInstalled] = useState<ReadonlySet<SeatCli> | null>(null);
   const [starting, setStarting] = useState(false);
@@ -201,6 +207,7 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
       onStarted(room);
       if (!live.current) return;
       setForm(newForm(form.teamCli, newKey));
+      setTimeoutSet(false);
       onClose();
     } catch (err) {
       if (!stillShown()) return;
@@ -227,7 +234,13 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
           {folder}
         </p>
         <div className="grid gap-3 sm:grid-cols-[13rem_1fr]">
-        <GroupChatPresets form={form} onApply={(preset) => setForm((before) => formFromPreset(before, preset, newKey))} />
+        <GroupChatPresets
+          form={form}
+          onApply={(preset) => {
+            setForm((before) => formFromPreset(before, preset, newKey));
+            setTimeoutSet(true);
+          }}
+        />
         <form onSubmit={start} className="min-w-0 space-y-3">
           <Field id={ids.problem} label="Problem">
             <textarea
@@ -363,7 +376,10 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
                 max={MAX_TURN_TIMEOUT}
                 step={1}
                 value={form.turnTimeout}
-                onChange={(e) => update({ turnTimeout: e.target.value })}
+                onChange={(e) => {
+                  update({ turnTimeout: e.target.value });
+                  setTimeoutSet(true);
+                }}
                 className={`${FIELD} w-full`}
               />
             </Field>

@@ -214,7 +214,8 @@ test("each seat takes a perspective and its CLI, the team default or an override
         ],
         synthesizer: { cli: "pig", flags: "--thinking high" },
         roundCap: 2,
-        turnTimeoutMinutes: 10,
+        // A Codex seat's room defaults to the longer turn timeout
+        turnTimeoutMinutes: 12,
         budget: null,
       },
     },
