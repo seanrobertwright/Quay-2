@@ -330,10 +330,8 @@ test("a Discard the room manager refuses says why", async () => {
   fakeInvoke(async () => {
     throw "A room can be discarded only at the gate.";
   });
-  // At a No-consensus gate Discard waits for the operator's pick, like every gate action
-  const raw = gateRoom("noConsensus");
-  (raw.gate.facts as Record<string, unknown>).plan = { kind: "leadingDraft" };
-  await render(createElement(GroupChatTab, { room: parseRoom(raw) }));
+  // At a No-consensus gate Discard needs no pick
+  await render(createElement(GroupChatTab, { room: parseRoom(gateRoom("noConsensus")) }));
   assert.ok((document.querySelector("[role=status]")?.textContent ?? "").includes("At the gate · No consensus"));
   await act(async () => button("Discard")!.click());
   await act(async () => button("Discard room")!.click());

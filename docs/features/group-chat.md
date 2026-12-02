@@ -177,7 +177,7 @@ At the gate the tab shows the **gate plan** in place of the stream. A **Plan** a
 - **The gate plan** is the draft the seats agreed to, word for word, except **Reservations**, which Quay fills with the reasons the seats gave with their Agree in the final Review, word for word under each seat's name. A reason with a line that would read as a heading, or with a code block of its own, is shown as a quoted code block, so it can't add a heading to the plan.
 - **The facts panel**, written by Quay from the room's own record, gives the result, the rounds run, each seat's final verdict, the seats that sat out or were benched, the interjections, the token and dollar totals, the turns cut off when Quay stopped, and whether the plan is as agreed, edited by you, or chosen from an option.
 
-A **No-consensus gate** adds a row of cards above the plan, the leading draft and each competing option with the seats that back it, and the open objections word for word. The actions stay off until you pick a card, and then apply to your choice.
+A **No-consensus gate** adds a row of cards above the plan, the leading draft and each competing option with the seats that back it, and the open objections word for word. Every action but Discard stays off until you pick a card, and then applies to your choice. Discard needs no pick.
 
 The gate's actions:
 

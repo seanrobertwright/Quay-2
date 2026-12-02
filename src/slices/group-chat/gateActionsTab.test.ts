@@ -76,12 +76,13 @@ const picked = (raw: ReturnType<typeof deadlockGateRoom>, number: number) => ({
   chosenPlan: plan(`Option ${number}.`),
 });
 
-test("at a No-consensus gate the actions are off until the operator picks, and the pick is sent", async () => {
+test("at a No-consensus gate the actions but Discard are off until the operator picks, and the pick is sent", async () => {
   const calls = recordCommands(() => picked(deadlockGateRoom(), 1));
   const tab = await render(deadlockGateRoom());
-  for (const name of ["Edit", "Another round", "Save plan", "Discard"]) {
+  for (const name of ["Approve and start work", "Edit", "Another round", "Save plan"]) {
     assert.equal(button(tab, name)?.disabled, true, name);
   }
+  assert.equal(button(tab, "Discard")?.disabled, false, "Discard needs no pick");
   assert.ok(tab.textContent?.includes(PICK_FIRST));
   const option = [...tab.querySelectorAll<HTMLInputElement>("input[type=radio]")].find((r) => r.labels?.[0]?.textContent === "Option 1: Rebuild nightly");
   await click(option);
@@ -90,6 +91,25 @@ test("at a No-consensus gate the actions are off until the operator picks, and t
   await rerender(picked(deadlockGateRoom(), 1));
   assert.equal(button(tab, "Edit")?.disabled, false);
   assert.ok(tab.querySelector("[aria-label='Option 1, written into the leading draft']")?.textContent?.includes("Option 1."), "the plan shown is the pick");
+});
+
+test("at a No-consensus gate with no pick, Discard asks first and then discards the room", async () => {
+  const calls = recordCommands(() => ({ ...deadlockGateRoom(), status: "discarded" }));
+  const tab = await render(deadlockGateRoom());
+  await click(button(tab, "Discard"));
+  assert.deepEqual(calls, [], "nothing is discarded before the operator confirms");
+  await click(button(tab, "Discard room"));
+  assert.deepEqual(calls, [["group_chat_discard", { roomId: ROOM_ID }]]);
+});
+
+test("at a No-consensus gate the pick-first reason is said before Discard, which doesn't refer to it", async () => {
+  recordCommands();
+  const tab = await render(deadlockGateRoom());
+  const discard = button(tab, "Discard")!;
+  const reason = [...tab.querySelectorAll("span")].find((span) => span.textContent === PICK_FIRST)!;
+  assert.ok(reason, "the reason is shown");
+  assert.equal(discard.hasAttribute("aria-describedby"), false);
+  assert.ok(reason.compareDocumentPosition(discard) & Node.DOCUMENT_POSITION_FOLLOWING, "Discard comes after the reason");
 });
 
 test("Approve and start work is on beside the other actions", async () => {

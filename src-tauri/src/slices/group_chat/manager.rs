@@ -35,7 +35,6 @@ use super::adapters::{Cli, ParsedReply, Usage};
 use super::budget::setup_budget;
 use super::codex_sandbox::{self, WindowsSandbox};
 use super::failed_turns;
-use super::gate_plan::{chosen_plan, PICK_FIRST};
 use super::pool::WorkerPool;
 use super::prompts::{perspective_prompt, proposals_prompt};
 use super::room::{
@@ -265,8 +264,8 @@ impl RoomManager {
     }
 
     /// Discards the room `id` at its gate: it ends as Discarded, and its record keeps the
-    /// transcript and the plan. Refused for a room that isn't at the gate, so a room ends once, and
-    /// at a No-consensus gate until the operator picks the plan. The other gate actions are in
+    /// transcript and the plan. Refused for a room that isn't at the gate, so a room ends once. At a
+    /// No-consensus gate it needs no pick, unlike the other gate actions, which are in
     /// `gate_actions.rs`.
     pub fn discard(&self, id: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
@@ -274,10 +273,6 @@ impl RoomManager {
         let room = rooms.get_mut(&id).ok_or_else(controls::not_open)?;
         if room.state.status != RoomStatus::AtTheGate {
             return Err("A room can be discarded only at the gate.".to_string());
-        }
-        // At a No-consensus gate every action, Discard too, waits for the operator's pick
-        if room.state.gate.as_ref().is_some_and(|gate| chosen_plan(gate).is_none()) {
-            return Err(PICK_FIRST.to_string());
         }
         let mut state = room.state.clone();
         state.status = RoomStatus::Discarded;

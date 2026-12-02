@@ -204,7 +204,24 @@ fn an_extra_round_below_the_round_cap_still_returns_to_the_gate_after_its_one_re
 }
 
 #[test]
-fn at_a_no_consensus_gate_the_actions_are_off_until_the_operator_picks_and_then_apply_to_the_pick() {
+fn a_room_at_a_no_consensus_gate_is_discarded_with_no_pick() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = split();
+    let (rooms, changes) = manager(&storage, runner.clone());
+    let id = rooms.start(project.to_str().unwrap(), &capped(2, 1)).unwrap().state.id.to_string();
+    let at_gate = wait_for(&changes, at_gate_after(&id, 1));
+    let gate = at_gate.state.gate.unwrap();
+    assert_eq!(gate.facts.result, GateResult::NoConsensus);
+    assert_eq!(gate.facts.plan, None, "nothing is picked");
+
+    let discarded = rooms.discard(&id).unwrap();
+    assert_eq!(discarded.state.status, RoomStatus::Discarded);
+    assert_eq!(rooms.room(&id).unwrap().state.status, RoomStatus::Discarded);
+}
+
+#[test]
+fn at_a_no_consensus_gate_the_actions_but_discard_are_off_until_the_operator_picks_and_then_apply_to_the_pick() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");
     let runner = split();
@@ -216,7 +233,6 @@ fn at_a_no_consensus_gate_the_actions_are_off_until_the_operator_picks_and_then_
     assert_eq!(rooms.another_round(&id, "More.").unwrap_err(), pick_first);
     assert_eq!(rooms.save_plan_edit(&id, &kept("Mine.")).unwrap_err(), pick_first);
     assert_eq!(rooms.send_to_review(&id).unwrap_err(), pick_first);
-    assert_eq!(rooms.discard(&id).unwrap_err(), pick_first);
     assert_eq!(rooms.check_save_plan(&id).unwrap_err(), pick_first);
     assert!(rooms.choose_plan(&id, PlanChoice::Option { number: 4 }).unwrap_err().contains("no option 4"));
 
