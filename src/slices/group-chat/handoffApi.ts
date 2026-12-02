@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { z } from "zod";
 import { RUN_KINDS, type ClaudeStatus, type PermissionMode, type TerminalInfo } from "../terminal/types.ts";
 import { parseRoom, type Room } from "./roomTypes.ts";
+import type { MachinaHandoff } from "./workOrdersApi.ts";
 
 /** What the tab sends with Run in one terminal: whose session the terminal resumes, and its mode. */
 export interface TerminalChoice {
@@ -13,15 +14,17 @@ export interface TerminalChoice {
 /**
  * What the workspace lends a Group chat tab for a handoff: the open terminals' names, the size a
  * new terminal is laid out at, and the ways to take in and bring forward the terminal a handoff
- * opened.
+ * opened, and what Submit as Machina work orders needs.
  */
-export interface TerminalHandoff {
+export interface HandoffWorkspace {
   terminalNames: ReadonlyMap<string, string>;
   terminalSize: () => { cols: number; rows: number };
   /** Takes in the terminal a handoff opened, and shows it on the stage for its folder. */
   onOpened: (terminal: TerminalInfo) => void;
   /** Brings the terminal `terminalId` in front. */
   onShow: (terminalId: string) => void;
+  /** What Submit as Machina work orders needs from the workspace; without it the target stays off. */
+  machina?: MachinaHandoff;
 }
 
 const PERMISSION_MODE = z.enum(["skip", "normal"]) satisfies z.ZodType<PermissionMode>;

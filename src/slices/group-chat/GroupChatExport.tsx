@@ -2,9 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ExportView } from "./exportView.ts";
 import { exportRoom, type ExportKind } from "./groupChatApi.ts";
 import { POPOVER } from "./GroupChatControls.tsx";
-
-const BUTTON =
-  "rounded border border-[#30363d] px-2 py-1 text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
+import { GATE_BUTTON } from "./gateButton.ts";
 
 /**
  * The room's Export menu, in the control bar: Export plan and Export transcript. Each asks the room manager, which
@@ -43,7 +41,7 @@ export function GroupChatExport({ roomId, view }: { roomId: string; view: Export
   };
   return (
     <div data-bar-part="export" className="relative">
-      <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)} className={BUTTON}>
+      <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)} className={GATE_BUTTON}>
         Export
       </button>
       {open && (
@@ -54,13 +52,13 @@ export function GroupChatExport({ roomId, view }: { roomId: string; view: Export
               disabled={busy || !view.canExportPlan}
               aria-describedby={view.planNote ? noteId : undefined}
               onClick={() => void run("plan")}
-              className={BUTTON}
+              className={GATE_BUTTON}
             >
               Export plan
             </button>
           </li>
           <li>
-            <button type="button" disabled={busy} onClick={() => void run("transcript")} className={BUTTON}>
+            <button type="button" disabled={busy} onClick={() => void run("transcript")} className={GATE_BUTTON}>
               Export transcript
             </button>
           </li>

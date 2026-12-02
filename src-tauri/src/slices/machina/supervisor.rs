@@ -36,10 +36,12 @@ use crate::dates::now_ms;
 use crate::slices::pty::{ClaudeStatus, PtyManager, RunKind, TerminalInfo};
 
 const STATE_VERSION: u32 = 2;
-const MAX_TITLE_CHARS: usize = 200;
-const MAX_OBJECTIVE_CHARS: usize = 20_000;
-const MAX_CORRECTIONS_LIMIT: u32 = 10;
-const MAX_BUDGET_USD: f64 = 10_000.0;
+/// The longest work order title and objective Machina takes, in characters.
+pub const MAX_TITLE_CHARS: usize = 200;
+pub const MAX_OBJECTIVE_CHARS: usize = 20_000;
+/// The highest correction limit and budget, in dollars, a work order can have.
+pub const MAX_CORRECTIONS_LIMIT: u32 = 10;
+pub const MAX_BUDGET_USD: f64 = 10_000.0;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

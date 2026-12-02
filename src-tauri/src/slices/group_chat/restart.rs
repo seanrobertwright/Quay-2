@@ -91,6 +91,7 @@ impl Inner {
         for mut view in views {
             let id = view.state.id;
             let (entries, changed, back) = come_back(&mut view, now);
+            let changed = crate::slices::group_chat::work_orders::cut_off_drafting(&mut view.state) || changed;
             let room = rooms.entry(id).or_insert(view);
             if changed {
                 self.keep(room, entries);

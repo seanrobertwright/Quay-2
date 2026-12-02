@@ -18,6 +18,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use super::controls::{already_handing_off, not_open};
 use super::RoomManager;
 use crate::atomic_file::write_atomic;
 use crate::slices::group_chat::adapters::Cli;
@@ -104,17 +105,21 @@ pub fn takes_brief(cli: Cli) -> bool {
     run_kind(cli).launch_prompt_form().is_some()
 }
 
-/// The brief for the plan at `view`'s gate: a header Quay writes (where the plan came from, the
-/// open objections at a No-consensus gate, and the instruction), then the plan word for word with
+/// The brief for the plan at `view`'s gate: the header Quay writes, then the plan word for word with
 /// its six sections. None while the room has no plan to hand off.
 pub fn brief(view: &RoomView) -> Option<String> {
     let plan = chosen_plan(view.state.gate.as_ref()?)?;
+    Some(format!("{}{plan}", brief_header(view)))
+}
+
+/// The header Quay writes above a brief: where the plan came from, the open objections at a
+/// No-consensus gate, and the instruction, ending in a rule.
+pub fn brief_header(view: &RoomView) -> String {
     let mut out = String::from("# Approved plan from a Group chat\n\n");
     out.push_str(&format!("- **Provenance:** {}\n\n", provenance(view)));
     out.push_str(&objections(view));
     out.push_str(&format!("## Instruction\n\n{INSTRUCTION}\n\n---\n\n"));
-    out.push_str(&plan);
-    Some(out)
+    out
 }
 
 /// The first message of a fresh terminal: the brief, then where the room's transcript is and that
@@ -162,11 +167,11 @@ impl RoomManager {
         let room_id = RoomId::parse(id)?;
         let (mut planned, session) = {
             let rooms = self.inner.rooms.lock();
-            let room = rooms.get(&room_id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+            let room = rooms.get(&room_id).ok_or_else(not_open)?;
             let planned = plan_launch(room, choice)?;
             let mut handing_off = self.inner.handing_off.lock();
             if handing_off.contains(&room_id) {
-                return Err("This room is already being handed off.".to_string());
+                return Err(already_handing_off());
             }
             handing_off.push(room_id);
             planned
@@ -175,7 +180,7 @@ impl RoomManager {
         let mut rooms = self.inner.rooms.lock();
         self.inner.handing_off.lock().retain(|r| *r != room_id);
         let (terminal_id, resumed, transcript_path) = outcome?;
-        let room = rooms.get_mut(&room_id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+        let room = rooms.get_mut(&room_id).ok_or_else(not_open)?;
         if room.state.status != RoomStatus::AtTheGate {
             return Err(format!(
                 "The terminal opened, but the room had already ended as {}; it stays as it ended.",

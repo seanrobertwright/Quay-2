@@ -2,6 +2,7 @@
 //! commands that change the budget or take the room to its gate from the budget pause. The room
 //! budget is independent of Quay's daily spend limit: no room ever pauses on that.
 
+use super::controls::not_open;
 use super::{Inner, RoomManager};
 use crate::slices::group_chat::budget::{level, raised, BudgetLevel};
 use crate::slices::group_chat::room::{
@@ -21,7 +22,7 @@ impl RoomManager {
         let id = RoomId::parse(id)?;
         let inner = &self.inner;
         let mut rooms = inner.rooms.lock();
-        let room = rooms.get_mut(&id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+        let room = rooms.get_mut(&id).ok_or_else(not_open)?;
         if room.state.status.is_final() || room.state.stopping {
             return Err("The budget can't change once the room has ended.".to_string());
         }
@@ -63,7 +64,7 @@ impl RoomManager {
         let id = RoomId::parse(id)?;
         let inner = &self.inner;
         let mut rooms = inner.rooms.lock();
-        let room = rooms.get_mut(&id).ok_or_else(|| "That Group chat room isn't open.".to_string())?;
+        let room = rooms.get_mut(&id).ok_or_else(not_open)?;
         if !room.state.takes_controls() || room.state.pause_reason != Some(PauseReason::Budget) {
             return Err("Go to the gate now applies to a room paused at its budget.".to_string());
         }

@@ -5,7 +5,7 @@ import { GroupChatBand } from "./GroupChatBand.tsx";
 import { GroupChatControlBar } from "./GroupChatControlBar.tsx";
 import { GroupChatInterject } from "./GroupChatControls.tsx";
 import { GateSwitch, GroupChatGate, type GateShows } from "./GroupChatGate.tsx";
-import type { TerminalHandoff } from "./handoffApi.ts";
+import type { HandoffWorkspace } from "./handoffApi.ts";
 import { HandedOffLine } from "./HandoffPicker.tsx";
 import { GroupChatRoster } from "./GroupChatRoster.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
@@ -48,7 +48,7 @@ interface GroupChatTabProps {
   /** Opens the New Group chat dialog filled in from this room, offered once the room has ended. */
   onNewFrom?: (room: Room) => void;
   /** What the workspace lends the tab to hand a plan to a terminal, and to focus that terminal; absent when it can't. */
-  handoff?: TerminalHandoff;
+  handoff?: HandoffWorkspace;
   /** Told once the room's record was deleted, offered once the room has ended. */
   onDeleted?: (roomId: string) => void;
 }

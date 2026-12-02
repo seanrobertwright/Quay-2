@@ -1,9 +1,10 @@
 import { useId, useState } from "react";
 import { GateActions, PlanEditor, PlanPick } from "./GateActions.tsx";
-import type { TerminalHandoff } from "./handoffApi.ts";
+import type { HandoffWorkspace } from "./handoffApi.ts";
 import { HandoffPicker } from "./HandoffPicker.tsx";
 import type { Room } from "./roomTypes.ts";
 import { gatePlanParts, type GateInterjection, type GateObjection, type GateOption, type GateView } from "./gateView.ts";
+import { reviewList } from "./workOrdersView.ts";
 
 /** What the tab shows once the room has a gate: the gate itself, or the stream behind it. */
 export type GateShows = "plan" | "transcript";
@@ -39,7 +40,7 @@ export function GateSwitch({ shows, onShow }: { shows: GateShows; onShow: (shows
  * open objections word for word, all drawn as plain text; the operator picks a card before any
  * action is on. Edit turns the plan into a Markdown editor in place, with its own actions in the bar.
  * Approve and start work, and Approve as edited, open the handoff picker when the tab can open a
- * terminal.
+ * terminal; a room with work order drafts opens on the picker's review list.
  */
 export function GroupChatGate({
   room,
@@ -49,7 +50,7 @@ export function GroupChatGate({
 }: {
   room: Room;
   view: GateView;
-  handoff?: TerminalHandoff;
+  handoff?: HandoffWorkspace;
   /** Takes focus to the room's status line once Send to Review or Another round has taken the room on from its gate. */
   onLeftGate?: () => void;
 }) {
@@ -59,7 +60,8 @@ export function GroupChatGate({
   // Whether Cancel closed the editor, so the action bar takes focus back to the control that opened it
   const [cancelled, setCancelled] = useState(false);
   const [savedTo, setSavedTo] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
+  // A room with work order drafts at its gate reopens on their review list
+  const [picking, setPicking] = useState(() => reviewList(room) !== null);
   const canHandOff = handoff !== undefined;
   const { actions } = view;
   const editorOpen = editing && actions !== null;

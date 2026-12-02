@@ -682,6 +682,8 @@ pub enum HandoffTarget {
         resumed: bool,
         transcript_path: Option<String>,
     },
+    /// Submit as Machina work orders: the ids Machina gave the work orders, in task order.
+    WorkOrders { work_order_ids: Vec<String> },
 }
 
 /// What the room manager saves of a room after every change, in the room's state file.
@@ -780,6 +782,10 @@ pub struct RoomState {
     /// Where the approved plan went: set once the room is Handed off, and only then.
     #[serde(default)]
     pub handoff: Option<Handoff>,
+    /// The work order drafts for Submit as Machina work orders, from the Synthesizer's drafting turn
+    /// until the room is handed off to them. Kept in the record after.
+    #[serde(default)]
+    pub work_orders: Option<super::work_orders::WorkOrders>,
 }
 
 fn default_budget() -> Option<f64> {

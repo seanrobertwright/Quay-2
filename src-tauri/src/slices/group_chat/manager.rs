@@ -224,6 +224,7 @@ impl RoomManager {
             extra_rounds: 0,
             round_limit: None,
             handoff: None,
+            work_orders: None,
             exported_paths: Vec::new(),
             tree_change: None,
             codex_windows_sandbox,
@@ -352,7 +353,11 @@ impl Inner {
         let now = (self.clock)();
         for (id, run) in &granted {
             let Some(room) = rooms.get_mut(id) else { continue };
-            if let Some(turn) = room.state.turns.iter_mut().find(|t| t.seat_id == run.seat_id) {
+            // A run at the gate, the work order drafting turn, belongs to no turn of the phase, even
+            // once the room has left the gate for another round
+            let in_phase = matches!(room.state.status, RoomStatus::Running | RoomStatus::Paused)
+                && (run.phase, run.round) == (room.state.phase, room.state.round);
+            if let Some(turn) = room.state.turns.iter_mut().find(|t| in_phase && t.seat_id == run.seat_id) {
                 turn.state = TurnState::Running;
                 // The turn's time starts here, never while it waited for its slot
                 turn.started_at_ms = Some(now);
@@ -466,6 +471,11 @@ impl Inner {
         spent: Option<Usage>,
     ) {
         let mut rooms = self.rooms.lock();
+        // A room at its gate runs only the work order drafting turn
+        if rooms.get(&id).is_some_and(|room| room.state.status == RoomStatus::AtTheGate) {
+            self.end_drafting_turn(&mut rooms, id, seat_id, result, spent);
+            return;
+        }
         let Some(room) = rooms.get_mut(&id) else { return };
         // A paused room keeps the replies of the turns that were running; a stopping one keeps none
         let waiting = room.state.takes_controls()
@@ -683,3 +693,10 @@ mod handoff_tests;
 #[cfg(test)]
 #[path = "codex_stall_tests.rs"]
 mod codex_stall_tests;
+
+#[path = "work_order_handoff.rs"]
+pub mod work_order_handoff;
+
+#[cfg(test)]
+#[path = "work_order_handoff_tests.rs"]
+mod work_order_handoff_tests;

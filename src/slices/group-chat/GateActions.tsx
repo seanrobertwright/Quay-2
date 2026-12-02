@@ -2,13 +2,12 @@ import { useCallback, useEffect, useId, useRef, useState, type Ref } from "react
 import { approveEdit } from "./handoffApi.ts";
 import { anotherRound, choosePlan, discardRoom, savePlan, savePlanEdit, sendToReview, throwAwayPlanEdit } from "./groupChatApi.ts";
 import type { GateAction, GateActions as Actions, GateChoice } from "./gateView.ts";
+import { GATE_BUTTON } from "./gateButton.ts";
 import { joinReservations, reservationsBody, splitReservations } from "./planReservations.ts";
 
 /** How long after the operator stops typing the plan edit is saved with the room. */
 export const PLAN_EDIT_SAVE_MS = 1_000;
 
-const BUTTON =
-  "rounded border border-[#30363d] px-2 py-1 text-[#c9d1d9] hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
 const DANGER =
   "rounded border border-[#f85149]/60 px-2 py-1 text-[#ff7b72] hover:bg-[#f85149]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff] disabled:opacity-50";
 
@@ -70,7 +69,7 @@ function ActionButton({
   const reasonId = useId();
   return (
     <span className="flex flex-wrap items-center gap-1">
-      <button ref={buttonRef} type="button" disabled={!action.enabled || busy} aria-describedby={action.reason ? reasonId : undefined} onClick={onClick} className={BUTTON}>
+      <button ref={buttonRef} type="button" disabled={!action.enabled || busy} aria-describedby={action.reason ? reasonId : undefined} onClick={onClick} className={GATE_BUTTON}>
         {label}
       </button>
       {action.reason && (
@@ -264,7 +263,7 @@ export function PlanEditor({
               })
             }
           />
-          <button type="button" disabled={busy} onClick={() => void run(flush, () => onClose(true))} className={BUTTON}>
+          <button type="button" disabled={busy} onClick={() => void run(flush, () => onClose(true))} className={GATE_BUTTON}>
             Cancel
           </button>
         </div>
@@ -328,7 +327,7 @@ export function GateActions({
         <div role="group" aria-label="Unfinished edit" className="flex flex-wrap items-center gap-2">
           <span className="text-[#c9d1d9]">You have an unfinished edit of the plan. The plan above is as it was.</span>
           <ActionButton label="Continue editing" action={actions.edit} onClick={onEdit} buttonRef={continueButton} />
-          <button type="button" disabled={busy} onClick={() => void run(() => throwAwayPlanEdit(roomId))} className={BUTTON}>
+          <button type="button" disabled={busy} onClick={() => void run(() => throwAwayPlanEdit(roomId))} className={GATE_BUTTON}>
             Throw it away
           </button>
         </div>
@@ -364,11 +363,11 @@ export function GateActions({
                     },
                   )
                 }
-                className={BUTTON}
+                className={GATE_BUTTON}
               >
                 Start another round
               </button>
-              <button type="button" onClick={() => setAsking(null)} className={BUTTON}>
+              <button type="button" onClick={() => setAsking(null)} className={GATE_BUTTON}>
                 Cancel
               </button>
             </div>
@@ -391,11 +390,11 @@ export function GateActions({
                   },
                 );
               }}
-              className={BUTTON}
+              className={GATE_BUTTON}
             >
               Save plan…
             </button>
-            <button type="button" onClick={() => setAsking(null)} className={BUTTON}>
+            <button type="button" onClick={() => setAsking(null)} className={GATE_BUTTON}>
               Cancel
             </button>
           </div>
@@ -405,7 +404,7 @@ export function GateActions({
             <button type="button" disabled={busy} onClick={() => void run(() => discardRoom(roomId), () => setAsking(null))} className={DANGER}>
               Discard room
             </button>
-            <button type="button" onClick={() => setAsking(null)} className={BUTTON}>
+            <button type="button" onClick={() => setAsking(null)} className={GATE_BUTTON}>
               Cancel
             </button>
           </div>
