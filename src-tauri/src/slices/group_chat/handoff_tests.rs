@@ -387,7 +387,7 @@ fn each_cli_resumes_in_its_own_interactive_form_with_no_read_only_flag() {
         (Cli::Claude, Some(["--resume", session])),
         (Cli::Codex, Some(["resume", session])),
         (Cli::OpenCode, Some(["--session", session])),
-        (Cli::Pig, Some(["--session-id", session])),
+        (Cli::Pig, Some(["--session", session])),
         (Cli::Antigravity, None),
     ];
     for (cli, expected) in table {

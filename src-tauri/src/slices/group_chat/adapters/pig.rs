@@ -1,5 +1,6 @@
 //! PiG, headless: `pig -p --mode json --tools read,grep,find,ls --no-mcp`, with
-//! `--session-id <session id>` after the seat's first run. PiG has no plan mode and no sandbox: the
+//! `--session <session id>` after the seat's first run, which fails when the session is gone where
+//! `--session-id` would start a new one under the same id. PiG has no plan mode and no sandbox: the
 //! tool list, which leaves out the write, edit and shell tools, and `--no-mcp`, which connects no
 //! MCP server, are all that keep a run read-only, so the working-tree check is what enforces it. The
 //! prompt goes to standard input, so no operator text is ever an argument.
@@ -26,7 +27,7 @@ pub const ADAPTER: CliAdapter = CliAdapter {
 /// The command for one run of a PiG seat.
 pub fn command(input: &RunInput) -> CliCommand {
     let fixed = ["-p", "--mode", "json", "--tools", "read,grep,find,ls", "--no-mcp"];
-    let args = run_args(&fixed, "--session-id", input.resume);
+    let args = run_args(&fixed, "--session", input.resume);
     CliCommand { program: "pig", args, stdin: input.prompt.to_string() }
 }
 

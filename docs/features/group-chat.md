@@ -90,7 +90,7 @@ Each seat run is one headless CLI process, started from an argument list with th
 | --- | --- | --- |
 | Claude | `claude -p --output-format json --permission-mode plan`, then `--resume <session id>` | Plan mode |
 | Codex | `codex exec --json --sandbox read-only --ignore-user-config`, then `codex exec resume <session id>` | Codex's read-only sandbox. Your Codex configuration is left out, except the Windows sandbox mode you set up for Codex |
-| PiG | `pig -p --mode json --tools read,grep,find,ls --no-mcp`, then `--session-id <session id>` | A tool list with no write, edit or shell tool, and no MCP servers. PiG has no sandbox, so the working-tree check is what enforces it |
+| PiG | `pig -p --mode json --tools read,grep,find,ls --no-mcp`, then `--session <session id>` | A tool list with no write, edit or shell tool, and no MCP servers. PiG has no sandbox, so the working-tree check is what enforces it |
 | OpenCode | `opencode run --format json --agent plan --pure`, then `-s <session id>` | A per-launch configuration that denies every tool except reading and searching files, with the folder's own OpenCode configuration left out |
 | Antigravity | `agy -p <prompt> --output-format json --disable-slash-commands --settings <file>`, then `--conversation <id>` | A settings file in the room's own folder that denies file writes, MCP tool calls and URL fetches, and allows only read-only `git` commands |
 

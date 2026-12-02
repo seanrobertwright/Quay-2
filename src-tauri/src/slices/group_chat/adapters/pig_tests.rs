@@ -30,12 +30,21 @@ fn a_first_run_is_headless_json_with_the_read_only_tool_list_no_mcp_and_the_prom
 }
 
 #[test]
-fn a_resumed_run_adds_the_seat_s_session_id() {
+fn a_resumed_run_names_the_seat_s_session_with_the_flag_that_fails_when_it_is_missing() {
     let cmd = command(&test_input("Again.", Some(SESSION)));
     let mut expected = READ_ONLY.to_vec();
-    expected.extend(["--session-id", SESSION]);
+    expected.extend(["--session", SESSION]);
     assert_eq!(args(&cmd), expected);
     assert_eq!(cmd.stdin, "Again.");
+}
+
+#[test]
+fn no_run_passes_the_flag_that_creates_a_missing_session() {
+    // `--session-id` starts a new session under a missing id and exits with success
+    for resume in [None, Some(SESSION)] {
+        let cmd = command(&test_input("Again.", resume));
+        assert!(args(&cmd).iter().all(|a| *a != "--session-id"), "{:?}", cmd.args);
+    }
 }
 
 #[test]
