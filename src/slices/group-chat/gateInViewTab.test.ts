@@ -97,3 +97,31 @@ test("the plan's scrolling area is in the tab order, has a name and shows a focu
   assert.equal((scroller?.getAttribute("aria-label") ?? "").length > 0, true, "it has a name");
   assert.equal(/focus-visible:(outline|ring)/.test(scroller?.getAttribute("class") ?? ""), true, "it shows a focus mark");
 });
+
+const scrollingPart = (container: HTMLElement) => container.querySelector("[data-gate-scroller]");
+const focused = () => document.activeElement as HTMLElement | null;
+const radioLabel = (element: HTMLElement | null) => (element?.tagName === "INPUT" ? ((element as HTMLInputElement).labels?.[0]?.textContent ?? "") : "");
+
+test("Approve and start work opens the handoff picker in the bar's place with focus on its first control, and Back gives focus to Approve and start work", async () => {
+  fakeInvoke(async () => null);
+  const tab = await render(gateRoom("consensus"));
+  await click(button(tab, "Approve and start work"));
+  const picker = tab.querySelector("[data-gate-picker]");
+  assert.equal(picker !== null && scrollingPart(tab)?.contains(picker) === false, true, "the picker is outside the part that scrolls");
+  assert.equal(ancestors(picker).some(scrolls), false, "and nothing around it scrolls");
+  assert.equal(picker?.contains(focused()), true, "focus is in the picker");
+  assert.equal(radioLabel(focused()).startsWith("Run in one terminal"), true, "on its first control");
+
+  await click(button(tab, "Back"));
+  assert.equal(focused()?.textContent === "Approve and start work", true, "focus is on Approve and start work");
+});
+
+test("after Approve as edited focus is in the picker, and its Back gives focus to Approve and start work", async () => {
+  fakeInvoke(async () => gateRoom("consensus"));
+  const tab = await render(gateRoom("consensus"));
+  await click(button(tab, "Edit"));
+  await click(button(tab, "Approve as edited"));
+  assert.equal(radioLabel(focused()).startsWith("Run in one terminal"), true, "focus is on the picker's first control");
+  await click(button(tab, "Back"));
+  assert.equal(focused()?.textContent === "Approve and start work", true, "focus is on Approve and start work");
+});
