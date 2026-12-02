@@ -70,7 +70,7 @@ for (const [name, paused, action] of [
   });
 }
 
-test("the control bar's parts wrap into at most two rows: the room's state on one and its controls on the other", async () => {
+test("the control bar is built as two rows, the room's state on one that never wraps and its controls on the other (tabLayout.test.ts measures that it stays two rows tall)", async () => {
   fakeInvoke(async () => RUNNING());
   const tab = await render(RUNNING());
   const rows = [...(tab.querySelector("[data-control-bar]")?.children ?? [])];
