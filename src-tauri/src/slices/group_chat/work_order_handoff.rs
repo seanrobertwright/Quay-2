@@ -330,9 +330,10 @@ fn ready_drafts<'a>(room: &'a RoomView, plan: &str) -> Result<&'a WorkOrders, St
 impl Inner {
     /// Ends the Synthesizer's drafting turn of room `id`, at its gate, with its reply or why its run
     /// failed, and what a failed run spent when its CLI still reported it. The turn's spend counts
-    /// toward the room, budget or no budget. Drafts that parse go to the review list; otherwise the
-    /// turn gets its one corrective re-prompt, and after that the review list gets blank drafts, one
-    /// per task. A result the room isn't drafting for is dropped. Called with the rooms locked.
+    /// toward the room and goes through the budget check any turn's spend does: crossing 80% posts the
+    /// one budget notice, and the budget never pauses the room at its gate. Drafts that parse go to
+    /// the review list; otherwise the turn gets its one corrective re-prompt, and after that the
+    /// review list gets blank drafts, one per task. A result the room isn't drafting for is dropped. Called with the rooms locked.
     pub(super) fn end_drafting_turn(
         self: &std::sync::Arc<Self>,
         rooms: &mut HashMap<RoomId, RoomView>,
@@ -389,7 +390,8 @@ impl Inner {
         }
         let request = again.map(|prompt| rounds::request(&room.state, &room.state.synthesizer, &prompt));
         let (phase, round) = (room.state.phase, room.state.round);
-        self.keep(room, Vec::new());
+        let entries = self.spend_arrived(room, (self.clock)());
+        self.keep(room, entries);
         if let Some(request) = request {
             self.queue_runs(rooms, id, phase, round, vec![(SYNTHESIZER_ID.to_string(), request)]);
         }
