@@ -6,7 +6,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use super::folder::parse_project_folder;
-use super::models::{Project, ProjectView};
+use super::models::{ListedProject, Project, ProjectView};
 use super::recents::{self, RecentProject};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -310,6 +310,12 @@ impl WorkspaceManager {
         self.state.lock().projects.clone()
     }
 
+    /// Every project, each with whether its folder can be used now. The folders are checked after
+    /// the state lock is let go, so a slow drive holds up only this listing.
+    pub fn listed_projects(&self) -> Vec<ListedProject> {
+        ListedProject::checked_all(self.list_projects())
+    }
+
     /// Adds the project at `path` and saves it, or returns the project already there. Does not
     /// check `path`: callers outside this module go through `add_project_folder`.
     fn add_project(&self, path: &str) -> Result<Project, String> {
@@ -442,6 +448,7 @@ impl WorkspaceManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::slices::workspace::folder::FolderState;
 
     /// Guard: a test run must never read or write the user's real Quay data (#293).
     #[test]
@@ -964,6 +971,77 @@ mod tests {
         manager.save_project_folder_view(&folder, ProjectView::default()).unwrap();
 
         assert!(saved_workspaces(&file).views.contains_key(&folder));
+    }
+
+    /// A workspaces file at `file` holding projects at `paths`, the first active, with a saved view
+    /// for each, as Quay before #988 could have written it.
+    fn write_old_workspaces(file: &Path, paths: &[&str]) -> String {
+        let projects: Vec<serde_json::Value> =
+            paths.iter().map(|p| serde_json::json!({ "path": p, "name": format!("name of {p}") })).collect();
+        let views: serde_json::Map<String, serde_json::Value> =
+            paths.iter().map(|p| (p.to_string(), serde_json::json!({ "layout": "grid" }))).collect();
+        let json = serde_json::to_string_pretty(&serde_json::json!({
+            "active_project": paths[0],
+            "projects": projects,
+            "views": views,
+        }))
+        .unwrap();
+        std::fs::write(file, &json).unwrap();
+        json
+    }
+
+    fn folder_states(projects: &[ListedProject]) -> Vec<FolderState> {
+        projects.iter().map(|p| p.folder_state).collect()
+    }
+
+    #[test]
+    fn projects_saved_under_unusable_paths_all_load_marked_and_the_file_is_unchanged() {
+        let dir = crate::test_support::TempDir::new("workspace-states");
+        let missing = dir.join("gone").to_string_lossy().to_string();
+        let fine = dir.display().to_string();
+        let file = test_file("states");
+        let written = write_old_workspaces(&file, &["", "Projects\\App", &missing, &fine]);
+
+        let manager = WorkspaceManager::load(file.clone());
+        let listed = manager.listed_projects();
+
+        assert_eq!(paths(&listed.iter().map(|p| p.project.clone()).collect::<Vec<_>>()), vec!["", "Projects\\App", missing.as_str(), fine.as_str()]);
+        assert_eq!(
+            folder_states(&listed),
+            vec![FolderState::Invalid, FolderState::Invalid, FolderState::Missing, FolderState::Ok]
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), written);
+    }
+
+    #[test]
+    fn a_missing_project_folder_is_ok_on_the_next_listing_once_it_is_there() {
+        let dir = crate::test_support::TempDir::new("workspace-back");
+        let folder = dir.join("offline-drive");
+        let path = folder.to_string_lossy().to_string();
+        let file = test_file("back");
+        write_old_workspaces(&file, &[&path]);
+        let manager = WorkspaceManager::load(file);
+        assert_eq!(folder_states(&manager.listed_projects()), vec![FolderState::Missing]);
+
+        std::fs::create_dir_all(&folder).unwrap();
+
+        assert_eq!(folder_states(&manager.listed_projects()), vec![FolderState::Ok]);
+    }
+
+    #[test]
+    fn views_saved_under_unusable_paths_are_kept_on_load() {
+        let dir = crate::test_support::TempDir::new("workspace-old-views");
+        let missing = dir.join("gone").to_string_lossy().to_string();
+        let file = test_file("old-views");
+        write_old_workspaces(&file, &["", "Projects\\App", &missing]);
+
+        let manager = WorkspaceManager::load(file);
+        manager.listed_projects();
+
+        let views = manager.get_project_views();
+        for path in ["", "Projects\\App", missing.as_str()] {
+            assert_eq!(views.get(path).map(|v| v.layout.as_str()), Some("grid"), "{path:?}");
+        }
     }
 }
 

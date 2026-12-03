@@ -97,7 +97,7 @@ test("removing a project asks once, naming the live Group chats of the project a
   trash("Remove workspace beta");
   await act(async () => {});
   assert.equal(asked.length, 1);
-  assert.ok(asked[0].startsWith('Remove workspace "beta"?'));
+  assert.ok(asked[0].startsWith('Remove project "beta"?'));
   assert.ok(asked[0].endsWith(NOTE), asked[0]);
   assert.deepEqual(askedAbout, [[BETA.path, BETA_WT.path]], "the project and each of its worktrees");
   assert.deepEqual(calls, [`removeProject ${BETA.path}`]);
@@ -122,5 +122,5 @@ test("with no live Group chat the confirmation is as it was", async () => {
   renderRail("");
   const asked = fakeConfirm(false);
   trash("Remove workspace beta");
-  assert.equal(asked[0], 'Remove workspace "beta"? Any active terminals in this workspace will be closed.');
+  assert.equal(asked[0], 'Remove project "beta"? Any active terminals in this project will be closed.');
 });

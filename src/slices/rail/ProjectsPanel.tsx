@@ -1,7 +1,8 @@
 import { Fragment, useState, useId, type MouseEvent, type KeyboardEvent } from "react";
 import type { PermissionMode, TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
-import { projectFolders } from "../workspace/projectRemoval.ts";
+import { confirmProjectRemoval, projectFolders, projectRemovalFailure } from "../workspace/projectRemoval.ts";
+import { folderMark } from "../workspace/projectFolder.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { SurfaceKey } from "../surface/surfaceTypes.ts";
 import { TerminalRow } from "./TerminalRow.tsx";
@@ -23,6 +24,7 @@ import {
   GitBranch,
   Coins,
   X,
+  AlertTriangle,
 } from "lucide-react";
 import { VsCodeIcon } from "../workspace/VsCodeIcon.tsx";
 import type { ClaudeTokenStats } from "../sessions/types.ts";
@@ -149,11 +151,9 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   // remove through these, so the question is asked in one place.
   const removeProject = async (proj: Project) => {
     const note = removalNote?.(projectFolders(proj.path, projectWorktrees?.[proj.path] ?? [])) ?? "";
-    if (!window.confirm(`Remove workspace "${proj.name}"? Any active terminals in this workspace will be closed.${note}`)) return;
+    if (!confirmProjectRemoval(proj.name, note)) return;
     setRemoveError(null);
-    if ((await onRemoveProject(proj.path)) === false) {
-      setRemoveError(`Couldn't remove ${proj.name}. It and its terminals are as they were.`);
-    }
+    if ((await onRemoveProject(proj.path)) === false) setRemoveError(projectRemovalFailure(proj.name));
   };
 
   const removeWorktree = async (repoPath: string, wt: GitWorktree) => {
@@ -365,6 +365,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
           {projects.map((proj, projIdx) => {
             const isCollapsed = !!collapsedProjects[proj.path];
             const isProjectActive = isSamePath(proj.path, activeProject);
+            const mark = folderMark(proj);
             const projectTerminals = terminals.filter((t) => isSamePath(t.project_path, proj.path));
             const projectWts = projectWorktrees?.[proj.path] || [];
             const secondaryWts = secondaryWorktrees(proj.path, projectWts);
@@ -423,6 +424,17 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       {proj.name}
                     </span>
                     {unsavedPraxisProjects?.has(normalizePath(proj.path)) && <UnsavedDot />}
+                    {mark && (
+                      // Said in words, not by color alone: the project's folder can't be used
+                      <span
+                        data-folder-mark
+                        title={`${mark}: ${proj.path}`}
+                        className="flex items-center gap-1 shrink-0 px-1.5 rounded border border-[#d29922]/50 text-[10px] text-[#d29922] font-normal"
+                      >
+                        <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                        {mark}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
@@ -491,8 +503,10 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                         e.stopPropagation();
                         void removeProject(proj);
                       }}
-                      className="opacity-0 group-hover:opacity-100 p-0.5 hover:bg-[#30363d] text-[#8b949e] hover:text-[#f85149] rounded transition-all"
+                      // A project whose folder can't be used shows its Remove button without a hover
+                      className={`${mark ? "" : "opacity-0 group-hover:opacity-100 "}p-0.5 hover:bg-[#30363d] text-[#8b949e] hover:text-[#f85149] rounded transition-all`}
                       title={`Remove workspace ${proj.name}`}
+                      aria-label={`Remove project ${proj.name}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

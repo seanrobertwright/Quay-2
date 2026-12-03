@@ -3,9 +3,11 @@ import { LAUNCH_TERMINAL_MARK } from "./stageElements.ts";
 
 interface PlaceholderProps {
   onNewTerminal: () => void;
+  /** Why no project is open, such as at launch when no project's folder can be used. */
+  reason?: string | null;
 }
 
-export const Placeholder: React.FC<PlaceholderProps> = ({ onNewTerminal }) => {
+export const Placeholder: React.FC<PlaceholderProps> = ({ onNewTerminal, reason }) => {
   return (
     // The empty stage is a pie surface: plain right-click opens the pie (#648).
     <div data-pie-surface="pie" data-pie-target="empty-stage" className="flex-1 flex flex-col items-center justify-center p-8 bg-[#0d1117] text-[#8b949e] select-none">
@@ -15,6 +17,11 @@ export const Placeholder: React.FC<PlaceholderProps> = ({ onNewTerminal }) => {
       <h3 className="text-base font-semibold text-white mb-2">
         No Terminal in this Project
       </h3>
+      {reason && (
+        <p role="status" className="text-xs text-[#d29922] max-w-sm text-center mb-4">
+          {reason}
+        </p>
+      )}
       <p className="text-xs text-[#8b949e] max-w-sm text-center mb-6 font-mono">
         Press <kbd className="px-1.5 py-0.5 bg-[#21262d] border border-[#30363d] rounded text-white text-[11px]">Ctrl+Shift+B N</kbd> or click below to launch an AI Agent, PowerShell, or a custom Command.
       </p>

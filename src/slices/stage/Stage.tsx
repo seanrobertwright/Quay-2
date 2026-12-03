@@ -58,6 +58,8 @@ interface StageProps {
   earlierTabs?: ReactNode;
   /** The companion's fold, for its toggle on the stage tab bar; without it the bar has none. */
   companion?: CompanionToggle;
+  /** Why no project is open, said on the empty stage, or null. */
+  noProjectReason?: string | null;
 }
 
 export const Stage: FC<StageProps> = ({
@@ -95,6 +97,7 @@ export const Stage: FC<StageProps> = ({
   onCloseTool,
   earlierTabs,
   companion,
+  noProjectReason = null,
 }) => {
   const stageRef = useRef<HTMLElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -339,7 +342,7 @@ export const Stage: FC<StageProps> = ({
         <ShellWarningBanner />
         <div className="flex-1 min-h-0 relative flex flex-col">
           <div className="contents" inert={covered}>
-            <Placeholder onNewTerminal={onNewTerminal} />
+            <Placeholder onNewTerminal={onNewTerminal} reason={noProjectReason} />
           </div>
           {toolLayers}
         </div>

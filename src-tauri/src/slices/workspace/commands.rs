@@ -2,47 +2,68 @@ use tauri::State;
 
 use super::manager::WorkspaceManager;
 use super::browse::{self, FolderInfo, FolderListing};
-use super::models::{Project, ProjectView};
+use super::models::{ListedProject, ProjectView};
 use super::recents::RecentProjectInfo;
 
+/// Runs `work`, which checks folders on disk, off the async workers, so a slow drive holds up
+/// only the command waiting on it.
+async fn checking_folders<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+/// Every project, each with whether its folder can be used now.
 #[tauri::command]
 pub async fn list_projects(
     manager: State<'_, WorkspaceManager>,
-) -> Result<Vec<Project>, String> {
-    Ok(manager.list_projects())
+) -> Result<Vec<ListedProject>, String> {
+    let manager = manager.inner().clone();
+    checking_folders(move || Ok(manager.listed_projects())).await
 }
 
 #[tauri::command]
 pub async fn add_project(
     path: String,
     manager: State<'_, WorkspaceManager>,
-) -> Result<Project, String> {
-    manager.add_project_folder(&path)
+) -> Result<ListedProject, String> {
+    let manager = manager.inner().clone();
+    checking_folders(move || manager.add_project_folder(&path).map(ListedProject::checked)).await
 }
 
+/// Removes the project at `path`, and returns the projects left, each with whether its folder
+/// can be used now.
 #[tauri::command]
 pub async fn remove_project(
     path: String,
     manager: State<'_, WorkspaceManager>,
-) -> Result<Vec<Project>, String> {
-    manager.remove_project(&path)
+) -> Result<Vec<ListedProject>, String> {
+    let manager = manager.inner().clone();
+    checking_folders(move || manager.remove_project(&path).map(ListedProject::checked_all)).await
 }
 
-/// Puts the projects in `order`, every project's path once, and returns them in it.
+/// Puts the projects in `order`, every project's path once, and returns them in it, each with
+/// whether its folder can be used now.
 #[tauri::command]
 pub async fn reorder_projects(
     order: Vec<String>,
     manager: State<'_, WorkspaceManager>,
-) -> Result<Vec<Project>, String> {
-    manager.reorder_projects(&order)
+) -> Result<Vec<ListedProject>, String> {
+    let manager = manager.inner().clone();
+    checking_folders(move || manager.reorder_projects(&order).map(ListedProject::checked_all)).await
 }
 
+/// Makes the folder `path` the active project, or refuses with `parse_project_folder`'s message
+/// when it can't be used now.
 #[tauri::command]
 pub async fn set_active_project(
     path: String,
     manager: State<'_, WorkspaceManager>,
 ) -> Result<(), String> {
-    manager.set_active_project_folder(&path)
+    let manager = manager.inner().clone();
+    checking_folders(move || manager.set_active_project_folder(&path)).await
 }
 
 #[tauri::command]
@@ -79,8 +100,12 @@ pub async fn update_project_settings(
     env_vars: std::collections::HashMap<String, String>,
     default_flags: Option<String>,
     manager: State<'_, WorkspaceManager>,
-) -> Result<Project, String> {
-    manager.update_project_settings(&path, env_vars, default_flags)
+) -> Result<ListedProject, String> {
+    let manager = manager.inner().clone();
+    checking_folders(move || {
+        manager.update_project_settings(&path, env_vars, default_flags).map(ListedProject::checked)
+    })
+    .await
 }
 
 /// One folder's visible subfolders, with git state, for the Open Project dialog.
