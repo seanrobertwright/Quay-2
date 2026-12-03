@@ -13,17 +13,23 @@
 //! Machina only through the command's `submit` argument. Once every draft is in, the room is Handed
 //! off to the work orders.
 //!
+//! Both the drafting turn and the submission are refused while the repository of the room's folder
+//! has no approved Machina factory config; the room manager asks its factory check, which is one of
+//! its parameters, before either, and the room stays at its gate as it was.
+//!
 //! A room that ends at its gate while its drafting turn is under way, by Discard, Save plan or Run in
 //! one terminal, ends the turn with it: a run still waiting for a pool slot never starts, and one in
 //! progress is killed and its reply thrown away.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use serde::Deserialize;
 
 use super::{Inner, RoomManager};
 use crate::atomic_file::write_atomic;
 use crate::slices::group_chat::adapters::{Cli, ParsedReply, Usage};
+use crate::slices::group_chat::factory_check::{factory_refusal, FactoryConfig};
 use crate::slices::group_chat::gate_plan::{chosen_plan, PICK_FIRST};
 use super::handoff::brief_header;
 use crate::slices::group_chat::room::{Handoff, HandoffTarget, RoomId, RoomStatus, RoomView, SYNTHESIZER_ID};
@@ -42,6 +48,9 @@ const MAX_PATH_CHARS: usize = 1_000;
 /// The file, in the room's own storage folder, that holds the gate plan when it is too long to go
 /// into a work order's objective.
 pub const WORK_ORDER_PLAN_FILE: &str = "work-order-plan.md";
+
+/// Why work orders are refused when the manager was made without a factory check.
+const NO_FACTORY_CHECK: &str = "Quay can't check this repository's .machina/factory.json, so Machina can't take work orders here.";
 
 /// Why the drafts can't be used once the room's plan changed after they were drafted.
 const STALE: &str = "The plan changed since these work orders were drafted. Draft again to draft them from this plan.";
@@ -138,8 +147,9 @@ impl RoomManager {
     /// room `id`'s gate, or Draft again for a fresh one. The room stays at its gate. Refused for a
     /// room that isn't at its gate, at a No-consensus gate until the operator picks, for a plan whose
     /// Work breakdown has no numbered task, while a drafting turn or a submission is under way, and
-    /// once a work order was submitted.
+    /// once a work order was submitted. Refused first while the factory config isn't approved.
     pub fn draft_work_orders(&self, id: &str) -> Result<RoomView, String> {
+        self.check_factory(id)?;
         let room_id = RoomId::parse(id)?;
         let inner = &self.inner;
         let mut rooms = inner.rooms.lock();
@@ -207,12 +217,13 @@ impl RoomManager {
     /// is checked first, and none is submitted while one fails its check. A submission Machina
     /// refuses stops there: the drafts before it stay submitted and the room stays at its gate, so
     /// Submit again sends only the rest. Once every draft is in, the room is Handed off to the work
-    /// orders.
+    /// orders. Refused first, with nothing submitted, while the factory config isn't approved.
     pub fn hand_off_to_work_orders(
         &self,
         id: &str,
         mut submit: impl FnMut(&WorkOrderSubmission) -> Result<String, String>,
     ) -> Result<RoomView, String> {
+        self.check_factory(id)?;
         let room_id = RoomId::parse(id)?;
         let inner = &self.inner;
         let (orders, header, folder) = {
@@ -253,6 +264,18 @@ impl RoomManager {
         inner.end_at_gate(room, RoomStatus::HandedOff, now);
         inner.keep(room, Vec::new());
         Ok(room.clone())
+    }
+
+    /// Refuses unless the repository of room `id`'s folder has an approved factory config. The check
+    /// runs git, so it runs with the rooms unlocked.
+    fn check_factory(&self, id: &str) -> Result<(), String> {
+        let folder = self.room(id)?.state.folder;
+        let check = self.inner.factory_check.as_ref().ok_or_else(|| NO_FACTORY_CHECK.to_string())?;
+        let config = check.config(Path::new(&folder))?;
+        match factory_refusal(config == FactoryConfig::Missing, config == FactoryConfig::Approved) {
+            Some(refusal) => Err(refusal.to_string()),
+            None => Ok(()),
+        }
     }
 
     /// Submits each of `orders`' drafts not yet submitted, in task order, and records each id

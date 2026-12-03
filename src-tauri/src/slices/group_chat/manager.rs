@@ -34,6 +34,7 @@ use parking_lot::Mutex;
 use super::adapters::{Cli, ParsedReply, Usage};
 use super::budget::setup_budget;
 use super::codex_sandbox::{self, WindowsSandbox};
+use super::factory_check::FactoryCheck;
 use super::failed_turns;
 use super::pool::WorkerPool;
 use super::prompts::{perspective_prompt, proposals_prompt};
@@ -101,6 +102,9 @@ struct Inner {
     /// The operator's Codex configuration, which a room with a Codex seat reads its Windows sandbox
     /// mode from when it starts. Without one, no room has a mode.
     codex_config: Option<PathBuf>,
+    /// The check that the repository of a room's folder has an approved Machina factory config,
+    /// which Submit as Machina work orders needs. Without one, work orders are refused.
+    factory_check: Option<Arc<dyn FactoryCheck>>,
     /// The rooms in the storage folder that couldn't be read when the manager was made.
     unreadable: Mutex<Vec<UnreadableRoom>>,
     /// For each room whose save failed, the first transcript entry not yet written. Nothing more
@@ -137,6 +141,7 @@ impl RoomManager {
                 starting: Mutex::new(Vec::new()),
                 export_dirs: Mutex::new(HashMap::new()),
                 codex_config: None,
+                factory_check: None,
                 unreadable: Mutex::new(Vec::new()),
                 unsaved: Mutex::new(HashMap::new()),
                 handing_off: Mutex::new(Vec::new()),
@@ -152,6 +157,13 @@ impl RoomManager {
     /// configuration at `path`. Called on a manager just made, before it is shared.
     pub fn with_codex_config(mut self, path: PathBuf) -> Self {
         Arc::get_mut(&mut self.inner).expect("a manager just made is not yet shared").codex_config = Some(path);
+        self
+    }
+
+    /// This manager, with Submit as Machina work orders checking the factory config through `check`.
+    /// Called on a manager just made, before it is shared.
+    pub fn with_factory_check(mut self, check: Arc<dyn FactoryCheck>) -> Self {
+        Arc::get_mut(&mut self.inner).expect("a manager just made is not yet shared").factory_check = Some(check);
         self
     }
 
