@@ -2,6 +2,7 @@
 // Removing a project that cannot be saved (#854): the real `ProjectsPanel` rendered into happy-dom.
 // The panel asks before removing, so each test answers that question first.
 import { fakeInvoke } from "../../test-support/dom.ts";
+import { answerConfirm } from "../../test-support/confirmPrompt.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -17,7 +18,6 @@ let mounted: { root: Root; container: HTMLElement } | null = null;
 
 beforeEach(() => {
   fakeInvoke(async () => null);
-  window.confirm = () => true;
 });
 afterEach(() => {
   if (mounted) {
@@ -71,7 +71,7 @@ async function removeFromMenu(name: string) {
   const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.startsWith("Remove"));
   assert.ok(item, "no Remove item");
   act(() => item.click());
-  await act(async () => {});
+  await answerConfirm(true);
 }
 
 const alert = () => document.querySelector<HTMLElement>('[role="alert"]');

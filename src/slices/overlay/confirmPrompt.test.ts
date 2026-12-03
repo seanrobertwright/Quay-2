@@ -2,12 +2,12 @@
 // Quay's own confirm prompt (#1008), which every confirm and notice in the app goes through: it is
 // named by its question, reachable from the keyboard, and Escape declines. Rendered into happy-dom.
 import "../../test-support/dom.ts";
-import { answerConfirm, confirmPrompt } from "../../test-support/confirmPrompt.ts";
+import { answerConfirm, confirmPrompt, waitForPrompt } from "../../test-support/confirmPrompt.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act } from "react";
 
-const { askToConfirm, showNotice } = await import("./confirmPrompt.tsx");
+const { askToConfirm, showNotice } = await import("./confirmPrompt.ts");
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -26,9 +26,7 @@ function focusedOpener(): HTMLButtonElement {
 
 test("the prompt is named by its question, and focus starts on the button that declines", async () => {
   const answer = askToConfirm(QUESTION);
-  await act(async () => {});
-  const prompt = confirmPrompt();
-  assert.ok(prompt);
+  const prompt = await waitForPrompt();
   const name = document.getElementById(prompt.getAttribute("aria-labelledby") ?? "")?.textContent;
   assert.equal(name, QUESTION.question);
   assert.equal(prompt.getAttribute("aria-modal"), "true");
@@ -40,7 +38,7 @@ test("the prompt is named by its question, and focus starts on the button that d
 
 test("Tab moves between its buttons and stays inside it", async () => {
   void askToConfirm(QUESTION);
-  await act(async () => {});
+  await waitForPrompt();
   const tab = (shiftKey: boolean) =>
     act(() => void document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true })));
   // From the last button Tab wraps to the first; Shift+Tab from the first wraps to the last.
@@ -72,9 +70,7 @@ test("the confirm button confirms, and gives focus back to what asked", async ()
 test("a notice shows its message with only OK, and resolves once dismissed", async () => {
   let dismissed = false;
   void showNotice("Couldn't start lril-implement: no project").then(() => (dismissed = true));
-  await act(async () => {});
-  const prompt = confirmPrompt();
-  assert.ok(prompt);
+  const prompt = await waitForPrompt();
   assert.deepEqual([...prompt.querySelectorAll("button")].map((b) => b.textContent), ["OK"]);
   assert.equal(await answerConfirm(true), "Couldn't start lril-implement: no project");
   await act(async () => {});

@@ -1,8 +1,9 @@
 /// <reference types="node" />
 // Removing a project or a worktree stops its live Group chats, so the one confirmation names them:
-// the real `ProjectsPanel` rendered into happy-dom, with only Tauri's `invoke` and the confirmation
-// prompt faked. An element is compared as a boolean, never printed.
+// the real `ProjectsPanel` rendered into happy-dom, with only Tauri's `invoke` faked; each test
+// answers Quay's own confirm prompt. An element is compared as a boolean, never printed.
 import { fakeInvoke } from "../../test-support/dom.ts";
+import { answerConfirm } from "../../test-support/confirmPrompt.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -74,15 +75,6 @@ function renderRail(note: string) {
   );
 }
 
-function fakeConfirm(answer: boolean): string[] {
-  const asked: string[] = [];
-  (window as unknown as { confirm: (message: string) => boolean }).confirm = (message) => {
-    asked.push(message);
-    return answer;
-  };
-  return asked;
-}
-
 function trash(title: string) {
   const button = document.querySelector<HTMLElement>(`button[title="${title}"]`);
   assert.ok(button, `no button ${title}`);
@@ -93,12 +85,10 @@ const NOTE = ' Its live Group chat "Why is the build slow?" will be stopped.';
 
 test("removing a project asks once, naming the live Group chats of the project and its worktrees", async () => {
   renderRail(NOTE);
-  const asked = fakeConfirm(true);
   trash("Remove workspace beta");
-  await act(async () => {});
-  assert.equal(asked.length, 1);
-  assert.ok(asked[0].startsWith('Remove project "beta"?'));
-  assert.ok(asked[0].endsWith(NOTE), asked[0]);
+  const asked = await answerConfirm(true);
+  assert.ok(asked.startsWith('Remove project "beta"?'));
+  assert.ok(asked.endsWith(NOTE), asked);
   assert.deepEqual(askedAbout, [[BETA.path, BETA_WT.path]], "the project and each of its worktrees");
   assert.deepEqual(calls, [`removeProject ${BETA.path}`]);
 });
@@ -109,18 +99,16 @@ test("removing a worktree asks once, naming its live Group chat", async () => {
   const expand = document.querySelector<HTMLElement>('button[title="Expand worktrees"]');
   assert.ok(expand, "no Expand worktrees button");
   act(() => expand.click());
-  const asked = fakeConfirm(true);
   trash("Remove worktree ticket-890");
-  await act(async () => {});
-  assert.equal(asked.length, 1);
-  assert.ok(asked[0].startsWith('Remove worktree "ticket-890"?') && asked[0].endsWith(NOTE), asked[0]);
+  const asked = await answerConfirm(true);
+  assert.ok(asked.startsWith('Remove worktree "ticket-890"?') && asked.endsWith(NOTE), asked);
   assert.deepEqual(askedAbout, [[BETA_WT.path]]);
   assert.deepEqual(calls, [`removeWorktree ${BETA.path} ${BETA_WT.path}`]);
 });
 
 test("with no live Group chat the confirmation is as it was", async () => {
   renderRail("");
-  const asked = fakeConfirm(false);
   trash("Remove workspace beta");
-  assert.equal(asked[0], 'Remove project "beta"? Any active terminals in this project will be closed.');
+  const asked = await answerConfirm(false);
+  assert.equal(asked, 'Remove project "beta"? Any active terminals in this project will be closed.');
 });

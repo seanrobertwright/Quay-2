@@ -1,5 +1,5 @@
 import type { GitWorktree } from "../git/types.ts";
-import { askToConfirm } from "../overlay/confirmPrompt.tsx";
+import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { secondaryWorktrees } from "../shell/terminalStatus.ts";
 
 /**

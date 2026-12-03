@@ -10,6 +10,19 @@ export function confirmPrompt(): HTMLElement | null {
 }
 
 /**
+ * Waits for the confirm prompt, which shows once its view has loaded, and returns it. Fails when
+ * none is shown after a bounded number of turns of the event loop.
+ */
+export async function waitForPrompt(): Promise<HTMLElement> {
+  for (let turn = 0; turn < 50; turn += 1) {
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    const prompt = confirmPrompt();
+    if (prompt) return prompt;
+  }
+  assert.fail("no confirm prompt is shown");
+}
+
+/**
  * Plays the part of the plugin that replaces `window.confirm` with an async function: it returns a
  * Promise, which is truthy, so a caller that still reads `window.confirm` goes ahead unasked.
  */
@@ -22,9 +35,7 @@ export function confirmReturnsPromise(): void {
  * Cancel button, and `"escape"` presses Escape inside it. Resolves to the question it asked.
  */
 export async function answerConfirm(answer: boolean | "escape"): Promise<string> {
-  await act(async () => {});
-  const prompt = confirmPrompt();
-  assert.ok(prompt, "no confirm prompt is shown");
+  const prompt = await waitForPrompt();
   const question = prompt.querySelector("[data-confirm-question]")?.textContent ?? "";
   if (answer === "escape") {
     const target = document.activeElement instanceof HTMLElement && prompt.contains(document.activeElement) ? document.activeElement : prompt;

@@ -1,25 +1,12 @@
-// Quay's own confirm prompt, for the whole app (#1008). The dialog plugin replaces `window.confirm`
-// and `window.alert` with async functions, so `if (!window.confirm(...)) return;` sees a truthy
-// Promise and goes ahead unasked. Every question and notice goes through `askToConfirm` or
-// `showNotice` instead, and lint refuses `window.confirm`, `alert` and `prompt`.
+// The view of Quay's own confirm prompt (#1008). Callers ask through `askToConfirm` or `showNotice`
+// in `./confirmPrompt.ts`, which loads this module when it first shows a prompt.
 import { useId, useRef, useState, type FC } from "react";
 import { createRoot } from "react-dom/client";
 import { confirmButtonClass } from "../git/topos/confirmStyle.ts";
+import type { ConfirmQuestion } from "./confirmPrompt.ts";
 import { useDialogFocus, usePopupLayer } from "./useOverlay.ts";
 
-/** What a confirm prompt asks. */
-export interface ConfirmQuestion {
-  /** The question, shown as written. It is the prompt's accessible name. */
-  question: string;
-  /** The confirm button's text, which names the action. */
-  confirmLabel: string;
-  /** The button that declines, "Cancel" unless given. */
-  cancelLabel?: string;
-  /** Drops or removes something: the confirm button takes the danger style. */
-  destructive?: boolean;
-}
-
-interface PromptProps extends ConfirmQuestion {
+export interface PromptProps extends ConfirmQuestion {
   /** No button that declines: a notice the operator only acknowledges. */
   noticeOnly: boolean;
   onAnswer: (confirmed: boolean) => void;
@@ -77,7 +64,7 @@ const ConfirmPrompt: FC<PromptProps> = ({ question, confirmLabel, cancelLabel, d
 };
 
 /** Shows a prompt in its own root over the app, and resolves with its answer once it has closed. */
-function showPrompt(props: Omit<PromptProps, "onAnswer">): Promise<boolean> {
+export function showPrompt(props: Omit<PromptProps, "onAnswer">): Promise<boolean> {
   return new Promise((resolve) => {
     const host = document.createElement("div");
     document.body.append(host);
@@ -92,17 +79,4 @@ function showPrompt(props: Omit<PromptProps, "onAnswer">): Promise<boolean> {
     };
     root.render(<ConfirmPrompt {...props} onAnswer={onAnswer} />);
   });
-}
-
-/**
- * Asks the operator `question` with Quay's own prompt. Resolves to true only when they press the
- * confirm button; the button that declines and Escape resolve to false. It never rejects.
- */
-export function askToConfirm(question: ConfirmQuestion): Promise<boolean> {
-  return showPrompt({ ...question, noticeOnly: false });
-}
-
-/** Tells the operator `message` with Quay's own prompt, and resolves once they dismiss it with OK or Escape. */
-export async function showNotice(message: string): Promise<void> {
-  await showPrompt({ question: message, confirmLabel: "OK", noticeOnly: true });
 }

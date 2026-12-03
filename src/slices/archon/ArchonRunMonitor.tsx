@@ -38,7 +38,7 @@ import type {
 import { QuayBadge } from "../cards/QuayBadge.tsx";
 import { computeDagLayout, COMPACT_DAG_SIZING } from "./dagLayout.ts";
 import { shortWorkflowName } from "./workflowName.ts";
-import { askToConfirm } from "../overlay/confirmPrompt.tsx";
+import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { formatClock, formatDateTime, formatDuration, formatRelative } from "../../lib/dates.ts";
 
 const POLL_MS = 3000;

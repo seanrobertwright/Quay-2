@@ -31,7 +31,7 @@ import type { ClaudeTokenStats } from "../sessions/types.ts";
 import { isSamePath, isSubpathOf, normalizePath } from "../../utils/paths.ts";
 import { secondaryWorktrees } from "../shell/terminalStatus.ts";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
-import { askToConfirm } from "../overlay/confirmPrompt.tsx";
+import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";
 import { worktreeRowName } from "./worktreeMenu.ts";
 import { useProjectReorder } from "./useProjectReorder.ts";
