@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::slices::group_chat::replies::Verdict;
-use crate::slices::group_chat::room::Cli;
+use crate::slices::group_chat::room::{synthesizer_seat, Cli};
 
 fn seat(id: &str, name: &str) -> Seat {
     Seat {
@@ -80,7 +80,7 @@ fn the_prompt_asks_for_options_only_names_the_seats_and_carries_the_final_review
         Labelled { seat: "Security", text: "Fine.\nVERDICT: AGREE", verdict: Some(Verdict::Agree) },
         Labelled { seat: "Testing", text: "No tests.\nVERDICT: OBJECT", verdict: Some(Verdict::Object) },
     ];
-    let prompt = deadlock_prompt(3, &answers, &seats()[..2]);
+    let prompt = deadlock_prompt(3, &answers, &seats()[..2], &synthesizer_seat(Cli::Claude));
     for part in [
         "You are the Synthesizer in a Group chat.",
         "its round cap of 3 rounds without consensus",
@@ -97,5 +97,19 @@ fn the_prompt_asks_for_options_only_names_the_seats_and_carries_the_final_review
     ] {
         assert!(prompt.contains(part), "the prompt lacks {part:?}:\n{prompt}");
     }
-    assert!(deadlock_prompt(1, &answers, &seats()).contains("round cap of 1 round without"));
+    assert!(deadlock_prompt(1, &answers, &seats(), &synthesizer_seat(Cli::Claude)).contains("round cap of 1 round without"));
+}
+
+#[test]
+fn every_deadlock_summary_prompt_names_the_synthesizer_as_the_roster_does() {
+    let synthesizer = synthesizer_seat(Cli::Claude);
+    let line = "You are the Synthesizer in a Group chat. In this room your name is Synthesizer. The room shows what you \
+                write under that name; use it whenever you name yourself.";
+    for prompt in [
+        deadlock_prompt(2, &[], &seats(), &synthesizer),
+        extra_round_deadlock_prompt(3, &[], &seats(), &synthesizer),
+        gate_now_prompt(1, &[], &seats(), &synthesizer),
+    ] {
+        assert!(prompt.starts_with(line), "{prompt}");
+    }
 }

@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 const { GroupChatTab } = await import("./GroupChatTab.tsx");
 const { parseRoom } = await import("./roomTypes.ts");
-const { OPENING, gateRoom, rawRoom } = await import("./roomFixtures.ts");
+const { OPENING, gateRoom, rawRoom, reviewEntry } = await import("./roomFixtures.ts");
 
 let mounted: { root: Root; container: HTMLElement } | null = null;
 afterEach(() => {
@@ -91,15 +91,27 @@ test("a seat's own Proposals prompt is captioned as sent to that seat only, with
   assert.deepEqual(await seatPromptCaptions(container), ["Sent to Claude 1 only."]);
 });
 
-test("a Review prompt that leaves out a seat's own objection still says so", async () => {
-  const raw = gateRoom("consensus");
+test("a Proposals phase whose every prompt went to one seat still shows each prompt under its seat", async () => {
+  const own = (seatId: string, name: string) => ({ kind: "prompt", atMs: 1, phase: "proposals", round: 0, seatId, text: `In this room your name is ${name}.` });
+  const opening = [OPENING[0], own("seat-1", "Claude 1"), own("seat-2", "Claude 2")];
+  const container = await render(rawRoom(opening, [["seat-1", "running"], ["seat-2", "running"]]));
+  assert.deepEqual(await seatPromptCaptions(container), ["Sent to Claude 1 only.", "Sent to Claude 2 only."]);
+});
+
+test("a Review prompt that leaves out a seat's own objection still says so, and only that seat's", async () => {
+  const raw = gateRoom("consensus", "atTheGate", 2);
   const transcript = raw.transcript as { kind: string; phase?: string }[];
+  // Round 1's Review, in which Claude 2 objected, comes before round 2's Synthesis
+  const synthesis = transcript.findIndex((e) => e.kind === "prompt" && e.phase === "synthesis");
+  transcript.splice(synthesis, 0, reviewEntry("seat-1", "Fine.\nVERDICT: AGREE", 1, "agree"), reviewEntry("seat-2", "No tests.\nVERDICT: OBJECT", 1, "object"));
+  // Round 2's Review prompts each went to one seat
   const shared = transcript.findIndex((e) => e.kind === "prompt" && e.phase === "review");
-  transcript.splice(shared + 1, 0, { kind: "prompt", atMs: 3, phase: "review", round: 1, seatId: "seat-2", text: "Claude 2's Review." } as never);
+  const own = (seatId: string) => ({ kind: "prompt", atMs: 3, phase: "review", round: 2, seatId, text: `${seatId}'s Review.` });
+  transcript.splice(shared, 1, own("seat-1") as never, own("seat-2") as never);
   const container = await render(raw);
   // At the gate the plan takes the stream's place; the Transcript switch shows the stream again.
   const transcriptSwitch = [...container.querySelectorAll("button")].find((b) => b.textContent === "Transcript");
   assert.ok(transcriptSwitch, "the gate offers its Transcript switch");
   await act(async () => transcriptSwitch.click());
-  assert.deepEqual(await seatPromptCaptions(container), ["Sent to Claude 2 only, without its own objection."]);
+  assert.deepEqual(await seatPromptCaptions(container), ["Sent to Claude 1 only.", "Sent to Claude 2 only, without its own objection."]);
 });

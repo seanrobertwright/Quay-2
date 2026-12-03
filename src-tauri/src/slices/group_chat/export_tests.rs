@@ -529,3 +529,25 @@ fn a_gate_where_no_seat_sat_out_and_the_operator_sent_nothing_says_so() {
     let plan = plan_markdown(&view, DEC_1).unwrap();
     assert!(plan.contains("- **Benched:** Claude 2\n- **Sat out:** No other seat\n"), "{plan}");
 }
+
+#[test]
+fn a_phase_whose_prompts_each_went_to_one_seat_opens_its_section_before_its_notices() {
+    let own = |seat_id: &str| Entry::Prompt {
+        at_ms: 1,
+        phase: Phase::Proposals,
+        round: 0,
+        seat_id: Some(seat_id.to_string()),
+        text: format!("In this room your name is {seat_id}."),
+    };
+    let transcript = vec![
+        Entry::Problem { at_ms: 1, text: PROBLEM.to_string() },
+        own("seat-1"),
+        own("seat-2"),
+        Entry::Failed { at_ms: 2, phase: Phase::Proposals, round: 0, seat_id: "seat-2".into(), reason: "It timed out".into(), retry_at_ms: None },
+        reply(Phase::Proposals, 0, "seat-1", "Cache the index.", None),
+    ];
+    let markdown = transcript_markdown(&room(transcript), DEC_1);
+    let part = "## Proposals\n\n> **Notice:** Claude 2's run in Proposals failed: It timed out.\n\n### Claude 1\n\nCache the index.";
+    assert!(markdown.contains(part), "{markdown}");
+    assert_eq!(markdown.matches("## Proposals").count(), 1, "{markdown}");
+}

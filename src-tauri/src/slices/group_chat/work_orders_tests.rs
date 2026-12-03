@@ -88,3 +88,13 @@ fn work_order_limits_match_the_review_list() {
     assert_eq!(limit("MAX_WORK_ORDER_BUDGET"), MAX_BUDGET_USD);
     assert_eq!(limit("MAX_CORRECTIONS"), f64::from(MAX_CORRECTIONS_LIMIT));
 }
+
+#[test]
+fn the_drafting_prompt_and_its_reprompt_name_the_synthesizer_as_the_roster_does() {
+    let synthesizer = crate::slices::group_chat::room::synthesizer_seat(crate::slices::group_chat::room::Cli::Claude);
+    let tasks = ["Normalise paths".to_string()];
+    let line = "In this room your name is Synthesizer. The room shows what you write under that name; use it whenever you name yourself.";
+    for prompt in [drafting_prompt(&tasks, &synthesizer), drafting_reprompt("No JSON list.", &tasks, &synthesizer)] {
+        assert!(prompt.contains(line), "missing {line:?} in {prompt}");
+    }
+}

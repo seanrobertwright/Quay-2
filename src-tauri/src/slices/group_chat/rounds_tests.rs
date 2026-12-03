@@ -217,7 +217,7 @@ fn a_review_prompt_carries_the_draft_and_the_other_seats_last_objections_by_seat
             assert!(request.prompt.contains("No other seat objected."), "{}", request.prompt);
         }
     }
-    // The stream shows every prompt Quay sent word for word: the room's, and the objector's own
+    // The stream shows every prompt Quay sent word for word, each under the seat it named
     let prompts: Vec<(&Option<String>, &String)> = view
         .transcript
         .iter()
@@ -226,9 +226,13 @@ fn a_review_prompt_carries_the_draft_and_the_other_seats_last_objections_by_seat
             _ => None,
         })
         .collect();
-    assert_eq!(prompts.len(), 2);
-    assert!(prompts.iter().any(|(to, text)| to.is_none() && text.contains("OBJECTION-TEXT")));
-    assert!(prompts.iter().any(|(to, text)| **to == Some(objector.clone()) && !text.contains("OBJECTION-TEXT")));
+    assert_eq!(prompts.len(), 3);
+    for seat in &view.state.seats {
+        let (_, text) = prompts.iter().find(|(to, _)| to.as_deref() == Some(seat.id.as_str())).expect("each seat's own prompt");
+        assert!(text.contains(&format!("In this room your name is {}.", seat.name)), "{text}");
+        assert_eq!(text.contains("OBJECTION-TEXT"), seat.id != objector, "{text}");
+        assert!(review_2.iter().any(|r| r.prompt == **text), "the stream shows the prompt the seat was sent");
+    }
     let (_, synthesis_2, _) = runs.iter().find(|r| r.0 == Asked::Synthesis(2)).unwrap();
     assert!(synthesis_2.prompt.contains(&format!("### {name} (OBJECT)\n\nOBJECTION-TEXT")));
     assert_eq!(synthesis_2.prompt.matches("AGREEMENT-TEXT").count(), 2, "the Synthesizer gets every answer");

@@ -90,10 +90,10 @@ export const tallyText = (tally: Tally) =>
 
 export interface SeatPrompt {
   key: string;
-  /** The seat the prompt went to alone: its perspective's Proposals prompt, a Review prompt to a seat that objected, or Quay's re-prompt. */
+  /** The seat the prompt went to alone: its own Proposals or Review prompt, which names it, or Quay's re-prompt. */
   to: string;
   text: string;
-  /** "Sent to Claude 2 only.", and for a Review prompt, which leaves the seat's own objection out, "…only, without its own objection." */
+  /** "Sent to Claude 2 only.", and for a Review prompt to a seat that objected in the last Review, which leaves its own objection out, "…only, without its own objection." */
   caption: string;
 }
 
@@ -115,9 +115,9 @@ export interface PhaseCard {
   summary: string;
   /** The Opening's problem, word for word. */
   problem: string | null;
-  /** Quay's prompt for the phase, word for word, once it is in. */
+  /** Quay's prompt to every seat of the phase, word for word, once it is in. Null in a phase whose prompts each went to one seat. */
   prompt: string | null;
-  /** Prompts that went to one seat alone, as a Review prompt to a seat that objected does. */
+  /** Prompts that went to one seat alone, as each participant's Proposals and Review prompt does, since it names the seat. */
   seatPrompts: SeatPrompt[];
   /**
    * One per participant seat in Proposals and Review: objections before agreements in a Review.
@@ -442,7 +442,10 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     if (entry.kind === "problem") card.problem = entry.text;
     if (entry.kind === "prompt") {
       if (entry.seatId === null) card.prompt = entry.text;
-      else card.seatPrompts.push(seatPrompt(`prompt:${entry.seatId}`, seatName(room, entry.seatId), entry.text, entry.phase === "review"));
+      else {
+        const withoutOwnObjection = entry.phase === "review" && objectedIn(room, entry.seatId, entry.round - 1);
+        card.seatPrompts.push(seatPrompt(`prompt:${entry.seatId}`, seatName(room, entry.seatId), entry.text, withoutOwnObjection));
+      }
     }
     if (entry.kind === "reprompt") {
       const earlier = card.seatPrompts.filter((p) => p.key.startsWith(`reprompt:${entry.seatId}:`)).length;
@@ -632,6 +635,11 @@ function liveTile(room: Room, base: Omit<SeatTile, "state" | "stateText">, turn:
 }
 
 /** A prompt sent to the seat `to` alone, captioned with whether it leaves out that seat's own objection. */
+/** Whether `seatId` objected in round `round`'s Review, so its next Review prompt left its own objection out. */
+function objectedIn(room: Room, seatId: string, round: number): boolean {
+  return room.transcript.some((e) => e.kind === "reply" && e.phase === "review" && e.round === round && e.seatId === seatId && e.verdict === "object");
+}
+
 function seatPrompt(key: string, to: string, text: string, withoutOwnObjection: boolean): SeatPrompt {
   const caption = withoutOwnObjection ? `Sent to ${to} only, without its own objection.` : `Sent to ${to} only.`;
   return { key, to, text, caption };

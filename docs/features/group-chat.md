@@ -64,6 +64,8 @@ Quay runs the deliberation. It moves the room from phase to phase, schedules eve
 5. A **round** is one Synthesis and the Review after it. Rounds repeat until a Review reaches consensus or the room reaches its round cap.
 6. **The gate.** The room waits for your decision.
 
+Every Proposals, Synthesis and Review prompt, the deadlock summary's and the work order drafting turn's tells the seat its name as the roster and the stream show it, and its perspective when it has one, so a seat that names itself uses the name the room shows. Since each participant's prompt names it, the stream keeps each seat's prompt behind **Show Quay's prompt** under that seat.
+
 Every prompt states a length cap in words: 500 for a proposal, 200 for a Review answer and 1,000 for a draft. A reply over its cap is never rejected, and the stream shows it in full. The copy Quay relays to the other seats is cut at twice the cap, with a marker that says Quay cut it. A draft is never cut. Quay keeps at most 1 MB of any one reply.
 
 Every draft has the same headings: **Problem**, which Quay fills with your problem word for word, **Agreed approach**, **Rationale**, **Work breakdown** (a numbered list of tasks), **Risks and open questions**, and **Reservations**. A draft that lacks one gets one corrective re-prompt.

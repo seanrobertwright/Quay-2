@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::prompts::{labelled, Labelled, READ_ONLY, REVIEW_WORDS};
+use super::prompts::{labelled, your_name, Labelled, READ_ONLY, REVIEW_WORDS};
 use super::room::Seat;
 
 /// The most competing options a deadlock summary lists.
@@ -67,39 +67,39 @@ pub struct DeadlockSummary {
 /// What the Synthesizer is asked for the deadlock summary, after the room ran `rounds` rounds.
 /// `answers` are the final Review's answers that gave a verdict, and `seats` the participants whose
 /// names an option may give as its backers.
-pub fn deadlock_prompt(rounds: u32, answers: &[Labelled], seats: &[Seat]) -> String {
+pub fn deadlock_prompt(rounds: u32, answers: &[Labelled], seats: &[Seat], synthesizer: &Seat) -> String {
     let rounds_word = if rounds == 1 { "round" } else { "rounds" };
     let why = format!("The room has run its round cap of {rounds} {rounds_word} without consensus");
-    summary_prompt(&why, &format!("The answers to your draft in round {rounds}'s Review"), answers, seats)
+    summary_prompt(&why, &format!("The answers to your draft in round {rounds}'s Review"), answers, seats, synthesizer)
 }
 
 /// What the Synthesizer is asked for the deadlock summary after the extra round the operator granted
 /// at the gate, round `round`, ended without consensus. `answers` are that round's Review answers
 /// that gave a verdict.
-pub fn extra_round_deadlock_prompt(round: u32, answers: &[Labelled], seats: &[Seat]) -> String {
+pub fn extra_round_deadlock_prompt(round: u32, answers: &[Labelled], seats: &[Seat], synthesizer: &Seat) -> String {
     let why = "The room has run the extra round the operator asked for at the gate without consensus";
-    summary_prompt(why, &format!("The answers to the draft in round {round}'s Review"), answers, seats)
+    summary_prompt(why, &format!("The answers to the draft in round {round}'s Review"), answers, seats, synthesizer)
 }
 
 /// What the Synthesizer is asked for the deadlock summary when the room reached its budget and the
 /// operator chose Go to the gate now. `round` is the round of the latest draft, and `answers` are
 /// its Review's answers so far that gave a verdict, which may be none.
-pub fn gate_now_prompt(round: u32, answers: &[Labelled], seats: &[Seat]) -> String {
+pub fn gate_now_prompt(round: u32, answers: &[Labelled], seats: &[Seat], synthesizer: &Seat) -> String {
     let why = "The room reached its budget, and the operator chose to go to the gate now without consensus";
     let heading = if answers.is_empty() {
         format!("Your draft in round {round} has had no Review answers yet. The answers so far")
     } else {
         format!("The answers so far to your draft in round {round}'s Review")
     };
-    summary_prompt(why, &heading, answers, seats)
+    summary_prompt(why, &heading, answers, seats, synthesizer)
 }
 
-/// The deadlock summary prompt: `why` the room is at its end, the task, then `answers` under
-/// `answers_heading`.
-fn summary_prompt(why: &str, answers_heading: &str, answers: &[Labelled], seats: &[Seat]) -> String {
+/// The deadlock summary prompt: the Synthesizer's name, `why` the room is at its end, the task,
+/// then `answers` under `answers_heading`.
+fn summary_prompt(why: &str, answers_heading: &str, answers: &[Labelled], seats: &[Seat], synthesizer: &Seat) -> String {
     let names: Vec<&str> = seats.iter().map(|s| s.name.as_str()).collect();
     format!(
-        "You are the Synthesizer in a Group chat. {why}, so this is your deadlock summary, the last \
+        "You are the Synthesizer in a Group chat. {} {why}, so this is your deadlock summary, the last \
          turn before the operator decides.\n\n\
          {READ_ONLY}\n\n\
          Quay shows the operator your latest draft plan as the leading draft, and the final \
@@ -112,6 +112,7 @@ fn summary_prompt(why: &str, answers_heading: &str, answers: &[Labelled], seats:
          commas. Use only these seat names: {}. If no seat backs any option other than the \
          leading draft, write None under the heading. Write nothing after the options.\n\n\
          {answers_heading}, word for word:\n\n{}",
+        your_name(synthesizer, true),
         names.join(", "),
         labelled(answers, REVIEW_WORDS, true),
     )

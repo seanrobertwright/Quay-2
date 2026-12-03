@@ -166,7 +166,7 @@ impl RoomManager {
         }
         // Draft again keeps the drafts on show until the fresh ones arrive
         let drafts = before.filter(|w| w.plan == plan).map(|w| w.drafts).unwrap_or_default();
-        let prompt = drafting_prompt(&tasks);
+        let prompt = drafting_prompt(&tasks, &room.state.synthesizer);
         room.state.work_orders = Some(WorkOrders { state: DraftingState::Drafting, plan, tasks, drafts, runs: 1, fell_back: None, running_since_ms: None });
         let request = rounds::request(&room.state, &room.state.synthesizer, &prompt);
         let (phase, round) = (room.state.phase, room.state.round);
@@ -378,7 +378,7 @@ impl Inner {
             }
             Err(reason) if orders.runs < MAX_DRAFTING_RUNS => {
                 orders.runs += 1;
-                Some(drafting_reprompt(&reason, &tasks))
+                Some(drafting_reprompt(&reason, &tasks, &room.state.synthesizer))
             }
             Err(reason) => {
                 orders.drafts = tasks.iter().map(|_| WorkOrderDraft::blank(author)).collect();

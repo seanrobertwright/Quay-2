@@ -134,7 +134,7 @@ function CardBody({ card, toggles }: { card: PhaseCard; toggles: Toggles }) {
   return (
     <>
       {card.problem !== null && <p className="whitespace-pre-wrap break-words text-xs text-[#c9d1d9]">{card.problem}</p>}
-      {card.prompt !== null && <Prompt cardKey={card.key} text={card.prompt} seatPrompts={card.seatPrompts} toggles={toggles} />}
+      {(card.prompt !== null || card.seatPrompts.length > 0) && <Prompt cardKey={card.key} text={card.prompt} seatPrompts={card.seatPrompts} toggles={toggles} />}
       {card.synthesizer && card.synthesizer.state !== "answered" && <SeatStateLine tile={card.synthesizer} />}
       {card.draft && <Draft cardKey={card.key} draft={card.draft} toggles={toggles} />}
       {card.tiles.length > 0 && (
@@ -149,7 +149,7 @@ function CardBody({ card, toggles }: { card: PhaseCard; toggles: Toggles }) {
   );
 }
 
-function Prompt({ cardKey, text, seatPrompts, toggles }: { cardKey: string; text: string; seatPrompts: PhaseCard["seatPrompts"]; toggles: Toggles }) {
+function Prompt({ cardKey, text, seatPrompts, toggles }: { cardKey: string; text: string | null; seatPrompts: PhaseCard["seatPrompts"]; toggles: Toggles }) {
   const id = useId();
   const key = toggleKey.prompt(cardKey);
   const open = toggles.isOpen(key, false);
@@ -161,7 +161,7 @@ function Prompt({ cardKey, text, seatPrompts, toggles }: { cardKey: string; text
       <div id={id} hidden={!open} className="mt-1 space-y-2">
         {open && (
           <>
-            <p className="whitespace-pre-wrap break-words rounded border border-[#30363d] bg-[#0d1117] p-2 text-xs text-[#c9d1d9]">{text}</p>
+            {text !== null && <p className="whitespace-pre-wrap break-words rounded border border-[#30363d] bg-[#0d1117] p-2 text-xs text-[#c9d1d9]">{text}</p>}
             {seatPrompts.map((prompt) => (
               <div key={prompt.key} className="rounded border border-[#30363d] bg-[#0d1117] p-2 text-xs">
                 <p className="mb-1 text-[11px] text-[#8b949e]">{prompt.caption}</p>

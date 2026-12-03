@@ -36,7 +36,7 @@ use super::budget::setup_budget;
 use super::codex_sandbox::{self, WindowsSandbox};
 use super::failed_turns;
 use super::pool::WorkerPool;
-use super::prompts::{perspective_prompt, proposals_prompt};
+use super::prompts::proposals_prompt;
 use super::room::{
     parse_setup, Entry, Phase, RoomId, RoomState, RoomStatus, RoomView,
     SetupInput, Turn, TurnState,
@@ -186,10 +186,8 @@ impl RoomManager {
         let codex_windows_sandbox = if has_codex { self.codex_windows_sandbox() } else { None };
         let now = (self.inner.clock)();
         let id = RoomId::new();
-        let prompt = proposals_prompt(&setup.problem);
-        // A seat with a perspective gets the phase's prompt with its perspective added, as its own
-        let prompts: Vec<Option<String>> =
-            seats.iter().map(|s| s.perspective.as_deref().map(|p| perspective_prompt(&prompt, p))).collect();
+        // Each seat's prompt names it, so each is its own
+        let prompts: Vec<String> = seats.iter().map(|s| proposals_prompt(&setup.problem, s)).collect();
         let state = RoomState {
             id,
             folder: folder.to_string(),
@@ -228,15 +226,10 @@ impl RoomManager {
             tree_change: None,
             codex_windows_sandbox,
         };
-        let mut transcript = vec![
-            Entry::Problem { at_ms: now, text: setup.problem.clone() },
-            Entry::Prompt { at_ms: now, phase: Phase::Proposals, round: 0, seat_id: None, text: prompt.clone() },
-        ];
-        for (seat, own) in state.seats.iter().zip(&prompts) {
-            if let Some(text) = own {
-                let seat_id = Some(seat.id.clone());
-                transcript.push(Entry::Prompt { at_ms: now, phase: Phase::Proposals, round: 0, seat_id, text: text.clone() });
-            }
+        let mut transcript = vec![Entry::Problem { at_ms: now, text: setup.problem.clone() }];
+        for (seat, text) in state.seats.iter().zip(&prompts) {
+            let seat_id = Some(seat.id.clone());
+            transcript.push(Entry::Prompt { at_ms: now, phase: Phase::Proposals, round: 0, seat_id, text: text.clone() });
         }
         let store = &self.inner.store;
         store.create(&id)?;
@@ -250,7 +243,7 @@ impl RoomManager {
             .seats
             .iter()
             .zip(&prompts)
-            .map(|(seat, own)| (seat.id.clone(), rounds::request(&view.state, seat, own.as_deref().unwrap_or(&prompt))))
+            .map(|(seat, text)| (seat.id.clone(), rounds::request(&view.state, seat, text)))
             .collect();
         {
             let mut rooms = self.inner.rooms.lock();

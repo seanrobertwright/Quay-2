@@ -3,22 +3,43 @@
 
 use super::deadlock::{BACKED_BY, OPTIONS_HEADING};
 use super::replies::{Draft, Verdict, DISAGREEMENTS_HEADING, DRAFT_HEADINGS};
-use super::room::Phase;
+use super::room::{Phase, Seat};
 
 /// The most words a Proposal should have, which the Proposals prompt states.
 pub const PROPOSAL_WORDS: usize = 500;
 
-/// What every participant is asked in Proposals. It is built from the problem alone, so no
-/// participant's prompt can carry another's reply: the phase is blind.
-pub fn proposals_prompt(problem: &str) -> String {
-    format!(
+/// What participant `seat` is asked in Proposals. It is built from the problem and the seat alone,
+/// so no participant's prompt can carry another's reply: the phase is blind. It names the seat, and
+/// a seat with a perspective gets it as its last line, so blind proposals don't all say the same
+/// thing.
+pub fn proposals_prompt(problem: &str, seat: &Seat) -> String {
+    let prompt = format!(
         "You are a participant in a Group chat: several agents each propose an answer to the \
-         problem below, and Quay moderates.\n\n\
+         problem below, and Quay moderates. {}\n\n\
          This deliberation is read-only. Do not create, change or delete any file. Reading and \
          analysis commands, such as tests, builds and grep, are allowed.\n\n\
          Write your proposal: how you would solve the problem, and why. Use at most \
          {PROPOSAL_WORDS} words. You write it without seeing the other participants' proposals.\n\n\
-         The problem:\n\n{problem}"
+         The problem:\n\n{problem}",
+        your_name(seat, false)
+    );
+    match seat.perspective.as_deref() {
+        Some(perspective) => perspective_prompt(&prompt, perspective),
+        None => prompt,
+    }
+}
+
+/// The sentence that tells `seat` who it is in the room: its name, `Seat::name`, which the roster
+/// and the stream show it under, and its perspective when `with_perspective` is set and it has one.
+pub(super) fn your_name(seat: &Seat, with_perspective: bool) -> String {
+    let name = &seat.name;
+    let perspective = match seat.perspective.as_deref() {
+        Some(perspective) if with_perspective => format!(", and your perspective is {perspective}"),
+        _ => String::new(),
+    };
+    format!(
+        "In this room your name is {name}{perspective}. The room shows what you write under that name; use it \
+         whenever you name yourself."
     )
 }
 
@@ -93,10 +114,11 @@ pub(super) fn labelled(answers: &[Labelled], cap: usize, with_verdicts: bool) ->
         .join("\n\n")
 }
 
-/// What the Synthesizer is asked in round `round`. In round 1 `answers` are the proposals, and the
-/// prompt carries the problem, since the Synthesizer's session starts there; in a later round they
-/// are the last Review's answers, and the Synthesizer's own session already holds the rest.
-pub fn synthesis_prompt(problem: &str, round: u32, answers: &[Labelled]) -> String {
+/// What the Synthesizer, `synthesizer`, is asked in round `round`, its name included. In round 1
+/// `answers` are the proposals, and the prompt carries the problem, since the Synthesizer's session
+/// starts there; in a later round they are the last Review's answers, and the Synthesizer's own
+/// session already holds the rest.
+pub fn synthesis_prompt(problem: &str, round: u32, answers: &[Labelled], synthesizer: &Seat) -> String {
     let headings: Vec<String> = DRAFT_HEADINGS.iter().map(|h| format!("## {h}")).collect();
     let (task, material) = if round <= 1 {
         (
@@ -119,7 +141,7 @@ pub fn synthesis_prompt(problem: &str, round: u32, answers: &[Labelled]) -> Stri
     format!(
         "You are the Synthesizer in a Group chat: the participants propose and review, Quay moderates, \
          and you merge their work into one draft plan. You make no proposal of your own and give no \
-         verdict.\n\n\
+         verdict. {}\n\n\
          {READ_ONLY}\n\n\
          {task}\n\n\
          Write the draft in Markdown under exactly these six headings, in this order:\n\n{}\n\n\
@@ -130,16 +152,25 @@ pub fn synthesis_prompt(problem: &str, round: u32, answers: &[Labelled]) -> Stri
          After the six sections, add the heading `## {DISAGREEMENTS_HEADING}` and list the points the \
          participants still disagree on, or write None.\n\n\
          {material}",
+        your_name(synthesizer, true),
         headings.join("\n"),
         in_words(SYNTHESIS_WORDS),
     )
 }
 
-/// What a participant is asked in round `round`'s Review: the current draft, its open
-/// disagreements and, after round 1, the last Review's objections word for word with the number
-/// of seats that agreed. A seat that objected in that Review (`objected`) is given only the other
-/// seats' objections, since its resumed session already holds its own, and the prompt says so.
-pub fn review_prompt(round: u32, draft: &Draft, objections: &[Labelled], agreements: usize, objected: bool) -> String {
+/// What participant `seat` is asked in round `round`'s Review: its name and perspective, the
+/// current draft, its open disagreements and, after round 1, the last Review's objections word for
+/// word with the number of seats that agreed. A seat that objected in that Review (`objected`) is
+/// given only the other seats' objections, since its resumed session already holds its own, and the
+/// prompt says so.
+pub fn review_prompt(
+    round: u32,
+    draft: &Draft,
+    objections: &[Labelled],
+    agreements: usize,
+    objected: bool,
+    seat: &Seat,
+) -> String {
     let disagreements = if draft.disagreements.trim().is_empty() { "None listed." } else { &draft.disagreements };
     let last_round = if round <= 1 {
         String::new()
@@ -159,7 +190,7 @@ pub fn review_prompt(round: u32, draft: &Draft, objections: &[Labelled], agreeme
     };
     format!(
         "You are a participant in a Group chat. This is round {round}'s Review: answer the \
-         Synthesizer's draft plan below.\n\n\
+         Synthesizer's draft plan below. {}\n\n\
          {READ_ONLY}\n\n\
          Say whether you agree with the draft, and why, in at most {} words. If you agree with a \
          reservation, give it as your reason. End your reply with one last line that is exactly \
@@ -167,6 +198,7 @@ pub fn review_prompt(round: u32, draft: &Draft, objections: &[Labelled], agreeme
          a reply that ends any other way counts as no answer.\n\n\
          The draft plan:\n\n{}\n\n\
          The open disagreements:\n\n{disagreements}{last_round}",
+        your_name(seat, true),
         in_words(REVIEW_WORDS),
         draft.plan,
     )
@@ -203,8 +235,8 @@ pub fn reprompt_prompt(phase: Phase, reason: &str) -> String {
 }
 
 /// The Proposals prompt `shared` as a participant with `perspective` gets it: the same prompt, then
-/// the seat's one-line point of view, so blind proposals don't all say the same thing.
-pub fn perspective_prompt(shared: &str, perspective: &str) -> String {
+/// the seat's one-line point of view.
+fn perspective_prompt(shared: &str, perspective: &str) -> String {
     format!(
         "{shared}\n\nYour perspective: {perspective}. Propose from that point of view; the other participants \
          each have their own."

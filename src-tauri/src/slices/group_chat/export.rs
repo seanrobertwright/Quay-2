@@ -121,11 +121,11 @@ pub fn transcript_markdown(view: &RoomView, now_ms: i64) -> String {
 }
 
 /// The phase and round a transcript entry opens or belongs to, for the section it goes under: a
-/// phase's prompt to every seat, and the replies. Interjections and notices go under the section
+/// phase's prompts, whether to every seat or to one, and the replies. Interjections and notices go under the section
 /// they arrived in.
 fn entry_phase(entry: &Entry) -> Option<(Phase, u32)> {
     match entry {
-        Entry::Prompt { phase, round, seat_id: None, .. } | Entry::Reply { phase, round, .. } => Some((*phase, *round)),
+        Entry::Prompt { phase, round, .. } | Entry::Reply { phase, round, .. } => Some((*phase, *round)),
         Entry::Draft { round, .. } => Some((Phase::Synthesis, *round)),
         Entry::Deadlock { round, .. } => Some((Phase::Deadlock, *round)),
         _ => None,
