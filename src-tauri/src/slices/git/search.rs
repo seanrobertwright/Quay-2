@@ -97,7 +97,7 @@ struct LiveSearch {
     id: u32,
     control: Arc<Control>,
     /// git's process tree, shared with the walk, which reaps it when git ends on its own.
-    tree: Arc<Mutex<Option<TiedChild>>>,
+    git: Arc<Mutex<Option<TiedChild>>>,
     #[cfg(test)]
     pid: u32,
 }
@@ -106,8 +106,8 @@ impl LiveSearch {
     fn cancel(&self) {
         self.control.lock().cancelled = true;
         self.control.changed.notify_all();
-        if let Some(mut tree) = self.tree.lock().unwrap_or_else(|p| p.into_inner()).take() {
-            tree.kill();
+        if let Some(mut git) = self.git.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            git.kill();
         }
     }
 }
@@ -180,14 +180,14 @@ impl GitSearches {
             old.cancel();
         }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-        let mut tree = crate::spawn::spawn_tied(&mut cmd).map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
-        let stdout = tree.child().stdout.take().ok_or_else(|| GitError::Other { stderr: "git gave no output pipe".into() })?;
-        let stderr = tree.child().stderr.take();
+        let mut git = crate::spawn::spawn_tied(&mut cmd).map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
+        let stdout = git.stdout.take().ok_or_else(|| GitError::Other { stderr: "git gave no output pipe".into() })?;
+        let stderr = git.stderr.take();
         #[cfg(test)]
-        let pid = tree.child().id();
+        let pid = git.id();
         let control = Arc::new(Control { credit: Mutex::new(Credit { granted: RESULT_CAP, cancelled: false }), changed: Condvar::new() });
-        let tree = Arc::new(Mutex::new(Some(tree)));
-        let walk = Walk { id, control: control.clone(), tree: tree.clone(), channel };
+        let git = Arc::new(Mutex::new(Some(git)));
+        let walk = Walk { id, control: control.clone(), git: git.clone(), channel };
         std::thread::Builder::new()
             .name(format!("topos-search-{id}"))
             .spawn(move || walk.run(stdout, stderr))
@@ -195,7 +195,7 @@ impl GitSearches {
         *live = Some(LiveSearch {
             id,
             control,
-            tree,
+            git,
             #[cfg(test)]
             pid,
         });
@@ -233,7 +233,7 @@ impl GitSearches {
 struct Walk {
     id: u32,
     control: Arc<Control>,
-    tree: Arc<Mutex<Option<TiedChild>>>,
+    git: Arc<Mutex<Option<TiedChild>>>,
     channel: Channel<SearchEvent>,
 }
 
@@ -317,7 +317,7 @@ impl Walk {
             return self.send_cancelled();
         }
         self.flush(&mut batch);
-        let status = self.tree.lock().unwrap_or_else(|p| p.into_inner()).take().map(|mut tree| tree.child().wait());
+        let status = self.git.lock().unwrap_or_else(|p| p.into_inner()).take().map(|mut git| git.wait());
         let stderr = stderr.and_then(|t| t.join().ok()).unwrap_or_default();
         if self.cancelled() {
             return self.send_cancelled();

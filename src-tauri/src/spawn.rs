@@ -173,11 +173,6 @@ pub fn spawn_tied(cmd: &mut Command) -> std::io::Result<TiedChild> {
 }
 
 impl TiedChild {
-    /// The helper's process, for its pipes, `wait` and `try_wait`.
-    pub fn child(&mut self) -> &mut Child {
-        &mut self.0.child
-    }
-
     /// Kills the helper and everything it started, as [`ProcessTree::kill`] does.
     pub fn kill(&mut self) {
         self.0.kill();
@@ -268,8 +263,8 @@ pub enum RunError {
 }
 
 /// Spawns `cmd` as a [`TiedChild`] with `input`, if any, on its standard input, and returns what
-/// it printed once it exits, or kills it and everything it started once `timeout` passes. Both pipes are read while it runs, so a child that prints
-/// a lot never blocks on a full pipe.
+/// it printed once it exits, or kills it and everything it started once `timeout` passes. Both
+/// pipes are read while it runs, so a child that prints a lot never blocks on a full pipe.
 ///
 /// Once the root exits, its pipes are read to the end, so a grandchild that still holds one open
 /// delays the return until it closes it. After a kill they are not read, because a surviving
@@ -500,6 +495,16 @@ mod tests {
         }
     }
 
+    /// Every `.rs` file under the crate's `src`, with its text.
+    fn crate_sources() -> Vec<(std::path::PathBuf, String)> {
+        let mut files = Vec::new();
+        rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        files.into_iter().map(|f| {
+            let text = std::fs::read_to_string(&f).unwrap();
+            (f, text)
+        }).collect()
+    }
+
     /// `output_within` hands its input to the child and returns what the child printed.
     #[test]
     fn output_within_passes_input_and_returns_what_was_printed() {
@@ -705,9 +710,6 @@ mod tests {
     /// reason, or below such a comment, is let through. Test files, and everything from a file's
     /// `#[cfg(test)] mod`, are skipped.
     fn untied_waits() -> Vec<String> {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut files = Vec::new();
-        rust_files(&src, &mut files);
         let calls = [[".output", "()"].concat(), [".spawn", "()"].concat()];
         let status = [".status", "()"].concat();
         let chained_status = |line: &str| {
@@ -715,11 +717,10 @@ mod tests {
         };
         let marker = ["// untied", ":"].concat();
         let mut offenders = Vec::new();
-        for file in files.iter().filter(|f| {
+        for (file, text) in crate_sources().iter().filter(|(f, _)| {
             let name = f.file_name().unwrap().to_string_lossy();
             !(name == "spawn.rs" || name == "tests.rs" || name.ends_with("_tests.rs") || f.components().any(|c| c.as_os_str() == "test_support"))
         }) {
-            let text = std::fs::read_to_string(file).unwrap();
             let lines: Vec<&str> = text.lines().collect();
             for (n, line) in lines.iter().enumerate() {
                 if line.trim() == "#[cfg(test)]" && lines.get(n + 1).is_some_and(|next| next.trim_start().starts_with("mod ")) {
@@ -748,15 +749,11 @@ mod tests {
 
     #[test]
     fn every_spawn_goes_through_hidden_command() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut files = Vec::new();
-        rust_files(&src, &mut files);
         let needle = ["Command", "::new("].concat();
-        let offenders: Vec<String> = files
+        let offenders: Vec<String> = crate_sources()
             .iter()
-            .filter(|f| !f.ends_with("spawn.rs"))
-            .flat_map(|f| {
-                let text = std::fs::read_to_string(f).unwrap();
+            .filter(|(f, _)| !f.ends_with("spawn.rs"))
+            .flat_map(|(f, text)| {
                 text.lines()
                     .enumerate()
                     .filter(|(_, line)| line.contains(&needle))
@@ -771,4 +768,3 @@ mod tests {
         );
     }
 }
-

@@ -270,10 +270,10 @@ pub(super) fn run_process(
     if input.is_some() {
         cmd.stdin(Stdio::piped());
     }
-    let mut tree = crate::spawn::spawn_tied(&mut cmd)
+    let mut git = crate::spawn::spawn_tied(&mut cmd)
         .map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
 
-    if let (Some(input), Some(mut stdin)) = (input, tree.child().stdin.take()) {
+    if let (Some(input), Some(mut stdin)) = (input, git.stdin.take()) {
         // From its own thread, so a long input never stalls against git's output. A git that fails
         // early closes its stdin; its output says why.
         thread::spawn(move || {
@@ -281,10 +281,10 @@ pub(super) fn run_process(
         });
     }
     let (tx, rx) = mpsc::channel();
-    if let Some(out) = tree.child().stdout.take() {
+    if let Some(out) = git.stdout.take() {
         pump(out, Stream::Stdout, tx.clone());
     }
-    if let Some(err) = tree.child().stderr.take() {
+    if let Some(err) = git.stderr.take() {
         pump(err, Stream::Stderr, tx);
     }
 
@@ -296,7 +296,7 @@ pub(super) fn run_process(
     loop {
         if cancel.load(Ordering::SeqCst) {
             // A process that outlived the kill could hold the pipes open, so don't drain them.
-            tree.kill();
+            git.kill();
             return Err(GitError::Cancelled);
         }
         let (stream, bytes) = match rx.recv_timeout(POLL) {
@@ -328,7 +328,7 @@ pub(super) fn run_process(
     if !stderr_line.is_empty() {
         stderr_segment(&stderr_line, &mut sink);
     }
-    let status = tree.child().wait().map_err(|e| GitError::Other { stderr: format!("could not wait for git: {e}") })?;
+    let status = git.wait().map_err(|e| GitError::Other { stderr: format!("could not wait for git: {e}") })?;
     Ok(Finished { status, output: sink.output })
 }
 
