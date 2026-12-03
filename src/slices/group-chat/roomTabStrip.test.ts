@@ -33,10 +33,10 @@ afterEach(() => {
 
 /** The tabs in the stage's tab strip, with a button that opens each of `rooms` as Start does. */
 function Harness({ folder, rooms }: { folder: string; rooms: unknown[] }) {
-  const [stageFront, setFront] = useStageFront();
-  const front = stageFront.id;
+  const stageFront = useStageFront();
+  const { id: front, set: setFront } = stageFront;
   const tabs = useGroupChatTabs({ activeProject: folder, frontId: front, onFront: setFront });
-  useFrontByFolder({ folder, front: stageFront, onFront: setFront, toolIds: tabs.tools.map((tool) => tool.id) });
+  useFrontByFolder(stageFront, { folder, toolIds: tabs.tools.map((tool) => tool.id) });
   return createElement(
     Fragment,
     null,

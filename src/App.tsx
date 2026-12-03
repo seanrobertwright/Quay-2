@@ -342,8 +342,8 @@ export function App() {
 
   // The open stage tabs, in the order they opened, and the one in front of the terminals.
   const [openToolIds, setOpenToolIds] = useState<readonly string[]>([]);
-  const [stageFront, setFrontToolId] = useStageFront();
-  const frontToolId = stageFront.id;
+  const stageFront = useStageFront();
+  const { id: frontToolId, set: setFrontToolId } = stageFront;
 
   // The builder works on the active project when it is a registered project or one of its
   // worktrees, the same folders the backend's praxis commands accept. Topos targets the same.
@@ -1252,7 +1252,7 @@ export function App() {
   const stageTools: StageTool[] = openToolIds.flatMap((id) => (STAGE_TOOLS[id] ? [{ id, ...STAGE_TOOLS[id] }] : []));
   const allStageTools = [...stageTools, ...surfaceTabs.tools, ...groupChatTabs.tools];
   // Coming back to a folder brings back the tab that was in front there, while it is still open.
-  useFrontByFolder({ folder: activeProject, front: stageFront, onFront: setFrontToolId, toolIds: allStageTools.map((tool) => tool.id) });
+  useFrontByFolder(stageFront, { folder: activeProject, toolIds: allStageTools.map((tool) => tool.id) });
 
   const companionActivity = useMemo<CompanionActivity>(
     () => ({ events, messages: trailMessages, waiting: waitingItems, permissionsRead: attentionQueue.permissionsRead, answer: attentionQueue.answerPermission }),

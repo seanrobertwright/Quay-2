@@ -57,8 +57,8 @@ let window_: { select: (folder: string) => void; pickTerminalIn: (folder: string
 /** The stage's tab strip in `initial`, then the folder selected, with the surfaces' and the rooms' tabs, and a button that opens each of `rooms` as Start does. */
 function Harness({ initial, rooms }: { initial: string; rooms: unknown[] }) {
   const [folder, setFolder] = useState(initial);
-  const [stageFront, setFront] = useStageFront();
-  const front = stageFront.id;
+  const stageFront = useStageFront();
+  const { id: front, set: setFront } = stageFront;
   window_ = {
     select: setFolder,
     pickTerminalIn: (to) => {
@@ -71,7 +71,7 @@ function Harness({ initial, rooms }: { initial: string; rooms: unknown[] }) {
   const roomTabs = useGroupChatTabs({ activeProject: folder, frontId: front, onFront: setFront });
   // A tab open in every folder, as the Praxis builder's is
   const tools = [{ id: BUILDER, label: "Praxis Builder", icon: null, content: null }, ...surfaces.tools, ...roomTabs.tools];
-  useFrontByFolder({ folder, front: stageFront, onFront: setFront, toolIds: tools.map((tool) => tool.id) });
+  useFrontByFolder(stageFront, { folder, toolIds: tools.map((tool) => tool.id) });
   return createElement(
     Fragment,
     null,
