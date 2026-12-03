@@ -111,24 +111,32 @@ pub fn settings_file(launch_dir: &Path) -> LaunchFile {
     LaunchFile { path: settings_path(launch_dir), body: serde_json::to_string_pretty(&settings).unwrap_or_default() }
 }
 
+/// The folders Antigravity reads workspace customizations from: `.agents`, and the singular
+/// `.agent`, which its changelog says it reads the same way (paths in a `.agent/` manifest resolve
+/// "matching `.agents/`").
+const CUSTOMIZATION_DIRS: [&str; 2] = [".agents", ".agent"];
+
 /// A workspace customization that every Antigravity run loads from a project, and that no setting
 /// or flag keeps out of a run, up to `agy` 1.5.23.
 struct Customization {
     /// What it is, as the dialog and the refusal both name it.
     name: &'static str,
-    /// Where it sits in the project.
-    path: &'static str,
+    /// Where it was found in the project.
+    path: String,
 }
 
-const WORKSPACE_HOOKS: Customization = Customization { name: "workspace hooks", path: ".agents/hooks.json" };
-const CUSTOM_AGENTS: Customization = Customization { name: "custom agents", path: ".agents/agents" };
-
-/// The customizations `project` has, hooks first: a `.agents/hooks.json` file, and a
-/// `.agents/agents` folder that holds anything.
+/// The customizations `project` has, hooks first: a `hooks.json` file, and an `agents` folder
+/// that holds anything, each in `.agents` or `.agent` (the first found is named).
 fn workspace_customizations(project: &Path) -> Vec<Customization> {
-    let hooks = project.join(WORKSPACE_HOOKS.path).exists();
-    let agents = std::fs::read_dir(project.join(CUSTOM_AGENTS.path)).is_ok_and(|mut entries| entries.next().is_some());
-    [(hooks, WORKSPACE_HOOKS), (agents, CUSTOM_AGENTS)].into_iter().filter_map(|(found, it)| found.then_some(it)).collect()
+    let hooks = CUSTOMIZATION_DIRS.iter().map(|dir| format!("{dir}/hooks.json")).find(|file| project.join(file).exists());
+    let agents = CUSTOMIZATION_DIRS
+        .iter()
+        .map(|dir| format!("{dir}/agents"))
+        .find(|folder| std::fs::read_dir(project.join(folder)).is_ok_and(|mut entries| entries.next().is_some()));
+    [("workspace hooks", hooks), ("custom agents", agents)]
+        .into_iter()
+        .filter_map(|(name, path)| path.map(|path| Customization { name, path }))
+        .collect()
 }
 
 /// What `project` has that keeps an Antigravity seat out of it, as the New Group chat dialog

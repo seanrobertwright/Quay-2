@@ -44,12 +44,13 @@ fn antigravity_is_off_in_a_project_with_workspace_hooks_or_custom_agents_and_say
     std::fs::write(agents.join(".agents").join("hooks.json"), b"{}").unwrap();
     assert_eq!(off_in(&agents), none(Some("Project has workspace hooks and custom agents")));
 
-    // Only `.agents` counts: a singular `.agent` folder is not checked
+    // Antigravity reads the singular `.agent` folder the same way, so it counts too
     let singular = TempDir::new("gc-project");
     std::fs::create_dir_all(singular.join(".agent").join("agents")).unwrap();
     std::fs::write(singular.join(".agent").join("hooks.json"), b"{}").unwrap();
+    assert_eq!(off_in(&singular), none(Some("Project has workspace hooks")));
     std::fs::write(singular.join(".agent").join("agents").join("reviewer.md"), b"# Reviewer").unwrap();
-    assert_eq!(off_in(&singular), none(None));
+    assert_eq!(off_in(&singular), none(Some("Project has workspace hooks and custom agents")));
 
     // Without a folder nothing is off
     assert!(seat_clis_in(None, None).iter().all(|c| c.off_reason.is_none()));

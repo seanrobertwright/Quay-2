@@ -116,6 +116,22 @@ fn a_room_with_an_antigravity_seat_is_refused_in_a_project_with_workspace_hooks(
 }
 
 #[test]
+fn a_room_with_an_antigravity_seat_is_refused_for_hooks_in_the_singular_agent_folder() {
+    let project = TempDir::new("gc-project");
+    std::fs::create_dir(project.join(".agent")).unwrap();
+    std::fs::write(project.join(".agent").join("hooks.json"), b"{}").unwrap();
+    let storage = TempDir::new("gc-storage");
+    let runner = Arc::new(Recording::default());
+    let (rooms, _changes) = watched_manager(&storage, runner.clone(), Arc::new(|| NOW));
+
+    let refused = rooms.start(project.to_str().unwrap(), &setup_on(&["claude", "antigravity"], None)).unwrap_err();
+
+    assert!(refused.contains("workspace hooks (.agent/hooks.json)"), "{refused}");
+    assert!(runner.runs.lock().unwrap().is_empty(), "no seat ran");
+    assert!(rooms.rooms().is_empty(), "no room was made");
+}
+
+#[test]
 fn a_room_with_an_antigravity_synthesizer_is_refused_in_a_project_with_custom_agents() {
     let project = TempDir::new("gc-project");
     std::fs::create_dir_all(project.join(".agents").join("agents")).unwrap();
