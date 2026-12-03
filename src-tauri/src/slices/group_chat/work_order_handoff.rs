@@ -29,7 +29,6 @@ use serde::Deserialize;
 use super::{Inner, RoomManager};
 use crate::atomic_file::write_atomic;
 use crate::slices::group_chat::adapters::{Cli, ParsedReply, Usage};
-use crate::slices::group_chat::factory_check::{factory_refusal, FactoryConfig};
 use crate::slices::group_chat::gate_plan::{chosen_plan, PICK_FIRST};
 use super::handoff::brief_header;
 use crate::slices::group_chat::room::{Handoff, HandoffTarget, RoomId, RoomStatus, RoomView, SYNTHESIZER_ID};
@@ -272,7 +271,7 @@ impl RoomManager {
         let folder = self.room(id)?.state.folder;
         let check = self.inner.factory_check.as_ref().ok_or_else(|| NO_FACTORY_CHECK.to_string())?;
         let config = check.config(Path::new(&folder))?;
-        match factory_refusal(config == FactoryConfig::Missing, config == FactoryConfig::Approved) {
+        match config.refusal() {
             Some(refusal) => Err(refusal.to_string()),
             None => Ok(()),
         }

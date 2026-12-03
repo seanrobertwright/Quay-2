@@ -5,6 +5,10 @@
 
 use std::path::Path;
 
+use crate::slices::machina::config::load_config_pinned;
+use crate::slices::machina::git;
+use crate::slices::machina::MachinaManager;
+
 /// The state of the factory config in a folder's repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FactoryConfig {
@@ -16,20 +20,37 @@ pub enum FactoryConfig {
     Approved,
 }
 
+impl FactoryConfig {
+    /// Why work orders can't be submitted with the factory config in this state; none when they can.
+    pub fn refusal(self) -> Option<&'static str> {
+        match self {
+            FactoryConfig::Missing => Some("This repository has no .machina/factory.json, so Machina can't take work orders here. Set one up in Factory config."),
+            FactoryConfig::Unapproved => Some("This repository's .machina/factory.json isn't approved, so Machina can't take work orders here. Approve it in Factory config."),
+            FactoryConfig::Approved => None,
+        }
+    }
+}
+
+/// Reads the state of the factory config in a folder's repository, for the room manager to decide
+/// whether work orders can be submitted there.
 pub trait FactoryCheck: Send + Sync {
     /// The factory config of the repository `folder` is in, or why it couldn't be read.
     fn config(&self, folder: &Path) -> Result<FactoryConfig, String>;
 }
 
-/// Why work orders can't be submitted while the repository's factory config is `missing`, or not
-/// `approved`; none when they can.
-pub fn factory_refusal(missing: bool, approved: bool) -> Option<&'static str> {
-    if missing {
-        Some("This repository has no .machina/factory.json, so Machina can't take work orders here. Set one up in Factory config.")
-    } else if !approved {
-        Some("This repository's .machina/factory.json isn't approved, so Machina can't take work orders here. Approve it in Factory config.")
-    } else {
-        None
+/// The factory check Quay runs: the factory config of the folder's repository as Machina has it,
+/// and whether the operator approved it as it is now.
+pub struct MachinaFactoryCheck(pub MachinaManager);
+
+impl FactoryCheck for MachinaFactoryCheck {
+    fn config(&self, folder: &Path) -> Result<FactoryConfig, String> {
+        let repo = git::repo_root(folder)?;
+        let sha = load_config_pinned(&repo)?.sha256;
+        Ok(match sha {
+            None => FactoryConfig::Missing,
+            Some(_) if sha == self.0.approved_config(&repo) => FactoryConfig::Approved,
+            Some(_) => FactoryConfig::Unapproved,
+        })
     }
 }
 
@@ -39,8 +60,8 @@ mod tests {
 
     #[test]
     fn work_orders_need_a_factory_config_the_operator_approved() {
-        assert!(factory_refusal(true, false).unwrap().contains("no .machina/factory.json"));
-        assert!(factory_refusal(false, false).unwrap().contains("isn't approved"));
-        assert_eq!(factory_refusal(false, true), None);
+        assert!(FactoryConfig::Missing.refusal().unwrap().contains("no .machina/factory.json"));
+        assert!(FactoryConfig::Unapproved.refusal().unwrap().contains("isn't approved"));
+        assert_eq!(FactoryConfig::Approved.refusal(), None);
     }
 }

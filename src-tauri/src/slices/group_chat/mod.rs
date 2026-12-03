@@ -62,7 +62,7 @@ pub fn room_manager(machina: crate::slices::machina::MachinaManager) -> RoomMana
         std::sync::Arc::new(crate::dates::now_ms),
         std::sync::Arc::new(tree_check::GitTreeCheck),
     )
-    .with_factory_check(std::sync::Arc::new(work_order_commands::MachinaFactoryCheck(machina)));
+    .with_factory_check(std::sync::Arc::new(factory_check::MachinaFactoryCheck(machina)));
     let manager = match codex_sandbox::codex_config_path() {
         Some(config) => manager.with_codex_config(config),
         None => manager,

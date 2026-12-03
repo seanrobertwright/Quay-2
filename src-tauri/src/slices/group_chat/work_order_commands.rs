@@ -5,35 +5,14 @@
 //! `.machina/factory.json`; the room manager decides that through `MachinaFactoryCheck`, which Quay
 //! gives it.
 
-use std::path::Path;
-
 use tauri::State;
 
 use super::manager::handoff::run_kind;
 use super::manager::work_order_handoff::{DraftEdit, WorkOrderSubmission};
-use super::factory_check::{FactoryCheck, FactoryConfig};
 use super::manager::RoomManager;
 use super::room::RoomView;
-use crate::slices::machina::config::load_config_pinned;
-use crate::slices::machina::git;
 use crate::slices::machina::models::SubmitWorkOrderRequest;
 use crate::slices::machina::MachinaManager;
-
-/// The factory check Quay runs: the factory config of the folder's repository as Machina has it,
-/// and whether the operator approved it as it is now.
-pub struct MachinaFactoryCheck(pub MachinaManager);
-
-impl FactoryCheck for MachinaFactoryCheck {
-    fn config(&self, folder: &Path) -> Result<FactoryConfig, String> {
-        let repo = git::repo_root(folder)?;
-        let sha = load_config_pinned(&repo)?.sha256;
-        Ok(match sha {
-            None => FactoryConfig::Missing,
-            Some(_) if sha == self.0.approved_config(&repo) => FactoryConfig::Approved,
-            Some(_) => FactoryConfig::Unapproved,
-        })
-    }
-}
 
 /// What Machina is asked to admit for `submission`: submitted by the operator, so no agent hold.
 fn request(submission: &WorkOrderSubmission) -> SubmitWorkOrderRequest {

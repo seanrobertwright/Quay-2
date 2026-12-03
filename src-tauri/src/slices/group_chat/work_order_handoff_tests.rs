@@ -14,7 +14,7 @@ use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
 use crate::slices::group_chat::work_orders::{DraftingState, WorkOrderDraft, DEFAULT_BUDGET_USD, DEFAULT_MAX_CORRECTIONS};
 use crate::test_support::TempDir;
 
-use crate::slices::group_chat::factory_check::{factory_refusal, FactoryConfig};
+use crate::slices::group_chat::factory_check::FactoryConfig;
 use super::test_fakes::{CleanTree, FakeFactory, NOW};
 use super::test_support::{claude_seats, wait_for, watched_manager, watched_manager_checking, Asked, Scripted};
 use super::work_order_handoff::{DraftEdit, WorkOrderSubmission};
@@ -445,7 +445,7 @@ fn room_at_gate_checking(
 
 /// The refusal for `config`, as the operator reads it.
 fn refusal(config: FactoryConfig) -> &'static str {
-    factory_refusal(config == FactoryConfig::Missing, config == FactoryConfig::Approved).expect("a config that refuses")
+    config.refusal().expect("a config that refuses")
 }
 
 #[test]
