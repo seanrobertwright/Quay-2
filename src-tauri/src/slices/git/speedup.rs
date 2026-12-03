@@ -2,6 +2,7 @@
 //! fsmonitor and the untracked cache. Checking reads only; nothing is written until the operator
 //! ticks items and presses "Apply selected", and then only those items.
 
+use crate::spawn::Tied;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -44,7 +45,7 @@ fn git_in(repo: &Path, args: &[&str]) -> Result<Output, GitError> {
         .arg("-C")
         .arg(repo)
         .args(args)
-        .output()
+        .output_tied()
         .map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })
 }
 

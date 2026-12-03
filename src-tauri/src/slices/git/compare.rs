@@ -1,6 +1,7 @@
 //! Comparing two commits for Topos's details mode (#368, #398): which of the pair is the older,
 //! and the tree diff from one to the other.
 
+use crate::spawn::Tied;
 use std::path::Path;
 use std::process::Stdio;
 
@@ -46,7 +47,7 @@ fn is_ancestor(repo: &Path, ancestor: &str, descendant: &str) -> Result<bool, Gi
     let out = worktree_git(repo)
         .args(["merge-base", "--is-ancestor", ancestor, descendant])
         .stdin(Stdio::null())
-        .output()
+        .output_tied()
         .map_err(|e| other(format!("could not run git: {e}")))?;
     match out.status.code() {
         Some(0) => Ok(true),

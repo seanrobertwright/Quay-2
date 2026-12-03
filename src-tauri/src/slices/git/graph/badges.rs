@@ -1,6 +1,7 @@
 //! The ref badges, worktree HEADs and tag-only count `git_refs` returns (#378), read with
 //! `for-each-ref` apart from the graph's `git log`.
 
+use crate::spawn::Tied;
 use std::path::Path;
 
 use serde::Serialize;
@@ -53,7 +54,7 @@ pub struct GitRefs {
 fn git_output(repo: &Path, args: &[&str]) -> Result<String, GitError> {
     let out = repo_git(repo)
         .args(args)
-        .output()
+        .output_tied()
         .map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();

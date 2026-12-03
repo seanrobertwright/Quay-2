@@ -12,6 +12,7 @@
 //! - Raw events become dirty bits. They are sent after 150 ms with no event, and at least once a
 //!   second while events keep coming. A rescan or overflow dirties every bit.
 
+use crate::spawn::Tied;
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -109,7 +110,7 @@ impl WatchPaths {
         }
         let out = repo_git(worktree)
             .args(["rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir"])
-            .output()
+            .output_tied()
             .map_err(|e| format!("could not run git rev-parse: {e}"))?;
         if !out.status.success() {
             return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
@@ -367,7 +368,7 @@ pub fn fingerprint(worktree: &Path) -> Result<String, GitError> {
     let run = |args: &[&str]| -> Result<Vec<u8>, GitError> {
         let out = repo_git(worktree)
             .args(args)
-            .output()
+            .output_tied()
             .map_err(|e| GitError::Other { stderr: format!("could not run git: {e}") })?;
         Ok(if out.status.success() { out.stdout } else { Vec::new() })
     };

@@ -1,3 +1,4 @@
+use crate::spawn::Tied;
 use std::fs;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -154,7 +155,7 @@ fn archon_check_service_sync() -> Result<ArchonServiceStatus, String> {
     }
 
     let version = if let Some(ref path) = bin_path {
-        let output = archon_command(Path::new(path)).arg("--version").output().ok();
+        let output = archon_command(Path::new(path)).arg("--version").output_tied().ok();
         output.and_then(|o| {
             if o.status.success() {
                 Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -326,7 +327,7 @@ fn archon_get_workflows_sync() -> Result<Vec<ArchonWorkflow>, String> {
     let bin = get_archon_binary().ok_or_else(|| "Archon binary not found".to_string())?;
     let output = archon_command(&bin)
         .args(["workflow", "list", "--json"])
-        .output()
+        .output_tied()
         .map_err(|e| format!("Failed to execute archon workflow list: {}", e))?;
 
     if !output.status.success() {
@@ -383,7 +384,7 @@ fn archon_get_runs_sync() -> Result<Vec<ArchonRun>, String> {
     let bin = get_archon_binary().ok_or_else(|| "Archon binary not found".to_string())?;
     let output = archon_command(&bin)
         .args(["workflow", "runs", "--all", "--json", "--limit", "30"])
-        .output()
+        .output_tied()
         .map_err(|e| format!("Failed to execute archon workflow runs: {}", e))?;
 
     if !output.status.success() {

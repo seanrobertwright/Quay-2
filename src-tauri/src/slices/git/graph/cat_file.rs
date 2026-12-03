@@ -3,7 +3,8 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Stdio};
+use crate::spawn::{Tied, TiedChild};
+use std::process::{ChildStdin, ChildStdout, Stdio};
 
 use super::super::error::GitError;
 
@@ -17,7 +18,7 @@ pub struct GitObject {
 
 /// A running `git cat-file --batch` for one repo. Dropping it ends the process.
 pub struct CatFileBatch {
-    child: Child,
+    child: TiedChild,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
 }
@@ -36,7 +37,7 @@ impl CatFileBatch {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .spawn()
+            .spawn_tied()
             .map_err(|e| other(format!("could not run git cat-file: {e}")))?;
         let stdin = child.stdin.take().ok_or_else(|| other("git cat-file has no stdin"))?;
         let stdout = BufReader::new(child.stdout.take().ok_or_else(|| other("git cat-file has no stdout"))?);
@@ -79,7 +80,6 @@ impl CatFileBatch {
 
 impl Drop for CatFileBatch {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.child.kill();
     }
 }

@@ -212,7 +212,7 @@ fn mounts() -> Vec<Mount> {
 
 #[cfg(target_os = "macos")]
 fn mounts() -> Vec<Mount> {
-    let printed = crate::spawn::hidden_command("/sbin/mount").output();
+    let printed = crate::spawn::output_tied(&mut crate::spawn::hidden_command("/sbin/mount"));
     printed.map(|output| macos_mounts(&String::from_utf8_lossy(&output.stdout))).unwrap_or_default()
 }
 

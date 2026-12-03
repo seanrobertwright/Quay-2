@@ -6,6 +6,7 @@
 //! `--full-index --no-ext-diff --no-color`, literal pathspecs and `LC_ALL=C`. The bytes are kept as
 //! git wrote them, CR included, so a reduced patch built from them applies byte for byte.
 
+use crate::spawn::Tied;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher;
 use std::io::{BufRead, BufReader, Read};
@@ -169,7 +170,7 @@ pub(super) fn run_read<'a>(worktree: &Path, args: impl IntoIterator<Item = &'a s
     let out = worktree_git(worktree)
         .args(args)
         .stdin(Stdio::null())
-        .output()
+        .output_tied()
         .map_err(|e| other(format!("could not run git: {e}")))?;
     if !out.status.success() {
         return Err(other(String::from_utf8_lossy(&out.stderr).trim().to_string()));
@@ -303,7 +304,7 @@ fn parse_diff(out: impl Read, cap: bool) -> std::io::Result<ParsedDiff> {
 /// Runs a diff command and parses what it prints. `ok_codes` are the exit codes that mean success.
 fn run_diff(mut git: Command, cap: bool, ok_codes: &[i32]) -> Result<ParsedDiff, GitError> {
     git.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
-    let mut child = git.spawn().map_err(|e| other(format!("could not run git: {e}")))?;
+    let mut child = git.spawn_tied().map_err(|e| other(format!("could not run git: {e}")))?;
     let stderr = child.stderr.take().map(|mut err| {
         std::thread::spawn(move || {
             let mut buf = Vec::new();

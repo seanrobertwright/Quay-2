@@ -1,5 +1,5 @@
 //! One bounded `praxis` process (#446), on the process handling Topos's `op_runner` uses: a
-//! [`crate::spawn::spawn_tree`] child with a null stdin, its pipes read on their own threads, and
+//! [`crate::spawn::spawn_tied`] child with a null stdin, its pipes read on their own threads, and
 //! the whole tree killed on a timeout or a kill request.
 
 use std::io::Read;
@@ -75,44 +75,44 @@ fn decode_tail(bytes: &[u8]) -> String {
 
 /// Runs `cmd`, which should come from [`crate::spawn::hidden_command`], within `bounds`, until
 /// it exits or `kill` is set. Every way it stops early kills its whole process tree, and returns
-/// once the tree has exited or [`crate::spawn::ProcessTree::kill`] has stopped waiting for it.
+/// once the tree has exited or [`crate::spawn::TiedChild::kill`] has stopped waiting for it.
 /// Anything the process started that is still running once it exits is killed too.
 pub fn run(mut cmd: Command, bounds: &Bounds, kill: &AtomicBool) -> Ended {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut tree = match crate::spawn::spawn_tree(&mut cmd) {
-        Ok(tree) => tree,
+    let mut helper = match crate::spawn::spawn_tied(&mut cmd) {
+        Ok(helper) => helper,
         Err(e) => return Ended::SpawnFailed(e.to_string()),
     };
     let deadline = Instant::now() + bounds.timeout;
     let (tx, rx) = mpsc::channel();
-    if let Some(out) = tree.child().stdout.take() {
+    if let Some(out) = helper.stdout.take() {
         pump(out, Stream::Stdout, tx.clone());
     }
-    if let Some(err) = tree.child().stderr.take() {
+    if let Some(err) = helper.stderr.take() {
         pump(err, Stream::Stderr, tx);
     }
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
     let mut pipes_open = true;
     let mut exited: Option<(std::process::ExitStatus, Instant)> = None;
-    let stopped = |tree: &mut crate::spawn::ProcessTree, why: Ended| {
+    let stopped = |helper: &mut crate::spawn::TiedChild, why: Ended| {
         // A process that outlived the kill could hold the pipes open, so they aren't drained.
-        tree.kill();
+        helper.kill();
         why
     };
     loop {
         if kill.load(Ordering::SeqCst) {
-            return stopped(&mut tree, Ended::Killed);
+            return stopped(&mut helper, Ended::Killed);
         }
         if exited.is_none() && Instant::now() >= deadline {
-            return stopped(&mut tree, Ended::TimedOut);
+            return stopped(&mut helper, Ended::TimedOut);
         }
         if pipes_open {
             match rx.recv_timeout(POLL) {
                 Ok((Stream::Stdout, bytes)) => {
                     stdout.extend_from_slice(&bytes);
                     if stdout.len() > bounds.stdout_cap {
-                        return stopped(&mut tree, Ended::StdoutOverflow);
+                        return stopped(&mut helper, Ended::StdoutOverflow);
                     }
                     continue;
                 }
@@ -128,17 +128,17 @@ pub fn run(mut cmd: Command, bounds: &Bounds, kill: &AtomicBool) -> Ended {
             thread::sleep(POLL);
         }
         if exited.is_none() {
-            match tree.child().try_wait() {
+            match helper.try_wait() {
                 Ok(Some(status)) => exited = Some((status, Instant::now())),
                 Ok(None) => {}
-                Err(e) => return stopped(&mut tree, Ended::WaitFailed(format!("couldn't wait for praxis: {e}"))),
+                Err(e) => return stopped(&mut helper, Ended::WaitFailed(format!("couldn't wait for praxis: {e}"))),
             }
         }
         if let Some((status, at)) = exited
             && (!pipes_open || at.elapsed() >= DRAIN_AFTER_EXIT)
         {
             if pipes_open {
-                tree.kill();
+                helper.kill();
             }
             return Ended::Exited { code: status.code(), stdout, stderr: decode_tail(&stderr) };
         }

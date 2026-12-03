@@ -1,5 +1,6 @@
 //! `topos.json`: Topos's user prefs and per-repo state (#369, #384).
 
+use crate::spawn::Tied;
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
@@ -205,7 +206,7 @@ pub fn repo_key(path: &Path) -> Result<String, GitError> {
         .arg("-C")
         .arg(path)
         .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .output()
+        .output_tied()
         .map_err(|e| GitError::Other { stderr: format!("could not run git rev-parse: {e}") })?;
     if !out.status.success() {
         return Err(GitError::Other { stderr: String::from_utf8_lossy(&out.stderr).trim().to_string() });

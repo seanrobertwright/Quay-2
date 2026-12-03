@@ -1,5 +1,6 @@
 //! Whether one file has uncommitted changes, for a link that opens its diff (#721).
 
+use crate::spawn::Tied;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -47,7 +48,7 @@ pub fn file_change(folders: &[PathBuf], file: &Path) -> Option<FileChange> {
     parse_rel_path(&path).ok()?;
     let status = worktree_git(&worktree)
         .args(["--no-optional-locks", "status", "--porcelain=v2", "-z", "--no-renames", "-uall", "--", &path])
-        .output()
+        .output_tied()
         .ok()
         .filter(|output| output.status.success())?;
     let side = side_of(&String::from_utf8_lossy(&status.stdout))?;
@@ -84,13 +85,13 @@ fn is_linked(root: &Path) -> bool {
 
 /// The roots of every worktree of the repository whose worktree `root` is.
 fn worktrees_of(root: &Path) -> Vec<String> {
-    let listed = worktree_git(root).args(["worktree", "list", "--porcelain"]).output();
+    let listed = worktree_git(root).args(["worktree", "list", "--porcelain"]).output_tied();
     let printed = listed.ok().filter(|output| output.status.success()).map(|output| output.stdout).unwrap_or_default();
     parse_worktree_porcelain(&String::from_utf8_lossy(&printed)).into_iter().map(|worktree| worktree.path).collect()
 }
 
 fn is_worktree_root(folder: &Path) -> bool {
-    let root = worktree_git(folder).args(["rev-parse", "--is-inside-work-tree", "--show-prefix"]).output();
+    let root = worktree_git(folder).args(["rev-parse", "--is-inside-work-tree", "--show-prefix"]).output_tied();
     root.is_ok_and(|output| output.status.success() && String::from_utf8_lossy(&output.stdout).split_whitespace().eq(["true"]))
 }
 

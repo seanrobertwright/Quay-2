@@ -1,6 +1,7 @@
 //! The branch tips a session's lane pass starts from (#375): which branch is the default, where its
 //! local and remote tips are, and the track key each branch tip names.
 
+use crate::spawn::Tied;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -101,7 +102,7 @@ pub fn read_branch_tips(repo: &Path) -> BranchTips {
             "refs/remotes",
         ])
         .stderr(std::process::Stdio::null())
-        .output();
+        .output_tied();
     match out {
         Ok(out) if out.status.success() => parse_branch_tips(&String::from_utf8_lossy(&out.stdout)),
         _ => BranchTips::default(),

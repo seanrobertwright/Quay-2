@@ -2,6 +2,7 @@
 //! window, without a terminal prompt, with paths printed unquoted, and without the optional
 //! index lock that `status` and `diff` take, so a read never blocks an agent's git.
 
+use crate::spawn::Tied;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -41,7 +42,7 @@ fn git_cmd(dir: &Path) -> Command {
 pub fn run(dir: &Path, args: &[&str]) -> Result<GitOut, String> {
     let out = git_cmd(dir)
         .args(args)
-        .output()
+        .output_tied()
         .map_err(|e| format!("cannot run git: {}", e))?;
     Ok(GitOut {
         code: out.status.code(),
