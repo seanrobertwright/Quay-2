@@ -14,7 +14,8 @@ use super::models::{
 use super::osc7501::{TurnReader, TurnReport};
 use super::plugin_watch::{LaunchRef, PluginWatch, PLUGIN_SILENCE};
 use super::opencode_serve::OpenCodeLaunch;
-use super::session::{opencode_launch, same_variable, ExitReport, Osc7501Hook, PtySession};
+use super::trust_question::TrustQuestion;
+use super::session::{opencode_launch, same_variable, ExitReport, Osc7501Hook, PtySession, TrustQuestionHook};
 use crate::dates::now_ms;
 use crate::webview::WebviewEvents;
 
@@ -254,6 +255,7 @@ fn restored_terminal(item: PersistedTerminalSession, created_at: u64) -> Termina
         claude_session_id: item.claude_session_id,
         created_at,
         plugin_hint: false,
+        status_under_trust_question: None,
         link: item.link,
     }
 }
@@ -323,11 +325,15 @@ fn settle_after_first_output(info: &mut TerminalInfo) -> bool {
 }
 
 /// Shows `info` as far as the launch `watch` tracks got before the terminal was listed: out of
-/// Starting once it has printed, then Exited with its exit code once its process has exited,
-/// which wins. Returns whether it has exited, so the caller tells the status watcher.
+/// Starting once it has printed, Waiting while its CLI shows its folder-trust question, then
+/// Exited with its exit code once its process has exited, which wins. Returns whether it has
+/// exited, so the caller tells the status watcher.
 fn show_launch_so_far(watch: &PluginWatch, info: &mut TerminalInfo) -> bool {
     if watch.has_output() {
         settle_after_first_output(info);
+    }
+    if watch.shows_trust_question() {
+        info.show_trust_question(true);
     }
     if watch.exited() {
         info.set_claude_status(ClaudeStatus::Exited);
@@ -484,6 +490,7 @@ impl PtyManager {
         let launch_ref = self.begin_launch(&terminal_id, request.run_kind);
         let on_first_output = self.first_output_hook(launch_ref.clone(), webview.clone());
         let on_osc7501 = self.osc7501_hook(request.run_kind, &launch_ref, webview.clone());
+        let on_trust_question = self.trust_question_hook(request.run_kind, &launch_ref, webview.clone());
         let on_exit = self.exit_hook(launch_ref.clone());
         let mut session = PtySession::spawn(
             request.clone(),
@@ -495,6 +502,7 @@ impl PtyManager {
             webview,
             on_first_output,
             on_osc7501,
+            on_trust_question,
             on_exit,
         )?
         .of_launch(launch_ref.launch);
@@ -526,6 +534,7 @@ impl PtyManager {
             claude_session_id: None,
             created_at,
             plugin_hint: false,
+            status_under_trust_question: None,
             link: None,
         };
 
@@ -597,6 +606,7 @@ impl PtyManager {
 
         let on_first_output = self.first_output_hook(launch_ref.clone(), webview.clone());
         let on_osc7501 = self.osc7501_hook(info.run_kind, &launch_ref, webview.clone());
+        let on_trust_question = self.trust_question_hook(info.run_kind, &launch_ref, webview.clone());
         let on_exit = self.exit_hook(launch_ref.clone());
         let mut session = PtySession::spawn(
             request,
@@ -608,12 +618,15 @@ impl PtyManager {
             webview,
             on_first_output,
             on_osc7501,
+            on_trust_question,
             on_exit,
         )?
         .of_launch(launch_ref.launch);
         let exit_report = session.take_exit_report();
 
         let mut updated_info = info;
+        // The old launch's trust question, if it showed one, went with it
+        updated_info.status_under_trust_question = None;
         updated_info.set_claude_status(if updated_info.run_kind.is_agent() {
             ClaudeStatus::Starting
         } else {
@@ -1243,6 +1256,54 @@ impl PtyManager {
         }))
     }
 
+    /// What a launch's PTY reader runs with each chunk, for a CLI whose folder-trust question
+    /// Quay reads (`TrustQuestion::of`): it reads the screen when the chunk may have drawn the
+    /// question or the question is up, and shows the terminal Waiting while the question shows
+    /// (see `show_trust_question`), sending `terminal-status` when that moved it. `None` for any
+    /// other CLI. It types nothing into the terminal.
+    pub fn trust_question_hook(
+        &self,
+        run_kind: RunKind,
+        launch: &LaunchRef,
+        webview: WebviewEvents,
+    ) -> Option<TrustQuestionHook> {
+        let question = TrustQuestion::of(run_kind)?;
+        let manager = self.clone();
+        let launch = launch.clone();
+        let mut up = false;
+        Some(Box::new(move |chunk, screen| {
+            if !up && !question.may_draw(chunk) {
+                return;
+            }
+            let shown = question.shown_on(&screen());
+            if shown == up {
+                return;
+            }
+            up = shown;
+            if manager.show_trust_question(&launch, shown).is_some() {
+                manager.send_status(&launch.terminal_id, |status| webview.emit("terminal-status", status));
+            }
+        }))
+    }
+
+    /// Shows whether `launch`, while it is current, shows its CLI's folder-trust question (see
+    /// `TerminalInfo::show_trust_question`), and tells the status watcher when the status moved,
+    /// so the attention queue and held messages follow it. Returns the new status when it moved.
+    pub fn show_trust_question(&self, launch: &LaunchRef, shown: bool) -> Option<TerminalStatusPayload> {
+        let moved = {
+            let mut watches = self.plugin_watches.lock();
+            launch.current_in(&mut watches)?.show_trust_question(shown);
+            // A terminal not listed yet is shown so when it is (see `show_launch_so_far`)
+            let mut info_map = self.terminals_info.lock();
+            let info = info_map.get_mut(&launch.terminal_id)?;
+            info.show_trust_question(shown).then(|| status_payload(info))
+        };
+        if moved.is_some() {
+            self.notify_status_watcher(&launch.terminal_id);
+        }
+        moved
+    }
+
     /// Sends the status `terminal_id` has now, with `send`. Codex's output and its turn-end helper
     /// report a turn's end at nearly the same time, on two threads. Each reads and sends the status
     /// here, one at a time, so neither sends one that the other has overtaken.
@@ -1649,6 +1710,7 @@ mod tests {
             claude_session_id: None,
             created_at: 1000,
             plugin_hint: false,
+            status_under_trust_question: None,
             link: None,
         };
 
@@ -1704,6 +1766,7 @@ mod tests {
             claude_session_id: None,
             created_at: 1000,
             plugin_hint: false,
+            status_under_trust_question: None,
             link: None,
         };
 
@@ -2081,6 +2144,7 @@ mod tests {
             claude_session_id: None,
             created_at: 1000,
             plugin_hint: false,
+            status_under_trust_question: None,
             link: None,
         };
         manager.terminals_info.lock().insert(id.to_string(), info);
@@ -3081,6 +3145,7 @@ mod tests {
                 claude_session_id: None,
                 created_at,
                 plugin_hint: false,
+                status_under_trust_question: None,
                 link: None,
             };
             manager.terminals_info.lock().insert(id.to_string(), info);
@@ -3347,6 +3412,7 @@ mod tests {
             None,
             webview,
             Box::new(|| ()),
+            None,
             None,
             Box::new(move |code| {
                 on_exit(code);

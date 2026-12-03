@@ -81,6 +81,8 @@ pub struct PluginWatch {
     exited: bool,
     /// The exit code its process ended with, once it has exited.
     exit_code: Option<i32>,
+    /// Whether its CLI shows its folder-trust question (see `trust_question`).
+    trust_question: bool,
 }
 
 impl PluginWatch {
@@ -103,11 +105,22 @@ impl PluginWatch {
             handshake: false,
             exited: false,
             exit_code: None,
+            trust_question: false,
         }
     }
 
     pub fn launch(&self) -> u64 {
         self.launch
+    }
+
+    /// Records whether the launch's CLI shows its folder-trust question.
+    pub fn show_trust_question(&mut self, shown: bool) {
+        self.trust_question = shown;
+    }
+
+    /// Whether the launch's CLI shows its folder-trust question, as last recorded.
+    pub fn shows_trust_question(&self) -> bool {
+        self.trust_question
     }
 
     /// Records the launch's first output at `now`. Returns true when that starts the

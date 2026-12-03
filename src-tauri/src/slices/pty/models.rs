@@ -315,6 +315,10 @@ pub struct TerminalInfo {
     /// before any event from the event-bridge plugin arrived.
     #[serde(default)]
     pub plugin_hint: bool,
+    /// While the terminal's CLI shows its folder-trust question, the status the terminal would
+    /// have without it; `None` otherwise. See `show_trust_question`.
+    #[serde(skip)]
+    pub status_under_trust_question: Option<ClaudeStatus>,
     /// The terminal link: the ticket and pull request this terminal belongs to. Saved with
     /// the terminal, so it survives a restart and a relaunch, and goes when the terminal closes.
     #[serde(default)]
@@ -436,14 +440,42 @@ fn check_ref(link_ref: &LinkRef) -> Result<(), String> {
 
 impl TerminalInfo {
     /// Sets the terminal's status, and moves `status_since` to now when the status changed.
-    /// Returns whether it changed.
+    /// Returns whether it changed. While its CLI shows its folder-trust question, the terminal
+    /// stays Waiting and `status` is kept for when the question goes, unless it is Exited,
+    /// which ends the question.
     pub fn set_claude_status(&mut self, status: ClaudeStatus) -> bool {
+        if let Some(under) = self.status_under_trust_question.as_mut() {
+            if status != ClaudeStatus::Exited {
+                *under = status;
+                return false;
+            }
+            self.status_under_trust_question = None;
+        }
         if self.claude_status == status {
             return false;
         }
         self.claude_status = status;
         self.status_since = crate::dates::now_ms();
         true
+    }
+
+    /// Shows whether the terminal's CLI shows its folder-trust question: Waiting while it does,
+    /// and once it goes, the status set meanwhile or the one from before it. An Exited terminal
+    /// shows no question. Returns whether the status changed.
+    pub fn show_trust_question(&mut self, shown: bool) -> bool {
+        match (shown, self.status_under_trust_question.is_some()) {
+            (true, false) if self.claude_status != ClaudeStatus::Exited => {
+                let under = self.claude_status.clone();
+                let moved = self.set_claude_status(ClaudeStatus::Waiting);
+                self.status_under_trust_question = Some(under);
+                moved
+            }
+            (false, true) => {
+                let under = self.status_under_trust_question.take().unwrap_or(ClaudeStatus::Unknown);
+                self.set_claude_status(under)
+            }
+            _ => false,
+        }
     }
 
     /// The terminal's level on the A2A bus now, or `None` when it is not a peer. It is its
@@ -576,6 +608,7 @@ pub fn test_terminal(id: &str, run_kind: RunKind, claude_status: ClaudeStatus) -
         claude_session_id: None,
         created_at: 0,
         plugin_hint: false,
+        status_under_trust_question: None,
         link: None,
     }
 }

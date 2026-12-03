@@ -12,9 +12,12 @@ pub mod osc7501;
 pub mod plugin_watch;
 pub mod screen;
 pub mod session;
+pub mod trust_question;
 pub mod windows_build;
 #[cfg(test)]
 mod surface_launch_tests;
+#[cfg(test)]
+mod trust_question_tests;
 
 pub use commands::*;
 pub use manager::PtyManager;

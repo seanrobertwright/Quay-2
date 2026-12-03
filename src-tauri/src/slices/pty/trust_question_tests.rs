@@ -1,0 +1,207 @@
+//! A terminal stopped at its CLI's folder-trust question, at the PTY manager's seam: its output
+//! goes through a screen recorder, as a session's does, and the manager's trust-question hook
+//! reads the screen. The fixtures are what each CLI printed in a new folder, captured once by
+//! hand without answering; each names the CLI version it came from.
+
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use serde_json::Value;
+
+use super::manager::PtyManager;
+use super::models::{ClaudeStatus, PermissionMode, RunKind, TerminalInfo};
+use super::plugin_watch::LaunchRef;
+use super::screen::ScreenRecorder;
+use super::session::TrustQuestionHook;
+use crate::webview::WebviewEvents;
+
+const CLAUDE: &str = include_str!("fixtures/trust_question/claude.json");
+const CODEX: &str = include_str!("fixtures/trust_question/codex.json");
+const PIG: &str = include_str!("fixtures/trust_question/pig.json");
+
+/// What a fixture's CLI printed.
+fn output_of(fixture: &str) -> String {
+    let fixture: Value = serde_json::from_str(fixture).unwrap();
+    fixture["output"].as_str().unwrap().to_string()
+}
+
+/// Claude Code's screen once the question is gone: the first lines of the session it starts,
+/// drawn on a cleared screen. A stand-in, since nothing here answers the question.
+const CLAUDE_SESSION: &str = "\x1b[2J\x1b[H \u{259b}\u{2588}\u{2588}\u{2588}\u{259c} Claude Code v2.1.335\r\n\r\n\u{276f} \r\n";
+
+fn terminal(id: &str, run_kind: RunKind) -> TerminalInfo {
+    TerminalInfo {
+        id: id.to_string(),
+        name: id.to_string(),
+        project_path: "C:\\scratch".to_string(),
+        run_kind,
+        permission_mode: PermissionMode::Normal,
+        live_mode: PermissionMode::Normal,
+        claude_status: ClaudeStatus::Starting,
+        status_since: 0,
+        auto_approved_count: 0,
+        exit_code: None,
+        task_title: None,
+        current_tool: None,
+        custom_name: false,
+        custom_flags: None,
+        env_vars: None,
+        command_text: None,
+        claude_session_id: None,
+        created_at: 1000,
+        plugin_hint: false,
+        link: None,
+        status_under_trust_question: None,
+    }
+}
+
+/// A launched terminal's pane as its PTY reader drives it: each chunk goes to the screen, then
+/// to the manager's trust-question hook.
+struct Pane {
+    launch: LaunchRef,
+    screen: ScreenRecorder,
+    hook: Option<TrustQuestionHook>,
+    /// The statuses sent as `terminal-status`.
+    sent: Arc<Mutex<Vec<String>>>,
+}
+
+impl Pane {
+    fn launch(manager: &PtyManager, id: &str, run_kind: RunKind) -> Self {
+        let launch = manager.begin_launch(id, run_kind);
+        manager.insert_launched(&launch, terminal(id, run_kind));
+        manager.open_test_input(id);
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let log = sent.clone();
+        let events = WebviewEvents::to(move |event, payload| {
+            if event == "terminal-status" {
+                log.lock().push(payload["claude_status"].as_str().unwrap_or_default().to_string());
+            }
+        });
+        let hook = manager.trust_question_hook(run_kind, &launch, events);
+        Self { launch, screen: ScreenRecorder::new(30, 110), hook, sent }
+    }
+
+    fn print(&mut self, text: &str) {
+        self.screen.feed(text);
+        let screen = &self.screen;
+        if let Some(hook) = self.hook.as_mut() {
+            hook(text, &|| screen.visible_text());
+        }
+    }
+}
+
+fn status_of(manager: &PtyManager, id: &str) -> ClaudeStatus {
+    manager.get_info(id).unwrap().claude_status
+}
+
+#[test]
+fn a_claude_terminal_waits_on_the_operator_while_its_trust_question_shows() {
+    let manager = PtyManager::new();
+    let moved = Arc::new(Mutex::new(Vec::new()));
+    let log = moved.clone();
+    manager.set_status_watcher(move |id| log.lock().push(id.to_string()));
+    let mut pane = Pane::launch(&manager, "term-trust-claude", RunKind::Claude);
+
+    pane.print(&output_of(CLAUDE));
+    assert_eq!(status_of(&manager, "term-trust-claude"), ClaudeStatus::Waiting);
+    assert_eq!(*pane.sent.lock(), ["waiting"]);
+
+    pane.print(CLAUDE_SESSION);
+    assert_eq!(status_of(&manager, "term-trust-claude"), ClaudeStatus::Starting);
+    assert_eq!(*pane.sent.lock(), ["waiting", "starting"]);
+    // Each move tells the status watcher, so the attention queue and held messages follow it
+    assert_eq!(moved.lock().len(), 2);
+    // Quay never answers the question
+    assert!(manager.test_input("term-trust-claude").is_empty());
+}
+
+#[test]
+fn a_codex_terminal_waits_while_its_trust_question_shows_and_is_ready_after() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-codex", RunKind::Codex);
+    manager.note_first_output(&pane.launch, std::time::Instant::now());
+    manager.apply_first_output_status(&pane.launch);
+    assert_eq!(status_of(&manager, "term-trust-codex"), ClaudeStatus::Idle);
+
+    pane.print(&output_of(CODEX));
+    assert_eq!(status_of(&manager, "term-trust-codex"), ClaudeStatus::Waiting);
+
+    pane.print("\x1b[2J\x1b[H\u{203a} Ask Codex to do anything\r\n");
+    assert_eq!(status_of(&manager, "term-trust-codex"), ClaudeStatus::Idle);
+    assert_eq!(*pane.sent.lock(), ["waiting", "idle"]);
+}
+
+#[test]
+fn a_pig_terminal_waits_while_its_trust_question_shows() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-pig", RunKind::Pig);
+
+    pane.print(&output_of(PIG));
+    assert_eq!(status_of(&manager, "term-trust-pig"), ClaudeStatus::Waiting);
+
+    pane.print("\x1b[2J\x1b[HC:\\scratch\r\n");
+    assert_eq!(status_of(&manager, "term-trust-pig"), ClaudeStatus::Starting);
+}
+
+#[test]
+fn a_status_set_while_the_question_shows_is_the_one_shown_once_it_goes() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-under", RunKind::Claude);
+    pane.print(&output_of(CLAUDE));
+
+    manager.apply_plugin_event("term-trust-under", "session.started");
+    assert_eq!(status_of(&manager, "term-trust-under"), ClaudeStatus::Waiting);
+
+    pane.print(CLAUDE_SESSION);
+    assert_eq!(status_of(&manager, "term-trust-under"), ClaudeStatus::Idle);
+}
+
+#[test]
+fn a_terminal_whose_cli_exits_at_the_question_shows_exited() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-exit", RunKind::Claude);
+    pane.print(&output_of(CLAUDE));
+
+    manager.exit_launch(&pane.launch, Some(1));
+    assert_eq!(status_of(&manager, "term-trust-exit"), ClaudeStatus::Exited);
+    // The PTY's last chunk clears the screen; the terminal stays Exited
+    pane.print("\x1b[2J\x1b[H");
+    assert_eq!(status_of(&manager, "term-trust-exit"), ClaudeStatus::Exited);
+}
+
+#[test]
+fn a_question_shown_before_the_terminal_is_listed_shows_once_it_is() {
+    let manager = PtyManager::new();
+    let launch = manager.begin_launch("term-trust-early", RunKind::Claude);
+    let mut hook = manager.trust_question_hook(RunKind::Claude, &launch, WebviewEvents::to(|_, _| ())).unwrap();
+    let mut screen = ScreenRecorder::new(30, 110);
+    let question = output_of(CLAUDE);
+    screen.feed(&question);
+    hook(&question, &|| screen.visible_text());
+
+    let listed = manager.insert_launched(&launch, terminal("term-trust-early", RunKind::Claude));
+    assert_eq!(listed.claude_status, ClaudeStatus::Waiting);
+}
+
+#[test]
+fn the_questions_words_quoted_in_a_reply_are_not_the_question() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-quoted", RunKind::Claude);
+
+    pane.print("It shows Accessing workspace: and asks No, exit or Yes, I trust this folder.\r\n");
+    pane.print("Yes, I trust this folder\r\nNo, exit\r\n");
+
+    assert_eq!(status_of(&manager, "term-trust-quoted"), ClaudeStatus::Starting);
+}
+
+#[test]
+fn quay_reads_the_trust_question_of_claude_codex_and_pig_alone() {
+    let manager = PtyManager::new();
+    let launch = LaunchRef { terminal_id: "term-trust-kinds".to_string(), launch: 1 };
+    let reads: Vec<RunKind> = super::models::ALL_RUN_KINDS
+        .into_iter()
+        .filter(|run_kind| manager.trust_question_hook(*run_kind, &launch, WebviewEvents::to(|_, _| ())).is_some())
+        .collect();
+    // Antigravity reports its trust question in its OSC 7501 sequences; OpenCode 1.19.4 asks none
+    assert_eq!(reads, [RunKind::Claude, RunKind::Codex, RunKind::Pig]);
+}
