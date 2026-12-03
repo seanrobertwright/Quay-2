@@ -85,3 +85,68 @@ fn an_antigravity_seat_runs_tied_to_the_room_s_own_folder_and_reports_tokens_and
     assert_eq!((seat.spend.input_tokens, seat.spend.cost_usd), (28718, None));
     assert_eq!(view.state.spent_usd(), 0.01, "the Claude seat's proposal alone");
 }
+
+/// A room whose seats, and Synthesizer, run on `participants` and `synthesizer`.
+fn setup_on(participants: &[&str], synthesizer: Option<&str>) -> SetupInput {
+    SetupInput {
+        problem: "Pick a cache design.".to_string(),
+        participants: participants.iter().map(|cli| SeatInput { cli: (*cli).into(), ..Default::default() }).collect(),
+        synthesizer: synthesizer.map(|cli| SeatInput { cli: cli.into(), ..Default::default() }),
+        round_cap: None,
+        budget: None,
+        turn_timeout_minutes: None,
+    }
+}
+
+#[test]
+fn a_room_with_an_antigravity_seat_is_refused_in_a_project_with_workspace_hooks() {
+    let project = TempDir::new("gc-project");
+    std::fs::create_dir(project.join(".agents")).unwrap();
+    std::fs::write(project.join(".agents").join("hooks.json"), b"{}").unwrap();
+    let storage = TempDir::new("gc-storage");
+    let runner = Arc::new(Recording::default());
+    let (rooms, _changes) = watched_manager(&storage, runner.clone(), Arc::new(|| NOW));
+
+    let refused = rooms.start(project.to_str().unwrap(), &setup_on(&["claude", "antigravity"], None)).unwrap_err();
+
+    assert!(refused.starts_with("Antigravity can't run a seat in this project"), "{refused}");
+    assert!(refused.contains("workspace hooks (.agents/hooks.json)"), "{refused}");
+    assert!(runner.runs.lock().unwrap().is_empty(), "no seat ran");
+    assert!(rooms.rooms().is_empty(), "no room was made");
+}
+
+#[test]
+fn a_room_with_an_antigravity_synthesizer_is_refused_in_a_project_with_custom_agents() {
+    let project = TempDir::new("gc-project");
+    std::fs::create_dir_all(project.join(".agents").join("agents")).unwrap();
+    std::fs::write(project.join(".agents").join("agents").join("reviewer.md"), b"# Reviewer").unwrap();
+    let storage = TempDir::new("gc-storage");
+    let runner = Arc::new(Recording::default());
+    let (rooms, _changes) = watched_manager(&storage, runner.clone(), Arc::new(|| NOW));
+
+    let refused =
+        rooms.start(project.to_str().unwrap(), &setup_on(&["claude", "claude"], Some("antigravity"))).unwrap_err();
+
+    assert!(refused.starts_with("Antigravity can't run a seat in this project"), "{refused}");
+    assert!(refused.contains("custom agents (.agents/agents)"), "{refused}");
+    assert!(!refused.contains("hooks"), "{refused}");
+    assert!(runner.runs.lock().unwrap().is_empty(), "no seat ran");
+}
+
+#[test]
+fn an_antigravity_room_starts_in_a_project_without_hooks_or_agents_and_other_clis_start_beside_them() {
+    // An empty custom agents folder holds no agent
+    let bare = TempDir::new("gc-project");
+    std::fs::create_dir_all(bare.join(".agents").join("agents")).unwrap();
+    std::fs::create_dir_all(bare.join(".agents").join("rules")).unwrap();
+    let storage = TempDir::new("gc-storage");
+    let (rooms, changes) = watched_manager(&storage, Arc::new(Recording::default()), Arc::new(|| NOW));
+    rooms.start(bare.to_str().unwrap(), &setup_on(&["claude", "antigravity"], None)).unwrap();
+    wait_for(&changes, proposals_in);
+
+    // Claude seats are held to the project's instruction files their own way; hooks don't stop them
+    let hooked = TempDir::new("gc-project");
+    std::fs::create_dir(hooked.join(".agents")).unwrap();
+    std::fs::write(hooked.join(".agents").join("hooks.json"), b"{}").unwrap();
+    rooms.start(hooked.to_str().unwrap(), &setup_on(&["claude", "claude"], None)).unwrap();
+}

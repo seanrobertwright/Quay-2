@@ -10,9 +10,10 @@
 //! searches on Antigravity's own service, and `list_resources` and `read_resource`, which read what
 //! the operator's MCP servers list. Subagents a seat starts run under the same settings.
 //!
-//! A seat reads the project's `AGENTS.md` and `.agents/rules`. It also still runs the project's
-//! `.agents/hooks.json` hooks and is offered its `.agents/agents` custom agents: neither the settings
-//! file nor a flag keeps them out, and such a hook runs its own command outside the rules above.
+//! A seat reads the project's `AGENTS.md` and `.agents/rules`. A run would also run the project's
+//! `.agents/hooks.json` hooks and offer its `.agents/agents` custom agents: neither the settings file
+//! nor a flag keeps them out, and such a hook runs its own command outside the rules above. So an
+//! Antigravity seat can't run in a project that has them: see `project_refusal`.
 //!
 //! `-p` takes the prompt as its value and doesn't read standard input, so the prompt is an argument,
 //! always the one right after `-p`, which reads it as text even when it starts with `-`. Slash
@@ -108,6 +109,52 @@ pub fn settings_file(launch_dir: &Path) -> LaunchFile {
         }
     });
     LaunchFile { path: settings_path(launch_dir), body: serde_json::to_string_pretty(&settings).unwrap_or_default() }
+}
+
+/// The folders Antigravity reads workspace customizations from: `.agents`, and `.agent`, which it
+/// reads the same way.
+const CUSTOMIZATION_DIRS: [&str; 2] = [".agents", ".agent"];
+
+/// The workspace hooks file and the custom agents folder in `project` that every Antigravity run
+/// loads, by their paths in the project, each None when the project has none. No setting or flag
+/// keeps them out of a run, up to `agy` 1.5.23. A custom agents folder counts when it holds anything.
+fn workspace_customizations(project: &Path) -> (Option<String>, Option<String>) {
+    let hooks = CUSTOMIZATION_DIRS.iter().map(|dir| format!("{dir}/hooks.json")).find(|file| project.join(file).exists());
+    let agents = CUSTOMIZATION_DIRS
+        .iter()
+        .map(|dir| format!("{dir}/agents"))
+        .find(|folder| std::fs::read_dir(project.join(folder)).is_ok_and(|mut entries| entries.next().is_some()));
+    (hooks, agents)
+}
+
+/// What `project` has that keeps an Antigravity seat out of it, as the New Group chat dialog
+/// shows it beside the CLI: `Project has workspace hooks`, `Project has custom agents`, or both.
+/// None when an Antigravity seat can run there.
+pub fn project_off_reason(project: &Path) -> Option<String> {
+    match workspace_customizations(project) {
+        (Some(_), Some(_)) => Some("Project has workspace hooks and custom agents".to_string()),
+        (Some(_), None) => Some("Project has workspace hooks".to_string()),
+        (None, Some(_)) => Some("Project has custom agents".to_string()),
+        (None, None) => None,
+    }
+}
+
+/// Why the room manager refuses an Antigravity seat, participant or Synthesizer, in `project`, or
+/// None when it can run there: the project has workspace hooks or custom agents, which every run
+/// loads and which act outside the seat's read-only rules.
+pub fn project_refusal(project: &Path) -> Option<String> {
+    let (hooks, agents) = workspace_customizations(project);
+    let found: Vec<String> = [hooks.map(|file| format!("workspace hooks ({file})")), agents.map(|folder| format!("custom agents ({folder})"))]
+        .into_iter()
+        .flatten()
+        .collect();
+    if found.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Antigravity can't run a seat in this project: the project has {}, which Antigravity loads into every run with no setting to keep them out, and which act outside a seat's read-only rules. Pick another CLI.",
+        found.join(" and ")
+    ))
 }
 
 /// The JSON envelope `--output-format json` prints once, on one line, as far as Quay reads it.

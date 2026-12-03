@@ -173,8 +173,15 @@ export function setupOf(form: SetupForm): SetupPayload {
   };
 }
 
-/** Why Start can't go yet, or null when it can: a missing problem, a limit out of its range, or a CLI that isn't in `installed`. */
-export function startBlocker(form: SetupForm, installed: ReadonlySet<SeatCli>): string | null {
+/**
+ * Why Start can't go yet, or null when it can: a missing problem, a limit out of its range, a CLI
+ * that isn't in `installed`, or a CLI in `offReasons`, which can't run a seat in the dialog's folder.
+ */
+export function startBlocker(
+  form: SetupForm,
+  installed: ReadonlySet<SeatCli>,
+  offReasons: ReadonlyMap<SeatCli, string> = new Map(),
+): string | null {
   if (!form.problem.trim()) return "Write the problem for the room to work on.";
   if (wholeIn(form.roundCap, MIN_ROUND_CAP, MAX_ROUND_CAP) === null)
     return `The round cap is a whole number of rounds from ${MIN_ROUND_CAP} to ${MAX_ROUND_CAP}.`;
@@ -188,6 +195,11 @@ export function startBlocker(form: SetupForm, installed: ReadonlySet<SeatCli>): 
   if (seat >= 0) return missing(cliOf(form, form.seats[seat].cli), `CLI for seat ${seat + 1}`);
   const synthesizer = cliOf(form, form.synthesizer.cli);
   if (!installed.has(synthesizer)) return missing(synthesizer, "CLI for the Synthesizer");
+  const off = (cli: SeatCli, where: string) => `${seatCliLabel(cli)} can't run a seat in this folder (${offReasons.get(cli)}): pick another ${where}.`;
+  if (offReasons.has(form.teamCli)) return off(form.teamCli, "team CLI");
+  const offSeat = form.seats.findIndex((s) => offReasons.has(cliOf(form, s.cli)));
+  if (offSeat >= 0) return off(cliOf(form, form.seats[offSeat].cli), `CLI for seat ${offSeat + 1}`);
+  if (offReasons.has(synthesizer)) return off(synthesizer, "CLI for the Synthesizer");
   return null;
 }
 

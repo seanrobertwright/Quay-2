@@ -31,7 +31,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
-use super::adapters::{Cli, ParsedReply, Usage};
+use super::adapters::{antigravity, Cli, ParsedReply, Usage};
 use super::budget::setup_budget;
 use super::codex_sandbox::{self, WindowsSandbox};
 use super::failed_turns;
@@ -168,7 +168,8 @@ impl RoomManager {
 
     /// Creates a room for `folder` from `setup` and starts it: Opening, then Proposals. The folder
     /// is the room's for its life and its seats run in it. Refused while the folder has a live
-    /// room; `folders.rs` keys live rooms on their folder.
+    /// room; `folders.rs` keys live rooms on their folder. Refused too when a seat or the
+    /// Synthesizer is on Antigravity and the folder has workspace hooks or custom agents.
     pub fn start(&self, folder: &str, setup: &SetupInput) -> Result<RoomView, String> {
         let folder_path = Path::new(folder);
         if folder.trim().is_empty() || !folder_path.is_dir() {
@@ -179,6 +180,12 @@ impl RoomManager {
         let (parsed, clis) = parse_setup(setup)?;
         let (seats, synthesizer) = seats_from_setup(setup, &clis)?;
         let budget_usd = setup_budget(setup.budget.as_ref())?;
+        // An Antigravity seat would load the project's workspace hooks and custom agents
+        if seats.iter().chain([&synthesizer]).any(|seat| seat.cli == Cli::Antigravity) {
+            if let Some(refusal) = antigravity::project_refusal(folder_path) {
+                return Err(refusal);
+            }
+        }
         let setup = parsed;
         let tree_snapshot = self.inner.tree_check.snapshot(folder_path)?;
         // Only a room with a Codex seat reads the operator's Codex configuration

@@ -25,7 +25,7 @@ A folder has at most one live room. A project and each of its worktrees can each
 
 ### The CLIs a seat can run on
 
-A seat runs on one of the CLIs that report their turns as JSON: **Claude**, **Codex**, **PiG**, **OpenCode** and **Antigravity**. A CLI that isn't installed is listed, off, and marked **Not installed**. Quay doesn't check sign-in: a seat on a signed-out CLI fails its turn under the usual rules.
+A seat runs on one of the CLIs that report their turns as JSON: **Claude**, **Codex**, **PiG**, **OpenCode** and **Antigravity**. A CLI that isn't installed is listed, off, and marked **Not installed**. In a project with workspace hooks or custom agents, Antigravity is listed and off with the reason, such as **Project has workspace hooks**, and Quay refuses to start a room with an Antigravity seat or Synthesizer there: see [What a seat loads, and its network](#what-a-seat-loads-and-its-network). Quay doesn't check sign-in: a seat on a signed-out CLI fails its turn under the usual rules.
 
 A seat takes only the flags that pick its model and how hard it thinks. Every other flag is refused by name when you start the room:
 
@@ -108,7 +108,7 @@ A seat reads the project's instruction files, because they help it reason about 
 | Codex | Only `AGENTS.md`. A project's `.codex/config.toml` isn't read, since Codex reads it only for a project you trusted and that trust lives in the configuration a seat leaves out | Web search, the apps connector (whose web tool searches and opens pages), plugins and the browser are turned off, and hooks with them | A command a seat runs can reach the network: the unelevated Windows sandbox blocks writes, not the network |
 | PiG | Only `AGENTS.md`. `--no-approve` leaves out the project's `.pig/` files | No tool on the list reaches the network | None found |
 | OpenCode | Only the project's `AGENTS.md`, or its `CLAUDE.md` when it has no `AGENTS.md`, named by full path in Quay's override. The rest of the project's OpenCode configuration stays out | `webfetch` and `websearch` denied | None found |
-| Antigravity | The project's `AGENTS.md` and `.agents/rules`. A seat run also still runs the project's `.agents/hooks.json` hooks and is offered its `.agents/agents` custom agents, and Quay has no setting to keep them out | URL fetches denied | `search_web`, which no rule can name. The project's `.agents/hooks.json` hooks and `.agents/agents` custom agents: such a hook runs its own command outside the seat's read-only rules |
+| Antigravity | The project's `AGENTS.md` and `.agents/rules`. Every Antigravity run also runs the project's `.agents/hooks.json` hooks and is offered its `.agents/agents` custom agents, and no setting or flag keeps them out (checked with `agy` 1.5.23). So an Antigravity seat can't sit in a room for a project that has `.agents/hooks.json` or a non-empty `.agents/agents` folder, or the same in `.agent`: the dialog marks it off and the room manager refuses the room | URL fetches denied | `search_web`, which no rule can name |
 
 **Run in one terminal** at handoff is not deliberation, so its launch gets none of these flags.
 
