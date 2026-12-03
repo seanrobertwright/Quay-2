@@ -193,7 +193,7 @@ fn no_flag_a_seat_may_be_given_is_one_its_adapter_sets() {
     let launch_dir = std::path::Path::new("room");
     let windows_sandbox = Some(crate::slices::group_chat::codex_sandbox::WindowsSandbox::Elevated);
     for cli in Cli::ALL {
-        let first = crate::slices::group_chat::adapters::RunInput { prompt: "prompt", resume: None, windows_sandbox, launch_dir };
+        let first = crate::slices::group_chat::adapters::RunInput { prompt: "prompt", resume: None, windows_sandbox, launch_dir, launch_files: &[] };
         let resumed = crate::slices::group_chat::adapters::RunInput { resume: Some("session"), ..first };
         let adapter = cli.adapter();
         let set: Vec<String> = [(adapter.command)(&first), (adapter.command)(&resumed)].into_iter().flat_map(|c| c.args).collect();
@@ -222,6 +222,7 @@ fn a_seat_run_appends_the_seat_s_flags_after_the_adapter_s_own_arguments() {
         resume: None,
         windows_sandbox: None,
         launch_dir: std::path::Path::new("room"),
+        launch_files: &[],
     };
     let flags = vec!["--model".to_string(), "opus".to_string()];
     let plain = (Cli::Claude.adapter().command)(&input);
@@ -231,4 +232,28 @@ fn a_seat_run_appends_the_seat_s_flags_after_the_adapter_s_own_arguments() {
     assert_eq!(&with.args[..plain.args.len()], plain.args.as_slice());
     assert_eq!(&with.args[plain.args.len()..], flags.as_slice());
     assert_eq!(seat_command(Cli::Codex, &input, &[]), (Cli::Codex.adapter().command)(&input));
+}
+
+#[test]
+fn no_seat_flag_can_load_project_configuration_or_reopen_the_network() {
+    let refused: [(&str, &str, &str); 14] = [
+        ("claude", "--setting-sources user,project", "--setting-sources"),
+        ("claude", "--setting-sources=project", "--setting-sources=project"),
+        ("claude", "--allowed-tools WebFetch", "--allowed-tools"),
+        ("claude", "--tools default", "--tools"),
+        ("claude", "--system-prompt-file other.md", "--system-prompt-file"),
+        ("claude", "--append-system-prompt-file other.md", "--append-system-prompt-file"),
+        ("claude", "--agents {}", "--agents"),
+        ("codex", "-c web_search=live", "-c"),
+        ("codex", "--config=tools.web_search=true", "--config"),
+        ("codex", "-c project_root_markers=x", "-c"),
+        ("codex", "--search", "--search"),
+        ("pig", "--extension ext.ts", "--extension"),
+        ("opencode", "--port 4096", "--port"),
+        ("antigravity", "--workspace ..", "--workspace"),
+    ];
+    for (cli, flags, named) in refused {
+        let err = refusal(vec![seat("claude", "", ""), seat(cli, "", flags)], None);
+        assert!(err.contains(&format!("Seat 2's flag \"{named}\"")), "{cli} {flags}: {err}");
+    }
 }

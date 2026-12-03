@@ -1,9 +1,13 @@
-//! PiG, headless: `pig -p --mode json --tools read,grep,find,ls --no-mcp`, with
+//! PiG, headless: `pig -p --mode json --tools read,grep,find,ls --no-mcp --no-approve`, with
 //! `--session <session id>` after the seat's first run, which fails when the session is gone where
 //! `--session-id` would start a new one under the same id. PiG has no plan mode and no sandbox: the
 //! tool list, which leaves out the write, edit and shell tools, and `--no-mcp`, which connects no
-//! MCP server, are all that keep a run read-only, so the working-tree check is what enforces it. The
-//! prompt goes to standard input, so no operator text is ever an argument.
+//! MCP server, are all that keep a run read-only, so the working-tree check is what enforces it.
+//! `--no-approve` leaves out the project's own PiG files for the run (its `.pig/` settings, MCP
+//! servers, extensions, skills, prompts and system prompt): in testing, a `.pig/APPEND_SYSTEM.md`
+//! that `--approve` loaded was left out, while the project's `AGENTS.md` was still read. No tool on
+//! the list reaches the network. The prompt goes to standard input, so no operator text is ever an
+//! argument.
 
 use serde::Deserialize;
 
@@ -26,7 +30,7 @@ pub const ADAPTER: CliAdapter = CliAdapter {
 
 /// The command for one run of a PiG seat.
 pub fn command(input: &RunInput) -> CliCommand {
-    let fixed = ["-p", "--mode", "json", "--tools", "read,grep,find,ls", "--no-mcp"];
+    let fixed = ["-p", "--mode", "json", "--tools", "read,grep,find,ls", "--no-mcp", "--no-approve"];
     let args = run_args(&fixed, "--session", input.resume);
     CliCommand { program: "pig", args, stdin: input.prompt.to_string() }
 }

@@ -102,6 +102,7 @@ fn nothing_else_in_the_operator_s_codex_configuration_reaches_a_seat_s_command_l
             resume: request.resume.as_deref(),
             windows_sandbox: request.windows_sandbox,
             launch_dir: Path::new("room"),
+            launch_files: &[],
         };
         let line = (request.cli.adapter().command)(&input).args.join(" ");
         for setting in ["gpt-5-secret-model", "approval_policy", "never", "danger-full-access", "docs-mcp", "--write", "mcp_servers"] {

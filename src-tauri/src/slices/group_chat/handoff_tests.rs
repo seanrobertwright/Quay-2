@@ -131,7 +131,10 @@ fn run_in_one_terminal_resumes_the_synthesizers_session_with_the_brief_and_hands
             .any(|a| a.contains("plan")
                 || a.starts_with("--permission-mode")
                 || a == "--strict-mcp-config"
-                || a == "--disable-slash-commands")
+                || a == "--disable-slash-commands"
+                || a == "--setting-sources"
+                || a == "--disallowedTools"
+                || a == "--append-system-prompt-file")
     );
     assert!(launch.prompt.contains("- **Provenance:** Consensus"), "{}", launch.prompt);
     assert!(launch.prompt.contains("Deliberation is over"), "{}", launch.prompt);

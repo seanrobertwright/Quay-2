@@ -5,6 +5,7 @@
 
 pub mod adapters;
 pub mod budget;
+pub mod claude_instructions;
 pub mod commands;
 pub mod codex_sandbox;
 pub mod consensus;

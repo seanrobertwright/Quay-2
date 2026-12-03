@@ -1,6 +1,7 @@
 //! The PiG adapter against output captured from `pig -p --mode json --tools read,grep,find,ls
-//! --no-mcp` (PiG 0.5.1), with the prompt on standard input. The system prompt in each capture is
-//! cut to its preamble and tool list, and the scratch folder's path is replaced. The empty reply is
+//! --no-mcp` (PiG 0.5.1), before the launch line gained `--no-approve`, which leaves out the
+//! project's own PiG files and doesn't change what a run prints, with the prompt on standard
+//! input. The system prompt in each capture is cut to its preamble and tool list, and the scratch folder's path is replaced. The empty reply is
 //! the captured resumed run with the assistant's text emptied, the broken JSON is the captured first
 //! run cut off partway through its `agent_end` line, and the error is a captured run on a model the
 //! provider doesn't have.
@@ -15,7 +16,7 @@ const BROKEN: &str = include_str!("../fixtures/pig/broken.jsonl");
 const ERROR: &str = include_str!("../fixtures/pig/error.jsonl");
 const SESSION: &str = "01a22f1b-003a-75ae-8461-484d8591f7f5";
 
-const READ_ONLY: [&str; 6] = ["-p", "--mode", "json", "--tools", "read,grep,find,ls", "--no-mcp"];
+const READ_ONLY: [&str; 7] = ["-p", "--mode", "json", "--tools", "read,grep,find,ls", "--no-mcp", "--no-approve"];
 
 fn args(cmd: &CliCommand) -> Vec<&str> {
     cmd.args.iter().map(String::as_str).collect()
@@ -55,6 +56,8 @@ fn no_run_ever_gets_a_write_tool_or_carries_the_prompt_as_an_argument() {
         assert_eq!(cmd.args[tools + 1], "read,grep,find,ls");
         assert_eq!(cmd.args.iter().filter(|a| *a == "--tools").count(), 1);
         assert!(cmd.args.iter().any(|a| a == "--no-mcp"));
+        assert!(cmd.args.iter().any(|a| a == "--no-approve"));
+        assert!(cmd.args.iter().all(|a| a != "--approve" && a != "-a"));
         assert!(cmd.args.iter().all(|a| !a.contains("bash") && !a.contains("dangerously")));
     }
 }
