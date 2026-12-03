@@ -1036,8 +1036,11 @@ export function App() {
     if (item.kind === "room") {
       const room = waitingRooms.find((r) => r.id === item.roomId);
       if (!room) return;
-      if (!isSamePath(room.folder, activeProject)) setActiveProject(room.folder);
-      groupChatTabs.reveal(room);
+      // The room's tab comes in front once the stage is on its folder, which is checked first
+      if (isSamePath(room.folder, activeProject)) groupChatTabs.reveal(room);
+      else void setActiveProject(room.folder).then((opened) => {
+          if (opened) groupChatTabs.reveal(room);
+        });
       // A lens lies over the stage, and over the tab with it
       companionLens.dismiss();
       dismissTopos();
@@ -1444,8 +1447,11 @@ export function App() {
               onSelectTerminal={selectFromPanel}
               onCloseTerminal={(id) => killTerminal(id)}
               onNewTerminal={(projPath) => {
-                if (projPath) setActiveProject(projPath);
-                setIsNewTerminalOpen(true);
+                // The dialog opens on the project once the stage is on it, which is checked first
+                if (!projPath || isSamePath(projPath, activeProject)) setIsNewTerminalOpen(true);
+                else void setActiveProject(projPath).then((opened) => {
+                  if (opened) setIsNewTerminalOpen(true);
+                });
               }}
               onSelectProject={(path) => setActiveProject(path)}
               onAddProject={() => setIsAddProjectOpen(true)}
@@ -1688,12 +1694,8 @@ export function App() {
         activeTerminalId={activeTerminalId}
         projectWorktrees={projectWorktrees}
         onSelectProject={(p) => setActiveProject(p)}
-        onSelectTerminal={(id, projPath) => {
-          if (projPath && projPath !== activeProject) {
-            setActiveProject(projPath);
-          }
-          showTerminal(id);
-        }}
+        // Selecting a terminal in another project switches to it, with that project's folder checked first
+        onSelectTerminal={(id) => showTerminal(id)}
         onSetLayout={setLayout}
         onToggleZoom={toggleZoom}
         companion={companionToggle}

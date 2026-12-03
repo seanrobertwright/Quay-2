@@ -31,6 +31,8 @@ interface Backend {
   calls: string[];
   /** Makes the folder at `path` usable, as when its drive comes back. */
   bringBack: (path: string) => void;
+  /** Makes the folder at `path` unusable, as when its drive goes after the projects were listed. */
+  takeAway: (path: string) => void;
 }
 
 /** A backend holding `projects`, with `active` saved as the active project. */
@@ -40,7 +42,10 @@ function fakeBackend(projects: Project[], active: string | null): Backend {
   fakeInvoke(async (cmd, args) => {
     switch (cmd) {
       case "list_projects":
-        return projects.map((p) => ({ ...p, folder_state: usable.has(p.path) ? "ok" : p.folder_state }));
+        return projects.map((p) => ({
+          ...p,
+          folder_state: usable.has(p.path) ? "ok" : p.folder_state === "ok" ? "missing" : p.folder_state,
+        }));
       case "get_active_project":
         return active;
       case "set_active_project": {
@@ -62,7 +67,7 @@ function fakeBackend(projects: Project[], active: string | null): Backend {
         return null;
     }
   });
-  return { calls, bringBack: (path) => void usable.add(path) };
+  return { calls, bringBack: (path) => void usable.add(path), takeAway: (path) => void usable.delete(path) };
 }
 
 /** Renders `useWorkspace` and waits for it to load; read the hook's latest state from `.current`. */
@@ -129,4 +134,29 @@ test("selecting a project marked missing checks its folder again, and opens it o
   assert.equal(workspace.current.activeProject, GONE.path);
   assert.equal(workspace.current.projectRefusal, null);
   assert.equal(workspace.current.projects.find((p) => p.path === GONE.path)?.folder_state, "ok", "its mark is gone");
+});
+
+test("selecting a project listed as usable whose folder has gone since leaves the stage where it was and says why", async () => {
+  const backend = fakeBackend([ALPHA, BETA], ALPHA.path);
+  const workspace = await renderWorkspace();
+  backend.takeAway(BETA.path);
+
+  await act(async () => void (await workspace.current.selectProject(BETA.path)));
+  await settle();
+
+  assert.equal(workspace.current.activeProject, ALPHA.path);
+  assert.equal(workspace.current.projectRefusal?.message, refusalOf(BETA.path));
+  assert.equal(workspace.current.projects.find((p) => p.path === BETA.path)?.folder_state, "missing", "the list marks it");
+});
+
+test("selecting a usable project checks its folder once and opens it", async () => {
+  const backend = fakeBackend([ALPHA, BETA], ALPHA.path);
+  const workspace = await renderWorkspace();
+  backend.calls.length = 0;
+
+  await act(async () => void (await workspace.current.selectProject(BETA.path)));
+  await settle();
+
+  assert.equal(workspace.current.activeProject, BETA.path);
+  assert.deepEqual(backend.calls.filter((c) => c.startsWith("set_active_project")), [`set_active_project ${BETA.path}`]);
 });

@@ -68,11 +68,12 @@ export function useWorkspace() {
   const [projectRefusal, setProjectRefusal] = useState<ProjectRefusal | null>(null);
   /** Why the stage is empty at launch when no project's folder can be used, or null. */
   const [noProjectReason, setNoProjectReason] = useState<string | null>(null);
-  const projectsRef = useRef<Project[]>([]);
-  projectsRef.current = projects;
   /** Bumped on each switch of project, so the check of an earlier selection can't open its project over a later one. */
   const switchRequestRef = useRef(0);
   const [terminals, setTerminals] = useState<TerminalInfo[]>([]);
+  /** The terminals as last rendered, for a switch that resumes after its folder check. */
+  const terminalsRef = useRef<TerminalInfo[]>([]);
+  terminalsRef.current = terminals;
   const [activeTerminalId, setActiveTerminalId] = useState<string | null>(null);
   const [bridgePort, setBridgePort] = useState<number>(0);
   const [isNewTerminalOpen, setIsNewTerminalOpen] = useState(false);
@@ -203,22 +204,24 @@ export function useWorkspace() {
 
   // Make `path` the active project and show its saved view. `terminalList` must include any
   // terminal just spawned for it; `targetTerminalId` is selected on top of the restored view.
+  // `saved` is true when `set_active_project` has already accepted `path`.
   const enterProject = useCallback(
-    (path: string, terminalList: TerminalInfo[], targetTerminalId?: string) => {
+    (path: string, terminalList: TerminalInfo[], targetTerminalId?: string, saved = false) => {
       const ids = terminalList.filter((t) => isSamePath(t.project_path, path)).map((t) => t.id);
       let view = restoreProjectView(findStoredView(storedViewsRef.current, path), ids);
       if (targetTerminalId && ids.includes(targetTerminalId)) {
         view = showTerminal(view, targetTerminalId);
       }
       viewOwnerRef.current = path;
-      switchRequestRef.current += 1;
+      const request = (switchRequestRef.current += 1);
       setActiveProject(path);
-      if (path) {
-        setNoProjectReason(null);
-        // The folder can go between the listing and now: the operator is told, and the list marks it
+      if (path) setNoProjectReason(null);
+      if (path && !saved) {
+        // A path the list doesn't hold, such as a worktree, is saved after the switch: a refusal
+        // tells the operator, unless they have switched again since, and the list is read again
         invoke("set_active_project", { path }).catch((err) => {
           console.error("Failed to save active project:", err);
-          setProjectRefusal(refusalOf(path, err));
+          if (request === switchRequestRef.current) setProjectRefusal(refusalOf(path, err));
           void refreshProjects();
         });
       }
@@ -903,27 +906,32 @@ export function useWorkspace() {
     rememberView,
   ]);
 
-  // Switch active project, restoring the layout it was left in. A project listed as unusable is
-  // checked again first, and the stage switches to it only once its folder is back.
+  // Switch active project, restoring the layout it was left in. A listed project's folder is
+  // checked first, however it was last listed, and the stage switches to it only when it can be
+  // used. A path the list doesn't hold, such as a worktree, switches at once. Resolves to whether
+  // the stage switched to `path`: false when the folder is refused or a later switch came first.
   const selectProject = useCallback(
-    async (path: string, targetTerminalId?: string) => {
+    async (path: string, targetTerminalId?: string): Promise<boolean> => {
       const target = projects.find((p) => isSamePath(p.path, path));
-      if (!target || isUsable(target)) {
+      if (!target) {
         enterProject(path, terminals, targetTerminalId);
-        return;
+        return true;
       }
       const request = (switchRequestRef.current += 1);
       try {
         await invoke("set_active_project", { path });
       } catch (err) {
         if (request === switchRequestRef.current) setProjectRefusal(refusalOf(path, err, target.name));
-        return;
-      } finally {
+        // The list is read again so it marks the folder
         void refreshProjects();
+        return false;
       }
-      if (request !== switchRequestRef.current) return;
+      // A project marked unusable that opens loses its mark
+      if (!isUsable(target)) void refreshProjects();
+      if (request !== switchRequestRef.current) return false;
       setProjectRefusal(null);
-      enterProject(path, terminals, targetTerminalId);
+      enterProject(path, terminalsRef.current, targetTerminalId, true);
+      return true;
     },
     [projects, terminals, enterProject, refreshProjects]
   );
