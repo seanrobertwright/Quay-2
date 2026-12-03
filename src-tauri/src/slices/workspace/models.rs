@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
+use super::folder::{folder_state, FolderState};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
     pub path: String,
@@ -11,6 +13,24 @@ pub struct Project {
     pub env_vars: HashMap<String, String>,
     #[serde(default)]
     pub default_flags: Option<String>,
+}
+
+/// A project as the workspace commands return it: with whether its folder can be used, worked out
+/// when it was listed. The frontend reads the project's fields and `folder_state` side by side.
+#[derive(Debug, Clone, Serialize)]
+pub struct ListedProject {
+    #[serde(flatten)]
+    pub project: Project,
+    pub folder_state: FolderState,
+}
+
+impl ListedProject {
+    /// `project`, with its folder checked now. A slow drive makes this slow: never call it holding
+    /// the workspace state lock.
+    pub fn checked(project: Project) -> Self {
+        let folder_state = folder_state(&project.path);
+        Self { project, folder_state }
+    }
 }
 
 /// How a project's stage was last laid out: the layout, which terminal each pane shows, the
