@@ -333,7 +333,8 @@ impl Inner {
     /// toward the room and goes through the budget check any turn's spend does: crossing 80% posts the
     /// one budget notice, and the budget never pauses the room at its gate. Drafts that parse go to
     /// the review list; otherwise the turn gets its one corrective re-prompt, and after that the
-    /// review list gets blank drafts, one per task. A result the room isn't drafting for is dropped. Called with the rooms locked.
+    /// review list gets blank drafts, one per task. A result the room isn't drafting for is
+    /// dropped. Called with the rooms locked.
     pub(super) fn end_drafting_turn(
         self: &std::sync::Arc<Self>,
         rooms: &mut HashMap<RoomId, RoomView>,

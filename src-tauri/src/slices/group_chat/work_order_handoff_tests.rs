@@ -8,6 +8,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
 use crate::slices::group_chat::adapters::{Cli, ParsedReply};
+use crate::slices::group_chat::budget::NOTICE_SHARE;
 use crate::slices::group_chat::room::{Entry, HandoffTarget, RoomStatus, RoomView};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
 use crate::slices::group_chat::work_orders::{DraftingState, WorkOrderDraft, DEFAULT_BUDGET_USD, DEFAULT_MAX_CORRECTIONS};
@@ -205,13 +206,13 @@ fn a_drafting_turn_that_carries_the_spend_past_80_percent_posts_the_one_budget_n
     let budget = 1.2;
     rooms.set_budget(&id, Some(budget)).unwrap();
     let spent = rooms.room(&id).unwrap().state.spent_usd();
-    assert!(spent < budget * 0.8, "the room is under 80% at the gate: {spent}");
+    assert!(spent < budget * NOTICE_SHARE, "the room is under 80% at the gate: {spent}");
 
     rooms.draft_work_orders(&id).unwrap();
     let view = wait_for(&changes, drafted(&id));
 
     let after = view.state.spent_usd();
-    assert!(after >= budget * 0.8 && after < budget, "the drafting turn carries the room past 80% and short of 100%: {after}");
+    assert!(after >= budget * NOTICE_SHARE && after < budget, "the drafting turn carries the room past 80% and short of 100%: {after}");
     let notices: Vec<_> = view
         .transcript
         .iter()
