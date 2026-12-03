@@ -3191,9 +3191,8 @@ mod tests {
     }
 
     #[cfg(windows)]
-    /// Starts `id`, a Command terminal that runs `exit`, with its events recorded, answers the
-    /// cursor query ConPTY opens it with, and waits for its process to exit, which leaves its PTY
-    /// open, so closing the PTY sends a chunk of its own. Returns the manager, the recorder and
+    /// Starts `id`, a Command terminal that runs `exit`, with its events recorded, and waits for
+    /// its process to exit, which leaves its PTY open, so closing the PTY sends a chunk of its own. Returns the manager, the recorder and
     /// what was sent. The recorder runs `delivering` with each event's name before it records it.
     fn exited_command_terminal(
         id: &str,
@@ -3211,14 +3210,38 @@ mod tests {
             log.lock().push((event.to_string(), payload))
         });
         manager.relaunch_to(id, None, None, 4321, "tok-1".to_string(), None, webview.clone()).unwrap();
-        wait_until("the session asks for the cursor", || {
-            output_chunks(&sent.lock()).iter().any(|(_, text)| text.contains("\x1b[6n"))
-        });
-        manager.write(id, "\x1b[1;1R").unwrap();
         wait_until("the session exits", || {
             manager.get_info(id).is_some_and(|info| info.claude_status == ClaudeStatus::Exited)
         });
         (manager, webview, sent)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_new_terminal_with_no_pane_runs_its_program_and_the_pane_never_sees_the_opening_cursor_query() {
+        let id = unique_id("no-pane");
+        let manager = PtyManager::new();
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let log = sent.clone();
+        let webview = WebviewEvents::to(move |event, payload| log.lock().push((event.to_string(), payload)));
+
+        // No pane mounts, and nothing is written to the terminal
+        manager.spawn_to(command_request(&id, "exit 5"), None, 4321, "tok-1".to_string(), webview).unwrap();
+        wait_until("the program runs and exits", || {
+            manager.get_info(&id).is_some_and(|info| info.exit_code.is_some())
+        });
+
+        // Quay maps every failing exit to 1
+        assert_eq!(manager.get_info(&id).unwrap().exit_code, Some(1));
+        let replay = manager.get_output(&id).unwrap();
+        assert!(!replay.data.contains("\x1b[6n"), "the replay holds no opening query: {:?}", replay.data);
+        let chunks = output_chunks(&sent.lock());
+        assert!(
+            chunks.iter().all(|(_, text)| !text.contains("\x1b[6n")),
+            "no chunk sent to the pane holds the opening query: {:?}",
+            chunks
+        );
+        manager.kill(&id).unwrap();
     }
 
     #[cfg(windows)]
@@ -3300,7 +3323,6 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_process_that_exits_before_its_terminal_is_listed_ends_exited_with_its_exit_code() {
-        const CURSOR_QUERY: &str = "\x1b[6n";
         let id = unique_id("exit-before-listed");
         let mut info = test_terminal(&id, RunKind::Command, ClaudeStatus::Unknown);
         info.project_path = ".".to_string();
@@ -3329,10 +3351,6 @@ mod tests {
             }),
         )
         .unwrap();
-        wait_until("the session asks for the cursor", || {
-            output_chunks(&sent.lock()).iter().any(|(_, text)| text.contains(CURSOR_QUERY))
-        });
-        session.write("\x1b[1;1R").unwrap();
         // The process ends before the terminal is listed, as a fast exit does in `spawn`
         exit_seen.recv_timeout(Duration::from_secs(30)).expect("the process exits");
 
@@ -3349,43 +3367,41 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_relaunched_terminal_numbers_its_output_above_everything_its_old_session_sent_as_it_closed() {
-        // The `\e[6n` cursor query ConPTY opens every session with, which the pane must answer
-        // before the process can start
-        const CURSOR_QUERY: &str = "\x1b[6n";
+        // What each session prints as it starts, before it exits
+        const STARTED: &str = "session-started";
         let id = unique_id("relaunch-seq");
         let mut info = test_terminal(&id, RunKind::Command, ClaudeStatus::Exited);
         info.project_path = ".".to_string();
-        info.command_text = Some("exit".to_string());
+        info.command_text = Some(format!("[Console]::Write('{STARTED}'); exit"));
         let manager = PtyManager::new();
         manager.terminals_info.lock().insert(id.clone(), info);
         let sent = Arc::new(Mutex::new(Vec::new()));
         let log = sent.clone();
         let webview = WebviewEvents::to(move |event, payload| log.lock().push((event.to_string(), payload)));
-        let queries = |sent: &Mutex<Vec<(String, serde_json::Value)>>| {
-            output_chunks(&sent.lock()).iter().filter(|(_, text)| text.contains(CURSOR_QUERY)).count()
+        let starts = |sent: &Mutex<Vec<(String, serde_json::Value)>>| {
+            output_chunks(&sent.lock()).iter().filter(|(_, text)| text.contains(STARTED)).count()
         };
 
         manager.relaunch_to(&id, None, None, 4321, "tok-1".to_string(), None, webview.clone()).unwrap();
-        wait_until("the first session asks for the cursor", || queries(&sent) == 1);
-        manager.write(&id, "\x1b[1;1R").unwrap();
-        // The operator typed `exit`: the process is over, and its PTY still open
+        wait_until("the first session starts", || starts(&sent) == 1);
+        // The process is over, and its PTY still open
         wait_until("the first session exits", || {
             manager.get_info(&id).is_some_and(|info| info.claude_status == ClaudeStatus::Exited)
         });
         let before_relaunch = output_chunks(&sent.lock()).len();
 
         manager.relaunch_to(&id, None, None, 4321, "tok-1".to_string(), None, webview).unwrap();
-        wait_until("the relaunched session asks for the cursor", || queries(&sent) == 2);
+        wait_until("the relaunched session starts", || starts(&sent) == 2);
 
         let chunks = output_chunks(&sent.lock());
-        let new_query = chunks.iter().rposition(|(_, text)| text.contains(CURSOR_QUERY)).unwrap();
+        let new_start = chunks.iter().rposition(|(_, text)| text.contains(STARTED)).unwrap();
         assert!(
-            new_query > before_relaunch,
+            new_start > before_relaunch,
             "ConPTY sends a chunk as the old PTY closes, before the new session's first: {:?}",
             chunks
         );
         // The pane keeps only a chunk numbered above every one it has seen, so it keeps them all,
-        // the new session's cursor query included
+        // the new session's first output included
         assert!(
             chunks.windows(2).all(|pair| pair[1].0 > pair[0].0),
             "every chunk is numbered above every chunk sent before it: {:?}",
@@ -3411,9 +3427,7 @@ mod tests {
         let webview = WebviewEvents::to(move |event, payload| log.lock().push((event.to_string(), payload)));
 
         manager.relaunch_to(&id, Some(24), Some(80), 4321, "tok-1".to_string(), None, webview).unwrap();
-        wait_until("the console asks for the cursor", || {
-            output_chunks(&sent.lock()).iter().any(|(_, text)| text.contains("\x1b[6n"))
-        });
+        wait_until("the console sends its own first output", || output_chunks(&sent.lock()).len() >= 2);
         let replay = manager.get_output(&id).unwrap();
         let chunks = output_chunks(&sent.lock());
 
