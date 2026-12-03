@@ -36,11 +36,11 @@ export function isTerminalReport(data: string): boolean {
 }
 
 /**
- * A cursor position query (ESC[6n, or DECXCPR's ESC[?6n) as the last thing in a snapshot. ConPTY
- * sends one as a new terminal's first output and starts the shell only once it is answered.
- * Other queries, such as the XTVERSION query Claude Code sends while it sits idle, are left to
- * the replay: the program goes on without their reply, so a remount answering them again would
- * only type that reply into it.
+ * A cursor position query (ESC[6n, or DECXCPR's ESC[?6n) as the last thing in a snapshot: a
+ * program that asked before its pane mounted is still waiting on the reply. ConPTY's own opening
+ * query never reaches the pane, because the backend answers it. Other queries, such as the
+ * XTVERSION query Claude Code sends while it sits idle, are left to the replay: the program goes
+ * on without their reply, so a remount answering them again would only type that reply into it.
  */
 const TRAILING_CURSOR_QUERY = /\x1b\[\??6n$/;
 

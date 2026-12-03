@@ -226,7 +226,7 @@ export function useTerminal(
           // xterm parses the write later. Its callback runs once this chunk is parsed and before
           // any live chunk queued after it, whose queries the live program is waiting on.
           // A cursor position query at the very end of the snapshot is still waiting too, such as
-          // ConPTY's ESC[6n before a new shell starts, so it is written after the callback and
+          // one a program sent before its pane mounted, so it is written after the callback and
           // answered.
           const { replayed, pending } = splitPendingQueries(res.data);
           replaying = true;

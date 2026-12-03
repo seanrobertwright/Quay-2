@@ -44,6 +44,58 @@ const MESSAGE_EXIT_CODE: i32 = 1;
 /// What a PTY reader runs with each OSC 7501 sequence the process prints, in order.
 pub type Osc7501Hook = Box<dyn FnMut(Osc7501) + Send>;
 
+/// A cursor position query (DSR 6).
+pub(super) const CURSOR_QUERY: &str = "\x1b[6n";
+
+/// The answer to a new session's opening cursor query: the top left corner, where the cursor of
+/// a new, empty pane is.
+const CURSOR_AT_ORIGIN: &[u8] = b"\x1b[1;1R";
+
+/// Takes the cursor position query ConPTY opens every session with out of the session's output,
+/// so the reader can answer it at once. ConPTY holds the program until that query is answered,
+/// and `portable_pty` always opens the pseudoconsole with the flag that sends it. Answered here,
+/// the program starts whether or not a pane is mounted, and the pane never sees the query, so
+/// xterm can't answer it a second time into the program's input. Only the first query is taken;
+/// every later one is the program's own and passes through.
+struct OpeningCursorQuery {
+    /// Whether the opening query is still to come.
+    awaited: bool,
+    /// The end of the last read, held back because it could be the start of a query split
+    /// across two reads.
+    held: String,
+}
+
+impl OpeningCursorQuery {
+    /// A scanner that looks for the opening query only when `conpty` says the session has one,
+    /// so on other platforms a program's own first query passes through.
+    fn new(conpty: bool) -> Self {
+        Self { awaited: conpty, held: String::new() }
+    }
+
+    /// `text`, read from the PTY, as the pane should receive it, and whether it held the opening
+    /// query, which the caller must answer.
+    fn take(&mut self, text: String) -> (String, bool) {
+        if !self.awaited {
+            return (text, false);
+        }
+        let mut text = std::mem::take(&mut self.held) + &text;
+        if let Some(at) = text.find(CURSOR_QUERY) {
+            text.replace_range(at..at + CURSOR_QUERY.len(), "");
+            self.awaited = false;
+            return (text, true);
+        }
+        if let Some(len) = (1..CURSOR_QUERY.len()).rev().find(|&len| text.ends_with(&CURSOR_QUERY[..len])) {
+            self.held = text.split_off(text.len() - len);
+        }
+        (text, false)
+    }
+
+    /// What is still held back, for a reader that reads no more.
+    fn rest(&mut self) -> String {
+        std::mem::take(&mut self.held)
+    }
+}
+
 #[derive(Clone, Serialize)]
 pub struct PtyOutputPayload {
     pub terminal_id: String,
@@ -1207,6 +1259,7 @@ impl PtySession {
             let is_alive = is_alive.clone();
             let screen = screen.clone();
             let sink = sink.clone();
+            let answers = writer.clone();
 
             std::thread::spawn(move || {
                 // Dropped as the thread ends, which tells `end` the reader is done
@@ -1215,32 +1268,46 @@ impl PtySession {
                 let mut pending_utf8 = Vec::with_capacity(8);
                 let mut on_first_output = Some(on_first_output);
                 let mut osc7501 = on_osc7501.map(|hook| (Osc7501Scanner::default(), hook));
+                let mut opening_query = OpeningCursorQuery::new(cfg!(windows));
+                let mut deliver = |text: String| {
+                    sink.write(text, |text| {
+                        if let Some(hook) = on_first_output.take() {
+                            hook();
+                        }
+                        if let Some((scanner, hook)) = osc7501.as_mut() {
+                            for seq in scanner.feed(text) {
+                                hook(seq);
+                            }
+                        }
+                    })
+                };
 
                 while is_alive.load(Ordering::SeqCst) {
                     match reader.read(&mut buf) {
                         Ok(0) => break, // EOF
                         Ok(n) => {
                             let text = decode_utf8_streaming(&mut pending_utf8, &buf[..n]);
+                            let (text, opening) = opening_query.take(text);
+                            if opening {
+                                let mut writer = answers.lock();
+                                if let Err(e) = writer.write_all(CURSOR_AT_ORIGIN).and_then(|()| writer.flush()) {
+                                    tracing::debug!("Couldn't answer the opening cursor query for {}: {}", sink.terminal_id, e);
+                                }
+                            }
                             if text.is_empty() {
                                 continue;
                             }
-
-                            sink.write(text, |text| {
-                                if let Some(hook) = on_first_output.take() {
-                                    hook();
-                                }
-                                if let Some((scanner, hook)) = osc7501.as_mut() {
-                                    for seq in scanner.feed(text) {
-                                        hook(seq);
-                                    }
-                                }
-                            });
+                            deliver(text);
                         }
                         Err(e) => {
                             tracing::debug!("PTY reader ended for {}: {}", sink.terminal_id, e);
                             break;
                         }
                     }
+                }
+                let rest = opening_query.rest();
+                if !rest.is_empty() {
+                    deliver(rest);
                 }
                 is_alive.store(false, Ordering::SeqCst);
                 // The reader is done with every chunk it read
@@ -1453,6 +1520,47 @@ mod tests {
     use super::*;
     use crate::test_support::TempDir;
     use std::io::Read;
+
+    /// What `reads` give the pane through a scanner made with `conpty`, joined, and how many
+    /// times the reader answers.
+    fn through_opening_query(conpty: bool, reads: &[&str]) -> (String, usize) {
+        let mut scanner = OpeningCursorQuery::new(conpty);
+        let (mut pane, mut answers) = (String::new(), 0);
+        for read in reads {
+            let (text, opening) = scanner.take(read.to_string());
+            pane.push_str(&text);
+            answers += usize::from(opening);
+        }
+        pane.push_str(&scanner.rest());
+        (pane, answers)
+    }
+
+    #[test]
+    fn conptys_opening_cursor_query_is_answered_once_and_kept_from_the_pane() {
+        let reads = ["\x1b[6n", "\x1b[?9001hPS> ", "own\x1b[6n"];
+        assert_eq!(through_opening_query(true, &reads), ("\x1b[?9001hPS> own\x1b[6n".to_string(), 1));
+    }
+
+    #[test]
+    fn an_opening_cursor_query_split_across_two_reads_is_still_answered() {
+        for split in 1..CURSOR_QUERY.len() {
+            let (first, second) = CURSOR_QUERY.split_at(split);
+            let reads = [first, second, "\x1b[mhello"];
+            assert_eq!(through_opening_query(true, &reads), ("\x1b[mhello".to_string(), 1), "split at {split}");
+        }
+    }
+
+    #[test]
+    fn a_read_that_only_looks_like_the_start_of_a_query_reaches_the_pane_whole() {
+        let reads = ["a\x1b[", "1mb", "c\x1b"];
+        assert_eq!(through_opening_query(true, &reads), ("a\x1b[1mbc\x1b".to_string(), 0));
+    }
+
+    #[test]
+    fn with_no_conpty_a_programs_first_cursor_query_reaches_the_pane() {
+        let reads = ["\x1b[6n", "rest"];
+        assert_eq!(through_opening_query(false, &reads), ("\x1b[6nrest".to_string(), 0));
+    }
 
     /// `super::build_command` for launch 7 of terminal `terminal_id`, as OpenCode 1.x on
     /// `server_port` when there is one.
