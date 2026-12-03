@@ -88,15 +88,29 @@ Each seat run is one headless CLI process, started from an argument list with th
 
 | CLI | How a seat runs | What keeps it read-only |
 | --- | --- | --- |
-| Claude | `claude -p --output-format json --permission-mode plan --strict-mcp-config --disable-slash-commands`, then `--resume <session id>` | Plan mode, running without your MCP servers and skills |
-| Codex | `codex exec --json --sandbox read-only --ignore-user-config`, then `codex exec resume <session id>` | Codex's read-only sandbox. Your Codex configuration is left out, except the Windows sandbox mode you set up for Codex |
-| PiG | `pig -p --mode json --tools read,grep,find,ls --no-mcp`, then `--session <session id>` | A tool list with no write, edit or shell tool, and no MCP servers. PiG has no sandbox, so the working-tree check is what enforces it |
+| Claude | `claude -p --output-format json --permission-mode plan --strict-mcp-config --disable-slash-commands --setting-sources user --disallowedTools WebFetch WebSearch`, with `--append-system-prompt-file <file>` when the project has a `CLAUDE.md`, then `--resume <session id>` | Plan mode, running without your MCP servers and skills |
+| Codex | `codex exec --json --sandbox read-only --ignore-user-config -c web_search="disabled" -c features.apps=false -c features.plugins=false -c features.browser_use=false -c features.hooks=false`, then `codex exec resume <session id>` with the same overrides | Codex's read-only sandbox. Your Codex configuration is left out, except the Windows sandbox mode you set up for Codex |
+| PiG | `pig -p --mode json --tools read,grep,find,ls --no-mcp --no-approve`, then `--session <session id>` | A tool list with no write, edit or shell tool, and no MCP servers. PiG has no sandbox, so the working-tree check is what enforces it |
 | OpenCode | `opencode run --format json --agent plan --pure`, then `-s <session id>` | A per-launch configuration that denies every tool except reading and searching files, with the folder's own OpenCode configuration left out |
 | Antigravity | `agy -p <prompt> --output-format json --disable-slash-commands --settings <file>`, then `--conversation <id>` | A settings file in the room's own folder that denies file writes, MCP tool calls and URL fetches, and allows only read-only `git` commands |
 
 On Windows, a room with a Codex seat shows which Windows sandbox mode its Codex seats run under, in the dialog and on the tab. Quay reads that mode from your own Codex configuration when the room starts and never picks one. With no mode set up, Codex seats can't run commands, reads included, and answer from their prompt alone.
 
 `opencode run` doesn't exit by itself after it answers, so Quay ends an OpenCode turn when its reply is complete and stops the process.
+
+### What a seat loads, and its network
+
+A seat reads the project's instruction files, because they help it reason about the codebase. It loads nothing else from the project folder: no hooks, MCP servers, plugins, permission rules, custom agents or commands, or other configuration. Every network tool a CLI can deny is denied. Where a CLI can't be held to this, the gap is listed here.
+
+| CLI | From the project folder | Network | What remains open |
+| --- | --- | --- | --- |
+| Claude | Only the project's `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md`, with their `@` imports expanded by Quay. `--setting-sources user` keeps out the project's settings, hooks, permission rules, agents, commands, plugins and MCP servers, and its `CLAUDE.md` too, so before each run Quay writes the instruction files into the room's own folder and passes that file. An import is followed only inside the project folder, at most 5 levels deep and up to 256 KiB in all; one Quay leaves out is named in a one-line note | `WebFetch` and `WebSearch` denied | None found |
+| Codex | Only `AGENTS.md`. A project's `.codex/config.toml` isn't read, since Codex reads it only for a project you trusted and that trust lives in the configuration a seat leaves out | Web search, the apps connector (whose web tool searches and opens pages), plugins and the browser are turned off, and hooks with them | A command a seat runs can reach the network: the unelevated Windows sandbox blocks writes, not the network |
+| PiG | Only `AGENTS.md`. `--no-approve` leaves out the project's `.pig/` files | No tool on the list reaches the network | None found |
+| OpenCode | Only the project's `AGENTS.md`, or its `CLAUDE.md` when it has no `AGENTS.md`, named by full path in Quay's override. The rest of the project's OpenCode configuration stays out | `webfetch` and `websearch` denied | None found |
+| Antigravity | The project's `AGENTS.md` and `.agents/rules`, and also its `.agents/` hooks and custom agents: no setting or flag found keeps them out | URL fetches denied | `search_web`, which no rule can name, and the project's `.agents/hooks.json` hooks and `.agents/agents` custom agents |
+
+**Run in one terminal** at handoff is not deliberation, so its launch gets none of these flags.
 
 ### The working-tree check
 
