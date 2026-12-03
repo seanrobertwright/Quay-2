@@ -131,18 +131,23 @@ fn a_two_seat_room_runs_opening_and_proposals_then_hands_both_replies_to_the_syn
     let view = wait_for(&changes, proposals_in);
 
     assert_eq!(view.state.turns.iter().filter(|t| t.state == TurnState::Answered).count(), 2);
-    let prompt = crate::slices::group_chat::prompts::proposals_prompt("Why is the build slow?");
-    match &view.transcript[..2] {
-        [Entry::Problem { text: problem, .. }, Entry::Prompt { phase: Phase::Proposals, text, .. }] => {
+    let prompt = |seat: usize| crate::slices::group_chat::prompts::proposals_prompt("Why is the build slow?", &view.state.seats[seat]);
+    match &view.transcript[..3] {
+        [Entry::Problem { text: problem, .. }, Entry::Prompt { phase: Phase::Proposals, seat_id: Some(first), text: first_text, .. }, Entry::Prompt { phase: Phase::Proposals, seat_id: Some(second), text: second_text, .. }] =>
+        {
             assert_eq!(problem, "Why is the build slow?");
-            assert_eq!(text, &prompt, "Quay's prompt is shown word for word");
+            // Each seat's prompt names it, so the stream shows each, word for word, under its seat
+            assert_eq!((first.as_str(), first_text), (view.state.seats[0].id.as_str(), &prompt(0)));
+            assert_eq!((second.as_str(), second_text), (view.state.seats[1].id.as_str(), &prompt(1)));
+            assert!(first_text.contains("In this room your name is Claude 1."), "{first_text}");
+            assert!(second_text.contains("In this room your name is Claude 2."), "{second_text}");
         }
         other => panic!("the stream opens with {other:?}"),
     }
     let mut got = replies(&view);
     got.sort();
     assert_eq!(got, ["Proposal number 0.", "Proposal number 1."]);
-    assert_eq!(view.transcript.len(), 4);
+    assert_eq!(view.transcript.len(), 5);
     // Each seat keeps the session its run used, for its next run
     let sessions: HashSet<_> = view.state.seats.iter().filter_map(|s| s.session_id.clone()).collect();
     assert_eq!(sessions, HashSet::from(SESSIONS.map(String::from)));
@@ -241,7 +246,7 @@ fn the_room_is_saved_in_its_own_folder_as_it_runs_and_nothing_goes_into_the_proj
     let transcript = std::fs::read_to_string(folder.join("transcript.jsonl")).unwrap();
     let lines: Vec<serde_json::Value> = transcript.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     let kinds: Vec<&str> = lines.iter().map(|l| l["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["problem", "prompt", "reply", "reply", "prompt", "failed", "reprompt", "failed"]);
+    assert_eq!(kinds, ["problem", "prompt", "prompt", "reply", "reply", "prompt", "failed", "reprompt", "failed"]);
     assert!(lines.iter().all(|l| l["atMs"] == NOW));
     assert_eq!(lines.len(), view.transcript.len());
 }

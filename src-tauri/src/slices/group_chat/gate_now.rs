@@ -52,7 +52,7 @@ fn start_closing_turn(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>)
     };
     let answers: Vec<Labelled> =
         replies_of(view, Phase::Review, round).into_iter().map(|(_, a)| a).filter(|a| a.verdict.is_some()).collect();
-    let prompt = gate_now_prompt(round, &answers, &view.state.seats);
+    let prompt = gate_now_prompt(round, &answers, &view.state.seats, &view.state.synthesizer);
     let state = &mut view.state;
     state.phase = Phase::Deadlock;
     state.round = round;

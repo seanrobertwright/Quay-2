@@ -68,7 +68,7 @@ fn each_seat_runs_on_its_own_cli_and_flags_and_proposes_from_its_perspective() {
     assert_eq!((state.synthesizer.cli, state.synthesizer.flags.clone()), (Cli::Codex, vec!["-m".to_string(), "o3".to_string()]));
     assert_eq!((state.setup.round_cap, state.setup.turn_timeout_minutes, state.budget_usd), (2, 5, Some(4.0)));
 
-    // Each perspective seat gets the Proposals prompt with its perspective, recorded as its own
+    // Each seat gets a Proposals prompt of its own that names it, with its perspective when it has one
     let seat_prompt = |seat_id: &str| {
         started.transcript.iter().find_map(|e| match e {
             Entry::Prompt { phase: Phase::Proposals, seat_id: Some(to), text, .. } if to == seat_id => Some(text.clone()),
@@ -77,7 +77,8 @@ fn each_seat_runs_on_its_own_cli_and_flags_and_proposes_from_its_perspective() {
     };
     assert!(seat_prompt("seat-1").expect("Security's own prompt").contains("Your perspective: Security."));
     assert!(seat_prompt("seat-3").expect("Testing's own prompt").contains("Your perspective: Testing."));
-    assert_eq!(seat_prompt("seat-2"), None, "a generalist gets the phase's prompt");
+    let generalist = seat_prompt("seat-2").expect("Codex's own prompt");
+    assert!(generalist.contains("In this room your name is Codex.") && !generalist.contains("Your perspective"), "{generalist}");
 
     // The Synthesizer's turn comes once the proposals are in. Its scripted reply is no draft, so
     // the room records something of its first run, whatever comes after

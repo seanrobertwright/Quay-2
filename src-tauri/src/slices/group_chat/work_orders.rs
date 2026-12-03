@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::adapters::Cli;
+use super::prompts::your_name_and_perspective;
 use super::replies::{known_heading, DRAFT_HEADINGS};
 use super::room::{RoomState, Seat};
 use crate::slices::machina::supervisor::MAX_TITLE_CHARS;
@@ -155,15 +156,18 @@ pub fn team_cli(seats: &[Seat], fallback: Cli) -> Cli {
     .unwrap_or(fallback)
 }
 
-/// The Synthesizer's prompt for the drafting turn: one Machina work order per task of `tasks`.
-pub fn drafting_prompt(tasks: &[String]) -> String {
+/// The Synthesizer's prompt for the drafting turn, which names `synthesizer`: one Machina work order
+/// per task of `tasks`.
+pub fn drafting_prompt(tasks: &[String], synthesizer: &Seat) -> String {
     let listed: Vec<String> = tasks.iter().enumerate().map(|(at, t)| format!("{}. {t}", at + 1)).collect();
     let count = tasks.len();
     [
-        "The operator approved the plan and chose to submit it as Machina work orders. Draft one Machina work order \
-         for each task of the plan's Work breakdown, listed below. This turn is read-only, like the deliberation: don't \
-         change, create or delete any file."
-            .to_string(),
+        format!(
+            "The operator approved the plan and chose to submit it as Machina work orders. {} Draft one Machina work \
+             order for each task of the plan's Work breakdown, listed below. This turn is read-only, like the \
+             deliberation: don't change, create or delete any file.",
+            your_name_and_perspective(synthesizer)
+        ),
         format!("Reply with only a JSON list, one object per task in task order ({count} in all), each with these fields:"),
         [
             format!("- \"title\": a short title, at most {MAX_TITLE_CHARS} characters."),
@@ -181,8 +185,8 @@ pub fn drafting_prompt(tasks: &[String]) -> String {
 }
 
 /// The corrective re-prompt for a drafting reply Quay couldn't read because of `reason`.
-pub fn drafting_reprompt(reason: &str, tasks: &[String]) -> String {
-    format!("Quay couldn't read your Machina work order drafts: {reason}\n\n{}", drafting_prompt(tasks))
+pub fn drafting_reprompt(reason: &str, tasks: &[String], synthesizer: &Seat) -> String {
+    format!("Quay couldn't read your Machina work order drafts: {reason}\n\n{}", drafting_prompt(tasks, synthesizer))
 }
 
 /// One work order draft as the Synthesizer's reply gives it, or as the operator edited it.

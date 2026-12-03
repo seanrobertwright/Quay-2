@@ -64,6 +64,8 @@ Quay runs the deliberation. It moves the room from phase to phase, schedules eve
 5. A **round** is one Synthesis and the Review after it. Rounds repeat until a Review reaches consensus or the room reaches its round cap.
 6. **The gate.** The room waits for your decision.
 
+Every Proposals, Synthesis and Review prompt, the deadlock summary's and the work order drafting turn's tells the seat its name as the roster and the stream show it, and its perspective when it has one, so a seat that names itself uses the name the room shows. Since each participant's prompt names it, the stream keeps each seat's prompt behind **Show Quay's prompt** under that seat.
+
 Every prompt states a length cap in words: 500 for a proposal, 200 for a Review answer and 1,000 for a draft. A reply over its cap is never rejected, and the stream shows it in full. The copy Quay relays to the other seats is cut at twice the cap, with a marker that says Quay cut it. A draft is never cut. Quay keeps at most 1 MB of any one reply.
 
 Every draft has the same headings: **Problem**, which Quay fills with your problem word for word, **Agreed approach**, **Rationale**, **Work breakdown** (a numbered list of tasks), **Risks and open questions**, and **Reservations**. A draft that lacks one gets one corrective re-prompt.
@@ -154,6 +156,8 @@ A turn fails when its run reaches the turn timeout, exits with an error, returns
 - A seat whose retry fails **sits out** that phase, and the stream says so.
 - A seat that sits out 2 phases in a row is **benched**: it gets no more turns in the room, and it still counts toward the quorum.
 - The room pauses when fewer than 2 participants answered a phase, or when the Synthesizer's turn failed twice.
+
+OpenCode reports a model it doesn't know only as "Unexpected server error", the same words as other server errors. So when OpenCode reports an error for a seat that asked for a model with `-m` or `--model`, the failure names that model and says the cause may be that model.
 
 Codex runs started beside other Codex runs have been seen to give no reply for several minutes before answering. When a Codex seat's run reaches a turn timeout under 12 minutes, the failure says so and suggests a longer timeout. So in the New Group chat dialog the turn timeout defaults to 12 minutes while any seat, the Synthesizer included, runs on Codex, and follows the seats' CLIs until you type a timeout or apply a preset.
 

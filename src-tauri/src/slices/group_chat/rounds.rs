@@ -184,7 +184,7 @@ fn start_synthesis(view: &mut RoomView, round: u32, note: Option<&str>, at_ms: i
     } else {
         replies_of(view, Phase::Review, round - 1).into_iter().map(|(_, a)| a).filter(|a| a.verdict.is_some()).collect()
     };
-    let mut prompt = synthesis_prompt(&view.state.setup.problem, round, &answers);
+    let mut prompt = synthesis_prompt(&view.state.setup.problem, round, &answers, &view.state.synthesizer);
     if let Some(note) = note {
         prompt.push_str("\n\n");
         prompt.push_str(note);
@@ -201,8 +201,8 @@ fn start_synthesis(view: &mut RoomView, round: u32, note: Option<&str>, at_ms: i
 
 /// The current round's Review: every participant gets the draft, its open disagreements, and the
 /// last Review's objections word for word, with its agreements as a count. A seat that objected
-/// is not sent its own objection again, so it gets a prompt of its own, which the stream shows
-/// under its seat; the phase's prompt to the rest is shown once.
+/// is not sent its own objection again. Each seat's prompt names it, so each is its own, and the
+/// stream shows it under its seat.
 fn start_review(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     let round = view.state.round;
     let last = if round > 1 { replies_of(view, Phase::Review, round - 1) } else { Vec::new() };
@@ -211,30 +211,28 @@ fn start_review(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     let agreements = last.iter().filter(|(_, a)| a.verdict == Some(Verdict::Agree)).count();
     let Some(draft) = view.state.draft.as_ref() else { return (Vec::new(), Vec::new()) };
     let all: Vec<Labelled> = objections.iter().map(|(_, a)| *a).collect();
-    let shared = review_prompt(round, draft, &all, agreements, false);
-    // The prompt of each seat that objected: the other seats' objections only
-    let own: Vec<Option<String>> = view
+    // A seat that objected gets the other seats' objections only
+    let own: Vec<String> = view
         .state
         .seats
         .iter()
         .map(|seat| {
-            objections.iter().any(|(id, _)| *id == seat.id).then(|| {
+            if objections.iter().any(|(id, _)| *id == seat.id) {
                 let others: Vec<Labelled> =
                     objections.iter().filter(|(id, _)| *id != seat.id).map(|(_, a)| *a).collect();
-                review_prompt(round, draft, &others, agreements, true)
-            })
+                review_prompt(round, draft, &others, agreements, true, seat)
+            } else {
+                review_prompt(round, draft, &all, agreements, false, seat)
+            }
         })
         .collect();
-    let mut entries = Vec::new();
-    if own.iter().any(Option::is_none) {
-        entries.push(Entry::Prompt { at_ms, phase: Phase::Review, round, seat_id: None, text: shared.clone() });
-    }
-    for (seat, text) in view.state.seats.iter().zip(&own) {
-        if let Some(text) = text {
-            let seat_id = Some(seat.id.clone());
-            entries.push(Entry::Prompt { at_ms, phase: Phase::Review, round, seat_id, text: text.clone() });
-        }
-    }
+    let entries = view
+        .state
+        .seats
+        .iter()
+        .zip(&own)
+        .map(|(seat, text)| Entry::Prompt { at_ms, phase: Phase::Review, round, seat_id: Some(seat.id.clone()), text: text.clone() })
+        .collect();
     let state = &mut view.state;
     state.phase = Phase::Review;
     state.turns = state
@@ -246,7 +244,7 @@ fn start_review(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
         .seats
         .iter()
         .zip(&own)
-        .map(|(s, text)| (s.id.clone(), request(state, s, text.as_deref().unwrap_or(&shared))))
+        .map(|(s, text)| (s.id.clone(), request(state, s, text)))
         .collect();
     (entries, runs)
 }
@@ -323,8 +321,8 @@ fn start_deadlock(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
         replies_of(view, Phase::Review, round).into_iter().map(|(_, a)| a).filter(|a| a.verdict.is_some()).collect();
     // A room past an extra round the operator granted at the gate didn't stop at its round cap
     let prompt = match view.state.round_limit {
-        Some(_) => extra_round_deadlock_prompt(round, &answers, &view.state.seats),
-        None => deadlock_prompt(round, &answers, &view.state.seats),
+        Some(_) => extra_round_deadlock_prompt(round, &answers, &view.state.seats, &view.state.synthesizer),
+        None => deadlock_prompt(round, &answers, &view.state.seats, &view.state.synthesizer),
     };
     let state = &mut view.state;
     state.phase = Phase::Deadlock;

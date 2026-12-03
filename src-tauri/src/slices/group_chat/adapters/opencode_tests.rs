@@ -4,10 +4,13 @@
 //! with reason `stop`, when it was killed: OpenCode never exited by itself. The scratch folder's
 //! path is replaced. The empty reply is the captured first run with the reply's text emptied, the
 //! broken JSON is the captured first run cut off partway through its `step_finish` line, and the
-//! error is a captured run that loaded the operator's plugins and failed with a server error.
+//! error is a captured run that loaded the operator's plugins and failed with a server error. The
+//! unknown model is a captured run with `--model opencode/no-such-model-xyz` and an OpenCode home of
+//! its own, which printed one error event and exited by itself.
 
 use super::super::{test_input, Cli, CliCommand};
-use super::{command, parse, read_to_the_end, CONFIG};
+use super::{command, failure_for_seat, parse, read_to_the_end, CONFIG};
+use crate::slices::group_chat::run_failure::failure_notice;
 use crate::test_support::TempDir;
 
 const FIRST: &str = include_str!("../fixtures/opencode/first.jsonl");
@@ -351,4 +354,33 @@ fn no_run_gets_a_shell_a_permission_bypass_or_the_prompt_as_an_argument() {
         assert!(cmd.args.iter().all(|a| a != "--auto" && a != "build" && !a.contains("dangerously")));
         assert!(cmd.args.iter().all(|a| !a.contains("--agent build")));
     }
+}
+
+/// What OpenCode 1.19.4 printed for `opencode run --format json --agent plan --pure --model
+/// opencode/no-such-model-xyz`, run headless as a seat is: one error event, nothing on its error
+/// stream, and exit code 1. The model it couldn't find is named only in its server log.
+const UNKNOWN_MODEL: &str = include_str!("../fixtures/opencode/unknown_model.jsonl");
+
+#[test]
+fn a_run_for_a_model_opencode_can_t_run_names_the_model_the_seat_asked_for() {
+    let flags = |f: &[&str]| f.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let reason = parse(UNKNOWN_MODEL.as_bytes()).unwrap_err();
+    for asked in [
+        flags(&["--model", "opencode/no-such-model-xyz"]),
+        flags(&["-m", "opencode/no-such-model-xyz"]),
+        flags(&["--model=opencode/no-such-model-xyz"]),
+        flags(&["--model", "anthropic/claude-x", "--variant", "high", "-m", "opencode/no-such-model-xyz"]),
+    ] {
+        assert_eq!(
+            failure_notice(&failure_for_seat(&reason, &asked)),
+            "OpenCode reported an error: Unexpected server error. Check server logs for details. This seat asked for \
+             the model opencode/no-such-model-xyz, and OpenCode couldn't run it. The cause may be that model, such as \
+             a name OpenCode doesn't know.",
+            "{asked:?}"
+        );
+    }
+    // A seat that named no model, and a failure OpenCode didn't report as an error, read as before
+    assert_eq!(failure_for_seat(&reason, &flags(&["--variant", "high"])), reason);
+    let printed_nothing = "OpenCode printed nothing.";
+    assert_eq!(failure_for_seat(printed_nothing, &flags(&["-m", "opencode/x"])), printed_nothing);
 }
