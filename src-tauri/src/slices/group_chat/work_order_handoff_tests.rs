@@ -8,7 +8,8 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
 use crate::slices::group_chat::adapters::{Cli, ParsedReply};
-use crate::slices::group_chat::room::{HandoffTarget, RoomStatus, RoomView};
+use crate::slices::group_chat::budget::NOTICE_SHARE;
+use crate::slices::group_chat::room::{Entry, HandoffTarget, RoomStatus, RoomView};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
 use crate::slices::group_chat::work_orders::{DraftingState, WorkOrderDraft, DEFAULT_BUDGET_USD, DEFAULT_MAX_CORRECTIONS};
 use crate::test_support::TempDir;
@@ -193,6 +194,35 @@ fn the_drafting_turn_is_a_closing_turn_that_runs_while_the_budget_is_reached_and
     assert_eq!(view.state.work_orders.as_ref().unwrap().drafts.len(), 2);
     assert!(view.state.spent_usd() > spent, "the closing turn's spend is counted");
     assert_eq!(view.state.status, RoomStatus::AtTheGate, "the budget doesn't pause a room at its gate");
+}
+
+#[test]
+fn a_drafting_turn_that_carries_the_spend_past_80_percent_posts_the_one_budget_notice() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = Drafting::new(|_| GOOD.to_string());
+    let (rooms, changes, id) = room_at_gate(&storage, &project, runner.clone());
+    // 80% of $1.20 is $0.96: the room is short of it at the gate, and the drafting turn's $1 run carries it past
+    let budget = 1.2;
+    rooms.set_budget(&id, Some(budget)).unwrap();
+    let spent = rooms.room(&id).unwrap().state.spent_usd();
+    assert!(spent < budget * NOTICE_SHARE, "the room is under 80% at the gate: {spent}");
+
+    rooms.draft_work_orders(&id).unwrap();
+    let view = wait_for(&changes, drafted(&id));
+
+    let after = view.state.spent_usd();
+    assert!(after >= budget * NOTICE_SHARE && after < budget, "the drafting turn carries the room past 80% and short of 100%: {after}");
+    let notices: Vec<_> = view
+        .transcript
+        .iter()
+        .filter_map(|e| match e {
+            Entry::BudgetNotice { spent_usd, budget_usd, .. } => Some((*spent_usd, *budget_usd)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notices, vec![(after, budget)], "one notice, posted with the drafting turn's spend");
+    assert_eq!(view.state.status, RoomStatus::AtTheGate);
 }
 
 #[test]

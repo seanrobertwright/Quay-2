@@ -4,7 +4,7 @@
 // happy-dom; a press's default being prevented is what keeps WebView2's middle-click auto-scroll
 // and native menu away, and propagation stopping is what keeps the press from the surface below.
 import "../../test-support/dom.ts";
-import { afterEach, test } from "node:test";
+import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -15,6 +15,8 @@ const { PieMenuHost } = await import("./PieMenuHost.tsx");
 
 let mounted: { root: Root; container: HTMLElement } | null = null;
 afterEach(() => {
+  // Back on real time before anything else, so later tests and the unmount never run on the fake clock.
+  mock.timers.reset();
   if (mounted) {
     act(() => mounted?.root.unmount());
     mounted.container.remove();
@@ -50,7 +52,8 @@ async function mount(delayMs = 0) {
 }
 
 const el = (selector: string) => document.querySelector(selector)!;
-const pie = () => document.querySelector('svg[role="menu"]');
+/** Whether the pie is drawn: a boolean, so a failing check never prints a whole happy-dom element. */
+const drawn = () => document.querySelector('svg[role="menu"]') !== null;
 
 /** Fires `type` on `target` at `x`, `y`; says whether its default was prevented. */
 async function fire(target: Element, type: string, init: MouseEventInit = {}): Promise<{ prevented: boolean; reached: boolean }> {
@@ -68,7 +71,7 @@ test("middle-click on the companion opens the pie at once with no delay, and its
   const down = await fire(el(".companion"), "mousedown", { button: 1 });
   assert.equal(down.prevented, true);
   assert.equal(down.reached, false, "the press stops at the pie");
-  assert.ok(pie(), "the pie is drawn");
+  assert.ok(drawn(), "the pie is drawn");
   assert.equal((await fire(el(".companion"), "auxclick", { button: 1 })).prevented, true);
 });
 
@@ -78,15 +81,19 @@ test("hold, drag and release runs the stroke on what the pie opened over", async
   await fire(document.body, "mousemove", { button: 1, clientX: 340, clientY: 240 });
   await fire(document.body, "mouseup", { button: 1, clientX: 340, clientY: 240 });
   assert.deepEqual(chosen, [["open-folder", { surface: "panel", row: { kind: "folder", folder: "C:\\repo" } }]]);
-  assert.equal(pie(), null, "the pie closes");
+  assert.equal(drawn(), false, "the pie closes");
 });
 
 test("with a display delay the pie draws only once the delay passes, and a stroke released before then still runs", async () => {
+  // The host arms the delay with setTimeout; a fake clock drives it so a slow runner can't fail this.
+  mock.timers.enable({ apis: ["setTimeout"] });
   const chosen = await mount(40);
   await fire(el(".companion"), "mousedown", { button: 2 });
-  assert.equal(pie(), null, "not drawn yet");
-  await act(() => new Promise((done) => setTimeout(done, 80)));
-  assert.ok(pie(), "drawn after the delay");
+  assert.equal(drawn(), false, "not drawn at the press");
+  await act(async () => mock.timers.tick(39));
+  assert.equal(drawn(), false, "not drawn just before the delay");
+  await act(async () => mock.timers.tick(1));
+  assert.ok(drawn(), "drawn once the delay passes");
   await fire(document.body, "mouseup", { button: 2, clientX: 400, clientY: 360 });
   const menu = await fire(el(".companion"), "contextmenu", { button: 2 });
   assert.equal(menu.prevented, true, "no native or list menu after the stroke");
@@ -94,6 +101,7 @@ test("with a display delay the pie draws only once the delay passes, and a strok
   assert.deepEqual(chosen, [["palette", { surface: "companion" }]]);
 
   await fire(el(".companion"), "mousedown", { button: 1 });
+  assert.equal(drawn(), false, "the second press is released before its delay passes");
   await fire(document.body, "mouseup", { button: 1, clientX: 400, clientY: 240 });
   assert.deepEqual(chosen[chosen.length - 1], ["next-wait", { surface: "companion" }]);
 });
@@ -102,7 +110,7 @@ test("a plain click leaves the pie open; a letter then chooses, and Escape close
   const chosen = await mount(150);
   await fire(el(".screen"), "mousedown", { button: 1 });
   await fire(document.body, "mouseup", { button: 1 });
-  assert.ok(pie(), "open to read, drawn at once");
+  assert.ok(drawn(), "open to read, drawn at once");
   const key = new KeyboardEvent("keydown", { key: "z", bubbles: true, cancelable: true });
   await act(async () => void document.body.dispatchEvent(key));
   assert.equal(key.defaultPrevented, true);
@@ -111,7 +119,7 @@ test("a plain click leaves the pie open; a letter then chooses, and Escape close
   await fire(el(".screen"), "mousedown", { button: 1 });
   await fire(document.body, "mouseup", { button: 1 });
   await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
-  assert.equal(pie(), null);
+  assert.equal(drawn(), false);
   assert.equal(chosen.length, 1);
 });
 
@@ -136,27 +144,27 @@ test("terminal right-click, Shift+right-click and text fields are left alone", a
     assert.deepEqual(down, { prevented: false, reached: true }, `${selector} ${JSON.stringify(init)}`);
     const menu = await fire(el(selector), "contextmenu", init);
     assert.equal(menu.reached, true);
-    assert.equal(pie(), null);
+    assert.equal(drawn(), false);
   }
 });
 
 test("with mouse reporting on, middle-click is the program's and Shift+Middle-click or Alt+Right-click open the pie", async () => {
   await mount(0);
   assert.deepEqual(await fire(el(".reporting"), "mousedown", { button: 1 }), { prevented: false, reached: true });
-  assert.equal(pie(), null);
+  assert.equal(drawn(), false);
   await fire(document.body, "mouseup", { button: 1 });
   assert.equal((await fire(el(".reporting"), "mousedown", { button: 1, shiftKey: true })).reached, false);
-  assert.ok(pie());
+  assert.ok(drawn());
   await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   assert.equal((await fire(el(".reporting"), "mousedown", { button: 2, altKey: true })).reached, false);
-  assert.ok(pie());
+  assert.ok(drawn());
 });
 
 test("near a window edge the pie draws moved in, but strokes still count from where the button went down", async () => {
   const chosen = await mount(0);
   await fire(el(".row"), "mousedown", { button: 1, clientX: 10, clientY: 300 });
   await fire(document.body, "mouseup", { button: 1, clientX: 10, clientY: 300 });
-  assert.ok(pie(), "a plain click by the edge leaves the pie open to read");
+  assert.ok(drawn(), "a plain click by the edge leaves the pie open to read");
   assert.deepEqual(chosen, []);
   await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
 

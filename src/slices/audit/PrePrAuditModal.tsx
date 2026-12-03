@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback, FC } from "react";
+import { useState, useEffect, useCallback, type FC } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AuditReport, AuditViolation } from "./types";
-import { useOverlay } from "../overlay/useOverlay";
+import type { AuditReport, AuditViolation } from "./types.ts";
+import { useOverlay } from "../overlay/useOverlay.ts";
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import {
   X,

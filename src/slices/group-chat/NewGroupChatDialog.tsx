@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isSamePath } from "../../utils/paths.ts";
-import { useOverlay, useTabTrap } from "../overlay/useOverlay.ts";
+import { useOverlay } from "../overlay/useOverlay.ts";
 import { CodexSandboxChoice } from "./CodexSandboxChoice.tsx";
 import { BUTTON_FOCUS, FIELD, LABEL } from "./dialogStyles.ts";
 import { GroupChatPresets } from "./GroupChatPresets.tsx";
@@ -122,7 +122,6 @@ export const NewGroupChatDialog = (props: NewGroupChatDialogProps) => {
 const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom }: NewGroupChatDialogProps) => {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const { backdropProps, panelProps } = useOverlay({ isOpen, onClose, initialFocusRef: fieldRef });
-  useTabTrap(isOpen, panelProps.ref);
   const idBase = useId();
   const ids = {
     title: `${idBase}-title`,

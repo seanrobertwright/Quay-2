@@ -70,14 +70,16 @@ function tabbableDialogControls(node: HTMLElement): HTMLElement[] {
  * Keeps Tab inside the dialog panel `panelRef` while `isOpen`: from its last tabbable control Tab
  * goes to its first, Shift+Tab from its first to its last, and from the panel itself to the near
  * end. Tab between two controls inside is left to the browser, and so is Tab with Alt, Ctrl or
- * Meta held. Focus on open and on close is left to the caller.
+ * Meta held. A Tab another trap on the same panel has already handled is left alone, so two traps
+ * on one panel wrap once. Focus on open and on close is left to the caller. `useOverlay` calls this
+ * for its own panel, so a modal built on it needn't.
  */
 export function useTabTrap(isOpen: boolean, panelRef: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const panel = panelRef.current;
     if (!isOpen || panel === null) return;
     const trap = (e: KeyboardEvent) => {
-      if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
       const target = trapTabTarget(tabbableDialogControls(panel), document.activeElement, e.shiftKey);
       if (target === null) return;
       e.preventDefault();
@@ -122,7 +124,9 @@ interface UseOverlayOptions {
 /**
  * Makes a modal panel dismissable the same way as every other overlay: Escape closes the topmost
  * one from anywhere, a terminal included; a click on the backdrop outside the panel closes it;
- * focus moves into it on open and goes back where it was on close.
+ * focus moves into it on open and goes back where it was on close; and while it is open Tab and
+ * Shift+Tab stay inside the panel (`useTabTrap`), so focus can't walk out into the page behind.
+ * A modal that also calls `useDialogFocus` on the same panel still wraps once.
  *
  * Spread `backdropProps` on the full-window layer and `panelProps` on the panel inside it.
  */
@@ -133,6 +137,7 @@ export function useOverlay({ isOpen, onClose, initialFocusRef }: UseOverlayOptio
   const initialFocusRefRef = useRef(initialFocusRef);
   initialFocusRefRef.current = initialFocusRef;
   const pressStartedOutside = useRef(false);
+  useTabTrap(isOpen, panelRef);
 
   useEffect(() => {
     if (!isOpen) return;
