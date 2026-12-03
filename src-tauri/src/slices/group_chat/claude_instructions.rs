@@ -28,6 +28,9 @@ pub const MAX_IMPORT_DEPTH: usize = 5;
 /// The project's instruction files, in the order Claude Code loads them.
 const ROOT_FILES: [&str; 3] = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"];
 
+/// Why an import that leaves the project folder isn't followed.
+const OUTSIDE: &str = "it points outside the project folder";
+
 /// Why a project file wasn't read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unread {
@@ -66,6 +69,7 @@ struct Gather<'a, F: ProjectFiles> {
     read: Vec<String>,
     /// Whether the size cap has been reached and its note written.
     full: bool,
+    /// Whether any of the root instruction files was read.
     any: bool,
 }
 
@@ -98,19 +102,19 @@ impl<F: ProjectFiles> Gather<'_, F> {
 
     /// The project path `import`, found in the file at `from`, names, and what it holds; or why it
     /// isn't followed.
-    fn follow(&mut self, from: &str, import: &str, depth: usize) -> Result<(String, String), &'static str> {
+    fn follow(&mut self, from: &str, import: &str, depth: usize) -> Result<(String, String), String> {
         if depth >= MAX_IMPORT_DEPTH {
-            return Err("imports nest at most 5 levels deep");
+            return Err(format!("imports nest at most {MAX_IMPORT_DEPTH} levels deep"));
         }
-        let target = resolve(from, import).ok_or("it points outside the project folder")?;
+        let target = resolve(from, import).ok_or(OUTSIDE)?;
         if self.read.contains(&target) {
-            return Err("that file is already included");
+            return Err("that file is already included".to_string());
         }
         self.read.push(target.clone());
         match self.files.read(&target) {
             Ok(body) => Ok((target, body)),
-            Err(Unread::Missing) => Err("no such file in the project folder"),
-            Err(Unread::Outside) => Err("it points outside the project folder"),
+            Err(Unread::Missing) => Err("no such file in the project folder".to_string()),
+            Err(Unread::Outside) => Err(OUTSIDE.to_string()),
         }
     }
 
@@ -130,7 +134,8 @@ impl<F: ProjectFiles> Gather<'_, F> {
             cut -= 1;
         }
         self.text.push_str(&piece[..cut]);
-        self.text.push_str("\n\n(Quay stopped the project's instructions here: they reached 256 KiB.)\n");
+        let kib = MAX_INSTRUCTIONS_BYTES / 1024;
+        self.text.push_str(&format!("\n\n(Quay stopped the project's instructions here: they reached {kib} KiB.)\n"));
         self.full = true;
         false
     }
@@ -146,7 +151,7 @@ fn resolve(from: &str, import: &str) -> Option<String> {
     }
     let mut parts: Vec<String> = Path::new(from)
         .parent()
-        .map(|p| p.components().filter_map(|c| normal(c)).collect())
+        .map(|p| p.components().filter_map(normal_part).collect())
         .unwrap_or_default();
     for component in Path::new(&import.replace('\\', "/")).components() {
         match component {
@@ -161,7 +166,8 @@ fn resolve(from: &str, import: &str) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-fn normal(component: Component) -> Option<String> {
+/// The text of `component` when it is a plain folder or file name, not a root, `.` or `..`.
+fn normal_part(component: Component) -> Option<String> {
     match component {
         Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
         _ => None,

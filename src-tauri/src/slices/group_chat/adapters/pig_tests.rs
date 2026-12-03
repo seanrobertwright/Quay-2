@@ -1,7 +1,7 @@
 //! The PiG adapter against output captured from `pig -p --mode json --tools read,grep,find,ls
 //! --no-mcp` (PiG 0.5.1), before the launch line gained `--no-approve`, which leaves out the
-//! project's own PiG files and doesn't change what a run prints, with the prompt on standard input. The system prompt in each capture is
-//! cut to its preamble and tool list, and the scratch folder's path is replaced. The empty reply is
+//! project's own PiG files and doesn't change what a run prints, with the prompt on standard
+//! input. The system prompt in each capture is cut to its preamble and tool list, and the scratch folder's path is replaced. The empty reply is
 //! the captured resumed run with the assistant's text emptied, the broken JSON is the captured first
 //! run cut off partway through its `agent_end` line, and the error is a captured run on a model the
 //! provider doesn't have.
