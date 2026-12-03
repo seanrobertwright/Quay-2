@@ -7,7 +7,7 @@ import { GroupChatInterject } from "./GroupChatControls.tsx";
 import { GateSwitch, GroupChatGate, type GateShows } from "./GroupChatGate.tsx";
 import type { HandoffWorkspace } from "./handoffApi.ts";
 import { HandedOffLine } from "./HandoffPicker.tsx";
-import { GroupChatRoster } from "./GroupChatRoster.tsx";
+import { FOLD_BELOW_PX, GroupChatRoster } from "./GroupChatRoster.tsx";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { codexSandboxLine } from "./codexSandboxLine.ts";
 import { pauseBand } from "./pauseBand.ts";
@@ -62,7 +62,9 @@ interface GroupChatTabProps {
  * and Review and the draft in Synthesis, and the operator's interjections between the cards. The
  * interject box is at the bottom, with a hint that names the phase a message joins. A new reply is
  * announced without moving focus. Beside the stream, the roster rail lists the seats, or the
- * record of the seat the operator picked. Once the room has a gate, the gate takes the place of
+ * record of the seat the operator picked. In a tab too narrow for the stream beside the rail, the
+ * rail folds behind a Roster toggle in the control bar, which opens it as a panel over the stream;
+ * widening the tab puts the rail back in place, inspecting the same seat. Once the room has a gate, the gate takes the place of
  * the stream and the rail, reaching it is announced, and a Plan and Transcript switch brings the
  * stream back. At the gate, Approve and start work opens the handoff picker; a Handed off room is
  * a read-only record whose Handed off to line, under its band, focuses the terminal its plan
@@ -84,6 +86,11 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
   const [gateShows, setGateShows] = useState<GateShows>(view.gateShows ?? "plan");
   const showsGate = gate !== null && gateShows === "plan";
   const scroller = useRef<HTMLDivElement>(null);
+  // The stream and the rail's row, whose width decides whether the rail folds
+  const body = useRef<HTMLDivElement>(null);
+  const [folded, setFolded] = useState(false);
+  const [rosterOpen, setRosterOpen] = useState(false);
+  const rosterPanelId = `${idBase}-roster`;
   const items = streamCards(room);
 
   useEffect(() => {
@@ -116,17 +123,30 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
 
   // A tab drawn while its panel is hidden, as when its folder is selected again, can't be scrolled,
   // and a browser forgets a hidden panel's scroll position: each time the panel is shown again, the
-  // stream goes back to where the operator left it
+  // stream goes back to where the operator left it. The same observer watches the tab's width, and
+  // folds the roster rail while the stream beside it would be too narrow; a hidden tab, which has no
+  // width, keeps the rail as it was
   useLayoutEffect(() => {
     const element = scroller.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
+    const row = body.current;
+    if (!element || !row || typeof ResizeObserver === "undefined") return;
     let shown = element.clientHeight > 0;
+    const fold = () => {
+      const width = row.clientWidth;
+      if (width === 0) return;
+      const narrow = width < FOLD_BELOW_PX;
+      setFolded(narrow);
+      if (!narrow) setRosterOpen(false);
+    };
+    fold();
     const observer = new ResizeObserver(() => {
       const now = element.clientHeight > 0;
       if (now && !shown && view.scrollTop !== null) element.scrollTop = view.scrollTop;
       shown = now;
+      fold();
     });
     observer.observe(element);
+    observer.observe(row);
     return () => observer.disconnect();
   }, [view]);
 
@@ -144,6 +164,8 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
   const askStop = useCallback(() => setStopAsked((asked) => asked + 1), []);
   const folderFound = useFolderFound(room.id, room.status === "paused" && room.pauseReason === "folderNotFound");
   const band = pauseBand(room, folderFound);
+  const toggleRoster = useCallback(() => setRosterOpen((open) => !open), []);
+  const closeRoster = useCallback(() => setRosterOpen(false), []);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -156,6 +178,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
           statusRef={status}
           stopAsked={stopAsked}
           onStopSent={focusStatus}
+          roster={folded && !showsGate ? { open: rosterOpen, panelId: rosterPanelId, onToggle: toggleRoster } : undefined}
         />
         {band && (
           <GroupChatBand
@@ -170,8 +193,8 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
         )}
         <HandedOffLine room={room} handoff={handoff} />
       </div>
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div ref={body} className="relative flex min-h-0 flex-1">
+        <div data-stream-column="" className="flex min-h-0 min-w-0 flex-1 flex-col">
           {/* At the gate the stream's place holds still, and the gate scrolls its plan above its pinned action bar */}
           <div
             ref={scroller}
@@ -193,7 +216,14 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
             <GroupChatInterject roomId={room.id} view={controls} />
           </div>
         </div>
-        {!showsGate && <GroupChatRoster room={room} inspected={inspected} onInspect={setInspected} />}
+        {!showsGate && (
+          <GroupChatRoster
+            room={room}
+            inspected={inspected}
+            onInspect={setInspected}
+            folded={folded ? { panelId: rosterPanelId, open: rosterOpen, onClose: closeRoster } : undefined}
+          />
+        )}
       </div>
     </div>
   );

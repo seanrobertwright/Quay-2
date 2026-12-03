@@ -17,6 +17,8 @@ export type LayoutRoom = "running" | "paused" | "gate";
 export interface LayoutPage {
   /** Draws a fresh tab for `room` in a box `width` by `height` pixels. */
   mount: (room: LayoutRoom, width: number, height: number) => void;
+  /** Resizes the tab drawn last to `width` by `height` pixels, keeping it and its state. */
+  resize: (width: number, height: number) => void;
 }
 
 /** Nine seats on every CLI, four of them on Antigravity, which the handoff picker lists as off with their reason. */
@@ -89,10 +91,12 @@ interface Shown {
 }
 
 let show: (next: Shown) => void = () => {};
+let resize: (width: number, height: number) => void = () => {};
 
 function App() {
   const [drawn, setDrawn] = useState<Shown | null>(null);
   show = setDrawn;
+  resize = (width, height) => setDrawn((before) => before && { ...before, width, height });
   if (drawn === null) return null;
   const raw = rooms()[drawn.room];
   shown = raw;
@@ -106,6 +110,7 @@ function App() {
 let mounts = 0;
 const page: LayoutPage = {
   mount: (room, width, height) => show({ room, width, height, key: (mounts += 1) }),
+  resize: (width, height) => resize(width, height),
 };
 (window as unknown as { __layoutPage: LayoutPage }).__layoutPage = page;
 
