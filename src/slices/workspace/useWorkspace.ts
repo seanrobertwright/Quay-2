@@ -936,6 +936,44 @@ export function useWorkspace() {
     [projects, terminals, enterProject, refreshProjects]
   );
 
+  // Opens the New terminal dialog on `projectPath`'s project, or on the stage's without one. The
+  // dialog opens on a project only once the stage is on it and its folder can be used: any other
+  // project is selected first, which refuses one whose folder can't be used with the same notice
+  // as selecting it. With no project on the stage nothing opens, as the stage already says why.
+  const openNewTerminal = useCallback(
+    (projectPath?: string) => {
+      if (projectPath === undefined && !activeProject.trim()) return;
+      const path = projectPath ?? activeProject;
+      const listed = projects.find((p) => isSamePath(p.path, path));
+      if (!path.trim() && !listed) return;
+      if (path.trim() && isSamePath(path, activeProject) && (!listed || isUsable(listed))) {
+        setIsNewTerminalOpen(true);
+        return;
+      }
+      void selectProject(path).then((opened) => {
+        if (opened) setIsNewTerminalOpen(true);
+      });
+    },
+    [activeProject, projects, selectProject]
+  );
+
+  // Opens the New worktree dialog for the project at `repoPath`. A project listed as unusable is
+  // selected first, which checks its folder again: refused, it shows the notice selecting it shows
+  // and no dialog opens; back, the stage switches to it and the dialog opens.
+  const openNewWorktree = useCallback(
+    (repoPath: string) => {
+      const listed = projects.find((p) => isSamePath(p.path, repoPath));
+      if (!listed || isUsable(listed)) {
+        openNewWorktreeModal(repoPath);
+        return;
+      }
+      void selectProject(repoPath).then((opened) => {
+        if (opened) openNewWorktreeModal(repoPath);
+      });
+    },
+    [projects, selectProject, openNewWorktreeModal]
+  );
+
   // Select / activate a terminal (e.g. from the Projects panel or shortcut)
   const selectTerminal = useCallback(
     (id: string) => {
@@ -1378,7 +1416,7 @@ export function useWorkspace() {
 
   useEffect(() => {
     const handleCtrlBChord = createCtrlBKeyHandler(ctrlBPrefix, {
-      openNewTerminal: () => setIsNewTerminalOpen(true),
+      openNewTerminal: () => openNewTerminal(),
       splitHorizontal,
       splitVertical,
       splitGrid,
@@ -1459,6 +1497,7 @@ export function useWorkspace() {
     toggleZoom,
     unsplit,
     selectTerminal,
+    openNewTerminal,
     openNewWorktreeModal,
     openSourceControl,
     openRepoDiffs,
@@ -1538,6 +1577,7 @@ export function useWorkspace() {
     selectProject,
     isNewTerminalOpen,
     setIsNewTerminalOpen,
+    openNewTerminal,
     isAddProjectOpen,
     setIsAddProjectOpen,
     isActionLogOpen,
@@ -1570,6 +1610,7 @@ export function useWorkspace() {
     setIsNewWorktreeOpen,
     worktreeModalTarget,
     openNewWorktreeModal,
+    openNewWorktree,
     createWorktree,
     removeWorktree,
     isAuditModalOpen,

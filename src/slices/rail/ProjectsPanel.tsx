@@ -311,7 +311,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
               </button>
             )}
             <button
-              onClick={() => onNewTerminal(activeProject)}
+              onClick={() => onNewTerminal()}
               className="flex items-center gap-1 px-1.5 py-0.5 hover:bg-[#21262d] text-[#58a6ff] hover:text-white rounded text-xs transition-colors"
               title="New Terminal in active project (Ctrl+Shift+B n)"
             >
