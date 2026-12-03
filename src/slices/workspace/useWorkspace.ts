@@ -936,25 +936,40 @@ export function useWorkspace() {
     [projects, terminals, enterProject, refreshProjects]
   );
 
-  // Opens the New terminal dialog on `projectPath`'s project, or on the stage's without one. The
-  // dialog opens on a project only once the stage is on it and its folder can be used: any other
-  // project is selected first, which refuses one whose folder can't be used with the same notice
-  // as selecting it. With no project on the stage nothing opens, as the stage already says why.
-  const openNewTerminal = useCallback(
-    (projectPath?: string) => {
-      if (projectPath === undefined && !activeProject.trim()) return;
-      const path = projectPath ?? activeProject;
-      const listed = projects.find((p) => isSamePath(p.path, path));
-      if (!path.trim() && !listed) return;
-      if (path.trim() && isSamePath(path, activeProject) && (!listed || isUsable(listed))) {
-        setIsNewTerminalOpen(true);
+  // Runs `open` for the project at `path`: at once when `ready`, otherwise once the project is
+  // selected. Selecting refuses a project whose folder can't be used with the select path's
+  // notice, and then `open` never runs.
+  const openOnceSelected = useCallback(
+    (path: string, ready: boolean, open: () => void) => {
+      if (ready) {
+        open();
         return;
       }
       void selectProject(path).then((opened) => {
-        if (opened) setIsNewTerminalOpen(true);
+        if (opened) open();
       });
     },
-    [activeProject, projects, selectProject]
+    [selectProject]
+  );
+
+  // Opens the New terminal dialog on `projectPath`'s project, or on the stage's without one. The
+  // dialog opens on a project only once the stage is on it and its folder can be used: any other
+  // project is selected first. With no project on the stage nothing opens, as the stage already
+  // says why.
+  const openNewTerminal = useCallback(
+    (projectPath?: string) => {
+      const stageIsEmpty = !activeProject.trim();
+      if (projectPath === undefined && stageIsEmpty) return;
+      const path = projectPath ?? activeProject;
+      const hasPath = path.trim() !== "";
+      const listed = projects.find((p) => isSamePath(p.path, path));
+      // An empty path is only ever a listed project, which selecting refuses
+      if (!hasPath && !listed) return;
+      const onStageAndUsable =
+        hasPath && isSamePath(path, activeProject) && (!listed || isUsable(listed));
+      openOnceSelected(path, onStageAndUsable, () => setIsNewTerminalOpen(true));
+    },
+    [activeProject, projects, openOnceSelected]
   );
 
   // Opens the New worktree dialog for the project at `repoPath`. A project listed as unusable is
@@ -963,15 +978,9 @@ export function useWorkspace() {
   const openNewWorktree = useCallback(
     (repoPath: string) => {
       const listed = projects.find((p) => isSamePath(p.path, repoPath));
-      if (!listed || isUsable(listed)) {
-        openNewWorktreeModal(repoPath);
-        return;
-      }
-      void selectProject(repoPath).then((opened) => {
-        if (opened) openNewWorktreeModal(repoPath);
-      });
+      openOnceSelected(repoPath, !listed || isUsable(listed), () => openNewWorktreeModal(repoPath));
     },
-    [projects, selectProject, openNewWorktreeModal]
+    [projects, openOnceSelected, openNewWorktreeModal]
   );
 
   // Select / activate a terminal (e.g. from the Projects panel or shortcut)
