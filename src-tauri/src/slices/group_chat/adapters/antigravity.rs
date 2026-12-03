@@ -10,6 +10,10 @@
 //! searches on Antigravity's own service, and `list_resources` and `read_resource`, which read what
 //! the operator's MCP servers list. Subagents a seat starts run under the same settings.
 //!
+//! A seat reads the project's `AGENTS.md` and `.agents/rules`. It also still runs the project's
+//! `.agents/hooks.json` hooks and is offered its `.agents/agents` custom agents: neither the settings
+//! file nor a flag keeps them out, and such a hook runs its own command outside the rules above.
+//!
 //! `-p` takes the prompt as its value and doesn't read standard input, so the prompt is an argument,
 //! always the one right after `-p`, which reads it as text even when it starts with `-`. Slash
 //! command and skill expansion is off, so a prompt that starts with `/` stays text. Antigravity

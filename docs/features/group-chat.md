@@ -108,7 +108,7 @@ A seat reads the project's instruction files, because they help it reason about 
 | Codex | Only `AGENTS.md`. A project's `.codex/config.toml` isn't read, since Codex reads it only for a project you trusted and that trust lives in the configuration a seat leaves out | Web search, the apps connector (whose web tool searches and opens pages), plugins and the browser are turned off, and hooks with them | A command a seat runs can reach the network: the unelevated Windows sandbox blocks writes, not the network |
 | PiG | Only `AGENTS.md`. `--no-approve` leaves out the project's `.pig/` files | No tool on the list reaches the network | None found |
 | OpenCode | Only the project's `AGENTS.md`, or its `CLAUDE.md` when it has no `AGENTS.md`, named by full path in Quay's override. The rest of the project's OpenCode configuration stays out | `webfetch` and `websearch` denied | None found |
-| Antigravity | The project's `AGENTS.md` and `.agents/rules`, and also its `.agents/` hooks and custom agents: no setting or flag found keeps them out | URL fetches denied | `search_web`, which no rule can name, and the project's `.agents/hooks.json` hooks and `.agents/agents` custom agents |
+| Antigravity | The project's `AGENTS.md` and `.agents/rules`. A seat run also still runs the project's `.agents/hooks.json` hooks and is offered its `.agents/agents` custom agents, and Quay has no setting to keep them out | URL fetches denied | `search_web`, which no rule can name. The project's `.agents/hooks.json` hooks and `.agents/agents` custom agents: such a hook runs its own command outside the seat's read-only rules |
 
 **Run in one terminal** at handoff is not deliberation, so its launch gets none of these flags.
 
