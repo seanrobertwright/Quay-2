@@ -1,7 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useDialogFocus, usePopupLayer } from "../overlay/useOverlay.ts";
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { rosterView, seatRecord, type RosterRow, type RosterState, type VerdictSquare } from "./rosterView.ts";
 import type { Room } from "./roomTypes.ts";
+import { RAIL_WIDTH_PX, type RosterFold } from "./rosterFold.ts";
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]";
 
@@ -29,15 +31,29 @@ interface RosterProps {
   /** The seat whose record the rail shows, or null for the roster. */
   inspected: string | null;
   onInspect: (seatId: string | null) => void;
+  /**
+   * In a tab narrower than `FOLD_BELOW_PX`: the rail is folded into a panel over the stream's right
+   * side with this element id, open or closed. Absent in a wider tab, where the rail is in place.
+   */
+  folded?: RosterFold;
 }
 
 /**
  * The roster rail beside a Group chat room's stream: a row per seat and the Synthesizer with its
  * state, CLI, spend and verdict squares. Picking a row swaps the rail for that seat's record, which
- * is the whole of inspecting a seat: a seat has no terminal while it deliberates.
+ * is the whole of inspecting a seat: a seat has no terminal while it deliberates. Folded, in a
+ * narrow tab, the same rail opens as a panel over the stream's right side, as wide as the rail or
+ * the tab if that is narrower: focus moves into it, Tab stays in it, and Escape closes it and gives
+ * focus back where it was, the Roster toggle.
  */
-export function GroupChatRoster({ room, inspected, onInspect }: RosterProps) {
+export function GroupChatRoster({ room, inspected, onInspect, folded }: RosterProps) {
   const headingId = useId();
+  const panel = useRef<HTMLElement>(null);
+  const panelOpen = folded?.open === true;
+  const onClose = folded?.onClose;
+  const closePanel = useCallback(() => onClose?.(), [onClose]);
+  useDialogFocus(panelOpen, panel);
+  usePopupLayer(panelOpen, closePanel, panel);
   const record = inspected === null ? null : seatRecord(room, inspected);
   // Where focus goes after the rail swaps: the record's way back, or the row it was opened from
   const [focusTo, setFocusTo] = useState<{ to: "back" } | { to: "row"; seatId: string } | null>(null);
@@ -60,7 +76,16 @@ export function GroupChatRoster({ room, inspected, onInspect }: RosterProps) {
   };
 
   return (
-    <aside aria-label="Roster" className="w-64 shrink-0 overflow-auto border-l border-[#30363d] bg-[#0d1117] p-3 text-xs select-text">
+    <aside
+      ref={panel}
+      id={folded?.panelId}
+      aria-label="Roster"
+      role={folded ? "dialog" : undefined}
+      aria-modal={folded ? true : undefined}
+      hidden={folded !== undefined && !folded.open}
+      style={{ width: RAIL_WIDTH_PX }}
+      className={`shrink-0 overflow-auto border-l border-[#30363d] bg-[#0d1117] p-3 text-xs select-text ${folded ? "absolute inset-y-0 right-0 z-10 max-w-full shadow-lg" : ""}`}
+    >
       {record ? (
         <section aria-labelledby={headingId} className="space-y-2">
           <button ref={back} type="button" onClick={close} className={`rounded text-[#58a6ff] hover:underline ${FOCUS}`}>
