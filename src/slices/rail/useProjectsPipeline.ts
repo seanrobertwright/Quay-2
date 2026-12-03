@@ -12,6 +12,7 @@ import { isSamePath } from "../../utils/paths.ts";
 import { blockerRef, pipelineLists, ticketLane, type LaneInput } from "./ticketLane.ts";
 import { pullRequestKey, usePipelineReads, type RepoTickets } from "./pipelineReads.ts";
 import type { ProjectsPipeline } from "./TicketPipeline.tsx";
+import { showNotice } from "../overlay/confirmPrompt.ts";
 
 /** The moves the app makes for the pipeline, beyond what it reads. */
 export type PipelineMoves = Omit<ProjectsPipeline, "laneOf" | "listsOf" | "onClose" | "onMerge" | "onRefresh" | "isRefreshing"> & {
@@ -111,7 +112,7 @@ export function useProjectsPipeline(
           .then(reload)
           .catch((err) => {
             console.error(`Could not close #${ref.number}:`, err);
-            alert(`Could not close #${ref.number}: ${err}`);
+            void showNotice(`Could not close #${ref.number}: ${err}`);
           });
       },
       start: moves.start,

@@ -29,6 +29,7 @@ import { pieStrokeLog, type PieStrokeRecord } from "./slices/pie/pieStrokeLog";
 import { recentCommands } from "./slices/command-palette/recentCommands";
 import { requestTerminal } from "./slices/terminal/terminalRequests";
 import { revealFolder } from "./slices/overlay/menuActions";
+import { showNotice } from "./slices/overlay/confirmPrompt";
 import { moduleAfterUnfold, type ModuleId } from "./slices/shell/modules";
 import { Stage } from "./slices/stage/Stage";
 import { companionToggleOf } from "./slices/stage/StageTabBar";
@@ -525,7 +526,7 @@ export function App() {
 
     } catch (err) {
       console.error("Failed to run Archon workflow:", err);
-      alert(`Failed to run Archon workflow for issue #${issue.number}: ${err}`);
+      void showNotice(`Failed to run Archon workflow for issue #${issue.number}: ${err}`);
     }
   };
 
@@ -590,7 +591,7 @@ export function App() {
 
     } catch (err) {
       console.error("Failed to run Archon triage workflow:", err);
-      alert(`Failed to run Archon triage for issue #${issue.number}: ${err}`);
+      void showNotice(`Failed to run Archon triage for issue #${issue.number}: ${err}`);
     }
   };
 
@@ -614,7 +615,7 @@ export function App() {
 
     } catch (err) {
       console.error("Failed to resolve PR conflicts with Archon:", err);
-      alert(`Failed to resolve PR conflicts for PR #${pr.number}: ${err}`);
+      void showNotice(`Failed to resolve PR conflicts for PR #${pr.number}: ${err}`);
     }
   };
 
@@ -1132,7 +1133,7 @@ export function App() {
     const projectPath = builderPath;
     void openRunPageOf(source.workflow, source.run.runPageAddress, () => lookupGraphRunPage(projectPath, source.run.workOrderId)).then(
       (problem) => {
-        if (problem) alert(problem);
+        if (problem) void showNotice(problem);
       },
     );
   };
@@ -1175,7 +1176,7 @@ export function App() {
   };
   const startActions: StartActions = {
     pinned: pinnedWorkflows,
-    onRunWorkflow: (name) => void typeArchonWorkflow(name).catch((err) => alert(`Couldn't start ${name}: ${err}`)),
+    onRunWorkflow: (name) => void typeArchonWorkflow(name).catch((err) => void showNotice(`Couldn't start ${name}: ${err}`)),
     onPin: (name) => {
       workflowStore.pin(name);
       setPinnedWorkflows(workflowStore.readPins());
@@ -1403,7 +1404,7 @@ export function App() {
   };
 
   const openLogsFolder = () => {
-    invoke("open_logs_folder").catch((err) => alert(`Failed to open the logs folder: ${err}`));
+    invoke("open_logs_folder").catch((err) => void showNotice(`Failed to open the logs folder: ${err}`));
   };
 
   return (
