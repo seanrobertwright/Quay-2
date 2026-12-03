@@ -634,12 +634,12 @@ function liveTile(room: Room, base: Omit<SeatTile, "state" | "stateText">, turn:
   }
 }
 
-/** A prompt sent to the seat `to` alone, captioned with whether it leaves out that seat's own objection. */
 /** Whether `seatId` objected in round `round`'s Review, so its next Review prompt left its own objection out. */
 function objectedIn(room: Room, seatId: string, round: number): boolean {
   return room.transcript.some((e) => e.kind === "reply" && e.phase === "review" && e.round === round && e.seatId === seatId && e.verdict === "object");
 }
 
+/** A prompt sent to the seat `to` alone, captioned with whether it leaves out that seat's own objection. */
 function seatPrompt(key: string, to: string, text: string, withoutOwnObjection: boolean): SeatPrompt {
   const caption = withoutOwnObjection ? `Sent to ${to} only, without its own objection.` : `Sent to ${to} only.`;
   return { key, to, text, caption };
