@@ -111,49 +111,47 @@ pub fn settings_file(launch_dir: &Path) -> LaunchFile {
     LaunchFile { path: settings_path(launch_dir), body: serde_json::to_string_pretty(&settings).unwrap_or_default() }
 }
 
-/// The folders Antigravity reads workspace customizations from: `.agents`, and `.agent`, which it
-/// reads the same way.
-const CUSTOMIZATION_DIRS: [&str; 2] = [".agents", ".agent"];
+/// A workspace customization that every Antigravity run loads from a project, and that no setting
+/// or flag keeps out of a run, up to `agy` 1.5.23.
+struct Customization {
+    /// What it is, as the dialog and the refusal both name it.
+    name: &'static str,
+    /// Where it sits in the project.
+    path: &'static str,
+}
 
-/// The workspace hooks file and the custom agents folder in `project` that every Antigravity run
-/// loads, by their paths in the project, each None when the project has none. No setting or flag
-/// keeps them out of a run, up to `agy` 1.5.23. A custom agents folder counts when it holds anything.
-fn workspace_customizations(project: &Path) -> (Option<String>, Option<String>) {
-    let hooks = CUSTOMIZATION_DIRS.iter().map(|dir| format!("{dir}/hooks.json")).find(|file| project.join(file).exists());
-    let agents = CUSTOMIZATION_DIRS
-        .iter()
-        .map(|dir| format!("{dir}/agents"))
-        .find(|folder| std::fs::read_dir(project.join(folder)).is_ok_and(|mut entries| entries.next().is_some()));
-    (hooks, agents)
+const WORKSPACE_HOOKS: Customization = Customization { name: "workspace hooks", path: ".agents/hooks.json" };
+const CUSTOM_AGENTS: Customization = Customization { name: "custom agents", path: ".agents/agents" };
+
+/// The customizations `project` has, hooks first: a `.agents/hooks.json` file, and a
+/// `.agents/agents` folder that holds anything.
+fn workspace_customizations(project: &Path) -> Vec<Customization> {
+    let hooks = project.join(WORKSPACE_HOOKS.path).exists();
+    let agents = std::fs::read_dir(project.join(CUSTOM_AGENTS.path)).is_ok_and(|mut entries| entries.next().is_some());
+    [(hooks, WORKSPACE_HOOKS), (agents, CUSTOM_AGENTS)].into_iter().filter_map(|(found, it)| found.then_some(it)).collect()
 }
 
 /// What `project` has that keeps an Antigravity seat out of it, as the New Group chat dialog
 /// shows it beside the CLI: `Project has workspace hooks`, `Project has custom agents`, or both.
 /// None when an Antigravity seat can run there.
 pub fn project_off_reason(project: &Path) -> Option<String> {
-    match workspace_customizations(project) {
-        (Some(_), Some(_)) => Some("Project has workspace hooks and custom agents".to_string()),
-        (Some(_), None) => Some("Project has workspace hooks".to_string()),
-        (None, Some(_)) => Some("Project has custom agents".to_string()),
-        (None, None) => None,
-    }
+    let found = workspace_customizations(project);
+    (!found.is_empty()).then(|| format!("Project has {}", found.iter().map(|it| it.name).collect::<Vec<_>>().join(" and ")))
 }
 
 /// Why the room manager refuses an Antigravity seat, participant or Synthesizer, in `project`, or
-/// None when it can run there: the project has workspace hooks or custom agents, which every run
-/// loads and which act outside the seat's read-only rules.
+/// None when it can run there: the project has workspace hooks or custom agents, named as
+/// `project_off_reason` names them and with their paths, which every run loads and which act
+/// outside the seat's read-only rules.
 pub fn project_refusal(project: &Path) -> Option<String> {
-    let (hooks, agents) = workspace_customizations(project);
-    let found: Vec<String> = [hooks.map(|file| format!("workspace hooks ({file})")), agents.map(|folder| format!("custom agents ({folder})"))]
-        .into_iter()
-        .flatten()
-        .collect();
+    let found = workspace_customizations(project);
     if found.is_empty() {
         return None;
     }
+    let named: Vec<String> = found.iter().map(|it| format!("{} ({})", it.name, it.path)).collect();
     Some(format!(
         "Antigravity can't run a seat in this project: the project has {}, which Antigravity loads into every run with no setting to keep them out, and which act outside a seat's read-only rules. Pick another CLI.",
-        found.join(" and ")
+        named.join(" and ")
     ))
 }
 
