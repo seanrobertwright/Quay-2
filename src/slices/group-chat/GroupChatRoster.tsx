@@ -3,13 +3,7 @@ import { useDialogFocus, usePopupLayer } from "../overlay/useOverlay.ts";
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { rosterView, seatRecord, type RosterRow, type RosterState, type VerdictSquare } from "./rosterView.ts";
 import type { Room } from "./roomTypes.ts";
-
-/** The roster rail's width beside the stream, in pixels, and the folded roster panel's widest. */
-export const RAIL_WIDTH_PX = 256;
-/** The narrowest the stream's column may be beside the rail, in pixels. */
-const STREAM_MIN_PX = 360;
-/** Below this tab width, in pixels, the stream's column beside the rail would be narrower than `STREAM_MIN_PX`, so the rail folds behind the control bar's Roster toggle. */
-export const FOLD_BELOW_PX = RAIL_WIDTH_PX + STREAM_MIN_PX;
+import { RAIL_WIDTH_PX, type RosterFold } from "./rosterFold.ts";
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]";
 
@@ -41,7 +35,7 @@ interface RosterProps {
    * In a tab narrower than `FOLD_BELOW_PX`: the rail is folded into a panel over the stream's right
    * side with this element id, open or closed. Absent in a wider tab, where the rail is in place.
    */
-  folded?: { panelId: string; open: boolean; onClose: () => void };
+  folded?: RosterFold;
 }
 
 /**

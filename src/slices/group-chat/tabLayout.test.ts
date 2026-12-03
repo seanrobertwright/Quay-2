@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "playwright-core";
 import { openFixturePage, type FixturePage } from "../../test-support/fixturePage.ts";
 import type { LayoutPage, LayoutRoom } from "./fixtures/layoutPage/main.tsx";
+import { RAIL_WIDTH_PX, STREAM_MIN_PX } from "./rosterFold.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -239,8 +240,6 @@ for (const width of PICKER_WIDTHS) {
   });
 }
 
-// The roster rail folds behind a Roster toggle in the control bar when the stream's column would be narrower than this
-const STREAM_MIN = 360;
 const rosterToggle = () => bar().getByRole("button", { name: "Roster", exact: true });
 const streamColumn = () => page.locator("[data-stream-column]");
 
@@ -249,7 +248,7 @@ test("at a tab 420 pixels wide the rail folds behind a Roster toggle: the stream
   const tab = await tabBox();
   assert.equal(await page.getByRole("complementary", { name: "Roster" }).isVisible(), false, "the rail isn't beside the stream");
   const stream = await boxOf(streamColumn());
-  assert.equal(stream.width >= STREAM_MIN, true, `the stream's column is ${stream.width} pixels wide`);
+  assert.equal(stream.width >= STREAM_MIN_PX, true, `the stream's column is ${stream.width} pixels wide`);
   assert.equal(Math.round(stream.width), Math.round(tab.width), "the stream takes the tab's whole width");
   const toggle = rosterToggle();
   assert.equal(await toggle.getAttribute("aria-expanded"), "false", "the toggle says the roster is closed");
@@ -266,7 +265,7 @@ test("at a tab 420 pixels wide the rail folds behind a Roster toggle: the stream
   const tabNow = await tabBox();
   assert.equal(inside(box, tabNow), true, `the panel ${JSON.stringify(box)} lies inside the tab ${JSON.stringify(tabNow)}`);
   assert.equal(Math.round(box.x + box.width), Math.round(tabNow.x + tabNow.width), "the panel is at the tab's right edge");
-  assert.equal(Math.round(box.width), 256, "the panel is as wide as the rail");
+  assert.equal(Math.round(box.width), RAIL_WIDTH_PX, "the panel is as wide as the rail");
   assert.equal(await panel.evaluate((element) => element.contains(document.activeElement)), true, "focus is in the panel");
 });
 
@@ -302,7 +301,7 @@ test("at a tab 700 pixels wide there is no Roster toggle, and the rail is in pla
   const tab = await tabBox();
   assert.equal(Math.round(rail.x + rail.width), Math.round(tab.x + tab.width), "the rail is at the tab's right edge");
   assert.equal(stream.x + stream.width <= rail.x + 0.5, true, "the stream is beside the rail, not under it");
-  assert.equal(stream.width >= STREAM_MIN, true, `the stream's column is ${stream.width} pixels wide`);
+  assert.equal(stream.width >= STREAM_MIN_PX, true, `the stream's column is ${stream.width} pixels wide`);
 });
 
 test("a seat inspected in the folded roster is the seat the rail shows once the tab is widened", async () => {

@@ -7,7 +7,8 @@ import { GroupChatInterject } from "./GroupChatControls.tsx";
 import { GateSwitch, GroupChatGate, type GateShows } from "./GroupChatGate.tsx";
 import type { HandoffWorkspace } from "./handoffApi.ts";
 import { HandedOffLine } from "./HandoffPicker.tsx";
-import { FOLD_BELOW_PX, GroupChatRoster } from "./GroupChatRoster.tsx";
+import { GroupChatRoster } from "./GroupChatRoster.tsx";
+import { FOLD_BELOW_PX, type RosterFold } from "./rosterFold.ts";
 import { cardId, GroupChatStream, type Toggled } from "./GroupChatStream.tsx";
 import { codexSandboxLine } from "./codexSandboxLine.ts";
 import { pauseBand } from "./pauseBand.ts";
@@ -64,8 +65,8 @@ interface GroupChatTabProps {
  * announced without moving focus. Beside the stream, the roster rail lists the seats, or the
  * record of the seat the operator picked. In a tab too narrow for the stream beside the rail, the
  * rail folds behind a Roster toggle in the control bar, which opens it as a panel over the stream;
- * widening the tab puts the rail back in place, inspecting the same seat. Once the room has a gate, the gate takes the place of
- * the stream and the rail, reaching it is announced, and a Plan and Transcript switch brings the
+ * widening the tab puts the rail back in place, inspecting the same seat. Once the room has a gate,
+ * the gate takes the place of the stream and the rail, reaching it is announced, and a Plan and Transcript switch brings the
  * stream back. At the gate, Approve and start work opens the handoff picker; a Handed off room is
  * a read-only record whose Handed off to line, under its band, focuses the terminal its plan
  * went to.
@@ -166,6 +167,8 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
   const band = pauseBand(room, folderFound);
   const toggleRoster = useCallback(() => setRosterOpen((open) => !open), []);
   const closeRoster = useCallback(() => setRosterOpen(false), []);
+  const rosterFold: RosterFold | undefined =
+    folded && !showsGate ? { open: rosterOpen, panelId: rosterPanelId, onToggle: toggleRoster, onClose: closeRoster } : undefined;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -178,7 +181,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
           statusRef={status}
           stopAsked={stopAsked}
           onStopSent={focusStatus}
-          roster={folded && !showsGate ? { open: rosterOpen, panelId: rosterPanelId, onToggle: toggleRoster } : undefined}
+          roster={rosterFold}
         />
         {band && (
           <GroupChatBand
@@ -221,7 +224,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
             room={room}
             inspected={inspected}
             onInspect={setInspected}
-            folded={folded ? { panelId: rosterPanelId, open: rosterOpen, onClose: closeRoster } : undefined}
+            folded={rosterFold}
           />
         )}
       </div>

@@ -6,6 +6,7 @@ import { GroupChatBudget } from "./GroupChatBudget.tsx";
 import { GroupChatControls, POPOVER_ANCHOR } from "./GroupChatControls.tsx";
 import { GroupChatExport } from "./GroupChatExport.tsx";
 import type { Room } from "./roomTypes.ts";
+import type { RosterFold } from "./rosterFold.ts";
 import { spendMeter } from "./spendMeter.ts";
 import { spendView } from "./spendView.ts";
 import { turnsLine } from "./turnsLine.ts";
@@ -28,8 +29,8 @@ interface ControlBarProps {
   /** Counts the times a band's Stop was pressed, which opens Stop's confirmation here. */
   stopAsked: number;
   onStopSent: () => void;
-  /** The Roster toggle, in a tab where the roster rail is folded: whether its panel is open, and the panel's element id. */
-  roster?: { open: boolean; panelId: string; onToggle: () => void };
+  /** The Roster toggle's folded roster, in a tab where the roster rail is folded. */
+  roster?: RosterFold;
 }
 
 /**
