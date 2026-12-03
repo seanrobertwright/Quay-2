@@ -266,7 +266,8 @@ impl RoomManager {
     /// Discards the room `id` at its gate: it ends as Discarded, and its record keeps the
     /// transcript and the plan. Refused for a room that isn't at the gate, so a room ends once. At a
     /// No-consensus gate it needs no pick, unlike the other gate actions, which are in
-    /// `gate_actions.rs`.
+    /// `gate_actions.rs`. A work order drafting turn under way ends with the room: its run never
+    /// starts, or is killed.
     pub fn discard(&self, id: &str) -> Result<RoomView, String> {
         let id = RoomId::parse(id)?;
         let mut rooms = self.inner.rooms.lock();
@@ -274,11 +275,13 @@ impl RoomManager {
         if room.state.status != RoomStatus::AtTheGate {
             return Err("A room can be discarded only at the gate.".to_string());
         }
-        let mut state = room.state.clone();
-        state.status = RoomStatus::Discarded;
-        state.status_since_ms = (self.inner.clock)();
-        self.inner.store.save_state(&state)?;
-        room.state = state;
+        let now = (self.inner.clock)();
+        // The ended record is saved first, so a room whose record can't be written stays at its gate
+        let mut ended = room.state.clone();
+        ended.status = RoomStatus::Discarded;
+        ended.status_since_ms = now;
+        self.inner.store.save_state(&ended)?;
+        self.inner.end_at_gate(room, RoomStatus::Discarded, now);
         let view = room.clone();
         self.inner.report(&view);
         Ok(view)
@@ -705,3 +708,7 @@ mod work_order_handoff_tests;
 #[cfg(test)]
 #[path = "gate_reasons_and_drafting_turn_tests.rs"]
 mod gate_reasons_and_drafting_turn_tests;
+
+#[cfg(test)]
+#[path = "drafting_run_end_tests.rs"]
+mod drafting_run_end_tests;

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessagesSquare } from "lucide-react";
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
-import { isSamePath, normalizePath } from "../../utils/paths.ts";
+import { isSamePath } from "../../utils/paths.ts";
 import type { StageTool } from "../stage/stageTools.ts";
 import { followRemovedRooms, followRooms, listRooms } from "./groupChatApi.ts";
 import { roomTabLabel } from "./groupChatRows.ts";
@@ -123,26 +123,6 @@ export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange
   useEffect(() => {
     if (frontIsGone) onFront(null);
   }, [frontIsGone, onFront]);
-
-  // The room tab in front in each folder, by normalised path, kept as the front changes there, so
-  // coming back to a folder left with a room's tab in front brings that tab in front again. A
-  // folder whose front is anything else has no entry. A change of folder that brings its own front,
-  // as selecting a terminal in another folder does, keeps that front.
-  const inFrontByFolder = useRef(new Map<string, string>()).current;
-  const seen = useRef({ project: activeProject, front: frontId });
-  useEffect(() => {
-    const before = seen.current;
-    seen.current = { project: activeProject, front: frontId };
-    if (!isSamePath(before.project, activeProject)) {
-      if (frontId !== before.front) return;
-      const back = inFrontByFolder.get(normalizePath(activeProject));
-      if (back !== undefined && shown.some((room) => groupChatTabId(room.id) === back)) onFront(back);
-      return;
-    }
-    if (frontId === before.front) return;
-    if (frontId !== null && frontId.startsWith(PREFIX)) inFrontByFolder.set(normalizePath(activeProject), frontId);
-    else inFrontByFolder.delete(normalizePath(activeProject));
-  });
 
   const keepOpen = (room: Room) => {
     keep(room);

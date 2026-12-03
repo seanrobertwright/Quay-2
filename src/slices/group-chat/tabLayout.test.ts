@@ -1,7 +1,8 @@
 /// <reference types="node" />
 // Where a Group chat stage tab's parts land, measured in a real browser engine: the control bar at
 // the tab widths a real Quay window gives it, Export's menu and the Stop confirmation in a narrow
-// tab, and the handoff picker in a short gate area. It builds fixtures/layoutPage, which mounts the
+// tab, the handoff picker in a short gate area, and the roster rail folding behind the Roster toggle
+// in a tab too narrow for the stream beside it. It builds fixtures/layoutPage, which mounts the
 // real `GroupChatTab` for a room of nine seats with a long plan, serves it, and drives it in Edge
 // (WebView2's engine), or Chrome where Edge isn't installed. Run it alone with
 // `node --test src/slices/group-chat/tabLayout.test.ts`.
@@ -12,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "playwright-core";
 import { openFixturePage, type FixturePage } from "../../test-support/fixturePage.ts";
 import type { LayoutPage, LayoutRoom } from "./fixtures/layoutPage/main.tsx";
+import { RAIL_WIDTH_PX, STREAM_MIN_PX } from "./rosterFold.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -237,3 +239,81 @@ for (const width of PICKER_WIDTHS) {
     assert.equal(choices > 0, true, "Tab reached a choice of the picker");
   });
 }
+
+const rosterToggle = () => bar().getByRole("button", { name: "Roster", exact: true });
+const streamColumn = () => page.locator("[data-stream-column]");
+
+test("at a tab 420 pixels wide the rail folds behind a Roster toggle: the stream takes the tab's width, and the toggle opens the roster over it", async () => {
+  await mount("running", 420, 700);
+  const tab = await tabBox();
+  assert.equal(await page.getByRole("complementary", { name: "Roster" }).isVisible(), false, "the rail isn't beside the stream");
+  const stream = await boxOf(streamColumn());
+  assert.equal(stream.width >= STREAM_MIN_PX, true, `the stream's column is ${stream.width} pixels wide`);
+  assert.equal(Math.round(stream.width), Math.round(tab.width), "the stream takes the tab's whole width");
+  const toggle = rosterToggle();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false", "the toggle says the roster is closed");
+  const panelId = await toggle.getAttribute("aria-controls");
+  assert.equal(panelId !== null && panelId !== "", true, "the toggle names the panel it controls");
+  await toggle.click();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true", "the toggle says the roster is open");
+  const panel = page.getByRole("dialog", { name: "Roster" });
+  assert.equal(await panel.isVisible(), true, "the roster shows");
+  assert.equal(await panel.getAttribute("id"), panelId, "the toggle controls the roster's panel");
+  assert.equal(await panel.getByRole("button", { name: /Seat 1/ }).isVisible(), true, "the panel lists the seats");
+  // Measured again: opening the panel can scroll the page, which is taller than its window
+  const box = await boxOf(panel);
+  const tabNow = await tabBox();
+  assert.equal(inside(box, tabNow), true, `the panel ${JSON.stringify(box)} lies inside the tab ${JSON.stringify(tabNow)}`);
+  assert.equal(Math.round(box.x + box.width), Math.round(tabNow.x + tabNow.width), "the panel is at the tab's right edge");
+  assert.equal(Math.round(box.width), RAIL_WIDTH_PX, "the panel is as wide as the rail");
+  assert.equal(await panel.evaluate((element) => element.contains(document.activeElement)), true, "focus is in the panel");
+});
+
+test("with the folded roster open, Tab stays in the panel, and Escape closes it and gives focus back to the toggle", async () => {
+  await mount("running", 420, 700);
+  await rosterToggle().click();
+  const panel = page.getByRole("dialog", { name: "Roster" });
+  for (let presses = 0; presses < 12; presses += 1) {
+    await page.keyboard.press("Tab");
+    assert.equal(await panel.evaluate((element) => element.contains(document.activeElement)), true, `after Tab ${presses + 1}, focus is in the panel`);
+  }
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await panel.evaluate((element) => element.contains(document.activeElement)), true, "after Shift+Tab, focus is in the panel");
+  await page.keyboard.press("Escape");
+  assert.equal(await panel.isVisible(), false, "the roster is closed");
+  assert.equal(await rosterToggle().getAttribute("aria-expanded"), "false", "the toggle says so");
+  assert.equal(await rosterToggle().evaluate((element) => element === document.activeElement), true, "focus is on the toggle");
+});
+
+test("the Roster toggle also closes the folded roster", async () => {
+  await mount("running", 420, 700);
+  await rosterToggle().click();
+  await rosterToggle().click();
+  assert.equal(await page.getByRole("dialog", { name: "Roster" }).isVisible(), false, "the roster is closed");
+  assert.equal(await rosterToggle().getAttribute("aria-expanded"), "false", "the toggle says so");
+});
+
+test("at a tab 700 pixels wide there is no Roster toggle, and the rail is in place beside the stream", async () => {
+  await mount("running", 700, 700);
+  assert.equal(await rosterToggle().count(), 0, "there is no toggle");
+  const rail = await boxOf(page.getByRole("complementary", { name: "Roster" }));
+  const stream = await boxOf(streamColumn());
+  const tab = await tabBox();
+  assert.equal(Math.round(rail.x + rail.width), Math.round(tab.x + tab.width), "the rail is at the tab's right edge");
+  assert.equal(stream.x + stream.width <= rail.x + 0.5, true, "the stream is beside the rail, not under it");
+  assert.equal(stream.width >= STREAM_MIN_PX, true, `the stream's column is ${stream.width} pixels wide`);
+});
+
+test("a seat inspected in the folded roster is the seat the rail shows once the tab is widened", async () => {
+  await mount("running", 420, 700);
+  await rosterToggle().click();
+  await page.getByRole("dialog", { name: "Roster" }).getByRole("button", { name: /Seat 3/ }).click();
+  await page.evaluate(async () => {
+    (window as unknown as { __layoutPage: LayoutPage }).__layoutPage.resize(700, 700);
+    for (let frame = 0; frame < 2; frame += 1) await new Promise((done) => requestAnimationFrame(done));
+  });
+  const rail = page.getByRole("complementary", { name: "Roster" });
+  assert.equal(await rail.isVisible(), true, "the rail is in place");
+  assert.equal(await rail.getByRole("heading", { name: /Seat 3/ }).isVisible(), true, "the rail shows Seat 3's record");
+  assert.equal(await rosterToggle().count(), 0, "the toggle is gone");
+});
