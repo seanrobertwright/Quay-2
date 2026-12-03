@@ -2,6 +2,7 @@
 // Projects whose folder can't be used (#989): the real `ProjectsPanel` rendered into happy-dom marks
 // them in words, and offers to remove them.
 import { fakeInvoke, mount, unmount } from "../../test-support/dom.ts";
+import { answerConfirm } from "../../test-support/confirmPrompt.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -15,7 +16,6 @@ const RELATIVE: Project = { path: "src\\relative", name: "relative", terminal_id
 
 beforeEach(() => {
   fakeInvoke(async () => null);
-  window.confirm = () => true;
 });
 afterEach(unmount);
 
@@ -65,6 +65,7 @@ test("a marked project can be removed from its row", async () => {
   const button = document.querySelector<HTMLButtonElement>('button[aria-label="Remove project gone"]');
   assert.ok(button, "no Remove button for gone");
   await act(async () => button.click());
+  await answerConfirm(true);
 
   assert.deepEqual(removed, [GONE.path]);
 });

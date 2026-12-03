@@ -2,7 +2,8 @@ import React, { useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus, usePopupLayer } from "../../overlay/useOverlay";
 import { ToposModalContext } from "./ToposModal";
-import { confirmButtonClass, type ConfirmPrompt } from "./confirmStyle";
+import { confirmButtonClass } from "../../overlay/confirmButton";
+import type { ConfirmPrompt } from "./confirmStyle";
 
 /** What a dialog with a text field or a choice collects. */
 export interface DialogValues {
@@ -34,9 +35,11 @@ export interface ConfirmRequest extends ConfirmPrompt {
 }
 
 /**
- * Topos's own dialog (#366, #393, #394), since Quay has no shared one: `role="alertdialog"` with focus
- * trapped inside it and starting on Cancel, the safe choice, or in its text field or choice when
- * it asks for one. Inside Topos it is modal across the whole panel (#421): it draws in the modal
+ * Topos's own dialog (#366, #393, #394): `role="alertdialog"` with focus trapped inside it and
+ * starting on Cancel, the safe choice, or in its text field or choice when it asks for one. Quay's
+ * app-wide yes-or-no prompt is `askToConfirm` in the overlay slice; this one stays separate because
+ * it draws inside Topos's modal layer and can carry a text field, a choice, a checkbox and a submit
+ * that keeps it open to show a refusal. Inside Topos it is modal across the whole panel (#421): it draws in the modal
  * layer's host and the rest of Topos is inert while it is open. Escape cancels it before it closes
  * Topos, and on close focus goes back to what opened it.
  */
