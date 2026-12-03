@@ -2,22 +2,14 @@
 // The shared dialog Tab trap, through a rendered dialog that uses `useDialogFocus`: a textarea is a
 // control Tab reaches like any other, so Tab from it moves on in the browser's order rather than
 // jumping back to the first control.
-import "../../test-support/dom.ts";
+import { mount, pressTab, unmount } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { act, createElement, useRef } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createElement, useRef } from "react";
 
 const { useDialogFocus } = await import("./useOverlay.ts");
 
-let mounted: { root: Root; container: HTMLElement } | null = null;
-afterEach(() => {
-  if (mounted) {
-    act(() => mounted?.root.unmount());
-    mounted.container.remove();
-    mounted = null;
-  }
-});
+afterEach(unmount);
 
 function Dialog() {
   const panel = useRef<HTMLDivElement | null>(null);
@@ -32,20 +24,7 @@ function Dialog() {
 }
 
 async function render() {
-  const container = document.createElement("div");
-  document.body.append(container);
-  mounted = { root: createRoot(container), container };
-  const { root } = mounted;
-  await act(async () => root.render(createElement(Dialog)));
-}
-
-/** Presses Tab, with Shift when `shift`, on the focused element; true when the trap held the browser's own Tab back. */
-async function pressTab(shift: boolean): Promise<boolean> {
-  const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey: shift, bubbles: true, cancelable: true });
-  await act(async () => {
-    document.activeElement!.dispatchEvent(event);
-  });
-  return event.defaultPrevented;
+  await mount(createElement(Dialog));
 }
 
 const control = (selector: string) => document.querySelector<HTMLElement>(`[role=dialog] ${selector}`)!;

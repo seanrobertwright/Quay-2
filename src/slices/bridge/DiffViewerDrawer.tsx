@@ -1,8 +1,8 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { Envelope } from "./useBridgeEvents";
-import { TerminalInfo } from "../terminal/types";
-import { computeLineDiff, FileChangeRecord } from "./diffUtils";
-import { useOverlay } from "../overlay/useOverlay";
+import type { Envelope } from "./useBridgeEvents.ts";
+import type { TerminalInfo } from "../terminal/types.ts";
+import { computeLineDiff, type FileChangeRecord } from "./diffUtils.ts";
+import { useOverlay } from "../overlay/useOverlay.ts";
 import {
   X,
   GitCompare,

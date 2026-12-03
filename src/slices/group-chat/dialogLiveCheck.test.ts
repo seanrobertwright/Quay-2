@@ -2,11 +2,10 @@
 // The New Group chat dialog's defects from the third round of live checks: a refusal doesn't
 // outlive its Start, Tab stays in the dialog, and the dialog reads a budget by the budget editor's
 // rule. Only Tauri's `invoke` is faked.
-import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
+import { fakeInvoke, mount, pressTab, typeInto, unmount } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
 
 const { NewGroupChatDialog } = await import("./NewGroupChatDialog.tsx");
 const { OPENING, PROBLEM, rawRoom } = await import("./roomFixtures.ts");
@@ -20,27 +19,14 @@ const RUNNING: [string, string][] = [
   ["seat-2", "running"],
 ];
 
-let mounted: { root: Root; container: HTMLElement } | null = null;
-afterEach(() => {
-  if (mounted) {
-    act(() => mounted?.root.unmount());
-    mounted.container.remove();
-    mounted = null;
-  }
-});
+afterEach(unmount);
 
 function dialog(isOpen: boolean, folder: string) {
   return createElement(NewGroupChatDialog, { isOpen, folder, onClose: () => {}, onStarted: () => {}, onOpenRoom: () => {} });
 }
 
 async function render(isOpen: boolean, folder: string) {
-  if (!mounted) {
-    const container = document.createElement("div");
-    document.body.append(container);
-    mounted = { root: createRoot(container), container };
-  }
-  const { root } = mounted;
-  await act(async () => root.render(dialog(isOpen, folder)));
+  await mount(dialog(isOpen, folder));
 }
 
 const text = (selector: string) => document.querySelector(selector)?.textContent ?? "";
@@ -91,15 +77,6 @@ function tabbable(): HTMLElement[] {
   return [...panel.querySelectorAll<HTMLElement>("input, select, textarea, button, a[href]")].filter(
     (el) => !(el as HTMLButtonElement).disabled && el.tabIndex >= 0,
   );
-}
-
-/** Presses Tab, with Shift when `shift`, on the focused element, as a browser would deliver it. */
-async function pressTab(shift: boolean): Promise<boolean> {
-  const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey: shift, bubbles: true, cancelable: true });
-  await act(async () => {
-    document.activeElement!.dispatchEvent(event);
-  });
-  return event.defaultPrevented;
 }
 
 test("Tab from the dialog's last control goes to its first, and Shift+Tab from the first to the last", async () => {
