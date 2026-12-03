@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use super::super::{test_input, CliCommand, RunInput};
+use super::super::{test_input, CliCommand, LaunchFile, RunInput};
 use super::{command, launch_files, parse, INSTRUCTIONS_FILE};
 use crate::test_support::TempDir;
 
@@ -17,6 +17,22 @@ const EMPTY: &str = include_str!("../fixtures/claude/empty.json");
 const BROKEN: &str = include_str!("../fixtures/claude/broken.json");
 const SESSION: &str = "b4a17d85-8fe0-4d61-8021-38201493d586";
 
+/// The arguments of every run, before the instructions file and the session it resumes.
+const EVERY_RUN: [&str; 12] = [
+    "-p",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "plan",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    "--setting-sources",
+    "user",
+    "--disallowedTools",
+    "WebFetch",
+    "WebSearch",
+];
+
 fn args(cmd: &CliCommand) -> Vec<&str> {
     cmd.args.iter().map(String::as_str).collect()
 }
@@ -25,54 +41,21 @@ fn args(cmd: &CliCommand) -> Vec<&str> {
 fn a_first_run_is_headless_json_in_plan_mode_with_the_prompt_on_stdin() {
     let cmd = command(&test_input("Name a colour.\n\"quoted\" & | > text", None));
     assert_eq!(cmd.program, "claude");
-    assert_eq!(
-        args(&cmd),
-        [
-            "-p",
-            "--output-format",
-            "json",
-            "--permission-mode",
-            "plan",
-            "--strict-mcp-config",
-            "--disable-slash-commands",
-            "--setting-sources",
-            "user",
-            "--disallowedTools",
-            "WebFetch",
-            "WebSearch",
-        ]
-    );
+    assert_eq!(args(&cmd), EVERY_RUN);
     assert_eq!(cmd.stdin, "Name a colour.\n\"quoted\" & | > text");
 }
 
 #[test]
 fn a_run_with_project_instructions_names_their_file_first_run_and_resumed() {
-    let file = Path::new("room").join(INSTRUCTIONS_FILE);
-    let file_arg = file.to_string_lossy().into_owned();
-    let first = RunInput { instructions: Some(&file), ..test_input("Hi.", None) };
-    assert_eq!(
-        args(&command(&first)),
-        [
-            "-p",
-            "--output-format",
-            "json",
-            "--permission-mode",
-            "plan",
-            "--strict-mcp-config",
-            "--disable-slash-commands",
-            "--setting-sources",
-            "user",
-            "--disallowedTools",
-            "WebFetch",
-            "WebSearch",
-            "--append-system-prompt-file",
-            file_arg.as_str(),
-        ]
-    );
-    let resumed = RunInput { instructions: Some(&file), ..test_input("Again.", Some(SESSION)) };
-    let resumed_cmd = command(&resumed);
-    let resumed_args = args(&resumed_cmd);
-    assert_eq!(resumed_args[12..], ["--append-system-prompt-file", file_arg.as_str(), "--resume", SESSION]);
+    let files = [LaunchFile { path: Path::new("room").join(INSTRUCTIONS_FILE), body: "Root.".to_string() }];
+    let file_arg = files[0].path.to_string_lossy().into_owned();
+    let first = RunInput { launch_files: &files, ..test_input("Hi.", None) };
+    let mut expected = EVERY_RUN.to_vec();
+    expected.extend(["--append-system-prompt-file", file_arg.as_str()]);
+    assert_eq!(args(&command(&first)), expected);
+    let resumed = RunInput { launch_files: &files, ..test_input("Again.", Some(SESSION)) };
+    expected.extend(["--resume", SESSION]);
+    assert_eq!(args(&command(&resumed)), expected);
 }
 
 #[test]
@@ -85,32 +68,18 @@ fn the_instructions_file_is_built_in_the_room_folder_from_the_project_s_claude_m
     let files = launch_files(&room, &project);
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].path, room.join(INSTRUCTIONS_FILE));
-    assert!(files[0].instructions);
     assert!(files[0].body.contains("The fact is 42."), "{}", files[0].body);
+    let cmd = command(&RunInput { launch_files: &files, ..test_input("Hi.", None) });
+    let file_arg = files[0].path.to_string_lossy();
+    assert!(args(&cmd).windows(2).any(|pair| pair == ["--append-system-prompt-file", &*file_arg]), "{:?}", cmd.args);
 }
 
 #[test]
 fn a_resumed_run_adds_resume_and_its_session_id() {
     let cmd = command(&test_input("Again.", Some(SESSION)));
-    assert_eq!(
-        args(&cmd),
-        [
-            "-p",
-            "--output-format",
-            "json",
-            "--permission-mode",
-            "plan",
-            "--strict-mcp-config",
-            "--disable-slash-commands",
-            "--setting-sources",
-            "user",
-            "--disallowedTools",
-            "WebFetch",
-            "WebSearch",
-            "--resume",
-            SESSION,
-        ]
-    );
+    let mut expected = EVERY_RUN.to_vec();
+    expected.extend(["--resume", SESSION]);
+    assert_eq!(args(&cmd), expected);
     assert_eq!(cmd.stdin, "Again.");
 }
 

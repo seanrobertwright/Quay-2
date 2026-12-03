@@ -51,11 +51,11 @@ fn line<'a>(head: &[&'a str], tail: &[&'a str]) -> Vec<&'a str> {
 }
 
 fn first(mode: Option<WindowsSandbox>) -> RunInput<'static> {
-    RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None, windows_sandbox: mode, launch_dir: Path::new("room"), instructions: None }
+    RunInput { prompt: "Name a colour.\n\"quoted\" & | > text", resume: None, windows_sandbox: mode, launch_dir: Path::new("room"), launch_files: &[] }
 }
 
 fn resumed(mode: Option<WindowsSandbox>) -> RunInput<'static> {
-    RunInput { prompt: "Again.", resume: Some(SESSION), windows_sandbox: mode, launch_dir: Path::new("room"), instructions: None }
+    RunInput { prompt: "Again.", resume: Some(SESSION), windows_sandbox: mode, launch_dir: Path::new("room"), launch_files: &[] }
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn the_command_a_seat_runs_takes_the_platform_quay_runs_on() {
 fn no_run_ever_bypasses_the_sandbox_or_carries_the_prompt_as_an_argument() {
     for resume in [None, Some(SESSION)] {
         for mode in [None, Some(WindowsSandbox::Unelevated)] {
-            let input = RunInput { prompt: "--dangerously-bypass-approvals-and-sandbox", resume, windows_sandbox: mode, launch_dir: Path::new("room"), instructions: None };
+            let input = RunInput { prompt: "--dangerously-bypass-approvals-and-sandbox", resume, windows_sandbox: mode, launch_dir: Path::new("room"), launch_files: &[] };
             let cmd = command_for(&input, true);
             assert!(cmd.args.iter().all(|a| !a.contains("dangerously") && !a.contains("bypass")));
             assert!(!cmd.args.iter().any(|a| a.contains("workspace-write") || a.contains("danger-full-access")));

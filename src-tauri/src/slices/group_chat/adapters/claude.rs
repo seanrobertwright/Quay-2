@@ -30,7 +30,7 @@ pub const INSTRUCTIONS_FILE: &str = "claude-instructions.md";
 /// with their imports expanded, or no file when the project has none.
 pub fn launch_files(launch_dir: &Path, project: &Path) -> Vec<LaunchFile> {
     project_instructions(&ProjectFolder::new(project))
-        .map(|body| LaunchFile { path: launch_dir.join(INSTRUCTIONS_FILE), body, instructions: true })
+        .map(|body| LaunchFile { path: launch_dir.join(INSTRUCTIONS_FILE), body })
         .into_iter()
         .collect()
 }
@@ -63,7 +63,11 @@ pub fn command(input: &RunInput) -> CliCommand {
         "WebFetch",
         "WebSearch",
     ];
-    let instructions = input.instructions.map(|file| file.to_string_lossy().into_owned());
+    let instructions = input
+        .launch_files
+        .iter()
+        .find(|file| file.path.file_name().is_some_and(|name| name == INSTRUCTIONS_FILE))
+        .map(|file| file.path.to_string_lossy().into_owned());
     if let Some(file) = &instructions {
         fixed.push("--append-system-prompt-file");
         fixed.push(file);

@@ -193,7 +193,7 @@ fn no_flag_a_seat_may_be_given_is_one_its_adapter_sets() {
     let launch_dir = std::path::Path::new("room");
     let windows_sandbox = Some(crate::slices::group_chat::codex_sandbox::WindowsSandbox::Elevated);
     for cli in Cli::ALL {
-        let first = crate::slices::group_chat::adapters::RunInput { prompt: "prompt", resume: None, windows_sandbox, launch_dir, instructions: None };
+        let first = crate::slices::group_chat::adapters::RunInput { prompt: "prompt", resume: None, windows_sandbox, launch_dir, launch_files: &[] };
         let resumed = crate::slices::group_chat::adapters::RunInput { resume: Some("session"), ..first };
         let adapter = cli.adapter();
         let set: Vec<String> = [(adapter.command)(&first), (adapter.command)(&resumed)].into_iter().flat_map(|c| c.args).collect();
@@ -222,7 +222,7 @@ fn a_seat_run_appends_the_seat_s_flags_after_the_adapter_s_own_arguments() {
         resume: None,
         windows_sandbox: None,
         launch_dir: std::path::Path::new("room"),
-        instructions: None,
+        launch_files: &[],
     };
     let flags = vec!["--model".to_string(), "opus".to_string()];
     let plain = (Cli::Claude.adapter().command)(&input);

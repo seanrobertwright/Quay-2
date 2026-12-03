@@ -98,9 +98,9 @@ pub struct RunInput<'a> {
     pub windows_sandbox: Option<WindowsSandbox>,
     /// The room's own storage folder, where a run's launch files go. Never the project.
     pub launch_dir: &'a std::path::Path,
-    /// The launch file holding the project's instructions, when the run's CLI is given them that
-    /// way and the project has any. Only the Claude adapter reads it.
-    pub instructions: Option<&'a std::path::Path>,
+    /// The files written for the run before it starts, from its adapter's `launch_files`. A
+    /// command that names one of them finds it here.
+    pub launch_files: &'a [LaunchFile],
 }
 
 /// A file a run needs before it starts, such as its settings: where it goes and what it holds.
@@ -108,9 +108,6 @@ pub struct RunInput<'a> {
 pub struct LaunchFile {
     pub path: std::path::PathBuf,
     pub body: String,
-    /// Whether the file holds the project's instructions, which the run's command names through
-    /// `RunInput::instructions`.
-    pub instructions: bool,
 }
 
 /// The launch files of a CLI whose runs need none.
@@ -202,7 +199,7 @@ fn canonical_session_id(raw: &str, cli_name: &str) -> Result<String, String> {
 /// A run's input in the adapter tests: `prompt`, resuming `resume`, launched from a room folder.
 #[cfg(test)]
 fn test_input<'a>(prompt: &'a str, resume: Option<&'a str>) -> RunInput<'a> {
-    RunInput { prompt, resume, windows_sandbox: None, launch_dir: std::path::Path::new("room"), instructions: None }
+    RunInput { prompt, resume, windows_sandbox: None, launch_dir: std::path::Path::new("room"), launch_files: &[] }
 }
 
 #[cfg(test)]

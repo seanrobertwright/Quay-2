@@ -107,7 +107,7 @@ fn start_and_answer(request: SeatRunRequest, tie: &RunTie, out: &mut Vec<u8>) ->
         resume: request.resume.as_deref(),
         windows_sandbox: request.windows_sandbox,
         launch_dir,
-        instructions: files.iter().find(|file| file.instructions).map(|file| file.path.as_path()),
+        launch_files: &files,
     };
     let command = seat_command(request.cli, &input, &request.flags);
     let launch = request.cli.launch();

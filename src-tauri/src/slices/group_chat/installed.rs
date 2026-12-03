@@ -30,7 +30,7 @@ pub fn seat_clis_on(path: Option<&OsStr>) -> Vec<SeatCliInfo> {
 
 /// The program a run of `cli` starts, by its bare name.
 fn program_of(cli: Cli) -> &'static str {
-    let input = RunInput { prompt: "", resume: None, windows_sandbox: None, launch_dir: std::path::Path::new(""), instructions: None };
+    let input = RunInput { prompt: "", resume: None, windows_sandbox: None, launch_dir: std::path::Path::new(""), launch_files: &[] };
     (cli.adapter().command)(&input).program
 }
 

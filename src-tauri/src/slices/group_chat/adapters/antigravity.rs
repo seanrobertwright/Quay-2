@@ -107,7 +107,7 @@ pub fn settings_file(launch_dir: &Path) -> LaunchFile {
             "ask": [],
         }
     });
-    LaunchFile { path: settings_path(launch_dir), body: serde_json::to_string_pretty(&settings).unwrap_or_default(), instructions: false }
+    LaunchFile { path: settings_path(launch_dir), body: serde_json::to_string_pretty(&settings).unwrap_or_default() }
 }
 
 /// The JSON envelope `--output-format json` prints once, on one line, as far as Quay reads it.
