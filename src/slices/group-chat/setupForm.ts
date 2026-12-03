@@ -173,8 +173,22 @@ export function setupOf(form: SetupForm): SetupPayload {
   };
 }
 
-/** Why Start can't go yet, or null when it can: a missing problem, a limit out of its range, or a CLI that isn't in `installed`. */
-export function startBlocker(form: SetupForm, installed: ReadonlySet<SeatCli>): string | null {
+/** The CLIs that can't run a seat in the dialog's folder, each with why the backend gave. */
+export type OffReasons = ReadonlyMap<SeatCli, string>;
+
+/** No CLI off: before the backend has said, or with no folder. */
+export const NO_OFF_REASONS: OffReasons = new Map();
+
+/**
+ * Why Start can't go yet, or null when it can: a missing problem, a limit out of its range, or a CLI
+ * that isn't in `installed` or is in `offReasons`, which can't run a seat in the dialog's folder. The
+ * team CLI is checked first, then each seat in order, then the Synthesizer.
+ */
+export function startBlocker(
+  form: SetupForm,
+  installed: ReadonlySet<SeatCli>,
+  offReasons: OffReasons = NO_OFF_REASONS,
+): string | null {
   if (!form.problem.trim()) return "Write the problem for the room to work on.";
   if (wholeIn(form.roundCap, MIN_ROUND_CAP, MAX_ROUND_CAP) === null)
     return `The round cap is a whole number of rounds from ${MIN_ROUND_CAP} to ${MAX_ROUND_CAP}.`;
@@ -182,12 +196,16 @@ export function startBlocker(form: SetupForm, installed: ReadonlySet<SeatCli>): 
     return `The turn timeout is a whole number of minutes from ${MIN_TURN_TIMEOUT} to ${MAX_TURN_TIMEOUT}.`;
   const budget = readBudget(form.budget);
   if (!budget.ok) return budget.reason;
-  const missing = (cli: SeatCli, where: string) => `${seatCliLabel(cli)} isn't installed: pick another ${where}.`;
-  if (!installed.has(form.teamCli)) return missing(form.teamCli, "team CLI");
-  const seat = form.seats.findIndex((s) => s.cli !== "team" && !installed.has(s.cli));
-  if (seat >= 0) return missing(cliOf(form, form.seats[seat].cli), `CLI for seat ${seat + 1}`);
-  const synthesizer = cliOf(form, form.synthesizer.cli);
-  if (!installed.has(synthesizer)) return missing(synthesizer, "CLI for the Synthesizer");
+  const choices: [SeatCli, string][] = [
+    [form.teamCli, "team CLI"],
+    ...form.seats.map((s, i): [SeatCli, string] => [cliOf(form, s.cli), `CLI for seat ${i + 1}`]),
+    [cliOf(form, form.synthesizer.cli), "CLI for the Synthesizer"],
+  ];
+  for (const [cli, where] of choices) {
+    if (!installed.has(cli)) return `${seatCliLabel(cli)} isn't installed: pick another ${where}.`;
+    const off = offReasons.get(cli);
+    if (off !== undefined) return `${seatCliLabel(cli)} can't run a seat in this folder (${off}): pick another ${where}.`;
+  }
   return null;
 }
 

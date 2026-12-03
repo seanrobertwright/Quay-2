@@ -14,16 +14,31 @@ export async function startRoom(folder: string, setup: SetupPayload): Promise<Ro
   return parseRoom(await invoke("group_chat_start", { folder, setup }));
 }
 
-/** The seat CLIs whose program Quay finds on its PATH. */
-export async function installedSeatClis(): Promise<ReadonlySet<SeatCli>> {
-  const listed = await invoke<unknown>("group_chat_seat_clis");
-  const found = new Set<SeatCli>();
-  if (!Array.isArray(listed)) return found;
+/** The longest reason a CLI is off that the dialog shows; a longer one is cut. */
+const MAX_OFF_REASON_CHARS = 120;
+
+/** The seat CLIs as the New Group chat dialog offers them for `folder`. */
+export interface SeatCliStates {
+  /** The CLIs whose program Quay finds on its PATH. */
+  installed: ReadonlySet<SeatCli>;
+  /** The CLIs that can't run a seat in `folder`, each with the reason the dialog shows beside it. */
+  offReasons: ReadonlyMap<SeatCli, string>;
+}
+
+/** The seat CLIs whose program Quay finds on its PATH, and those that can't run a seat in `folder` and why. */
+export async function seatCliStates(folder: string): Promise<SeatCliStates> {
+  const listed = await invoke<unknown>("group_chat_seat_clis", { folder });
+  const installed = new Set<SeatCli>();
+  const offReasons = new Map<SeatCli, string>();
+  if (!Array.isArray(listed)) return { installed, offReasons };
   for (const cli of listed) {
     const id = (SEAT_CLI_IDS as readonly unknown[]).find((known) => known === (cli as { id?: unknown })?.id) as SeatCli | undefined;
-    if (id && (cli as { installed?: unknown }).installed === true) found.add(id);
+    if (!id) continue;
+    if ((cli as { installed?: unknown }).installed === true) installed.add(id);
+    const reason = (cli as { offReason?: unknown }).offReason;
+    if (typeof reason === "string" && reason.trim()) offReasons.set(id, reason.trim().slice(0, MAX_OFF_REASON_CHARS));
   }
-  return found;
+  return { installed, offReasons };
 }
 
 /** The Windows sandbox mode a room started now would run its Codex seats under, from the operator's Codex configuration; null for none. */
