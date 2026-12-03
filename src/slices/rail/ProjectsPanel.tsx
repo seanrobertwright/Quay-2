@@ -313,7 +313,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
               </button>
             )}
             <button
-              onClick={() => onNewTerminal(activeProject)}
+              onClick={() => onNewTerminal()}
               className="flex items-center gap-1 px-1.5 py-0.5 hover:bg-[#21262d] text-[#58a6ff] hover:text-white rounded text-xs transition-colors"
               title="New Terminal in active project (Ctrl+Shift+B n)"
             >
@@ -422,21 +422,30 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       )}
                     </button>
                     <FolderGit2 className="w-3.5 h-3.5 text-[#58a6ff] shrink-0" />
-                    <span className="truncate font-medium" title={proj.path}>
-                      {proj.name}
-                    </span>
-                    {unsavedPraxisProjects?.has(normalizePath(proj.path)) && <UnsavedDot />}
-                    {mark && (
-                      // Said in words, not by color alone: the project's folder can't be used
-                      <span
-                        data-folder-mark
-                        title={`${mark}: ${proj.path}`}
-                        className="flex items-center gap-1 shrink-0 px-1.5 rounded border border-[#d29922]/50 text-[10px] text-[#d29922] font-normal"
-                      >
-                        <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-                        {mark}
+                    {/* The name comes first: the mark wraps below it before the name is cut off */}
+                    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5 min-w-0 max-w-full">
+                        <span
+                          data-project-name
+                          className="truncate font-medium"
+                          title={proj.path ? `${proj.name}: ${proj.path}` : proj.name}
+                        >
+                          {proj.name}
+                        </span>
+                        {unsavedPraxisProjects?.has(normalizePath(proj.path)) && <UnsavedDot />}
                       </span>
-                    )}
+                      {mark && (
+                        // Said in words, not by color alone: the project's folder can't be used
+                        <span
+                          data-folder-mark
+                          title={`${mark}: ${proj.path}`}
+                          className="flex items-center gap-1 min-w-0 max-w-full px-1.5 rounded border border-[#d29922]/50 text-[10px] text-[#d29922] font-normal"
+                        >
+                          <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{mark}</span>
+                        </span>
+                      )}
+                    </span>
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">

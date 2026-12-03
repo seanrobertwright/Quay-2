@@ -181,6 +181,8 @@ export function App() {
     setActiveProject,
     isNewTerminalOpen,
     setIsNewTerminalOpen,
+    openNewTerminal,
+    openNewWorktree,
     isAddProjectOpen,
     setIsAddProjectOpen,
     isActionLogOpen,
@@ -1363,7 +1365,7 @@ export function App() {
       case "palette":
         return setIsCommandPaletteOpen(true);
       case "new-term":
-        return setIsNewTerminalOpen(true);
+        return openNewTerminal();
       case "zoom":
         if (!terminalId) return;
         showTerminal(terminalId);
@@ -1447,13 +1449,7 @@ export function App() {
               claudeStats={claudeStats}
               onSelectTerminal={selectFromPanel}
               onCloseTerminal={(id) => killTerminal(id)}
-              onNewTerminal={(projPath) => {
-                // The dialog opens on the project once the stage is on it, which is checked first
-                if (!projPath || isSamePath(projPath, activeProject)) setIsNewTerminalOpen(true);
-                else void setActiveProject(projPath).then((opened) => {
-                  if (opened) setIsNewTerminalOpen(true);
-                });
-              }}
+              onNewTerminal={openNewTerminal}
               onSelectProject={(path) => setActiveProject(path)}
               onAddProject={() => setIsAddProjectOpen(true)}
               onRemoveProject={removeProjectAndHistories}
@@ -1461,7 +1457,7 @@ export function App() {
               onRenameTerminal={renameTerminal}
               onOpenSettings={(proj) => openWorkspaceSettings(proj)}
               onOpenSwarm={openSwarmBuilder}
-              onOpenNewWorktree={(repoPath) => openNewWorktreeModal(repoPath)}
+              onOpenNewWorktree={openNewWorktree}
               onRemoveWorktree={handleRemoveWorktree}
               removalNote={(folders) => removalWords(groupChatTabs.liveRoomsIn(folders))}
               onOpenTopos={openToposView}
@@ -1569,7 +1565,7 @@ export function App() {
         onSplitHorizontal={splitHorizontal}
         onSplitVertical={splitVertical}
         onSplitGrid={splitGrid}
-        onNewTerminal={() => setIsNewTerminalOpen(true)}
+        onNewTerminal={() => openNewTerminal()}
         onToggleLiveMode={toggleTerminalLiveMode}
         onRelaunchTerminal={relaunchTerminal}
         onRenameTerminal={renameTerminal}
@@ -1709,7 +1705,7 @@ export function App() {
               name: runKind,
             });
           } else {
-            setIsNewTerminalOpen(true);
+            openNewTerminal();
           }
         }}
         onOpenWorkspaceSettings={() => openWorkspaceSettings(activeProject)}
