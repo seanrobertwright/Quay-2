@@ -11,13 +11,16 @@ const REFUSAL = { path: "D:\\work\\gone", name: "gone", message: 'There is no fo
 
 afterEach(unmount);
 
-/** Renders the notice; returns what the operator did with it. */
-async function renderNotice() {
+/** Renders the notice, whose removal resolves to `removed`; returns what the operator did with it. */
+async function renderNotice(removed: boolean | undefined = true) {
   const did: string[] = [];
   await mount(
     createElement(ProjectRefusalNotice, {
       refusal: REFUSAL,
-      onRemove: (path: string) => void did.push(`remove ${path}`),
+      onRemove: async (path: string) => {
+        did.push(`remove ${path}`);
+        return removed;
+      },
       onDismiss: () => void did.push("dismiss"),
     })
   );
@@ -47,4 +50,13 @@ test("the project can be removed from the notice, or the notice dismissed", asyn
   await act(async () => button("Dismiss").click());
 
   assert.deepEqual(did, [`remove ${REFUSAL.path}`, "dismiss"]);
+});
+
+test("a removal that fails says so in the notice, and the project stays", async () => {
+  await renderNotice(false);
+
+  await act(async () => button("Remove project").click());
+
+  const alert = document.querySelector<HTMLElement>('[role="alert"]');
+  assert.match(alert?.textContent ?? "", /Couldn't remove gone\. It and its terminals are as they were\./);
 });

@@ -62,7 +62,7 @@ test("a project whose folder is missing or whose path is invalid is marked in wo
 test("a marked project can be removed from its row", async () => {
   const removed = await renderPanel([ALPHA, GONE]);
 
-  const button = document.querySelector<HTMLButtonElement>('button[aria-label="Remove workspace gone"]');
+  const button = document.querySelector<HTMLButtonElement>('button[aria-label="Remove project gone"]');
   assert.ok(button, "no Remove button for gone");
   await act(async () => button.click());
 

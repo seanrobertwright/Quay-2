@@ -10,6 +10,19 @@ export function projectFolders(projectPath: string, worktrees: readonly GitWorkt
   return [projectPath, ...secondaryWorktrees(projectPath, worktrees).map((wt) => wt.path)];
 }
 
+/**
+ * Asks the operator before the project `name` is removed, from the Projects panel or the notice for
+ * a project the stage would not open. `note` names the live Group chats the removal stops.
+ */
+export function confirmProjectRemoval(name: string, note: string): boolean {
+  return window.confirm(`Remove project "${name}"? Any active terminals in this project will be closed.${note}`);
+}
+
+/** What the operator is told when the project `name` could not be removed. */
+export function projectRemovalFailure(name: string): string {
+  return `Couldn't remove ${name}. It and its terminals are as they were.`;
+}
+
 export interface ProjectRemovalSteps<T> {
   /** Stops the live Group chats of the project and its worktrees, and resolves once each shows Stopped or a bounded wait ends. */
   stopRooms: () => Promise<unknown>;

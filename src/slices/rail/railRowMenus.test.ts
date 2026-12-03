@@ -251,7 +251,7 @@ test("Remove workspace… asks what the trash button asks, and removes nothing w
   choose(row("beta"), "Remove workspace…");
   assert.equal(asked.length, 2);
   assert.equal(asked[1], asked[0]);
-  assert.match(asked[0], /^Remove workspace "beta"\?/);
+  assert.match(asked[0], /^Remove project "beta"\?/);
   assert.deepEqual(calls, []);
   fakeConfirm(true);
   choose(row("beta"), "Remove workspace…");

@@ -54,7 +54,7 @@ import { useTrailMessages } from "./slices/orchestrator/trailMessages";
 import { BroadcastDialog } from "./slices/orchestrator/BroadcastDialog";
 import { GroupChatNotice } from "./slices/group-chat/GroupChatNotice";
 import { ProjectRefusalNotice } from "./slices/workspace/ProjectRefusalNotice";
-import { projectFolders } from "./slices/workspace/projectRemoval";
+import { confirmProjectRemoval, projectFolders } from "./slices/workspace/projectRemoval";
 import { NewGroupChatDialog } from "./slices/group-chat/NewGroupChatDialog";
 import { removalWords } from "./slices/group-chat/roomFolders";
 import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
@@ -1789,11 +1789,12 @@ export function App() {
       <GroupChatNotice text={groupChatTabs.notice} />
       {projectRefusal && (
         <ProjectRefusalNotice
+          key={projectRefusal.path}
           refusal={projectRefusal}
-          onRemove={(path) => {
+          onRemove={async (path) => {
             const note = removalWords(groupChatTabs.liveRoomsIn(projectFolders(path, projectWorktrees[path] ?? [])));
-            if (!window.confirm(`Remove workspace "${projectRefusal.name}"? Any active terminals in this workspace will be closed.${note}`)) return;
-            void removeProjectAndHistories(path);
+            if (!confirmProjectRemoval(projectRefusal.name, note)) return undefined;
+            return removeProjectAndHistories(path);
           }}
           onDismiss={dismissProjectRefusal}
         />
