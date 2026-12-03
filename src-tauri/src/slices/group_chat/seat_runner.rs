@@ -2,7 +2,8 @@
 //! CLI adapter, writes the run's launch files into the room's own folder, starts it as a process
 //! tree tied to Quay, hands the tree to the run's tie so Stop can kill it, writes the prompt to its
 //! standard input when its CLI reads it there, reads what it prints, and returns the parsed reply
-//! or why the run failed, with what it printed on its error stream when it exited with an error.
+//! or why the run failed, with what it printed on its error stream when it exited with an error and,
+//! for an OpenCode seat whose run OpenCode reported as an error, the model the seat asked for.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -12,7 +13,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
-use super::adapters::{pig, Cli, CliCommand, LaunchFile, ParsedReply, RunInput, Usage};
+use super::adapters::{opencode, pig, Cli, CliCommand, LaunchFile, ParsedReply, RunInput, Usage};
 use super::codex_sandbox::WindowsSandbox;
 use super::run_failure::{exit_failure, MAX_ERROR_STREAM_BYTES};
 use super::run_tie::{RunProcess, RunTie};
@@ -81,12 +82,18 @@ impl SeatRunner for CliSeatRunner {
 
     fn run_tied_with_spend(&self, request: SeatRunRequest, tie: &RunTie) -> (Result<ParsedReply, String>, Option<Usage>) {
         let cli = request.cli;
+        let flags = request.flags.clone();
         let mut out = Vec::new();
         let result = start_and_answer(request, tie, &mut out);
         // A failed run whose output still reports what it spent is counted
         let spent = match (&result, cli) {
             (Err(_), Cli::Pig) => pig::spent_on_failure(&out),
             _ => None,
+        };
+        // An OpenCode error names the model the seat asked for, which OpenCode's own words may not
+        let result = match (result, cli) {
+            (Err(reason), Cli::OpenCode) => Err(opencode::failure_for_seat(&reason, &flags)),
+            (result, _) => result,
         };
         (result, spent)
     }

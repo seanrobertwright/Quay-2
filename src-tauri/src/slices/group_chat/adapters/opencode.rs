@@ -233,7 +233,7 @@ fn read(stdout: &[u8]) -> Option<Result<ParsedReply, String>> {
             Event::Text { part } if !part.synthetic => texts.push(part),
             Event::Error { error } => {
                 let said = error.data.map(|d| d.message).filter(|m| !m.trim().is_empty()).unwrap_or(error.name);
-                return Some(Err(format!("OpenCode reported an error: {}", quote_error(&said))));
+                return Some(Err(format!("{REPORTED_ERROR} {}", quote_error(&said))));
             }
             Event::StepFinish { session_id: session, part } => {
                 if !part.cost.is_finite() || part.cost < 0.0 {
@@ -251,6 +251,39 @@ fn read(stdout: &[u8]) -> Option<Result<ParsedReply, String>> {
         }
     }
     None
+}
+
+/// How a failure starts when OpenCode reported an error event.
+const REPORTED_ERROR: &str = "OpenCode reported an error:";
+
+/// Why an OpenCode run of a seat with `flags` failed, as its turn's notice says it: `reason`, then,
+/// when OpenCode reported an error and the seat asked for a model, that model. OpenCode 1.19.4
+/// reports a model it doesn't know only as "Unexpected server error", the same words as any other
+/// server error, and names the model in its server log alone, so the notice says the cause may be
+/// that model rather than that it is.
+pub fn failure_for_seat(reason: &str, flags: &[String]) -> String {
+    match asked_model(flags) {
+        Some(model) if reason.starts_with(REPORTED_ERROR) => format!(
+            "{reason} This seat asked for the model {model}, and OpenCode couldn't run it. The cause may be that model, \
+             such as a name OpenCode doesn't know."
+        ),
+        _ => reason.to_string(),
+    }
+}
+
+/// The model a seat's `flags` ask for: the value of its last `-m`, `--model` or `--model=`, as
+/// `seat_setup` keeps them.
+fn asked_model(flags: &[String]) -> Option<&str> {
+    let mut model = None;
+    let mut flags = flags.iter();
+    while let Some(flag) = flags.next() {
+        if flag == "-m" || flag == "--model" {
+            model = flags.next().map(String::as_str);
+        } else if let Some(value) = flag.strip_prefix("--model=") {
+            model = Some(value);
+        }
+    }
+    model
 }
 
 /// The reply in the step that stopped: the text of its message, with the stop's session id.

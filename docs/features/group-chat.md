@@ -157,6 +157,8 @@ A turn fails when its run reaches the turn timeout, exits with an error, returns
 - A seat that sits out 2 phases in a row is **benched**: it gets no more turns in the room, and it still counts toward the quorum.
 - The room pauses when fewer than 2 participants answered a phase, or when the Synthesizer's turn failed twice.
 
+OpenCode reports a model it doesn't know only as "Unexpected server error", the same words as other server errors. So when OpenCode reports an error for a seat that asked for a model with `-m` or `--model`, the failure names that model and says the cause may be that model.
+
 Codex runs started beside other Codex runs have been seen to give no reply for several minutes before answering. When a Codex seat's run reaches a turn timeout under 12 minutes, the failure says so and suggests a longer timeout. So in the New Group chat dialog the turn timeout defaults to 12 minutes while any seat, the Synthesizer included, runs on Codex, and follows the seats' CLIs until you type a timeout or apply a preset.
 
 ---
