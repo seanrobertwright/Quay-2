@@ -36,7 +36,19 @@ export type GroupChatRow =
       started: string;
       spend: string;
     }
-  | { kind: "unreadable"; key: string; roomId: string; folder: string; status: "Couldn't be read"; reason: string };
+  | {
+      kind: "unreadable";
+      key: string;
+      roomId: string;
+      folder: string;
+      status: "Couldn't be read";
+      reason: string;
+      /** "Project unknown" when the room's project folder couldn't be read, so its row shows under every folder; otherwise null. */
+      project: typeof PROJECT_UNKNOWN | null;
+    };
+
+/** What the row of a room that couldn't be read says when its project folder is unknown too. */
+export const PROJECT_UNKNOWN = "Project unknown";
 
 /** How a row marks a room in each status. */
 const MARKS: Record<Room["status"], RowMark> = {
@@ -92,7 +104,7 @@ function spendOf(room: Room): string {
 /**
  * The Group chats rows of `folder`, as of `now`: its live room on top, then its other rooms newest
  * first, at most `ROOMS_LOADED` of them, then the rooms that couldn't be read whose folder is
- * `folder` or unknown. `terminalName` names the open terminals a Handed off room's row names.
+ * `folder` or unknown, a row whose folder is unknown saying so. `terminalName` names the open terminals a Handed off room's row names.
  */
 export function groupChatRows(
   rooms: Iterable<Room>,
@@ -116,7 +128,8 @@ export function groupChatRows(
   }));
   for (const room of unreadable) {
     if (room.projectFolder !== null && !isSamePath(room.projectFolder, folder)) continue;
-    rows.push({ kind: "unreadable", key: `unreadable:${room.id}`, roomId: room.id, folder: room.folder, status: "Couldn't be read", reason: room.reason });
+    const project = room.projectFolder === null ? PROJECT_UNKNOWN : null;
+    rows.push({ kind: "unreadable", key: `unreadable:${room.id}`, roomId: room.id, folder: room.folder, status: "Couldn't be read", reason: room.reason, project });
   }
   return rows;
 }
