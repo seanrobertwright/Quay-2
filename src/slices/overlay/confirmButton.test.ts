@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { confirmButtonClass } from "./confirmStyle.ts";
+import { confirmButtonClass } from "./confirmButton.ts";
 
 /** WCAG 2 relative luminance of `#rrggbb`. */
 function luminance(hex: string): number {
@@ -28,7 +28,7 @@ function cssVar(css: string, selector: string, name: string): string {
   return match[1];
 }
 
-const css = readFileSync(new URL("../../../index.css", import.meta.url), "utf8");
+const css = readFileSync(new URL("../../index.css", import.meta.url), "utf8");
 // The dark theme draws the dialog on #161b22; the light set is measured on white, as its lanes are.
 const THEMES = [
   { selector: ":root", panel: "#161b22" },

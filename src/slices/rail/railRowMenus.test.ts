@@ -1,10 +1,11 @@
 /// <reference types="node" />
 // The project and worktree row menus (#509): the real `ProjectsPanel` rendered into happy-dom, with only
-// Tauri's `invoke` (the opener plugin), the clipboard and the confirmation prompt faked. They
+// Tauri's `invoke` (the opener plugin) and the clipboard faked, and Quay's own confirm prompt answered. They
 // check what a user observes: that a menu opens without changing the active project, where it
 // opens, and what choosing an item does. An element is compared as a boolean, since a failed
 // assertion on a happy-dom element spends its time printing the whole document.
 import { fakeInvoke } from "../../test-support/dom.ts";
+import { answerConfirm } from "../../test-support/confirmPrompt.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -227,16 +228,6 @@ test("Open folder in Explorer opens the row's folder through the opener plugin",
   );
 });
 
-/** Answers the confirmation prompt with `answer`; the questions asked land in the returned list. */
-function fakeConfirm(answer: boolean): string[] {
-  const asked: string[] = [];
-  (window as unknown as { confirm: (message: string) => boolean }).confirm = (message) => {
-    asked.push(message);
-    return answer;
-  };
-  return asked;
-}
-
 /** Presses the row's trash button, titled `title`. */
 function trash(title: string) {
   const button = document.querySelector<HTMLElement>(`button[title="${title}"]`);
@@ -244,32 +235,31 @@ function trash(title: string) {
   act(() => button.click());
 }
 
-test("Remove workspace… asks what the trash button asks, and removes nothing when declined", () => {
+test("Remove workspace… asks what the trash button asks, and removes nothing when declined", async () => {
   renderRail();
-  const asked = fakeConfirm(false);
   trash("Remove workspace beta");
+  const fromTrash = await answerConfirm(false);
   choose(row("beta"), "Remove workspace…");
-  assert.equal(asked.length, 2);
-  assert.equal(asked[1], asked[0]);
-  assert.match(asked[0], /^Remove project "beta"\?/);
+  const fromMenu = await answerConfirm(false);
+  assert.equal(fromMenu, fromTrash);
+  assert.match(fromTrash, /^Remove project "beta"\?/);
   assert.deepEqual(calls, []);
-  fakeConfirm(true);
   choose(row("beta"), "Remove workspace…");
+  await answerConfirm(true);
   assert.deepEqual(calls, [`removeProject ${BETA.path}`]);
 });
 
 test("Remove worktree… asks what the trash button asks, and removes nothing when declined", async () => {
   renderRail();
   const wt = worktreeRow();
-  const asked = fakeConfirm(false);
   trash("Remove worktree ticket-509");
+  const fromTrash = await answerConfirm(false);
   choose(wt, "Remove worktree…");
-  assert.equal(asked.length, 2);
-  assert.equal(asked[1], asked[0]);
-  assert.match(asked[0], /^Remove worktree "ticket-509"\?/);
+  const fromMenu = await answerConfirm(false);
+  assert.equal(fromMenu, fromTrash);
+  assert.match(fromTrash, /^Remove worktree "ticket-509"\?/);
   assert.deepEqual(calls, []);
-  fakeConfirm(true);
   choose(wt, "Remove worktree…");
-  await act(async () => {});
+  await answerConfirm(true);
   assert.deepEqual(calls, [`removeWorktree ${BETA.path} ${BETA_WT.path}`]);
 });

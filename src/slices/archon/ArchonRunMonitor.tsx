@@ -38,6 +38,7 @@ import type {
 import { QuayBadge } from "../cards/QuayBadge.tsx";
 import { computeDagLayout, COMPACT_DAG_SIZING } from "./dagLayout.ts";
 import { shortWorkflowName } from "./workflowName.ts";
+import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { formatClock, formatDateTime, formatDuration, formatRelative } from "../../lib/dates.ts";
 
 const POLL_MS = 3000;
@@ -245,8 +246,13 @@ export const ArchonRunMonitor: FC<ArchonRunMonitorProps> = ({
 
   const runAction = async (action: ArchonRunAction) => {
     if (!run) return;
-    if (action === "cancel" && !window.confirm(`Cancel run ${run.id.slice(0, 8)} (${shortWorkflowName(run.workflow_name)})?`)) return;
-    if (action === "abandon" && !window.confirm(`Abandon run ${run.id.slice(0, 8)}? It cannot be resumed afterwards.`)) return;
+    const ask =
+      action === "cancel"
+        ? { question: `Cancel run ${run.id.slice(0, 8)} (${shortWorkflowName(run.workflow_name)})?`, confirmLabel: "Cancel run", cancelLabel: "Keep running" }
+        : action === "abandon"
+          ? { question: `Abandon run ${run.id.slice(0, 8)}? It cannot be resumed afterwards.`, confirmLabel: "Abandon run" }
+          : null;
+    if (ask && !(await askToConfirm({ ...ask, destructive: true }))) return;
     setActionBusy(action);
     setActionError(null);
     try {

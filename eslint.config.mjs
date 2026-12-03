@@ -34,6 +34,18 @@ const noUnreadableImport = {
 const noA2uiPackage = noImport(A2UI_PACKAGE, "Only the A2UI module (src/slices/surface/a2ui) may import @a2ui.");
 const BENEATH_BOTH = "The parts are under the A2UI module's components and Quay's cards, and may import neither.";
 
+// The dialog plugin replaces window.confirm with an async function, so its answer is a Promise, never
+// a boolean, and a caller that reads it goes ahead unasked; its window.alert shows nothing, since
+// Quay doesn't grant the command it calls (#1008). window.prompt is refused with them, so no native
+// dialog comes back. The fixtures are in src/nativeDialogs.test.ts.
+const NATIVE_DIALOG =
+  "Ask with askToConfirm, or tell with showNotice, from src/slices/overlay/confirmPrompt.ts: the dialog plugin makes window.confirm return a Promise, never the operator's answer, and window.alert show nothing.";
+const NATIVE_DIALOGS = ["confirm", "alert", "prompt"];
+const noNativeDialogGlobals = NATIVE_DIALOGS.map((name) => ({ name, message: NATIVE_DIALOG }));
+const noNativeDialogProperties = ["window", "globalThis", "self"].flatMap((object) =>
+  NATIVE_DIALOGS.map((property) => ({ object, property, message: NATIVE_DIALOG }))
+);
+
 export default [
   {
     ignores: ["dist/**", "src-tauri/**", "docs/**", "scripts/**", "examples/**", "tools/**", "node_modules/**"],
@@ -65,6 +77,8 @@ export default [
       "no-unused-vars": "off",
       "@typescript-eslint/no-unused-vars": "off",
       "unused-imports/no-unused-imports": "error",
+      "no-restricted-globals": ["error", ...noNativeDialogGlobals],
+      "no-restricted-properties": ["error", ...noNativeDialogProperties],
       "unused-imports/no-unused-vars": [
         "error",
         {
