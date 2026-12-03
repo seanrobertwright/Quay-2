@@ -17,6 +17,7 @@ use super::opencode_serve::OpenCodeLaunch;
 use super::trust_question::TrustQuestion;
 use super::session::{opencode_launch, same_variable, ExitReport, Osc7501Hook, PtySession, TrustQuestionHook};
 use crate::dates::now_ms;
+use crate::slices::workspace::folder::parse_project_folder;
 use crate::webview::WebviewEvents;
 
 /// Pause between typing a prompt and pressing Enter, so the two arrive as separate reads
@@ -451,7 +452,8 @@ impl PtyManager {
 
     /// Opens a terminal from `request`, whose environment variables are the terminal's own, with
     /// the workspace's added to them (see `launch_env`). It fails, and leaves the terminal as it
-    /// was, when `request` names the id of a terminal already listed or running.
+    /// was, when `request` names the id of a terminal already listed or running, and with
+    /// `parse_project_folder`'s message when its project path is not a folder that can be used.
     pub fn spawn(
         &self,
         request: SpawnTerminalRequest,
@@ -484,6 +486,9 @@ impl PtyManager {
         if self.terminals_info.lock().contains_key(&terminal_id) || self.sessions.lock().contains_key(&terminal_id) {
             return Err(format!("Terminal {} is already open; relaunch it instead", terminal_id));
         }
+        // A terminal opens only in a project folder that can be used: one with no folder would
+        // start in the operator's home folder
+        parse_project_folder(&request.project_path)?;
 
         let start_seq = self.last_seq(&terminal_id);
         let opencode = opencode_launch_for(&request)?;
@@ -584,6 +589,8 @@ impl PtyManager {
             })?
         };
 
+        // Refused before the old session goes, so a terminal whose folder has gone is left as it was
+        parse_project_folder(&info.project_path)?;
         let request = relaunch_request(&info, rows, cols, workspace_env);
         let opencode = opencode_launch_for(&request)?;
         // Begin the new launch before the old session goes, so the old process's exit, which
@@ -3202,12 +3209,17 @@ mod tests {
         assert!(!dir.join(format!("{}.log", id)).exists());
     }
 
+    /// A project folder that exists, for a terminal that must start: the temp folder.
+    fn usable_folder() -> String {
+        std::env::temp_dir().to_string_lossy().to_string()
+    }
+
     /// A request to open a Command terminal under `id` that runs `command`.
     fn command_request(id: &str, command: &str) -> SpawnTerminalRequest {
         SpawnTerminalRequest {
             id: Some(id.to_string()),
             name: None,
-            project_path: ".".to_string(),
+            project_path: usable_folder(),
             run_kind: RunKind::Command,
             permission_mode: None,
             command_text: Some(command.to_string()),
@@ -3232,6 +3244,51 @@ mod tests {
         assert!(spawned.is_err(), "a terminal already listed under the id is restarted with relaunch");
         assert_eq!(format!("{:?}", manager.get_info(&id)), format!("{:?}", Some(listed)));
         assert!(manager.launch_current(&launch), "the listed terminal keeps its launch");
+        assert!(!manager.sessions.lock().contains_key(&id));
+        manager.kill(&id).unwrap();
+    }
+
+    #[test]
+    fn a_spawn_under_an_empty_relative_or_missing_project_path_is_refused_with_the_folder_parsers_message() {
+        let parent = TempDir::new("spawn-missing-folder");
+        let missing = parent.path().join("gone").to_string_lossy().to_string();
+        let cases = [
+            (String::new(), "The project folder path is empty: \"\".".to_string()),
+            (
+                "rel\\dir".to_string(),
+                "The project folder path is relative: \"rel\\dir\". Give the full path, from the drive.".to_string(),
+            ),
+            (missing.clone(), format!("There is no folder at \"{missing}\".")),
+        ];
+        for (path, message) in cases {
+            let id = unique_id("spawn-unusable");
+            let manager = PtyManager::new();
+            let mut request = command_request(&id, "exit");
+            request.project_path = path.clone();
+
+            let spawned = manager.spawn_to(request, None, 4321, "tok-1".to_string(), WebviewEvents::to(|_, _| ()));
+
+            assert_eq!(spawned.err(), Some(message), "path {path:?}");
+            assert!(manager.get_info(&id).is_none(), "no terminal is listed for {path:?}");
+            assert!(!manager.sessions.lock().contains_key(&id));
+        }
+    }
+
+    #[test]
+    fn a_relaunch_of_a_terminal_whose_project_folder_has_gone_is_refused_with_the_folder_parsers_message() {
+        let parent = TempDir::new("relaunch-missing-folder");
+        let missing = parent.path().join("gone").to_string_lossy().to_string();
+        let id = unique_id("relaunch-unusable");
+        let manager = PtyManager::new();
+        let mut info = test_terminal(&id, RunKind::Command, ClaudeStatus::Exited);
+        info.project_path = missing.clone();
+        info.command_text = Some("exit".to_string());
+        manager.insert_test_terminal(info.clone());
+
+        let relaunched = manager.relaunch_to(&id, None, None, 4321, "tok-1".to_string(), None, WebviewEvents::to(|_, _| ()));
+
+        assert_eq!(relaunched.err(), Some(format!("There is no folder at \"{missing}\".")));
+        assert_eq!(format!("{:?}", manager.get_info(&id)), format!("{:?}", Some(info)), "the terminal is left as it was");
         assert!(!manager.sessions.lock().contains_key(&id));
         manager.kill(&id).unwrap();
     }
@@ -3265,7 +3322,7 @@ mod tests {
         delivering: impl Fn(&str) + Send + Sync + 'static,
     ) -> (PtyManager, WebviewEvents, Arc<Mutex<Vec<(String, serde_json::Value)>>>) {
         let mut info = test_terminal(id, RunKind::Command, ClaudeStatus::Exited);
-        info.project_path = ".".to_string();
+        info.project_path = usable_folder();
         info.command_text = Some("exit".to_string());
         let manager = PtyManager::new();
         manager.terminals_info.lock().insert(id.to_string(), info);
@@ -3393,7 +3450,7 @@ mod tests {
     fn a_process_that_exits_before_its_terminal_is_listed_ends_exited_with_its_exit_code() {
         let id = unique_id("exit-before-listed");
         let mut info = test_terminal(&id, RunKind::Command, ClaudeStatus::Unknown);
-        info.project_path = ".".to_string();
+        info.project_path = usable_folder();
         info.command_text = Some("exit 5".to_string());
         let request = relaunch_request(&info, None, None, None);
         let manager = PtyManager::new();
@@ -3440,7 +3497,7 @@ mod tests {
         const STARTED: &str = "session-started";
         let id = unique_id("relaunch-seq");
         let mut info = test_terminal(&id, RunKind::Command, ClaudeStatus::Exited);
-        info.project_path = ".".to_string();
+        info.project_path = usable_folder();
         info.command_text = Some(format!("[Console]::Write('{STARTED}'); exit"));
         let manager = PtyManager::new();
         manager.terminals_info.lock().insert(id.clone(), info);
@@ -3487,7 +3544,7 @@ mod tests {
         let snapshot = super::super::screen::ScreenSnapshot { rows: 24, cols: 80, data: earlier.to_string() };
         super::super::screen::save_screen(&get_sessions_dir(), &id, &snapshot).unwrap();
         let mut info = test_terminal(&id, RunKind::Command, ClaudeStatus::Exited);
-        info.project_path = ".".to_string();
+        info.project_path = usable_folder();
         info.command_text = Some("exit".to_string());
         let manager = PtyManager::new();
         manager.terminals_info.lock().insert(id.clone(), info);
