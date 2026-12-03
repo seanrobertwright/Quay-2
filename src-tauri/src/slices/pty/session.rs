@@ -45,7 +45,7 @@ const MESSAGE_EXIT_CODE: i32 = 1;
 pub type Osc7501Hook = Box<dyn FnMut(Osc7501) + Send>;
 
 /// A cursor position query (DSR 6).
-const CURSOR_QUERY: &str = "\x1b[6n";
+pub(super) const CURSOR_QUERY: &str = "\x1b[6n";
 
 /// The answer to a new session's opening cursor query: the top left corner, where the cursor of
 /// a new, empty pane is.

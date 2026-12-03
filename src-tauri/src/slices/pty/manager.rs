@@ -3192,8 +3192,9 @@ mod tests {
 
     #[cfg(windows)]
     /// Starts `id`, a Command terminal that runs `exit`, with its events recorded, and waits for
-    /// its process to exit, which leaves its PTY open, so closing the PTY sends a chunk of its own. Returns the manager, the recorder and
-    /// what was sent. The recorder runs `delivering` with each event's name before it records it.
+    /// its process to exit, which leaves its PTY open, so closing the PTY sends a chunk of its
+    /// own. Returns the manager, the recorder and what was sent. The recorder runs `delivering`
+    /// with each event's name before it records it.
     fn exited_command_terminal(
         id: &str,
         delivering: impl Fn(&str) + Send + Sync + 'static,
@@ -3219,6 +3220,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_new_terminal_with_no_pane_runs_its_program_and_the_pane_never_sees_the_opening_cursor_query() {
+        use super::super::session::CURSOR_QUERY;
+
         let id = unique_id("no-pane");
         let manager = PtyManager::new();
         let sent = Arc::new(Mutex::new(Vec::new()));
@@ -3234,10 +3237,10 @@ mod tests {
         // Quay maps every failing exit to 1
         assert_eq!(manager.get_info(&id).unwrap().exit_code, Some(1));
         let replay = manager.get_output(&id).unwrap();
-        assert!(!replay.data.contains("\x1b[6n"), "the replay holds no opening query: {:?}", replay.data);
+        assert!(!replay.data.contains(CURSOR_QUERY), "the replay holds no opening query: {:?}", replay.data);
         let chunks = output_chunks(&sent.lock());
         assert!(
-            chunks.iter().all(|(_, text)| !text.contains("\x1b[6n")),
+            chunks.iter().all(|(_, text)| !text.contains(CURSOR_QUERY)),
             "no chunk sent to the pane holds the opening query: {:?}",
             chunks
         );
