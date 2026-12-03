@@ -165,6 +165,11 @@ fn is(id: &str, status: RoomStatus) -> impl Fn(&RoomView) -> bool + '_ {
     move |v| v.state.id.to_string() == id && v.state.status == status
 }
 
+/// Whether `room`'s work order drafting turn is not working: its run is queued or has ended.
+fn not_running(room: &RoomView) -> bool {
+    room.state.work_orders.as_ref().is_some_and(|w| w.running_since_ms.is_none())
+}
+
 /// A room of two seats at its gate, and its id.
 fn room_at_gate(rooms: &RoomManager, changes: &Receiver<RoomView>, project: &Path) -> String {
     let id = rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap().state.id.to_string();
@@ -188,7 +193,7 @@ fn a_room_that_ends_while_its_drafting_run_is_queued_never_starts_that_run() {
         runner.wait("the other room's five runs", |r| r.blocked_started.load(Ordering::SeqCst) == 5);
 
         let drafting = rooms.draft_work_orders(&id).unwrap();
-        assert!(drafting.state.work_orders.as_ref().is_some_and(|w| w.running_since_ms.is_none()), "{name}: the run waits for a slot");
+        assert!(not_running(&drafting), "{name}: the run waits for a slot");
         assert_eq!(end(&rooms, &id, &elsewhere).state.status, status, "{name}");
 
         // The other room's runs end and free their slots, and its later turns take them
@@ -198,7 +203,7 @@ fn a_room_that_ends_while_its_drafting_run_is_queued_never_starts_that_run() {
         assert_eq!(runner.drafting_runs().len(), 0, "{name}: the queued drafting run started");
         let ended = rooms.room(&id).unwrap();
         assert_eq!(ended.state.status, status, "{name}");
-        assert!(ended.state.work_orders.as_ref().is_some_and(|w| w.running_since_ms.is_none()), "{name}: the run never got a slot");
+        assert!(not_running(&ended), "{name}: the run never got a slot");
     }
 }
 
@@ -216,7 +221,7 @@ fn a_room_that_ends_while_its_drafting_run_is_in_progress_kills_that_run() {
 
         let ended = end(&rooms, &id, &elsewhere);
         assert_eq!(ended.state.status, status, "{name}");
-        assert!(ended.state.work_orders.as_ref().is_some_and(|w| w.running_since_ms.is_none()), "{name}: the turn is no longer working");
+        assert!(not_running(&ended), "{name}: the turn is no longer working");
 
         runner.wait("the drafting run's kill", |r| r.drafting_runs()[0].killed.load(Ordering::SeqCst));
         runner.release();

@@ -249,10 +249,8 @@ impl RoomManager {
             ));
         }
         let now = (inner.clock)();
-        room.state.status = RoomStatus::HandedOff;
-        room.state.status_since_ms = now;
         room.state.handoff = Some(Handoff { at_ms: now, target: HandoffTarget::WorkOrders { work_order_ids } });
-        inner.end_drafting_run(room);
+        inner.end_at_gate(room, RoomStatus::HandedOff, now);
         inner.keep(room, Vec::new());
         Ok(room.clone())
     }
@@ -333,22 +331,6 @@ fn ready_drafts<'a>(room: &'a RoomView, plan: &str) -> Result<&'a WorkOrders, St
 }
 
 impl Inner {
-    /// Ends the work order drafting turn of `room`, which has just ended at its gate: a run still
-    /// waiting for a pool slot leaves the queue and never starts, and a run in progress is killed and
-    /// its reply thrown away, as Stop ends running turns. Called with the rooms locked.
-    pub(super) fn end_drafting_run(&self, room: &mut RoomView) {
-        let id = room.state.id;
-        self.pool.lock().withdraw(id);
-        self.held.lock().remove(&id);
-        if let Some(orders) = room.state.work_orders.as_mut() {
-            orders.run_ended();
-        }
-        // Killing a tree can take a while; the slot is freed once the run's thread sees the kill
-        for (_, tie) in self.ties.lock().remove(&id).unwrap_or_default() {
-            std::thread::spawn(move || tie.kill());
-        }
-    }
-
     /// Ends the Synthesizer's drafting turn of room `id`, at its gate, with its reply or why its run
     /// failed, and what a failed run spent when its CLI still reported it. The turn's spend counts
     /// toward the room and goes through the budget check any turn's spend does: crossing 80% posts the

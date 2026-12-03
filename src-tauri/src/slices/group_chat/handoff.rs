@@ -189,8 +189,6 @@ impl RoomManager {
             ));
         }
         let now = (self.inner.clock)();
-        room.state.status = RoomStatus::HandedOff;
-        room.state.status_since_ms = now;
         room.state.handoff = Some(Handoff {
             at_ms: now,
             target: HandoffTarget::Terminal {
@@ -201,7 +199,7 @@ impl RoomManager {
                 transcript_path: transcript_path.map(|p| p.display().to_string()),
             },
         });
-        self.inner.end_drafting_run(room);
+        self.inner.end_at_gate(room, RoomStatus::HandedOff, now);
         self.inner.keep(room, Vec::new());
         Ok(room.clone())
     }

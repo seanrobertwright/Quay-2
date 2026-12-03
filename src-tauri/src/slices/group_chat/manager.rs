@@ -275,12 +275,13 @@ impl RoomManager {
         if room.state.status != RoomStatus::AtTheGate {
             return Err("A room can be discarded only at the gate.".to_string());
         }
-        let mut state = room.state.clone();
-        state.status = RoomStatus::Discarded;
-        state.status_since_ms = (self.inner.clock)();
-        self.inner.store.save_state(&state)?;
-        room.state = state;
-        self.inner.end_drafting_run(room);
+        let now = (self.inner.clock)();
+        // The ended record is saved first, so a room whose record can't be written stays at its gate
+        let mut ended = room.state.clone();
+        ended.status = RoomStatus::Discarded;
+        ended.status_since_ms = now;
+        self.inner.store.save_state(&ended)?;
+        self.inner.end_at_gate(room, RoomStatus::Discarded, now);
         let view = room.clone();
         self.inner.report(&view);
         Ok(view)
