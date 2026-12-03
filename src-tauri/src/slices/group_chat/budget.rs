@@ -3,7 +3,7 @@
 
 /// The budget a room takes when its setup names none.
 pub const DEFAULT_BUDGET_USD: f64 = 10.0;
-/// The most a room's budget can be set to. The least is anything above $0.
+/// The most a room's budget can be set to. The least is one cent.
 pub const MAX_BUDGET_USD: f64 = 10_000.0;
 /// The share of the budget at which the stream posts its one notice.
 pub const NOTICE_SHARE: f64 = 0.8;
@@ -18,19 +18,31 @@ pub enum BudgetLevel {
     Reached,
 }
 
-/// Reads a budget as the tab sends it: a dollar amount above $0 and at most $10,000, or null for No
-/// budget.
+/// Reads a budget as the tab sends it: a dollar amount above $0 and at most $10,000 that is a whole
+/// number of cents, or null for No budget. The cents rule is the tab's own, so an amount the tab sends,
+/// such as 12.34 arriving as the float nearest it, is always a whole number of cents here.
 pub fn parse_budget(value: &serde_json::Value) -> Result<Option<f64>, String> {
     if value.is_null() {
         return Ok(None);
     }
-    value.as_f64().filter(|usd| usd.is_finite() && *usd > 0.0 && *usd <= MAX_BUDGET_USD).map(Some).ok_or_else(|| {
-        let shown: String = value.to_string().chars().take(40).collect();
+    let shown: String = value.to_string().chars().take(40).collect();
+    let usd = value.as_f64().filter(|usd| usd.is_finite() && *usd > 0.0 && *usd <= MAX_BUDGET_USD).ok_or_else(|| {
         format!(
             "The budget is an amount in dollars above $0 and at most {}, or none. {shown} is not.",
             whole_dollars(MAX_BUDGET_USD)
         )
-    })
+    })?;
+    if !whole_cents(usd) {
+        return Err(format!("The budget is a whole number of cents. {shown} is not."));
+    }
+    Ok(Some(usd))
+}
+
+/// Whether `usd` is a whole number of cents, to well within a float's error at the most a budget can
+/// be, so the float nearest an amount such as 12.34 counts.
+fn whole_cents(usd: f64) -> bool {
+    let cents = usd * 100.0;
+    (cents - cents.round()).abs() < 1e-6
 }
 
 /// `usd` as whole dollars with thousands separators, such as $10,000.
@@ -81,6 +93,19 @@ mod tests {
         assert_eq!(parse_budget(&json!(null)), Ok(None));
         let refused = "The budget is an amount in dollars above $0 and at most $10,000, or none.";
         for bad in [json!(0), json!(-5), json!(10_000.01), json!("10"), json!(true), json!([10]), json!({})] {
+            let err = parse_budget(&bad).unwrap_err();
+            assert!(err.starts_with(refused), "{bad}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_budget_is_a_whole_number_of_cents() {
+        assert_eq!(parse_budget(&json!(12.34)), Ok(Some(12.34)));
+        assert_eq!(parse_budget(&json!(0.01)), Ok(Some(0.01)));
+        // What a float sum such as 0.1 + 0.2 sends is a whole number of cents, near enough
+        assert_eq!(parse_budget(&json!(0.1 + 0.2)), Ok(Some(0.1 + 0.2)));
+        let refused = "The budget is a whole number of cents.";
+        for bad in [json!(0.001), json!(12.345), json!(9_999.999)] {
             let err = parse_budget(&bad).unwrap_err();
             assert!(err.starts_with(refused), "{bad}: {err}");
         }
