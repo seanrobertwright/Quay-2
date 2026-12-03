@@ -148,6 +148,11 @@ impl ScreenRecorder {
         self.parser.screen().alternate_screen()
     }
 
+    /// The text the screen shows now, without colours or the scrollback, a row to a line.
+    pub fn visible_text(&self) -> String {
+        decode_conpty_widths(&self.parser.screen().contents()).into_owned()
+    }
+
     /// The scrollback and screen, with trailing blank lines and spaces dropped. A row that
     /// wrapped onto the next is joined to it, so the text wraps again at any width. While a
     /// program is on the alternate screen, its screen follows the normal screen it covers.
@@ -270,6 +275,11 @@ impl ScreenKeeper {
 
     pub fn resize(&self, rows: u16, cols: u16) {
         self.state.lock().recorder.resize(rows, cols);
+    }
+
+    /// The text the screen shows now (see `ScreenRecorder::visible_text`).
+    pub fn visible_text(&self) -> String {
+        self.state.lock().recorder.visible_text()
     }
 
     /// Saves the screen if unsaved output has been quiet for `SAVE_AFTER_IDLE` or waiting

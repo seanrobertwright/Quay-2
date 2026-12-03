@@ -86,6 +86,23 @@ export function handoffPicker(room: Room, factory: FactoryReadiness = FACTORY_CH
   };
 }
 
+/**
+ * The seat CLIs that may ask whether to trust a folder before their session starts, and that a
+ * handoff terminal can run: the same CLIs as Rust's `TrustQuestion::of` in
+ * `src-tauri/src/slices/pty/trust_question.rs`. Antigravity also asks, but an Antigravity seat
+ * can't take the handoff.
+ */
+const ASKS_TRUST: readonly SeatCli[] = ["claude", "codex", "pig"];
+
+/**
+ * The note under the seat choice for a handoff terminal on `cli`: its CLI may first ask whether to
+ * trust the room's folder, which the operator answers in the terminal, since Quay never does. Null
+ * for a CLI that asks no such question.
+ */
+export function trustQuestionNote(cli: SeatCli): string | null {
+  return ASKS_TRUST.includes(cli) ? `${seatCliLabel(cli)} may first ask whether to trust the room's folder. Answer it in the terminal.` : null;
+}
+
 export interface PermissionModes {
   /** Quay's launch modes the terminal can take; none for a CLI that never asks before a tool call. */
   options: { mode: PermissionMode; label: string }[];

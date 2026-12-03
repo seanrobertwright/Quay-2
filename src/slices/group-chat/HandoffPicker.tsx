@@ -3,7 +3,7 @@ import { AlertTriangle } from "lucide-react";
 import type { PermissionMode } from "../terminal/types.ts";
 import { useGateCommand } from "./GateActions.tsx";
 import { handOffToTerminal, type HandoffWorkspace } from "./handoffApi.ts";
-import { handedOffLine, handoffPicker, permissionModes } from "./handoffView.ts";
+import { handedOffLine, handoffPicker, permissionModes, trustQuestionNote } from "./handoffView.ts";
 import type { Room } from "./roomTypes.ts";
 import { WorkOrderReview } from "./WorkOrderReview.tsx";
 import { draftWorkOrders, type MachinaHandoff } from "./workOrdersApi.ts";
@@ -39,7 +39,8 @@ function useFactoryReadiness(folder: string, machina: MachinaHandoff | undefined
  * Approve and start work's picker: two target cards, Run in one terminal (the default) and Submit as
  * Machina work orders, on once the repository's factory config is approved and otherwise off with
  * the reason and a link to Factory config. For a terminal: whose session it resumes, the
- * handoff view's `defaultSeat` by default, with why each seat that can't take it is off, and the
+ * handoff view's `defaultSeat` by default, with why each seat that can't take it is off and whether
+ * its CLI may first ask to trust the folder, and the
  * permission mode it launches in, Interactive Approvals by default; Open terminal sends the choice
  * to the room manager, which opens the terminal and hands the room off. For work orders: Draft the
  * work orders asks the Synthesizer for drafts and opens the review list, which a room with drafts
@@ -66,7 +67,10 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
   // The seats that can't take the handoff say why while another seat is selected
   const offSeats = picker.seats.filter((s) => !s.enabled && s.id !== seat?.id);
   const offSeatsId = useId();
-  const seatDescribedBy = [seat ? seatNoteId : null, offSeats.length > 0 ? offSeatsId : null].filter(Boolean).join(" ");
+  // The seat's CLI may ask whether to trust the folder before it starts, which Quay never answers
+  const trustNote = seat ? trustQuestionNote(seat.cli) : null;
+  const trustNoteId = useId();
+  const seatDescribedBy = [seat ? seatNoteId : null, trustNote ? trustNoteId : null, offSeats.length > 0 ? offSeatsId : null].filter(Boolean).join(" ");
   const modes = seat ? permissionModes(seat.cli) : null;
   const [mode, setMode] = useState<PermissionMode>(modes?.defaultMode ?? "normal");
   const { busy, error, run } = useGateCommand();
@@ -149,6 +153,11 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
             {seat && (
               <p id={seatNoteId} className="text-[#8b949e]">
                 {seat.note}
+              </p>
+            )}
+            {trustNote && (
+              <p id={trustNoteId} className="text-[#8b949e]">
+                {trustNote}
               </p>
             )}
             {offSeats.length > 0 && (

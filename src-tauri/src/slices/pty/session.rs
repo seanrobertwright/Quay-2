@@ -44,6 +44,10 @@ const MESSAGE_EXIT_CODE: i32 = 1;
 /// What a PTY reader runs with each OSC 7501 sequence the process prints, in order.
 pub type Osc7501Hook = Box<dyn FnMut(Osc7501) + Send>;
 
+/// What a PTY reader runs with each chunk the process prints, after the chunk is on the
+/// screen: the chunk, and what reads the screen's text (see `PtyManager::trust_question_hook`).
+pub type TrustQuestionHook = Box<dyn FnMut(&str, &dyn Fn() -> String) + Send>;
+
 /// A cursor position query (DSR 6).
 pub(super) const CURSOR_QUERY: &str = "\x1b[6n";
 
@@ -1123,7 +1127,8 @@ impl PtySession {
     /// connected to it in the PTY.
     /// `on_first_output` runs once, on the reader thread, when the process first writes output.
     /// `on_osc7501`, when given, runs there with each OSC 7501 sequence the output carries,
-    /// after `on_first_output`. `on_exit` runs once, on the exit watcher thread, with the exit
+    /// after `on_first_output`. `on_trust_question`, when given, runs there last with each chunk
+    /// and what reads the screen's text. `on_exit` runs once, on the exit watcher thread, with the exit
     /// code when the process ends, before `terminal-exited` is sent.
     ///
     /// When the CLI can't start, because an OpenCode 2.x server can't be had or PiG isn't
@@ -1142,6 +1147,7 @@ impl PtySession {
         events: WebviewEvents,
         on_first_output: Box<dyn FnOnce() + Send>,
         on_osc7501: Option<Osc7501Hook>,
+        on_trust_question: Option<TrustQuestionHook>,
         on_exit: Box<dyn FnOnce(Option<i32>) + Send>,
     ) -> Result<Self, String> {
         let rows = request.rows.unwrap_or(45);
@@ -1268,6 +1274,8 @@ impl PtySession {
                 let mut pending_utf8 = Vec::with_capacity(8);
                 let mut on_first_output = Some(on_first_output);
                 let mut osc7501 = on_osc7501.map(|hook| (Osc7501Scanner::default(), hook));
+                let mut on_trust_question = on_trust_question;
+                let shown = screen.clone();
                 let mut opening_query = OpeningCursorQuery::new(cfg!(windows));
                 let mut deliver = |text: String| {
                     sink.write(text, |text| {
@@ -1278,6 +1286,9 @@ impl PtySession {
                             for seq in scanner.feed(text) {
                                 hook(seq);
                             }
+                        }
+                        if let Some(hook) = on_trust_question.as_mut() {
+                            hook(text, &|| shown.visible_text());
                         }
                     })
                 };
@@ -2636,6 +2647,7 @@ mod tests {
             opencode,
             events,
             Box::new(move || printed.store(true, Ordering::SeqCst)),
+            None,
             None,
             Box::new(move |code| exited.send(code).unwrap()),
         )
