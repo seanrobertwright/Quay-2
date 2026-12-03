@@ -97,7 +97,9 @@ type Script = dyn Fn(Asked, usize) -> String + Send + Sync;
 
 /// A seat runner that answers each run with `script`, given what the run was asked and its place
 /// among the runs of its room asked the same. An empty answer is a failed run. A first run gets a
-/// session of its own; a resumed run keeps its session.
+/// session of its own; a resumed run keeps its session. Each run reports its dollars as its
+/// session's running total so far, $0.01 a run, so a CLI that counts dollars that way prices
+/// every run.
 pub(super) struct Scripted {
     script: Box<Script>,
     runs: Mutex<Vec<(Asked, SeatRunRequest, String)>>,
@@ -122,18 +124,20 @@ impl Scripted {
 impl SeatRunner for Scripted {
     fn run(&self, request: SeatRunRequest) -> Result<ParsedReply, String> {
         let what = asked(&request.prompt);
-        let (n, session) = {
+        let (n, session, session_runs) = {
             let mut runs = self.runs.lock().unwrap();
             let n = runs.iter().filter(|(a, r, _)| *a == what && r.folder == request.folder).count();
             let session =
                 request.resume.clone().unwrap_or_else(|| format!("{:08x}-0000-4000-8000-000000000000", runs.len() + 1));
             runs.push((what, request.clone(), session.clone()));
-            (n, session)
+            let session_runs = runs.iter().filter(|(_, _, s)| *s == session).count();
+            (n, session, session_runs)
         };
         let text = (self.script)(what, n);
         if text.is_empty() {
             return Err("The run failed.".to_string());
         }
-        Ok(ParsedReply { text, session_id: session, usage: Usage { input_tokens: 10, output_tokens: 2, cost_usd: Some(0.01) } })
+        let cost_usd = Some(0.01 * session_runs as f64);
+        Ok(ParsedReply { text, session_id: session, usage: Usage { input_tokens: 10, output_tokens: 2, cost_usd } })
     }
 }

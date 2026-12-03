@@ -7,7 +7,7 @@ import { cardTitle } from "./phaseCards.ts";
 import { waitingWords } from "./roomAttention.ts";
 import { STATUS_WORDS } from "./roomLabels.ts";
 import { isLive } from "./roomFolders.ts";
-import type { Room, UnreadableRoom } from "./roomTypes.ts";
+import { unpricedCount, type Room, type UnreadableRoom } from "./roomTypes.ts";
 import { formatUsd } from "./spendView.ts";
 
 /** How many rows show before the section scrolls. */
@@ -81,13 +81,11 @@ function whereItIs(room: Room): string {
   return cardTitle(room.phase, 0);
 }
 
-/** What `room` has spent: its priced seats' dollars, and its unpriced seats' tokens beside them. */
+/** What `room` has spent: its priced runs' dollars, and its unpriced tokens beside them. */
 function spendOf(room: Room): string {
   const seats = [...room.seats, room.synthesizer];
   const dollars = formatUsd(seats.reduce((sum, seat) => sum + (seat.spend.costUsd ?? 0), 0));
-  const unpriced = seats
-    .filter((seat) => seat.spend.costUsd === null)
-    .reduce((sum, seat) => sum + seat.spend.inputTokens + seat.spend.outputTokens, 0);
+  const unpriced = seats.reduce((sum, seat) => sum + unpricedCount(seat.spend), 0);
   return unpriced > 0 ? `${dollars} · ${unpriced.toLocaleString("en-US")} tokens unpriced` : dollars;
 }
 

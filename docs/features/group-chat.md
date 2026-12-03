@@ -160,7 +160,7 @@ There is no cap on total turns and no time limit on a room: the rules above boun
 
 ### Spend and the room budget
 
-Quay reads each turn's usage from the CLI's JSON and totals it per seat and per room. It shows tokens for every seat, and dollars for the seats whose CLI reports them: Claude, PiG and OpenCode. Codex and Antigravity report tokens only, so their seats are **unpriced**: Quay shows their tokens and never guesses a price, and the room budget counts only the priced seats.
+Quay reads each turn's usage from the CLI's JSON and totals it per seat and per room. It shows tokens for every seat, and dollars for the seats whose CLI reports them: Claude, PiG and OpenCode. Codex and Antigravity report tokens only, so their seats are **unpriced**: Quay shows their tokens and never guesses a price, and the room budget counts only the priced seats. A turn on a CLI that reports dollars is unpriced too when it used tokens but reports exactly $0, as OpenCode does for a model it has no price for: $0 means no price is known, not that the turn was free. Such a turn adds no dollars, and its tokens are named as the seat's unpriced tokens beside the dollars of the seat's other turns, which still count against the budget.
 
 - **At 80%** of the budget the spend meter turns amber and the stream posts one notice. Nothing stops.
 - **At 100%** the meter turns red and the room pauses. Turns already running finish, so a room can pass its budget by at most those turns. The band offers **Raise the budget by 50%**, **Go to the gate now**, which runs one Synthesizer turn to write the deadlock summary and goes to a No-consensus gate, and **Stop**.

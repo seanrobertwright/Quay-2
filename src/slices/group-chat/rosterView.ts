@@ -6,7 +6,7 @@ import { streamCards, type PhaseCard, type SeatTile, type TileState } from "./ph
 import { seatColour } from "./seatColours.ts";
 import { seatCliLabel } from "./seatClis.ts";
 import { formatTokens, formatUsd } from "./spendView.ts";
-import type { Room } from "./roomTypes.ts";
+import { unpricedCount, type Room } from "./roomTypes.ts";
 
 /** Where a seat's turn stands, as the roster shows it. */
 export type RosterState = "working" | "queued" | "held" | "satOut" | "done" | "benched" | "stopped" | "waiting";
@@ -38,7 +38,7 @@ export interface RosterRow extends SeatIdentity {
   state: RosterState;
   /** The state in words, so it never rests on colour alone. */
   stateText: string;
-  /** "$0.42", or "2,000 tokens · unpriced" for a seat whose CLI reports no dollars. */
+  /** "$0.42", "2,000 tokens · unpriced" for a seat whose CLI reports no dollars, or "$0.42 · 2,000 tokens unpriced" for a seat with runs that came to $0. */
   spend: string;
   benched: boolean;
   squares: VerdictSquare[];
@@ -71,10 +71,11 @@ const SQUARE_WORDS: Record<VerdictSquare["verdict"], string> = { agreed: "agreed
 
 type Seat = Room["seats"][number];
 
-/** A seat's spend: its dollars, or its tokens marked unpriced when its CLI reports none. */
+/** A seat's spend: its dollars, or its tokens marked unpriced when its CLI reports none, with the tokens of any runs that came to $0 beside its dollars. */
 function spendText(spend: Seat["spend"]): string {
-  if (spend.costUsd !== null) return formatUsd(spend.costUsd);
-  return `${formatTokens(spend.inputTokens + spend.outputTokens)} · unpriced`;
+  if (spend.costUsd === null) return `${formatTokens(spend.inputTokens + spend.outputTokens)} · unpriced`;
+  const unpriced = unpricedCount(spend);
+  return unpriced > 0 ? `${formatUsd(spend.costUsd)} · ${formatTokens(unpriced)} unpriced` : formatUsd(spend.costUsd);
 }
 
 function identity(room: Room, seat: Seat): SeatIdentity {
@@ -171,7 +172,12 @@ export function seatRecord(room: Room, seatId: string): SeatRecord | null {
     ];
   });
   const tokens = formatTokens(seat.spend.inputTokens + seat.spend.outputTokens);
-  const dollars = seat.spend.costUsd === null ? "unpriced: its CLI reports no dollars, so it doesn't count against the room budget" : formatUsd(seat.spend.costUsd);
+  const dollars =
+    seat.spend.costUsd === null
+      ? "unpriced: its CLI reports no dollars, so it doesn't count against the room budget"
+      : unpricedCount(seat.spend) > 0
+        ? `${spendText(seat.spend)}: runs that reported $0 for their tokens don't count against the room budget`
+        : formatUsd(seat.spend.costUsd);
   return {
     ...identity(room, seat),
     about: synthesizer

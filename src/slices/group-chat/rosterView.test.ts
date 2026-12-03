@@ -142,3 +142,15 @@ test("a benched seat's record carries a note, and an unknown seat has no record"
   assert.equal(seatRecord(room, "seat-2")!.benchedNote, "Benched after sitting out two phases in a row. It gets no more turns, and it still counts in the quorum.");
   assert.equal(seatRecord(room, "seat-9"), null);
 });
+
+test("a priced seat whose runs used tokens but came to $0 shows its dollars and those runs' tokens as unpriced", () => {
+  const raw = rawRoom(OPENING, []);
+  const mixed = { inputTokens: 3000, outputTokens: 300, costUsd: 0.5, unpricedInputTokens: 2000, unpricedOutputTokens: 200 };
+  raw.seats = [{ ...raw.seats[0], cli: "opencode", spend: mixed }, raw.seats[1]] as unknown as typeof raw.seats;
+  const room = parseRoom(raw);
+  assert.equal(row(room, "seat-1").spend, "$0.50 · 2,200 tokens unpriced");
+  assert.equal(
+    seatRecord(room, "seat-1")!.totals,
+    "Total: 3,300 tokens · $0.50 · 2,200 tokens unpriced: runs that reported $0 for their tokens don't count against the room budget",
+  );
+});

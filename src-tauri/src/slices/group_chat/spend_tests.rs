@@ -104,3 +104,74 @@ fn a_room_s_spend_counts_only_its_priced_seats_dollars() {
     unpriced.add_run(Cli::Codex, "22222222-2222-4222-8222-222222222222", &Usage { input_tokens: 900, output_tokens: 9, cost_usd: None });
     assert!((room_dollars([&priced, &unpriced]) - 1.25).abs() < 1e-9);
 }
+
+#[test]
+fn an_opencode_turn_that_used_tokens_and_reports_no_dollars_is_unpriced_and_adds_nothing_to_the_room() {
+    let (one, two, seat) = two_turns(
+        Cli::OpenCode,
+        include_str!("fixtures/opencode/first.jsonl"),
+        include_str!("fixtures/opencode/resumed.jsonl"),
+    );
+    assert_eq!((one.cost_usd, two.cost_usd), (None, None));
+    assert!(one.input_tokens + one.output_tokens > 0);
+    let tokens = (one.input_tokens + two.input_tokens, one.output_tokens + two.output_tokens);
+    assert_eq!((seat.input_tokens, seat.output_tokens), tokens);
+    assert_eq!(seat.unpriced_tokens(), tokens);
+    assert_eq!(room_dollars([&seat]), 0.0);
+}
+
+const SESSION: &str = "33333333-3333-4333-8333-333333333333";
+
+fn run(input_tokens: u64, output_tokens: u64, cost: f64) -> Usage {
+    Usage { input_tokens, output_tokens, cost_usd: Some(cost) }
+}
+
+#[test]
+fn a_pig_turn_that_used_tokens_and_reports_no_dollars_is_unpriced() {
+    let mut seat = SeatSpend::for_cli(Cli::Pig);
+    let turn = seat.add_run(Cli::Pig, SESSION, &run(400, 20, 0.0));
+    assert_eq!(turn.cost_usd, None);
+    assert_eq!(seat.unpriced_tokens(), (400, 20));
+    assert_eq!(room_dollars([&seat]), 0.0);
+}
+
+#[test]
+fn a_claude_turn_whose_running_total_does_not_rise_is_unpriced_and_the_seat_keeps_its_earlier_dollars() {
+    let mut seat = SeatSpend::for_cli(Cli::Claude);
+    seat.add_run(Cli::Claude, SESSION, &run(100, 10, 0.50));
+    let turn = seat.add_run(Cli::Claude, SESSION, &run(130, 15, 0.50));
+    // Claude reports a run's own tokens but its session's running dollars
+    assert_eq!((turn.input_tokens, turn.output_tokens, turn.cost_usd), (130, 15, None));
+    assert_eq!(seat.unpriced_tokens(), (130, 15));
+    assert!(close(seat.cost_usd, 0.50));
+}
+
+#[test]
+fn a_seat_with_a_priced_run_and_a_no_dollar_run_keeps_the_priced_dollars_and_names_the_other_run_s_tokens() {
+    let mut seat = SeatSpend::for_cli(Cli::OpenCode);
+    let priced = seat.add_run(Cli::OpenCode, SESSION, &run(1_000, 100, 0.30));
+    let unpriced = seat.add_run(Cli::OpenCode, SESSION, &run(2_000, 200, 0.0));
+    assert!(close(priced.cost_usd, 0.30));
+    assert_eq!(unpriced.cost_usd, None);
+    assert_eq!((seat.input_tokens, seat.output_tokens), (3_000, 300));
+    assert_eq!(seat.unpriced_tokens(), (2_000, 200));
+    assert!((room_dollars([&seat]) - 0.30).abs() < 1e-9);
+}
+
+#[test]
+fn a_run_that_used_no_tokens_and_no_dollars_adds_nothing_and_is_not_unpriced() {
+    let mut seat = SeatSpend::for_cli(Cli::OpenCode);
+    let turn = seat.add_run(Cli::OpenCode, SESSION, &run(0, 0, 0.0));
+    assert_eq!(turn.cost_usd, Some(0.0));
+    assert_eq!(seat.unpriced_tokens(), (0, 0));
+    assert_eq!(seat.cost_usd, Some(0.0));
+}
+
+#[test]
+fn a_seat_saved_before_unpriced_runs_were_counted_reads_as_it_did() {
+    let priced: SeatSpend = serde_json::from_str(r#"{"inputTokens":900,"outputTokens":90,"costUsd":0.4}"#).unwrap();
+    assert!(close(priced.cost_usd, 0.4));
+    assert_eq!((priced.input_tokens, priced.output_tokens, priced.unpriced_tokens()), (900, 90, (0, 0)));
+    let unpriced: SeatSpend = serde_json::from_str(r#"{"inputTokens":700,"outputTokens":70,"costUsd":null}"#).unwrap();
+    assert_eq!((unpriced.cost_usd, unpriced.unpriced_tokens()), (None, (700, 70)));
+}

@@ -122,3 +122,28 @@ fn a_gate_saved_before_quay_wrote_these_facts_still_reads_and_keeps_the_facts_it
     assert_eq!(gate.facts.benched, ["b"]);
     assert_eq!((gate.facts.sat_out, gate.facts.interjections, gate.facts.spend), (None, None, None));
 }
+
+#[test]
+fn a_priced_seat_s_runs_that_used_tokens_and_reported_no_dollars_are_named_unpriced_with_only_their_tokens() {
+    use crate::slices::group_chat::adapters::Usage;
+    let session = "44444444-4444-4444-8444-444444444444";
+    let usage = |input_tokens, output_tokens, cost| Usage { input_tokens, output_tokens, cost_usd: Some(cost) };
+    let mut free = seat("a", Cli::OpenCode);
+    free.spend.add_run(Cli::OpenCode, session, &usage(800, 40, 0.0));
+    let mut mixed = seat("b", Cli::Pig);
+    mixed.spend.add_run(Cli::Pig, session, &usage(1_000, 100, 0.60));
+    mixed.spend.add_run(Cli::Pig, session, &usage(300, 30, 0.0));
+    let mut claude = seat("synthesizer", Cli::Claude);
+    claude.spend.add_run(Cli::Claude, session, &usage(50, 5, 0.25));
+    claude.spend.add_run(Cli::Claude, session, &usage(70, 7, 0.25));
+    let unpriced = |seat_id: &str, input_tokens, output_tokens| UnpricedSeat { seat_id: seat_id.to_string(), input_tokens, output_tokens };
+    assert_eq!(
+        spend_totals(&[free, mixed, claude]),
+        SpendTotals {
+            input_tokens: 800 + 1_300 + 120,
+            output_tokens: 40 + 130 + 12,
+            cost_usd: 0.85,
+            unpriced: vec![unpriced("a", 800, 40), unpriced("b", 300, 30), unpriced("synthesizer", 70, 7)],
+        }
+    );
+}

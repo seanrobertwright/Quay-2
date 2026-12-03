@@ -26,7 +26,7 @@ export interface ReplyDetail {
   /** When the reply came in, on the local clock. */
   time: string;
   tokens: string;
-  /** Dollars, or "unpriced" when the CLI reported no price. */
+  /** Dollars, or "unpriced" when the run has no price: its CLI reports no dollars, or it used tokens and reported $0. */
   cost: string;
   /** Anything else the reader should know: Quay kept only part of it, or it is unreadable. */
   note: string | null;

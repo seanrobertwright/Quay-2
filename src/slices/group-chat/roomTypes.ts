@@ -6,6 +6,12 @@ import { SEAT_CLI_IDS } from "./seatClis.ts";
 const phase = z.enum(["opening", "proposals", "synthesis", "review", "deadlock"]);
 const verdict = z.enum(["agree", "object"]);
 const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().nullable() });
+/**
+ * What a seat's turns have spent: tokens always, and the dollars of its priced runs when its CLI
+ * reports dollars, or null when it doesn't and the whole seat is unpriced. A run that used tokens
+ * but came to $0 is unpriced too: it adds no dollars and its tokens are the seat's unpriced tokens.
+ */
+const seatSpend = usage.extend({ unpricedInputTokens: z.number().default(0), unpricedOutputTokens: z.number().default(0) });
 
 /** A Windows sandbox mode Codex documents. */
 const windowsSandboxMode = z.enum(["elevated", "unelevated", "mxc"]);
@@ -86,8 +92,8 @@ const seat = z.object({
   name: z.string(),
   cli: z.enum(SEAT_CLI_IDS),
   sessionId: z.string().nullable(),
-  /** What the seat's turns have spent: tokens always, and dollars only when its CLI reports them; otherwise it is unpriced. */
-  spend: usage.default({ inputTokens: 0, outputTokens: 0, costUsd: null }),
+  /** What the seat's turns have spent; see `seatSpend`. */
+  spend: seatSpend.default({ inputTokens: 0, outputTokens: 0, costUsd: null, unpricedInputTokens: 0, unpricedOutputTokens: 0 }),
   /** The seat sat out two phases in a row and gets no further turn. */
   benched: z.boolean().default(false),
   /** The participant's one-line point of view, which named it, or null for a generalist and the Synthesizer. */
@@ -126,7 +132,7 @@ const gate = z.object({
       .array(z.object({ phase, round: z.number(), text: z.string() }))
       .nullable()
       .default(null),
-    /** The room's token and dollar totals, by the spend meter's sums, and the unpriced seats' tokens; null for a gate saved before Quay wrote them. */
+    /** The room's token and dollar totals, by the spend meter's sums, and each seat's unpriced tokens; null for a gate saved before Quay wrote them. */
     spend: z
       .object({
         inputTokens: z.number(),
@@ -267,6 +273,25 @@ const room = z.object({
 });
 
 export type Room = z.infer<typeof room>;
+export type SeatSpend = z.infer<typeof seatSpend>;
+
+/** A seat's unpriced tokens in and out: all its tokens when its CLI reports no dollars, otherwise those of its runs that used tokens but came to $0. */
+export function unpricedTokens(spend: SeatSpend): { inputTokens: number; outputTokens: number } {
+  return spend.costUsd === null
+    ? { inputTokens: spend.inputTokens, outputTokens: spend.outputTokens }
+    : { inputTokens: spend.unpricedInputTokens, outputTokens: spend.unpricedOutputTokens };
+}
+
+/** How many of a seat's tokens are unpriced, in and out together: see `unpricedTokens`. */
+export function unpricedCount(spend: SeatSpend): number {
+  const { inputTokens, outputTokens } = unpricedTokens(spend);
+  return inputTokens + outputTokens;
+}
+
+/** Whether a seat has unpriced tokens to name: always when its CLI reports no dollars, otherwise once a run came to $0 for tokens. */
+export function hasUnpriced(spend: SeatSpend): boolean {
+  return spend.costUsd === null || unpricedCount(spend) > 0;
+}
 export type RoomEntry = z.infer<typeof entry>;
 export type Phase = z.infer<typeof phase>;
 export type Verdict = z.infer<typeof verdict>;

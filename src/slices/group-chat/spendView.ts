@@ -1,13 +1,13 @@
 // The room's spend against its budget, worked out from the room alone: a plain readout of the
-// priced seats' dollars against the budget, the unpriced seats' tokens, and which budget actions
+// priced runs' dollars against the budget, the unpriced tokens by seat, and which budget actions
 // the tab offers. The room manager totals the spend and decides when the budget is reached.
 import { seatName } from "./roomLabels.ts";
-import type { Room } from "./roomTypes.ts";
+import { hasUnpriced, unpricedCount, type Room } from "./roomTypes.ts";
 
 export interface SpendView {
   /** "Spend: $3.75 of the $10.00 budget (37%) · 3,600 tokens", or "… · No budget · …". */
   readout: string;
-  /** The seats whose CLI reports no dollars, and their tokens, or null when every seat is priced or the unpriced seats have spent no tokens. */
+  /** The seats with unpriced tokens, and those tokens, or null while there are none. */
   unpriced: string | null;
   /** The room is paused because its spend reached its budget. */
   budgetPaused: boolean;
@@ -28,25 +28,25 @@ type Seat = Room["seats"][number];
 
 const tokensOf = (seats: Seat[]) => seats.reduce((sum, seat) => sum + seat.spend.inputTokens + seat.spend.outputTokens, 0);
 
-/** The seats whose CLI reports no dollars, and the tokens they have spent between them. */
+/** The seats with unpriced tokens, and those tokens between them: see `unpricedTokens`. */
 export interface Unpriced {
   seats: Seat[];
   tokens: number;
 }
 
 /**
- * What every seat of `room` has spent, the Synthesizer included: the priced seats' dollars,
- * everyone's tokens, and the unpriced seats with their tokens, or null until those seats have spent
- * a token, so nothing says "0 tokens" unpriced.
+ * What every seat of `room` has spent, the Synthesizer included: the priced runs' dollars,
+ * everyone's tokens, and the seats with unpriced tokens with those tokens, or null until there is
+ * an unpriced token, so nothing says "0 tokens" unpriced.
  */
 export function spendTotals(room: Room): { dollars: number; tokens: number; unpriced: Unpriced | null } {
   const seats = [...room.seats, room.synthesizer];
-  const unpricedSeats = seats.filter((seat) => seat.spend.costUsd === null);
-  const unpricedTokens = tokensOf(unpricedSeats);
+  const unpricedSeats = seats.filter((seat) => hasUnpriced(seat.spend));
+  const unpriced = unpricedSeats.reduce((sum, seat) => sum + unpricedCount(seat.spend), 0);
   return {
     dollars: seats.reduce((sum, seat) => sum + (seat.spend.costUsd ?? 0), 0),
     tokens: tokensOf(seats),
-    unpriced: unpricedTokens === 0 ? null : { seats: unpricedSeats, tokens: unpricedTokens },
+    unpriced: unpriced === 0 ? null : { seats: unpricedSeats, tokens: unpriced },
   };
 }
 

@@ -357,7 +357,7 @@ fn a_pig_seat_runs_on_pig_and_its_reply_carries_the_tokens_and_dollars_pig_repor
 }
 
 #[test]
-fn an_opencode_seat_and_synthesizer_run_on_opencode_and_keep_the_session_and_dollars_opencode_reported() {
+fn an_opencode_seat_and_synthesizer_run_on_opencode_and_keep_the_session_and_a_0_dollar_turn_is_unpriced() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");
     let sessions = ["ses_dcfa7d6cbffetMhChCMWjeMnCX", "ses_dcfa4b123ffeSLDrE26pStzcZZ"];
@@ -396,6 +396,8 @@ fn an_opencode_seat_and_synthesizer_run_on_opencode_and_keep_the_session_and_dol
     });
     let (text, usage) = reply.expect("the OpenCode seat answered");
     assert_eq!(text, "A reply from OpenCode.");
-    assert_eq!(usage, Usage { input_tokens: 297_648, output_tokens: 72, cost_usd: Some(0.0) });
+    // OpenCode reported $0 for tokens: no price is known, so the turn carries no dollars
+    assert_eq!(usage, Usage { input_tokens: 297_648, output_tokens: 72, cost_usd: None });
+    assert_eq!(seat.spend.unpriced_tokens(), (297_648, 72));
     assert!(seat.session_id.as_deref().is_some_and(|s| s.starts_with("ses_")), "the seat keeps its session for its next run");
 }

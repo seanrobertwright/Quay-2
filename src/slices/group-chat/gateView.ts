@@ -10,7 +10,7 @@
 // No-consensus gate the operator first picks the leading draft or an option, and the actions apply
 // to that pick; Discard alone needs no pick.
 import { seatName, STATUS_WORDS, VERDICT_WORDS } from "./roomLabels.ts";
-import type { PlanSource, Room } from "./roomTypes.ts";
+import { hasUnpriced, unpricedTokens, type PlanSource, type Room } from "./roomTypes.ts";
 import { cardTitle } from "./phaseCards.ts";
 import { formatCount, formatTokens, formatUsd } from "./spendView.ts";
 
@@ -172,9 +172,7 @@ function recordFacts(room: Room, facts: Facts): RecordFacts {
       inputTokens: seats.reduce((sum, seat) => sum + seat.spend.inputTokens, 0),
       outputTokens: seats.reduce((sum, seat) => sum + seat.spend.outputTokens, 0),
       costUsd: seats.reduce((sum, seat) => sum + (seat.spend.costUsd ?? 0), 0),
-      unpriced: seats
-        .filter((seat) => seat.spend.costUsd === null)
-        .map((seat) => ({ seatId: seat.id, inputTokens: seat.spend.inputTokens, outputTokens: seat.spend.outputTokens })),
+      unpriced: seats.filter((seat) => hasUnpriced(seat.spend)).map((seat) => ({ seatId: seat.id, ...unpricedTokens(seat.spend) })),
     },
   };
 }
@@ -208,7 +206,7 @@ function interjectionList({ interjections }: RecordFacts): GateInterjection[] {
   });
 }
 
-/** The room's tokens in and out and its dollars, and the unpriced seats' tokens, which the dollars leave out. */
+/** The room's tokens in and out and its dollars, and each seat's unpriced tokens, which the dollars leave out. */
 function spendFacts(room: Room, { spend }: RecordFacts): GateFact[] {
   const out: GateFact[] = [
     { key: "tokens", label: "Tokens", value: `${formatCount(spend.inputTokens)} in, ${formatCount(spend.outputTokens)} out` },
