@@ -459,6 +459,12 @@ impl TerminalInfo {
         true
     }
 
+    /// The terminal's status as it would be without its CLI's folder-trust question: the status
+    /// kept under the question while it shows, and otherwise the status it shows.
+    pub fn status_without_trust_question(&self) -> ClaudeStatus {
+        self.status_under_trust_question.clone().unwrap_or_else(|| self.claude_status.clone())
+    }
+
     /// Shows whether the terminal's CLI shows its folder-trust question: Waiting while it does,
     /// and once it goes, the status set meanwhile or the one from before it. An Exited terminal
     /// shows no question. Returns whether the status changed.

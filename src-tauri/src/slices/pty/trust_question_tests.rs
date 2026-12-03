@@ -205,3 +205,16 @@ fn quay_reads_the_trust_question_of_claude_codex_and_pig_alone() {
     // Antigravity reports its trust question in its OSC 7501 sequences; OpenCode 1.19.4 asks none
     assert_eq!(reads, [RunKind::Claude, RunKind::Codex, RunKind::Pig]);
 }
+
+#[test]
+fn a_plugin_event_that_leaves_the_status_as_it_was_leaves_the_one_under_the_question() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-heard", RunKind::Claude);
+    pane.print(&output_of(CLAUDE));
+
+    // Hearing the plugin moves a Starting terminal to Idle, whatever the event
+    manager.apply_plugin_event("term-trust-heard", "tool.completed");
+
+    pane.print(CLAUDE_SESSION);
+    assert_eq!(status_of(&manager, "term-trust-heard"), ClaudeStatus::Idle);
+}

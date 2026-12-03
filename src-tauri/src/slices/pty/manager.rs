@@ -1231,7 +1231,7 @@ impl PtyManager {
         if info.claude_status == ClaudeStatus::Exited && info.exit_code.is_some() {
             return Some(status_payload(info));
         }
-        let heard = watch.hear(&info.claude_status);
+        let heard = watch.hear(&info.status_without_trust_question());
         info.set_claude_status(status_for(heard, watch.reports_own_turns()));
         Some(status_payload(info))
     }
