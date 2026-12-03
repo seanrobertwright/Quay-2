@@ -33,7 +33,12 @@ fn launch_flags(project_flags: Option<String>, resume_args: &[String]) -> Option
 /// How long a terminal that resumes a session must keep running before the resume counts. A CLI
 /// that rejects its resume argument (its session file is gone, say) prints why and exits; that
 /// launch counts as failed, and the room manager launches the terminal once more, fresh.
-const RESUME_GRACE: Duration = Duration::from_secs(4);
+///
+/// The CLI runs from the moment the terminal is spawned, with no pane mounted yet, because the
+/// PTY session answers the cursor query ConPTY opens every session with. So a rejection lands
+/// inside the grace. On a busy Windows machine PiG 0.5.1 rejected a session that never existed
+/// after 0.3 to 6.3 seconds, most often within 2, so the grace leaves room above the slowest.
+const RESUME_GRACE: Duration = Duration::from_secs(8);
 
 /// How often the resume grace asks whether the terminal exited.
 const RESUME_POLL: Duration = Duration::from_millis(100);

@@ -194,6 +194,8 @@ fn a_failed_resume_launches_fresh_with_the_brief_and_the_transcript_written_into
     let (rooms, _changes, id) = room_at_gate(&storage, &project, agreeing(), &claude_seats(2));
     let plan = rooms.room(&id).unwrap().state.gate.unwrap().plan;
     let files_before = files_in(&project);
+    // The resume launch fails as a terminal does whose CLI rejects the session and exits inside
+    // the resume grace (see `handoff_commands`)
     let launcher = Launcher::answering(vec![Err("No conversation found.".to_string())]);
 
     let view = rooms.hand_off_to_terminal(&id, &synthesizer(), |l| launcher.launch(l)).unwrap();
