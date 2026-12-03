@@ -199,3 +199,24 @@ test("a handed-off room whose terminal has closed says so and focuses nothing", 
   assert.ok(tab.textContent?.includes("Handed off to a terminal that has since closed"));
   assert.equal(button(tab, "Handed off to a terminal that has since closed"), undefined);
 });
+
+/** The text of the elements that describe the seat choice. */
+function seatDescription(container: HTMLElement): string {
+  const ids = seatSelect(container).getAttribute("aria-describedby")?.split(" ") ?? [];
+  return ids.map((id) => container.ownerDocument.getElementById(id)?.textContent ?? "").join(" | ");
+}
+
+test("Under the seat choice, a note says the seat's CLI may first ask to trust the folder, which the operator answers in the terminal", async () => {
+  const raw = atGate();
+  const room = { ...raw, seats: raw.seats.map((seat) => (seat.id === "seat-2" ? { ...seat, name: "OpenCode 1", cli: "opencode" } : seat)) };
+  recordCommands(() => room);
+  const tab = await render(room, hooks().handoff);
+  await click(button(tab, "Approve and start work"));
+
+  const note = "Claude may first ask whether to trust the room's folder. Answer it in the terminal.";
+  assert.ok(seatDescription(tab).includes(note), seatDescription(tab));
+
+  // OpenCode asks no such question
+  await choose(seatSelect(tab), "seat-2");
+  assert.equal(seatDescription(tab).includes("trust"), false, seatDescription(tab));
+});
