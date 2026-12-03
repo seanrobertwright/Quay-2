@@ -1793,7 +1793,7 @@ export function App() {
           refusal={projectRefusal}
           onRemove={async (path) => {
             const note = removalWords(groupChatTabs.liveRoomsIn(projectFolders(path, projectWorktrees[path] ?? [])));
-            if (!confirmProjectRemoval(projectRefusal.name, note)) return undefined;
+            if (!(await confirmProjectRemoval(projectRefusal.name, note))) return undefined;
             return removeProjectAndHistories(path);
           }}
           onDismiss={dismissProjectRefusal}

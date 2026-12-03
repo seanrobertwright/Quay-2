@@ -31,6 +31,7 @@ import type { ClaudeTokenStats } from "../sessions/types.ts";
 import { isSamePath, isSubpathOf, normalizePath } from "../../utils/paths.ts";
 import { secondaryWorktrees } from "../shell/terminalStatus.ts";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
+import { askToConfirm } from "../overlay/confirmPrompt.tsx";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";
 import { worktreeRowName } from "./worktreeMenu.ts";
 import { useProjectReorder } from "./useProjectReorder.ts";
@@ -151,7 +152,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   // remove through these, so the question is asked in one place.
   const removeProject = async (proj: Project) => {
     const note = removalNote?.(projectFolders(proj.path, projectWorktrees?.[proj.path] ?? [])) ?? "";
-    if (!confirmProjectRemoval(proj.name, note)) return;
+    if (!(await confirmProjectRemoval(proj.name, note))) return;
     setRemoveError(null);
     if ((await onRemoveProject(proj.path)) === false) setRemoveError(projectRemovalFailure(proj.name));
   };
@@ -159,7 +160,8 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   const removeWorktree = async (repoPath: string, wt: GitWorktree) => {
     if (!onRemoveWorktree) return;
     const note = removalNote?.([wt.path]) ?? "";
-    if (!window.confirm(`Remove worktree "${worktreeRowName(wt)}"? Any active terminals in this worktree will be closed.${note}`)) return;
+    const question = `Remove worktree "${worktreeRowName(wt)}"? Any active terminals in this worktree will be closed.${note}`;
+    if (!(await askToConfirm({ question, confirmLabel: "Remove worktree", destructive: true }))) return;
     try {
       await onRemoveWorktree(repoPath, wt.path);
     } catch (err) {

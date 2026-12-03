@@ -1,4 +1,5 @@
 import type { GitWorktree } from "../git/types.ts";
+import { askToConfirm } from "../overlay/confirmPrompt.tsx";
 import { secondaryWorktrees } from "../shell/terminalStatus.ts";
 
 /**
@@ -12,10 +13,15 @@ export function projectFolders(projectPath: string, worktrees: readonly GitWorkt
 
 /**
  * Asks the operator before the project `name` is removed, from the Projects panel or the notice for
- * a project the stage would not open. `note` names the live Group chats the removal stops.
+ * a project the stage would not open. `note` names the live Group chats the removal stops. Resolves
+ * to true only when the operator confirms.
  */
-export function confirmProjectRemoval(name: string, note: string): boolean {
-  return window.confirm(`Remove project "${name}"? Any active terminals in this project will be closed.${note}`);
+export function confirmProjectRemoval(name: string, note: string): Promise<boolean> {
+  return askToConfirm({
+    question: `Remove project "${name}"? Any active terminals in this project will be closed.${note}`,
+    confirmLabel: "Remove project",
+    destructive: true,
+  });
 }
 
 /** What the operator is told when the project `name` could not be removed. */
