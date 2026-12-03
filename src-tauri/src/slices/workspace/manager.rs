@@ -313,7 +313,7 @@ impl WorkspaceManager {
     /// Every project, each with whether its folder can be used now. The folders are checked after
     /// the state lock is let go, so a slow drive holds up only this listing.
     pub fn listed_projects(&self) -> Vec<ListedProject> {
-        self.list_projects().into_iter().map(ListedProject::checked).collect()
+        ListedProject::checked_all(self.list_projects())
     }
 
     /// Adds the project at `path` and saves it, or returns the project already there. Does not

@@ -31,6 +31,11 @@ impl ListedProject {
         let folder_state = folder_state(&project.path);
         Self { project, folder_state }
     }
+
+    /// Each of `projects`, in order, with its folder checked now, as `checked`.
+    pub fn checked_all(projects: Vec<Project>) -> Vec<Self> {
+        projects.into_iter().map(Self::checked).collect()
+    }
 }
 
 /// How a project's stage was last laid out: the layout, which terminal each pane shows, the

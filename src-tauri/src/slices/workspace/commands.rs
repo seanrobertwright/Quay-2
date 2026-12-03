@@ -2,7 +2,7 @@ use tauri::State;
 
 use super::manager::WorkspaceManager;
 use super::browse::{self, FolderInfo, FolderListing};
-use super::models::{ListedProject, Project, ProjectView};
+use super::models::{ListedProject, ProjectView};
 use super::recents::RecentProjectInfo;
 
 /// Runs `work`, which checks folders on disk, off the async workers, so a slow drive holds up
@@ -13,11 +13,6 @@ async fn checking_folders<T: Send + 'static>(
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|e| format!("Task join error: {}", e))?
-}
-
-/// `projects`, each with whether its folder can be used now.
-fn checked(projects: Vec<Project>) -> Vec<ListedProject> {
-    projects.into_iter().map(ListedProject::checked).collect()
 }
 
 /// Every project, each with whether its folder can be used now.
@@ -46,7 +41,7 @@ pub async fn remove_project(
     manager: State<'_, WorkspaceManager>,
 ) -> Result<Vec<ListedProject>, String> {
     let manager = manager.inner().clone();
-    checking_folders(move || manager.remove_project(&path).map(checked)).await
+    checking_folders(move || manager.remove_project(&path).map(ListedProject::checked_all)).await
 }
 
 /// Puts the projects in `order`, every project's path once, and returns them in it, each with
@@ -57,7 +52,7 @@ pub async fn reorder_projects(
     manager: State<'_, WorkspaceManager>,
 ) -> Result<Vec<ListedProject>, String> {
     let manager = manager.inner().clone();
-    checking_folders(move || manager.reorder_projects(&order).map(checked)).await
+    checking_folders(move || manager.reorder_projects(&order).map(ListedProject::checked_all)).await
 }
 
 /// Makes the folder `path` the active project, or refuses with `parse_project_folder`'s message
