@@ -438,7 +438,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                         // Said in words, not by color alone: the project's folder can't be used
                         <span
                           data-folder-mark
-                          title={`${mark}: ${proj.path}`}
+                          title={`${mark}: ${proj.path || "the project has no folder path"}`}
                           className="flex items-center gap-1 min-w-0 max-w-full px-1.5 rounded border border-[#d29922]/50 text-[10px] text-[#d29922] font-normal"
                         >
                           <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />

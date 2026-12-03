@@ -1375,6 +1375,14 @@ export function useWorkspace() {
       }, 150);
     } catch (err) {
       console.error("Failed to relaunch terminal:", err);
+      // The backend refuses a relaunch whose folder can't be used: read the list again, which
+      // marks the folder, and when the terminal's project is now marked, show the operator why
+      const term = terminalsRef.current.find((t) => t.id === terminalId);
+      const projs = await invoke<Project[]>("list_projects").catch(() => null);
+      if (!term || !projs) return;
+      setProjects(projs);
+      const project = projs.find((p) => isSamePath(p.path, term.project_path));
+      if (project && !isUsable(project)) setProjectRefusal(refusalOf(project.path, err, project.name));
     }
   };
 
