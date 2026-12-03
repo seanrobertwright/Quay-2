@@ -11,6 +11,8 @@ import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { Window } from "happy-dom";
+import { act, type ReactElement } from "react";
+import type { Root } from "react-dom/client";
 
 /** The module at `url`, a file of TypeScript, as a load hook returns it: compiled, with `options` over those every module is compiled with. */
 export function compiled(url: string, options: ts.CompilerOptions): { format: "module"; source: string; shortCircuit: true } {
@@ -100,4 +102,38 @@ export function emitEvent(event: string, payload: unknown): void {
 export function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value);
   field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// Loaded on first use: react-dom decides whether it has a DOM when it loads, so it must load after
+// the globals above are in place.
+let mounted: { root: Root; container: HTMLElement } | null = null;
+
+/** Renders `element` into a container on the page, into the same root when one is mounted already. Pair it with `afterEach(unmount)`. */
+export async function mount(element: ReactElement): Promise<void> {
+  if (!mounted) {
+    const { createRoot } = await import("react-dom/client");
+    const container = document.createElement("div");
+    document.body.append(container);
+    mounted = { root: createRoot(container), container };
+  }
+  const { root } = mounted;
+  await act(async () => root.render(element));
+}
+
+/** Unmounts what `mount` rendered and removes its container; does nothing when nothing is mounted. */
+export function unmount(): void {
+  if (!mounted) return;
+  const { root, container } = mounted;
+  act(() => root.unmount());
+  container.remove();
+  mounted = null;
+}
+
+/** Presses Tab, with Shift when `shift`, on the focused element; true when a handler held the browser's own Tab back. */
+export async function pressTab(shift: boolean): Promise<boolean> {
+  const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey: shift, bubbles: true, cancelable: true });
+  await act(async () => {
+    document.activeElement!.dispatchEvent(event);
+  });
+  return event.defaultPrevented;
 }

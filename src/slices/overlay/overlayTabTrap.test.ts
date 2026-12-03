@@ -2,23 +2,14 @@
 // `useOverlay` keeps Tab inside its panel while open (#985), so a modal built on it alone can't let
 // Tab walk out into the page behind. Rendered in happy-dom with a button outside the overlay that
 // Tab must never reach.
-import "../../test-support/dom.ts";
+import { mount, pressTab, unmount } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { act, createElement, useRef } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createElement, useRef } from "react";
 
 const { useOverlay, useDialogFocus } = await import("./useOverlay.ts");
 
-let mounted: { root: Root; container: HTMLElement } | null = null;
-afterEach(() => {
-  if (mounted) {
-    const { root, container } = mounted;
-    act(() => root.unmount());
-    container.remove();
-    mounted = null;
-  }
-});
+afterEach(unmount);
 
 /** A modal on `useOverlay`, with `useDialogFocus` on top when `withDialogFocus`, beside a button in the page behind. */
 function Page({ withDialogFocus }: { withDialogFocus: boolean }) {
@@ -44,20 +35,7 @@ function Page({ withDialogFocus }: { withDialogFocus: boolean }) {
 }
 
 async function render(withDialogFocus = false) {
-  const container = document.createElement("div");
-  document.body.append(container);
-  mounted = { root: createRoot(container), container };
-  const { root } = mounted;
-  await act(async () => root.render(createElement(Page, { withDialogFocus })));
-}
-
-/** Presses Tab, with Shift when `shift`, on the focused element; true when the trap held the browser's own Tab back. */
-async function pressTab(shift: boolean): Promise<boolean> {
-  const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey: shift, bubbles: true, cancelable: true });
-  await act(async () => {
-    document.activeElement!.dispatchEvent(event);
-  });
-  return event.defaultPrevented;
+  await mount(createElement(Page, { withDialogFocus }));
 }
 
 const control = (name: string) =>

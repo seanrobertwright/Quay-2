@@ -3,11 +3,10 @@
 // control goes to the first and Shift+Tab from the first to the last, never out to the page behind.
 // Each renders the real modal into happy-dom, with Tauri's `invoke`, the out-of-process boundary,
 // faked.
-import { fakeInvoke } from "../../test-support/dom.ts";
+import { fakeInvoke, mount, pressTab, unmount } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement, type ReactElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
 
 const { PrePrAuditModal } = await import("../audit/PrePrAuditModal.tsx");
 const { CommandPalette } = await import("../command-palette/CommandPalette.tsx");
@@ -15,15 +14,7 @@ const { BroadcastDialog } = await import("../orchestrator/BroadcastDialog.tsx");
 const { OpenProjectDialog } = await import("../workspace/OpenProjectDialog.tsx");
 const { DiffViewerDrawer } = await import("../bridge/DiffViewerDrawer.tsx");
 
-let mounted: { root: Root; container: HTMLElement } | null = null;
-afterEach(() => {
-  if (mounted) {
-    const { root, container } = mounted;
-    act(() => root.unmount());
-    container.remove();
-    mounted = null;
-  }
-});
+afterEach(unmount);
 
 fakeInvoke(async (command) => {
   switch (command) {
@@ -107,13 +98,7 @@ const MODALS: { name: string; element: () => ReactElement }[] = [
 ];
 
 async function render(modal: () => ReactElement) {
-  const container = document.createElement("div");
-  document.body.append(container);
-  mounted = { root: createRoot(container), container };
-  const { root } = mounted;
-  await act(async () =>
-    root.render(createElement("div", null, createElement("button", { type: "button" }, "Behind"), modal())),
-  );
+  await mount(createElement("div", null, createElement("button", { type: "button" }, "Behind"), modal()));
   // Let a modal's first backend answers land.
   await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 }
@@ -124,15 +109,6 @@ function tabbable(): HTMLElement[] {
   return [...panel.querySelectorAll<HTMLElement>("input, select, textarea, button, a[href], [tabindex]")].filter(
     (el) => !(el as HTMLButtonElement).disabled && el.tabIndex >= 0 && el.closest("[hidden]") === null,
   );
-}
-
-/** Presses Tab, with Shift when `shift`, on the focused element; true when the browser's own Tab was held back. */
-async function pressTab(shift: boolean): Promise<boolean> {
-  const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey: shift, bubbles: true, cancelable: true });
-  await act(async () => {
-    document.activeElement!.dispatchEvent(event);
-  });
-  return event.defaultPrevented;
 }
 
 for (const { name, element } of MODALS) {
