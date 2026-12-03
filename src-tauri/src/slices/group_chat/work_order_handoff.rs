@@ -12,6 +12,10 @@
 //! gave that task's work order; Machina's own admission checks still run. The room manager reaches
 //! Machina only through the command's `submit` argument. Once every draft is in, the room is Handed
 //! off to the work orders.
+//!
+//! A room that ends at its gate while its drafting turn is under way, by Discard, Save plan or Run in
+//! one terminal, ends the turn with it: a run still waiting for a pool slot never starts, and one in
+//! progress is killed and its reply thrown away.
 
 use std::collections::HashMap;
 
@@ -245,9 +249,8 @@ impl RoomManager {
             ));
         }
         let now = (inner.clock)();
-        room.state.status = RoomStatus::HandedOff;
-        room.state.status_since_ms = now;
         room.state.handoff = Some(Handoff { at_ms: now, target: HandoffTarget::WorkOrders { work_order_ids } });
+        inner.end_at_gate(room, RoomStatus::HandedOff, now);
         inner.keep(room, Vec::new());
         Ok(room.clone())
     }

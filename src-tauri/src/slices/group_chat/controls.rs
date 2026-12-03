@@ -124,14 +124,7 @@ impl RoomManager {
         }
         inner.keep(room, Vec::new());
         let view = room.clone();
-        inner.pool.lock().withdraw(id);
-        inner.held.lock().remove(&id);
-        let ties = inner.ties.lock().remove(&id).unwrap_or_default();
-        for (_, tie) in &ties {
-            // Killing a tree can take a while, and every tree is killed at once
-            let tie = tie.clone();
-            std::thread::spawn(move || tie.kill());
-        }
+        let ties = inner.cancel_runs(id);
         let since = (inner.clock)();
         let inner = inner.clone();
         std::thread::spawn(move || inner.finish_stop(id, ties, since));
@@ -168,6 +161,22 @@ impl RoomManager {
 }
 
 impl Inner {
+    /// Cancels every run of room `id`: a run waiting for a pool slot or held leaves and never
+    /// starts, and every run in progress is killed, its reply thrown away. Returns the killed runs'
+    /// ties. Called with the rooms locked.
+    pub(super) fn cancel_runs(&self, id: RoomId) -> Vec<(String, Arc<RunTie>)> {
+        self.pool.lock().withdraw(id);
+        self.held.lock().remove(&id);
+        let ties = self.ties.lock().remove(&id).unwrap_or_default();
+        for (_, tie) in &ties {
+            // Killing a tree can take a while, and every tree is killed at once; a run's slot is
+            // freed once its thread sees the kill
+            let tie = tie.clone();
+            std::thread::spawn(move || tie.kill());
+        }
+        ties
+    }
+
     /// Carries on a room that was paused and runs again: a room whose phase ended meanwhile goes
     /// on to the next phase, and its held turns queue for slots again. Called with the rooms locked.
     pub(super) fn carry_on(self: &Arc<Self>, rooms: &mut HashMap<RoomId, RoomView>, id: RoomId, now: i64) {

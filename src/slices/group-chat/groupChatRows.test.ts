@@ -134,6 +134,18 @@ test("a room that can't be read and whose folder is unknown shows in every folde
   assert.equal(groupChatRows([], [unknown], "E:/Projects/beta", NOW).length, 1);
 });
 
+test("a room that can't be read and whose folder is unknown says so; one whose folder is known doesn't", () => {
+  const unknown: UnreadableRoom = { id: "0193d1f2-7a6b-4c8d-9e0f-cccccccccccc", folder: "C:/Quay2/group-chat/c", projectFolder: null, reason: "damaged" };
+  for (const folder of [FOLDER, "E:/Projects/beta"]) {
+    const [row] = groupChatRows([], [unknown], folder, NOW);
+    assert.equal(row.kind === "unreadable" && row.project, "Project unknown", folder);
+  }
+  const known: UnreadableRoom = { ...unknown, id: "0193d1f2-7a6b-4c8d-9e0f-dddddddddddd", projectFolder: "E:/Projects/beta" };
+  const [row] = groupChatRows([], [known], "E:/Projects/beta", NOW);
+  assert.equal(row.kind === "unreadable" && row.project, null);
+  assert.equal(groupChatRows([], [known], FOLDER, NOW).length, 0, "it shows only under its own folder");
+});
+
 test("each row has a key of its own", () => {
   const rows = groupChatRows([room(1, { status: "stopped" }), room(2, { status: "stopped" })], [], FOLDER, NOW);
   assert.equal(new Set(rows.map((row) => row.key)).size, 2);

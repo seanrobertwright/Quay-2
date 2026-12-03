@@ -157,7 +157,8 @@ impl RoomManager {
     /// off: no seat runs again. Refused, with no launch, for a room that isn't at its gate, at a
     /// No-consensus gate until the operator picks, for a seat whose CLI can't take the brief, and
     /// while another handoff of the room is under way. When no launch opens a terminal the room
-    /// stays at its gate.
+    /// stays at its gate. A work order drafting turn under way ends once the room is Handed off: its
+    /// run never starts, or is killed.
     pub fn hand_off_to_terminal(
         &self,
         id: &str,
@@ -188,8 +189,6 @@ impl RoomManager {
             ));
         }
         let now = (self.inner.clock)();
-        room.state.status = RoomStatus::HandedOff;
-        room.state.status_since_ms = now;
         room.state.handoff = Some(Handoff {
             at_ms: now,
             target: HandoffTarget::Terminal {
@@ -200,6 +199,7 @@ impl RoomManager {
                 transcript_path: transcript_path.map(|p| p.display().to_string()),
             },
         });
+        self.inner.end_at_gate(room, RoomStatus::HandedOff, now);
         self.inner.keep(room, Vec::new());
         Ok(room.clone())
     }

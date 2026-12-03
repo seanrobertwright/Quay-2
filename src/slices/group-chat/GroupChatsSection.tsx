@@ -68,6 +68,7 @@ export const GroupChatsSection = ({ rows, onOpen, onOpenFolder, onDelete }: Grou
               {row.status}
             </span>
             <span className="block truncate text-[11px] text-[#8b949e]">{row.reason}</span>
+            {row.project && <span className="block text-[11px] text-[#8b949e]">{row.project}</span>}
             <span className="mt-1 flex flex-wrap items-center gap-2">
               <button
                 type="button"

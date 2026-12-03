@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use super::controls::{join_interjections, not_open};
-use super::RoomManager;
+use super::{Inner, RoomManager};
 use crate::slices::group_chat::budget::{level, BudgetLevel};
 use crate::slices::group_chat::failed_turns::bench_turns;
 use crate::slices::group_chat::gate_plan::{choose, chosen_plan, parse_plan_edit, PlanChoice, PlanSource, PICK_FIRST};
@@ -22,6 +22,20 @@ use crate::slices::group_chat::interjections::parse_interjection;
 use crate::slices::group_chat::replies::parse_draft;
 use crate::slices::group_chat::room::{Entry, ExtraRoundAction, Gate, Phase, RoomId, RoomStatus, RoomView};
 use crate::slices::group_chat::rounds::{extra_round, Run};
+
+impl Inner {
+    /// Ends `room` at its gate as `status` at `now`, the one way every gate action that ends a room
+    /// does it: a work order drafting turn under way ends with the room, its run never starting or
+    /// killed and its reply thrown away. Called with the rooms locked.
+    pub(super) fn end_at_gate(&self, room: &mut RoomView, status: RoomStatus, now: i64) {
+        room.state.status = status;
+        room.state.status_since_ms = now;
+        if let Some(orders) = room.state.work_orders.as_mut() {
+            orders.run_ended();
+        }
+        self.cancel_runs(room.state.id);
+    }
+}
 
 /// Why Another round and Send to Review are off while the room's spend has reached its budget.
 pub const BUDGET_REACHED: &str = "The room has reached its budget: raise or clear the budget first.";
@@ -127,13 +141,13 @@ impl RoomManager {
 
     /// Save plan: writes the plan of room `id` as Markdown to `path`, the file the operator
     /// confirmed in a save dialog, with Plan saved as the status in its header, then ends the room
-    /// as Plan saved.
+    /// as Plan saved. A work order drafting turn under way ends with the room: its run never
+    /// starts, or is killed.
     pub fn save_plan_to(&self, id: &str, path: &Path) -> Result<RoomView, String> {
         self.check_save_plan(id)?;
         self.export_plan_as(id, RoomStatus::PlanSaved, path)?;
         self.at_gate(id, |room, now| {
-            room.state.status = RoomStatus::PlanSaved;
-            room.state.status_since_ms = now;
+            self.inner.end_at_gate(room, RoomStatus::PlanSaved, now);
             Ok(Vec::new())
         })
     }
