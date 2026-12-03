@@ -1,6 +1,6 @@
 //! What the room manager's tests share: a manager over a temporary folder with a working tree
-//! that is always clean, the room changes it reports, a wait for one of them, and a scripted seat
-//! runner that answers each run by what Quay's prompt asked.
+//! that is always clean and a factory config that is approved, the room changes it reports, a wait
+//! for one of them, and a scripted seat runner that answers each run by what Quay's prompt asked.
 
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver};
@@ -11,7 +11,8 @@ use super::{Clock, RoomManager};
 use crate::slices::group_chat::adapters::{ParsedReply, Usage};
 use crate::slices::group_chat::room::{RoomView, SeatInput, SetupInput};
 use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
-use super::test_fakes::CleanTree;
+use super::test_fakes::{CleanTree, FakeFactory};
+use crate::slices::group_chat::factory_check::FactoryCheck;
 use crate::slices::group_chat::tree_check::WorkingTreeCheck;
 
 /// A manager over `storage` that runs seats with `runner` and reads `clock`, and the room changes
@@ -31,7 +32,18 @@ pub(super) fn watched_manager_over(
     clock: Clock,
     tree: Arc<dyn WorkingTreeCheck>,
 ) -> (RoomManager, Receiver<RoomView>) {
-    let manager = RoomManager::new(storage.to_path_buf(), runner, clock, tree);
+    watched_manager_checking(storage, runner, clock, tree, Arc::new(FakeFactory::default()))
+}
+
+/// A manager as `watched_manager_over` makes, whose factory check is `factory`.
+pub(super) fn watched_manager_checking(
+    storage: &Path,
+    runner: Arc<dyn SeatRunner>,
+    clock: Clock,
+    tree: Arc<dyn WorkingTreeCheck>,
+    factory: Arc<dyn FactoryCheck>,
+) -> (RoomManager, Receiver<RoomView>) {
+    let manager = RoomManager::new(storage.to_path_buf(), runner, clock, tree).with_factory_check(factory);
     let (tx, rx) = channel();
     manager.on_change(move |view: &RoomView| {
         let _ = tx.send(view.clone());

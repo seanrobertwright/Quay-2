@@ -4,7 +4,7 @@ import { useOverlay } from "../overlay/useOverlay.ts";
 import { CodexSandboxChoice } from "./CodexSandboxChoice.tsx";
 import { BUTTON_FOCUS, FIELD, LABEL } from "./dialogStyles.ts";
 import { GroupChatPresets } from "./GroupChatPresets.tsx";
-import { installedSeatClis, liveRoomIn, startRoom } from "./groupChatApi.ts";
+import { liveRoomIn, seatCliStates, startRoom } from "./groupChatApi.ts";
 import { formFromPreset } from "./presets.ts";
 import type { Room } from "./roomTypes.ts";
 import { SEAT_CLIS, seatCliLabel, type SeatCli } from "./seatClis.ts";
@@ -24,6 +24,8 @@ import {
   newForm,
   resizeSeats,
   setupOf,
+  NO_OFF_REASONS,
+  type OffReasons,
   startBlocker,
   type SeatChoice,
   type SetupForm,
@@ -42,13 +44,14 @@ interface NewGroupChatDialogProps {
   onOpenRoom?: (room: Room) => void;
 }
 
-/** Every seat CLI as an option, a CLI that isn't installed listed and off. */
-const CliOptions = ({ installed }: { installed: ReadonlySet<SeatCli> | null }) =>
+/** Every seat CLI as an option, a CLI that isn't installed, or can't run a seat in the folder, listed and off with the reason. */
+const CliOptions = ({ installed, offReasons }: { installed: ReadonlySet<SeatCli> | null; offReasons: OffReasons }) =>
   SEAT_CLIS.map((cli) => {
-    const off = installed !== null && !installed.has(cli.id);
+    const missing = installed !== null && !installed.has(cli.id);
+    const reason = missing ? "Not installed" : offReasons.get(cli.id);
     return (
-      <option key={cli.id} value={cli.id} disabled={off}>
-        {off ? `${cli.label} (Not installed)` : cli.label}
+      <option key={cli.id} value={cli.id} disabled={reason !== undefined}>
+        {reason !== undefined ? `${cli.label} (${reason})` : cli.label}
       </option>
     );
   });
@@ -60,6 +63,7 @@ const ChoiceSelect = ({
   value,
   teamCli,
   installed,
+  offReasons,
   onChange,
 }: {
   id?: string;
@@ -67,6 +71,7 @@ const ChoiceSelect = ({
   value: SeatChoice;
   teamCli: SeatCli;
   installed: ReadonlySet<SeatCli> | null;
+  offReasons: OffReasons;
   onChange: (choice: SeatChoice) => void;
 }) => (
   <select
@@ -80,7 +85,7 @@ const ChoiceSelect = ({
     className={`${FIELD} w-full`}
   >
     <option value="team">Team default ({seatCliLabel(teamCli)})</option>
-    <CliOptions installed={installed} />
+    <CliOptions installed={installed} offReasons={offReasons} />
   </select>
 );
 
@@ -101,7 +106,8 @@ const Field = ({ id, label, children, className = "" }: { id: string; label: str
  * or a record sets one, it is `defaultTurnTimeout` for the seats' CLIs. The footer's limits line
  * shows the worst case as the form changes. Start is the confirmation, for a room of any size. A
  * folder has one live room: when the room manager refuses a start because of it, the dialog offers
- * to open that room. A CLI that isn't installed is listed and off. Once a seat, the Synthesizer
+ * to open that room. A CLI that isn't installed, or that the backend says can't run a seat in the folder (Antigravity
+ * in a project with workspace hooks or custom agents), is listed and off with the reason. Once a seat, the Synthesizer
  * included, is on Codex, it says
  * which Windows sandbox mode Codex seats would run under. The presets column on the left fills the
  * team in from a built-in preset or one of the operator's own, and saves the team as a preset.
@@ -147,6 +153,8 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
   const form: SetupForm = timeoutSet ? entered : { ...entered, turnTimeout: String(defaultTurnTimeout(entered)) };
   // The CLIs found installed, or null until they are known; until then none is marked off
   const [installed, setInstalled] = useState<ReadonlySet<SeatCli> | null>(null);
+  // The CLIs that can't run a seat in the folder, and why; none until they are known
+  const [offReasons, setOffReasons] = useState<OffReasons>(NO_OFF_REASONS);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The folder's live room, offered when a start is refused
@@ -176,23 +184,26 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
   useEffect(() => {
     if (!isOpen) return;
     let current = true;
-    installedSeatClis().then(
+    seatCliStates(folder).then(
       (found) => {
-        if (current) setInstalled(found);
+        if (!current) return;
+        setInstalled(found.installed);
+        setOffReasons(found.offReasons);
       },
-      // Not knowing which CLIs are installed marks none off; a seat on a missing one fails its turn
+      // Not knowing which CLIs are installed marks none off; a seat on a missing one fails its turn,
+      // and the room manager still refuses a CLI that can't run a seat in the folder
       () => {},
     );
     return () => {
       current = false;
     };
-  }, [isOpen]);
+  }, [isOpen, folder]);
   if (!isOpen) return null;
 
   const update = (change: Partial<SetupForm>) => setEntered((before) => ({ ...before, ...change }));
   const updateSeat = (key: string, change: Partial<SetupForm["seats"][number]>) =>
     setEntered((before) => ({ ...before, seats: before.seats.map((s) => (s.key === key ? { ...s, ...change } : s)) }));
-  const blocker = startBlocker(form, installed ?? new Set(SEAT_CLIS.map((c) => c.id)));
+  const blocker = startBlocker(form, installed ?? new Set(SEAT_CLIS.map((c) => c.id)), offReasons);
 
   const start = async (e: FormEvent) => {
     e.preventDefault();
@@ -264,7 +275,7 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
                 }}
                 className={`${FIELD} w-full`}
               >
-                <CliOptions installed={installed} />
+                <CliOptions installed={installed} offReasons={offReasons} />
               </select>
             </Field>
             <Field id={ids.teamFlags} label="Team flags">
@@ -284,6 +295,7 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
                 value={form.synthesizer.cli}
                 teamCli={form.teamCli}
                 installed={installed}
+                offReasons={offReasons}
                 onChange={(cli) => update({ synthesizer: { ...form.synthesizer, cli } })}
               />
             </Field>
@@ -337,6 +349,7 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
                     value={seat.cli}
                     teamCli={form.teamCli}
                     installed={installed}
+                    offReasons={offReasons}
                     onChange={(cli) => updateSeat(seat.key, { cli })}
                   />
                   {seat.cli === "team" ? (

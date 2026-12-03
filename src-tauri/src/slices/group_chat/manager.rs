@@ -31,9 +31,10 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
-use super::adapters::{Cli, ParsedReply, Usage};
+use super::adapters::{antigravity, Cli, ParsedReply, Usage};
 use super::budget::setup_budget;
 use super::codex_sandbox::{self, WindowsSandbox};
+use super::factory_check::FactoryCheck;
 use super::failed_turns;
 use super::pool::WorkerPool;
 use super::prompts::{perspective_prompt, proposals_prompt};
@@ -101,6 +102,9 @@ struct Inner {
     /// The operator's Codex configuration, which a room with a Codex seat reads its Windows sandbox
     /// mode from when it starts. Without one, no room has a mode.
     codex_config: Option<PathBuf>,
+    /// The check that the repository of a room's folder has an approved Machina factory config,
+    /// which Submit as Machina work orders needs. Without one, work orders are refused.
+    factory_check: Option<Arc<dyn FactoryCheck>>,
     /// The rooms in the storage folder that couldn't be read when the manager was made.
     unreadable: Mutex<Vec<UnreadableRoom>>,
     /// For each room whose save failed, the first transcript entry not yet written. Nothing more
@@ -137,6 +141,7 @@ impl RoomManager {
                 starting: Mutex::new(Vec::new()),
                 export_dirs: Mutex::new(HashMap::new()),
                 codex_config: None,
+                factory_check: None,
                 unreadable: Mutex::new(Vec::new()),
                 unsaved: Mutex::new(HashMap::new()),
                 handing_off: Mutex::new(Vec::new()),
@@ -155,6 +160,13 @@ impl RoomManager {
         self
     }
 
+    /// This manager, with Submit as Machina work orders checking the factory config through `check`.
+    /// Called on a manager just made, before it is shared.
+    pub fn with_factory_check(mut self, check: Arc<dyn FactoryCheck>) -> Self {
+        Arc::get_mut(&mut self.inner).expect("a manager just made is not yet shared").factory_check = Some(check);
+        self
+    }
+
     /// The Windows sandbox mode a room started now would run its Codex seats under, read from the
     /// operator's Codex configuration each time it is asked. None without a configuration.
     pub fn codex_windows_sandbox(&self) -> Option<WindowsSandbox> {
@@ -168,7 +180,8 @@ impl RoomManager {
 
     /// Creates a room for `folder` from `setup` and starts it: Opening, then Proposals. The folder
     /// is the room's for its life and its seats run in it. Refused while the folder has a live
-    /// room; `folders.rs` keys live rooms on their folder.
+    /// room; `folders.rs` keys live rooms on their folder. Refused too when a seat or the
+    /// Synthesizer is on Antigravity and the folder has workspace hooks or custom agents.
     pub fn start(&self, folder: &str, setup: &SetupInput) -> Result<RoomView, String> {
         let folder_path = Path::new(folder);
         if folder.trim().is_empty() || !folder_path.is_dir() {
@@ -179,6 +192,12 @@ impl RoomManager {
         let (parsed, clis) = parse_setup(setup)?;
         let (seats, synthesizer) = seats_from_setup(setup, &clis)?;
         let budget_usd = setup_budget(setup.budget.as_ref())?;
+        // An Antigravity seat would load the project's workspace hooks and custom agents
+        if seats.iter().chain([&synthesizer]).any(|seat| seat.cli == Cli::Antigravity) {
+            if let Some(refusal) = antigravity::project_refusal(folder_path) {
+                return Err(refusal);
+            }
+        }
         let setup = parsed;
         let tree_snapshot = self.inner.tree_check.snapshot(folder_path)?;
         // Only a room with a Codex seat reads the operator's Codex configuration
