@@ -64,7 +64,9 @@ const PIG: TrustQuestion = TrustQuestion {
 };
 
 impl TrustQuestion {
-    /// The trust question of `run_kind`'s CLI, or `None` when Quay reads none for it.
+    /// The trust question of `run_kind`'s CLI, or `None` when Quay reads none for it. The group
+    /// chat handoff picker's `ASKS_TRUST` (`src/slices/group-chat/handoffView.ts`) names the same
+    /// CLIs; keep the two in step.
     pub fn of(run_kind: RunKind) -> Option<&'static TrustQuestion> {
         match run_kind {
             RunKind::Claude => Some(&CLAUDE),
