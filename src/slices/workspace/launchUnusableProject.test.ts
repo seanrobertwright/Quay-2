@@ -151,3 +151,43 @@ test("New Git Worktree under a usable project opens the worktree dialog for it w
   assert.equal(workspace.current.isNewWorktreeOpen, true);
   assert.equal(workspace.current.worktreeModalTarget?.repoPath, ALPHA.path);
 });
+
+test("Relaunch of a terminal whose project folder is gone shows the refusal instead of failing silently", async () => {
+  const gone: Project = { ...GONE, folder_state: "ok" };
+  const listed: Project[] = [gone, ALPHA];
+  fakeInvoke(async (cmd) => {
+    switch (cmd) {
+      case "list_projects":
+        return listed;
+      case "list_terminals":
+        return [{ id: "t-gone", project_path: GONE.path, name: "pwsh", run_kind: "shell", status: "exited" }];
+      case "relaunch_terminal":
+        // The folder went away after the list was read: the backend refuses, and a fresh list marks it
+        listed[0] = { ...GONE };
+        throw refusalOf(GONE.path);
+      case "get_active_project":
+        return ALPHA.path;
+      case "list_git_worktrees":
+        return [];
+      case "get_project_views":
+        return {};
+      default:
+        return null;
+    }
+  });
+  const workspace = await renderRail();
+
+  await act(async () => workspace.current.relaunchTerminal("t-gone"));
+  await settle();
+
+  assert.equal(workspace.current.projectRefusal?.message, refusalOf(GONE.path));
+  assert.equal(workspace.current.projectRefusal?.name, GONE.name);
+});
+
+test("A project marked invalid with an empty path says so in its mark's tooltip, not an empty string", async () => {
+  fakeBackend([EMPTY, ALPHA]);
+  await renderRail();
+  const mark = document.querySelector<HTMLElement>("[data-folder-mark]");
+  assert.ok(mark, "no folder mark");
+  assert.equal(mark.title, "Invalid path: the project has no folder path");
+});
