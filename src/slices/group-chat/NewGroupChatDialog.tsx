@@ -24,6 +24,8 @@ import {
   newForm,
   resizeSeats,
   setupOf,
+  NO_OFF_REASONS,
+  type OffReasons,
   startBlocker,
   type SeatChoice,
   type SetupForm,
@@ -41,10 +43,6 @@ interface NewGroupChatDialogProps {
   /** Opens the tab of the folder's live room, when the operator takes the offer of it. Without it the dialog makes no offer. */
   onOpenRoom?: (room: Room) => void;
 }
-
-/** The CLIs that can't run a seat in the dialog's folder, each with why; none until they are known. */
-type OffReasons = ReadonlyMap<SeatCli, string>;
-const NONE_OFF: OffReasons = new Map();
 
 /** Every seat CLI as an option, a CLI that isn't installed, or can't run a seat in the folder, listed and off with the reason. */
 const CliOptions = ({ installed, offReasons }: { installed: ReadonlySet<SeatCli> | null; offReasons: OffReasons }) =>
@@ -156,7 +154,7 @@ const NewGroupChatForm = ({ isOpen, folder, from, onClose, onStarted, onOpenRoom
   // The CLIs found installed, or null until they are known; until then none is marked off
   const [installed, setInstalled] = useState<ReadonlySet<SeatCli> | null>(null);
   // The CLIs that can't run a seat in the folder, and why; none until they are known
-  const [offReasons, setOffReasons] = useState<OffReasons>(NONE_OFF);
+  const [offReasons, setOffReasons] = useState<OffReasons>(NO_OFF_REASONS);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The folder's live room, offered when a start is refused
