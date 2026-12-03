@@ -1,6 +1,6 @@
 //! Submit as Machina work orders, through the room manager: Approve and start work's second target.
-//! Built over a scripted fake seat runner, a fake clock, a clean fake working tree and a temporary
-//! folder, and driven with the commands the tab sends. Submitting is the command's own argument, a
+//! Built over a scripted fake seat runner, a fake clock, a clean fake working tree, a fake factory
+//! check and a temporary folder, and driven with the commands the tab sends. Submitting is the command's own argument, a
 //! recorder here, so no test reaches Machina or starts a real CLI.
 
 use std::path::Path;
@@ -14,8 +14,9 @@ use crate::slices::group_chat::seat_runner::{SeatRunRequest, SeatRunner};
 use crate::slices::group_chat::work_orders::{DraftingState, WorkOrderDraft, DEFAULT_BUDGET_USD, DEFAULT_MAX_CORRECTIONS};
 use crate::test_support::TempDir;
 
-use super::test_fakes::NOW;
-use super::test_support::{claude_seats, wait_for, watched_manager, Asked, Scripted};
+use crate::slices::group_chat::factory_check::FactoryConfig;
+use super::test_fakes::{CleanTree, FakeFactory, NOW};
+use super::test_support::{claude_seats, wait_for, watched_manager, watched_manager_checking, Asked, Scripted};
 use super::work_order_handoff::{DraftEdit, WorkOrderSubmission};
 use super::RoomManager;
 
@@ -426,4 +427,113 @@ fn a_restart_while_the_synthesizer_drafts_comes_back_to_the_review_list_with_bla
     assert_eq!(orders.state, DraftingState::Ready, "the review list opens");
     assert_eq!(orders.drafts.len(), 2, "one blank draft per task");
     assert!(orders.fell_back.unwrap().contains("Quay stopped"));
+}
+
+/// A room of two Claude participants at its gate whose repository's factory config is `factory`'s,
+/// and its id.
+fn room_at_gate_checking(
+    storage: &Path,
+    project: &Path,
+    runner: Arc<Drafting>,
+    factory: Arc<FakeFactory>,
+) -> (RoomManager, Receiver<RoomView>, String) {
+    let (rooms, changes) = watched_manager_checking(storage, runner, Arc::new(|| NOW), Arc::new(CleanTree), factory);
+    let id = rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap().state.id.to_string();
+    wait_for(&changes, at_gate(&id));
+    (rooms, changes, id)
+}
+
+/// The refusal for `config`, as the operator reads it.
+fn refusal(config: FactoryConfig) -> &'static str {
+    config.refusal().expect("a config that refuses")
+}
+
+#[test]
+fn without_an_approved_factory_config_drafting_is_refused_and_the_room_stays_at_the_gate_as_it_was() {
+    for config in [FactoryConfig::Missing, FactoryConfig::Unapproved] {
+        let project = TempDir::new("gc-project");
+        let storage = TempDir::new("gc-storage");
+        let runner = Drafting::new(|_| GOOD.to_string());
+        let factory = Arc::new(FakeFactory::default());
+        factory.set(config);
+        let (rooms, _changes, id) = room_at_gate_checking(&storage, &project, runner.clone(), factory);
+        let before = rooms.room(&id).unwrap();
+
+        let error = rooms.draft_work_orders(&id).expect_err("refused");
+
+        assert_eq!(error, refusal(config), "{config:?}");
+        assert!(runner.drafting_runs().is_empty(), "{config:?}: no drafting turn runs");
+        let after = rooms.room(&id).unwrap();
+        assert_eq!(after.state.status, RoomStatus::AtTheGate, "{config:?}");
+        assert!(after.state.work_orders.is_none(), "{config:?}: nothing is drafted");
+        assert_eq!(after.transcript.len(), before.transcript.len(), "{config:?}: nothing is posted");
+    }
+}
+
+#[test]
+fn without_an_approved_factory_config_submitting_is_refused_and_the_room_stays_at_the_gate_as_it_was() {
+    for config in [FactoryConfig::Missing, FactoryConfig::Unapproved] {
+        let project = TempDir::new("gc-project");
+        let storage = TempDir::new("gc-storage");
+        let runner = Drafting::new(|_| GOOD.to_string());
+        let factory = Arc::new(FakeFactory::default());
+        let (rooms, changes, id) = room_at_gate_checking(&storage, &project, runner, factory.clone());
+        rooms.draft_work_orders(&id).unwrap();
+        wait_for(&changes, drafted(&id));
+        let before = rooms.room(&id).unwrap();
+        // The config is taken away, or changed, after the drafts are made
+        factory.set(config);
+        let machina = Machina::default();
+
+        let error = rooms.hand_off_to_work_orders(&id, |s| machina.submit(s)).expect_err("refused");
+
+        assert_eq!(error, refusal(config), "{config:?}");
+        assert!(machina.submitted().is_empty(), "{config:?}: nothing reaches Machina");
+        let after = rooms.room(&id).unwrap();
+        assert_eq!(after.state.status, RoomStatus::AtTheGate, "{config:?}");
+        assert!(after.state.handoff.is_none(), "{config:?}");
+        assert_eq!(after.state.work_orders, before.state.work_orders, "{config:?}: the drafts are as they were");
+    }
+}
+
+#[test]
+fn once_the_factory_config_is_approved_submitting_proceeds() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = Drafting::new(|_| GOOD.to_string());
+    let factory = Arc::new(FakeFactory::default());
+    let (rooms, changes, id) = room_at_gate_checking(&storage, &project, runner, factory.clone());
+    rooms.draft_work_orders(&id).unwrap();
+    wait_for(&changes, drafted(&id));
+    factory.set(FactoryConfig::Unapproved);
+    let machina = Machina::default();
+    rooms.hand_off_to_work_orders(&id, |s| machina.submit(s)).expect_err("refused while unapproved");
+
+    factory.set(FactoryConfig::Approved);
+    let view = rooms.hand_off_to_work_orders(&id, |s| machina.submit(s)).unwrap();
+
+    assert_eq!(machina.submitted().len(), 2);
+    assert_eq!(view.state.status, RoomStatus::HandedOff);
+}
+
+#[test]
+fn a_factory_check_that_fails_refuses_with_its_reason() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = Drafting::new(|_| GOOD.to_string());
+    let factory = Arc::new(FakeFactory::default());
+    let (rooms, changes, id) = room_at_gate_checking(&storage, &project, runner.clone(), factory.clone());
+    rooms.draft_work_orders(&id).unwrap();
+    wait_for(&changes, drafted(&id));
+    factory.fail("C:/project is not in a git repository");
+    let machina = Machina::default();
+
+    let drafting = rooms.draft_work_orders(&id).expect_err("refused");
+    let submitting = rooms.hand_off_to_work_orders(&id, |s| machina.submit(s)).expect_err("refused");
+
+    assert_eq!(drafting, "C:/project is not in a git repository");
+    assert_eq!(submitting, "C:/project is not in a git repository");
+    assert_eq!(runner.drafting_runs().len(), 1, "no second drafting turn");
+    assert!(machina.submitted().is_empty());
+    assert_eq!(rooms.room(&id).unwrap().state.status, RoomStatus::AtTheGate);
 }
