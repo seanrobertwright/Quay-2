@@ -12,6 +12,8 @@
 //! `step_finish` with reason `stop`, and the run is killed as soon as that event has arrived, whether
 //! its reply parsed or not.
 
+use std::path::Path;
+
 use serde::Deserialize;
 
 use super::{
@@ -75,16 +77,36 @@ pub const CONFIG: &str = concat!(
     r#"}}}"#
 );
 
-/// How every OpenCode run is launched: with the override; with `OPENCODE_DISABLE_PROJECT_CONFIG`,
-/// which leaves out the folder's own `opencode.json`, its `.opencode` folders and its `AGENTS.md`,
-/// so a folder whose files the seat doesn't control adds no configuration of its own; without an
-/// inherited `PWD`, which OpenCode takes as its folder over the one it was started in; and read
-/// only up to its first stop or failure, then killed, since it never exits by itself.
+/// How every OpenCode run is launched: with the override, built for the run's project folder; with
+/// `OPENCODE_DISABLE_PROJECT_CONFIG`, which leaves out the folder's own `opencode.json`, its
+/// `.opencode` folders and its `AGENTS.md`, so a folder whose files the seat doesn't control adds
+/// no configuration of its own, while the override names the folder's instruction file again;
+/// without an inherited `PWD`, which OpenCode takes as its folder over the one it was started in;
+/// and read only up to its first stop or failure, then killed, since it never exits by itself.
 pub const LAUNCH: Launch = Launch {
-    env: &[("OPENCODE_CONFIG_CONTENT", CONFIG), ("OPENCODE_DISABLE_PROJECT_CONFIG", "1")],
+    env: &[("OPENCODE_DISABLE_PROJECT_CONFIG", "1")],
     env_remove: &["PWD"],
+    project_env,
     read_to_the_end: Some(read_to_the_end),
 };
+
+/// The override a run in `project` is launched with: `CONFIG`, with the project's instruction file
+/// named under `instructions` when it has one.
+fn project_env(project: &Path) -> Vec<(&'static str, String)> {
+    vec![("OPENCODE_CONFIG_CONTENT", config_for(project))]
+}
+
+/// `CONFIG`, led by `instructions` naming the instruction file OpenCode would read in `project`:
+/// its `AGENTS.md`, or its `CLAUDE.md` when it has no `AGENTS.md`. OpenCode 1.19.4 read a file
+/// named there by its full path with `OPENCODE_DISABLE_PROJECT_CONFIG` set, and ignored a path
+/// relative to the project.
+fn config_for(project: &Path) -> String {
+    let Some(file) = ["AGENTS.md", "CLAUDE.md"].into_iter().map(|name| project.join(name)).find(|file| file.is_file()) else {
+        return CONFIG.to_string();
+    };
+    let named = serde_json::json!([file.to_string_lossy().replace('\\', "/")]);
+    format!(r#"{{"instructions":{named},{}"#, &CONFIG[1..])
+}
 
 /// The command for one run of an OpenCode seat.
 pub fn command(input: &RunInput) -> CliCommand {

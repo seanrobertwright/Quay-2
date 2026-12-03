@@ -8,6 +8,7 @@
 
 use super::super::{test_input, Cli, CliCommand};
 use super::{command, parse, read_to_the_end, CONFIG};
+use crate::test_support::TempDir;
 
 const FIRST: &str = include_str!("../fixtures/opencode/first.jsonl");
 const RESUMED: &str = include_str!("../fixtures/opencode/resumed.jsonl");
@@ -44,7 +45,42 @@ fn a_resumed_run_adds_the_seat_s_session_id() {
 #[test]
 fn every_run_is_launched_with_the_override_and_without_the_project_folder_s_own_configuration() {
     let launch = Cli::OpenCode.launch();
-    assert_eq!(launch.env, [("OPENCODE_CONFIG_CONTENT", CONFIG), ("OPENCODE_DISABLE_PROJECT_CONFIG", "1")]);
+    assert_eq!(launch.env, [("OPENCODE_DISABLE_PROJECT_CONFIG", "1")]);
+    let project = TempDir::new("gc-project");
+    assert_eq!((launch.project_env)(&project), [("OPENCODE_CONFIG_CONTENT", CONFIG.to_string())]);
+}
+
+/// The override a run in `project` is launched with, as JSON.
+fn override_in(project: &std::path::Path) -> serde_json::Value {
+    let vars = (Cli::OpenCode.launch().project_env)(project);
+    let (_, config) = vars.iter().find(|(name, _)| *name == "OPENCODE_CONFIG_CONTENT").expect("the override is set");
+    serde_json::from_str(config).expect("the override is JSON")
+}
+
+/// `name` in `project`, as the override names it: its full path with forward slashes.
+fn full_path(project: &std::path::Path, name: &str) -> String {
+    project.join(name).to_string_lossy().replace('\\', "/")
+}
+
+#[test]
+fn the_override_brings_back_the_project_s_agents_md_by_its_full_path_and_nothing_else() {
+    let project = TempDir::new("gc-project");
+    std::fs::write(project.join("AGENTS.md"), "fact").unwrap();
+    std::fs::write(project.join("CLAUDE.md"), "other").unwrap();
+    let config = override_in(&project);
+    assert_eq!(config["instructions"], serde_json::json!([full_path(&project, "AGENTS.md")]));
+    let base: serde_json::Value = serde_json::from_str(CONFIG).unwrap();
+    for key in ["permission", "agent", "mode"] {
+        assert_eq!(config[key], base[key], "{key}");
+    }
+    assert_eq!(config.as_object().unwrap().len(), 4, "{config}");
+}
+
+#[test]
+fn a_project_with_only_a_claude_md_has_it_read_as_opencode_would() {
+    let project = TempDir::new("gc-project");
+    std::fs::write(project.join("CLAUDE.md"), "fact").unwrap();
+    assert_eq!(override_in(&project)["instructions"], serde_json::json!([full_path(&project, "CLAUDE.md")]));
 }
 
 /// One tool an OpenCode headless run can offer the model.

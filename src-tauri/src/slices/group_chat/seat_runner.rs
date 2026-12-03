@@ -99,15 +99,18 @@ fn start_and_answer(request: SeatRunRequest, tie: &RunTie, out: &mut Vec<u8>) ->
     let launch_dir = tie
         .room_dir()
         .ok_or_else(|| format!("{} has no room folder to start from.", adapter.display_name))?;
+    // Built fresh for each run, so an edit to the project's instructions between rounds is read
+    let files = (adapter.launch_files)(launch_dir, &request.folder);
+    write_launch_files(&files)?;
     let input = RunInput {
         prompt: &request.prompt,
         resume: request.resume.as_deref(),
         windows_sandbox: request.windows_sandbox,
         launch_dir,
+        instructions: files.iter().find(|file| file.instructions).map(|file| file.path.as_path()),
     };
     let command = seat_command(request.cli, &input, &request.flags);
     let launch = request.cli.launch();
-    write_launch_files(&(adapter.launch_files)(launch_dir))?;
     let mut cmd = hidden_command(command.program);
     for name in launch.env_remove {
         cmd.env_remove(name);
@@ -117,6 +120,7 @@ fn start_and_answer(request: SeatRunRequest, tie: &RunTie, out: &mut Vec<u8>) ->
         // A Claude seat started from inside a Claude session would take itself for a nested one
         .env_remove("CLAUDECODE")
         .envs(launch.env.iter().copied())
+        .envs((launch.project_env)(&request.folder))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -140,11 +144,15 @@ fn start_and_answer(request: SeatRunRequest, tie: &RunTie, out: &mut Vec<u8>) ->
     result
 }
 
-/// Writes each launch file a run needs, such as Antigravity's deny settings, into the room's own
-/// folder before the run starts. A file that can't be written fails the run: it never starts
-/// without its settings.
+/// Writes each launch file a run needs, such as Antigravity's deny settings or a Claude seat's
+/// project instructions, into the room's own folder before the run starts. A file that already
+/// holds the same text is left alone, so seats starting together don't replace a file another
+/// seat's run is reading. A file that can't be written fails the run: it never starts without it.
 fn write_launch_files(files: &[LaunchFile]) -> Result<(), String> {
     for file in files {
+        if std::fs::read(&file.path).is_ok_and(|held| held == file.body.as_bytes()) {
+            continue;
+        }
         write_atomic(&file.path, file.body.as_bytes())
             .map_err(|e| format!("A file the run needs couldn't be written to {}: {e}", file.path.display()))?;
     }
@@ -305,15 +313,32 @@ fn finish(tree: &TiedTree) {
 mod tests {
     use super::*;
     use crate::slices::group_chat::adapters::antigravity::SETTINGS_FILE;
+    use crate::slices::group_chat::adapters::claude::INSTRUCTIONS_FILE;
     use crate::test_support::TempDir;
 
     #[test]
     fn an_antigravity_run_s_deny_settings_are_written_into_the_room_s_folder() {
         let room = TempDir::new("gc-room");
-        write_launch_files(&(Cli::Antigravity.adapter().launch_files)(&room)).unwrap();
+        let project = TempDir::new("gc-project");
+        write_launch_files(&(Cli::Antigravity.adapter().launch_files)(&room, &project)).unwrap();
         let written = std::fs::read_to_string(room.join(SETTINGS_FILE)).unwrap();
         assert!(written.contains("write_file(*)"), "{written}");
-        assert!((Cli::Claude.adapter().launch_files)(&room).is_empty());
+        assert!((Cli::Claude.adapter().launch_files)(&room, &project).is_empty());
+    }
+
+    #[test]
+    fn a_claude_run_s_instructions_are_rewritten_when_the_project_s_claude_md_changes() {
+        let room = TempDir::new("gc-room");
+        let project = TempDir::new("gc-project");
+        let file = room.join(INSTRUCTIONS_FILE);
+        std::fs::write(project.join("CLAUDE.md"), "First fact.").unwrap();
+        write_launch_files(&(Cli::Claude.adapter().launch_files)(&room, &project)).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("First fact."));
+        std::fs::write(project.join("CLAUDE.md"), "Second fact.").unwrap();
+        write_launch_files(&(Cli::Claude.adapter().launch_files)(&room, &project)).unwrap();
+        let written = std::fs::read_to_string(&file).unwrap();
+        assert!(written.contains("Second fact.") && !written.contains("First fact."), "{written}");
+        assert!(!project.join(INSTRUCTIONS_FILE).exists(), "nothing is written into the project");
     }
 
     #[test]
@@ -321,7 +346,7 @@ mod tests {
         let room = TempDir::new("gc-room");
         let blocked = room.join("not-a-folder");
         std::fs::write(&blocked, b"a file").unwrap();
-        let err = write_launch_files(&(Cli::Antigravity.adapter().launch_files)(&blocked)).unwrap_err();
+        let err = write_launch_files(&(Cli::Antigravity.adapter().launch_files)(&blocked, &room)).unwrap_err();
         assert!(err.contains("couldn't be written"), "{err}");
     }
 }

@@ -1,6 +1,7 @@
-//! Codex, headless: `codex exec --json --sandbox read-only --ignore-user-config [-c
-//! windows.sandbox="<mode>"] -`, and `codex exec resume <session id>` after the seat's first run.
-//! Each flag is there for a reason:
+//! Codex, headless: `codex exec --json --sandbox read-only --ignore-user-config -c
+//! web_search="disabled" -c features.apps=false -c features.plugins=false -c
+//! features.browser_use=false -c features.hooks=false [-c windows.sandbox="<mode>"] -`, and `codex
+//! exec resume <session id>` after the seat's first run. Each flag is there for a reason:
 //!
 //! - `--json` prints the JSONL events [`parse`] reads.
 //! - `--sandbox read-only` (on a resume, which takes no `--sandbox`, the same mode through
@@ -9,6 +10,12 @@
 //! - `--ignore-user-config` leaves out the operator's `config.toml`, with its MCP servers, which cut
 //!   a run's startup from 14 to 35 seconds to 5 to 9 in the research note and keeps tools that could
 //!   write outside the sandbox out of the seat.
+//! - `-c web_search="disabled"` and the `features` overrides take away Codex's web search, the apps
+//!   connector (whose `web_run` tool searches and opens pages), plugins, the browser and hooks, all
+//!   on by default. A project's own `.codex/config.toml` isn't read: Codex reads it only for a
+//!   project the operator trusted, and that trust lives in the user configuration the run leaves
+//!   out. The project's `AGENTS.md` is still read. A command a seat runs can still reach the
+//!   network: the unelevated Windows sandbox blocks writes, not the network.
 //! - `-c windows.sandbox="<mode>"` puts back the one setting `--ignore-user-config` leaves out that
 //!   the sandbox needs on Windows: the Windows sandbox mode the operator set up for Codex, which
 //!   the room read from their configuration when it started (see `codex_sandbox.rs`). Quay never
@@ -40,6 +47,23 @@ pub const ADAPTER: CliAdapter = CliAdapter {
     usage: UsageCounting { tokens: Counted::SessionTotal, dollars: None },
 };
 
+/// The overrides every run carries: no web search, and none of the features that reach the network
+/// or run code from outside the seat's own tools. `--ignore-user-config` leaves them on, since they
+/// are on by default in Codex CLI 0.172.0: with web search off, a seat asked to search still did so
+/// through the apps connector's `web_run` tool until `features.apps` was off too.
+const NO_NETWORK: [&str; 10] = [
+    "-c",
+    "web_search=\"disabled\"",
+    "-c",
+    "features.apps=false",
+    "-c",
+    "features.plugins=false",
+    "-c",
+    "features.browser_use=false",
+    "-c",
+    "features.hooks=false",
+];
+
 /// The command for one run of a Codex seat.
 pub fn command(input: &RunInput) -> CliCommand {
     command_for(input, cfg!(windows))
@@ -53,6 +77,7 @@ fn command_for(input: &RunInput, on_windows: bool) -> CliCommand {
         Some(_) => vec!["exec", "resume", "--json", "--ignore-user-config", "-c", "sandbox_mode=\"read-only\""],
     }
     .into_iter()
+    .chain(NO_NETWORK)
     .map(str::to_string)
     .collect();
     if let Some(mode) = input.windows_sandbox.filter(|_| on_windows) {

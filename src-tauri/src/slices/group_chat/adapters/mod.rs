@@ -60,8 +60,9 @@ pub struct CliAdapter {
     pub id: &'static str,
     /// The name a seat on this CLI is given.
     pub display_name: &'static str,
-    /// The files a run needs written into `launch_dir`, the room's own folder, before it starts.
-    pub launch_files: fn(launch_dir: &std::path::Path) -> Vec<LaunchFile>,
+    /// The files a run needs written into `launch_dir`, the room's own folder, before it starts,
+    /// some of them built from what `project`, the folder the run starts in, holds.
+    pub launch_files: fn(launch_dir: &std::path::Path, project: &std::path::Path) -> Vec<LaunchFile>,
     pub command: fn(&RunInput) -> CliCommand,
     /// Reads what a run printed into its reply, or says why it has none.
     pub parse: fn(&[u8]) -> Result<ParsedReply, String>,
@@ -97,6 +98,9 @@ pub struct RunInput<'a> {
     pub windows_sandbox: Option<WindowsSandbox>,
     /// The room's own storage folder, where a run's launch files go. Never the project.
     pub launch_dir: &'a std::path::Path,
+    /// The launch file holding the project's instructions, when the run's CLI is given them that
+    /// way and the project has any. Only the Claude adapter reads it.
+    pub instructions: Option<&'a std::path::Path>,
 }
 
 /// A file a run needs before it starts, such as its settings: where it goes and what it holds.
@@ -104,10 +108,13 @@ pub struct RunInput<'a> {
 pub struct LaunchFile {
     pub path: std::path::PathBuf,
     pub body: String,
+    /// Whether the file holds the project's instructions, which the run's command names through
+    /// `RunInput::instructions`.
+    pub instructions: bool,
 }
 
 /// The launch files of a CLI whose runs need none.
-fn no_launch_files(_launch_dir: &std::path::Path) -> Vec<LaunchFile> {
+fn no_launch_files(_launch_dir: &std::path::Path, _project: &std::path::Path) -> Vec<LaunchFile> {
     Vec::new()
 }
 
@@ -126,6 +133,9 @@ pub struct CliCommand {
 pub struct Launch {
     pub env: &'static [(&'static str, &'static str)],
     pub env_remove: &'static [&'static str],
+    /// Environment variables built for a run from `project`, the folder it starts in, set after
+    /// the fixed ones.
+    pub project_env: fn(project: &std::path::Path) -> Vec<(&'static str, String)>,
     /// Whether what the run has printed so far is all Quay reads. Once it is, the parse is final,
     /// a reply or a failure, and the process tree is killed then and there. `None` for a CLI that
     /// exits by itself: Quay reads it until a parse succeeds or it exits, and a tree that answered
@@ -135,7 +145,12 @@ pub struct Launch {
 
 impl Launch {
     /// A run that needs nothing besides its command.
-    pub const PLAIN: Launch = Launch { env: &[], env_remove: &[], read_to_the_end: None };
+    pub const PLAIN: Launch = Launch { env: &[], env_remove: &[], project_env: no_project_env, read_to_the_end: None };
+}
+
+/// The project-built environment of a run that needs none.
+fn no_project_env(_project: &std::path::Path) -> Vec<(&'static str, String)> {
+    Vec::new()
 }
 
 /// What a run that answered printed, once parsed.
@@ -187,7 +202,7 @@ fn canonical_session_id(raw: &str, cli_name: &str) -> Result<String, String> {
 /// A run's input in the adapter tests: `prompt`, resuming `resume`, launched from a room folder.
 #[cfg(test)]
 fn test_input<'a>(prompt: &'a str, resume: Option<&'a str>) -> RunInput<'a> {
-    RunInput { prompt, resume, windows_sandbox: None, launch_dir: std::path::Path::new("room") }
+    RunInput { prompt, resume, windows_sandbox: None, launch_dir: std::path::Path::new("room"), instructions: None }
 }
 
 #[cfg(test)]

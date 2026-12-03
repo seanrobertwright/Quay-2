@@ -77,7 +77,7 @@ fn settings_path(launch_dir: &Path) -> PathBuf {
 }
 
 /// The files every run is launched with: its settings file alone.
-fn launch_files(launch_dir: &Path) -> Vec<LaunchFile> {
+fn launch_files(launch_dir: &Path, _project: &Path) -> Vec<LaunchFile> {
     vec![settings_file(launch_dir)]
 }
 
@@ -103,7 +103,7 @@ pub fn settings_file(launch_dir: &Path) -> LaunchFile {
             "ask": [],
         }
     });
-    LaunchFile { path: settings_path(launch_dir), body: serde_json::to_string_pretty(&settings).unwrap_or_default() }
+    LaunchFile { path: settings_path(launch_dir), body: serde_json::to_string_pretty(&settings).unwrap_or_default(), instructions: false }
 }
 
 /// The JSON envelope `--output-format json` prints once, on one line, as far as Quay reads it.

@@ -1,15 +1,39 @@
 //! Claude Code, headless: `claude -p --output-format json --permission-mode plan
-//! --strict-mcp-config --disable-slash-commands`, with `--resume <session id>` after the seat's
+//! --strict-mcp-config --disable-slash-commands --setting-sources user --disallowedTools WebFetch
+//! WebSearch [--append-system-prompt-file <file>]`, with `--resume <session id>` after the seat's
 //! first run. Plan mode keeps the run read-only; `--strict-mcp-config` with no `--mcp-config`
 //! leaves the run without the operator's MCP servers; `--disable-slash-commands` drops skills and
-//! slash commands. The prompt goes to standard input, so no operator text is ever an argument.
+//! slash commands. `--setting-sources user` loads the operator's user settings alone, so nothing
+//! from the project folder loads: no hooks, permission rules, agents, commands, plugins or MCP
+//! servers, and no `CLAUDE.md`. `--disallowedTools WebFetch WebSearch` takes the network tools
+//! away. The project's instructions come back through `--append-system-prompt-file`: before each
+//! run Quay writes the project's `CLAUDE.md` files, with their `@` imports expanded (see
+//! `claude_instructions.rs`), into the room's own folder; a project without any passes no file,
+//! since the flag fails a run whose file is missing. The prompt goes to standard input, so no
+//! operator text is ever an argument.
+
+use std::path::Path;
 
 use serde::Deserialize;
 
+use super::super::claude_instructions::{project_instructions, ProjectFolder};
+
 use super::{
-    canonical_session_id, no_launch_files, quote_error, run_args, CliAdapter, CliCommand, Counted, ParsedReply, RunInput, Usage,
+    canonical_session_id, quote_error, run_args, CliAdapter, CliCommand, Counted, LaunchFile, ParsedReply, RunInput, Usage,
     UsageCounting,
 };
+
+/// The instructions file's name in the room's folder.
+pub const INSTRUCTIONS_FILE: &str = "claude-instructions.md";
+
+/// The project's instructions, as the room's folder holds them for the run: its `CLAUDE.md` files
+/// with their imports expanded, or no file when the project has none.
+pub fn launch_files(launch_dir: &Path, project: &Path) -> Vec<LaunchFile> {
+    project_instructions(&ProjectFolder::new(project))
+        .map(|body| LaunchFile { path: launch_dir.join(INSTRUCTIONS_FILE), body, instructions: true })
+        .into_iter()
+        .collect()
+}
 
 /// Claude Code as a seat runs it. Its `total_cost_usd` is the session's running total: the captured
 /// first run reports $0.2436672 and its resumed run $0.4592336. Its `usage` tokens are the run's own:
@@ -17,7 +41,7 @@ use super::{
 pub const ADAPTER: CliAdapter = CliAdapter {
     id: "claude",
     display_name: "Claude",
-    launch_files: no_launch_files,
+    launch_files,
     command,
     parse,
     usage: UsageCounting { tokens: Counted::PerRun, dollars: Some(Counted::SessionTotal) },
@@ -25,11 +49,26 @@ pub const ADAPTER: CliAdapter = CliAdapter {
 
 /// The command for one run of a Claude seat.
 pub fn command(input: &RunInput) -> CliCommand {
-    let args = run_args(
-        &["-p", "--output-format", "json", "--permission-mode", "plan", "--strict-mcp-config", "--disable-slash-commands"],
-        "--resume",
-        input.resume,
-    );
+    let mut fixed: Vec<&str> = vec![
+        "-p",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "plan",
+        "--strict-mcp-config",
+        "--disable-slash-commands",
+        "--setting-sources",
+        "user",
+        "--disallowedTools",
+        "WebFetch",
+        "WebSearch",
+    ];
+    let instructions = input.instructions.map(|file| file.to_string_lossy().into_owned());
+    if let Some(file) = &instructions {
+        fixed.push("--append-system-prompt-file");
+        fixed.push(file);
+    }
+    let args = run_args(&fixed, "--resume", input.resume);
     CliCommand { program: "claude", args, stdin: input.prompt.to_string() }
 }
 

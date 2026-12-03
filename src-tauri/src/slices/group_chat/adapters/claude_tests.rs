@@ -1,9 +1,15 @@
 //! The Claude adapter against output captured from `claude -p --output-format json --permission-mode
-//! plan --strict-mcp-config --disable-slash-commands` (Claude Code 2.1.333). The empty reply and
-//! the broken JSON are the captured first run with its `result` emptied and cut short.
+//! plan --strict-mcp-config --disable-slash-commands` (Claude Code 2.1.333), before the seat's
+//! launch line gained `--setting-sources user --disallowedTools WebFetch WebSearch` and
+//! `--append-system-prompt-file <file>`, which change what a run loads and not what it prints. The
+//! empty reply and the broken JSON are the captured first run with its `result` emptied and cut
+//! short.
 
-use super::super::{test_input, CliCommand};
-use super::{command, parse};
+use std::path::Path;
+
+use super::super::{test_input, CliCommand, RunInput};
+use super::{command, launch_files, parse, INSTRUCTIONS_FILE};
+use crate::test_support::TempDir;
 
 const FIRST: &str = include_str!("../fixtures/claude/first.json");
 const RESUMED: &str = include_str!("../fixtures/claude/resumed.json");
@@ -21,9 +27,66 @@ fn a_first_run_is_headless_json_in_plan_mode_with_the_prompt_on_stdin() {
     assert_eq!(cmd.program, "claude");
     assert_eq!(
         args(&cmd),
-        ["-p", "--output-format", "json", "--permission-mode", "plan", "--strict-mcp-config", "--disable-slash-commands"]
+        [
+            "-p",
+            "--output-format",
+            "json",
+            "--permission-mode",
+            "plan",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--setting-sources",
+            "user",
+            "--disallowedTools",
+            "WebFetch",
+            "WebSearch",
+        ]
     );
     assert_eq!(cmd.stdin, "Name a colour.\n\"quoted\" & | > text");
+}
+
+#[test]
+fn a_run_with_project_instructions_names_their_file_first_run_and_resumed() {
+    let file = Path::new("room").join(INSTRUCTIONS_FILE);
+    let file_arg = file.to_string_lossy().into_owned();
+    let first = RunInput { instructions: Some(&file), ..test_input("Hi.", None) };
+    assert_eq!(
+        args(&command(&first)),
+        [
+            "-p",
+            "--output-format",
+            "json",
+            "--permission-mode",
+            "plan",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--setting-sources",
+            "user",
+            "--disallowedTools",
+            "WebFetch",
+            "WebSearch",
+            "--append-system-prompt-file",
+            file_arg.as_str(),
+        ]
+    );
+    let resumed = RunInput { instructions: Some(&file), ..test_input("Again.", Some(SESSION)) };
+    let resumed_cmd = command(&resumed);
+    let resumed_args = args(&resumed_cmd);
+    assert_eq!(resumed_args[12..], ["--append-system-prompt-file", file_arg.as_str(), "--resume", SESSION]);
+}
+
+#[test]
+fn the_instructions_file_is_built_in_the_room_folder_from_the_project_s_claude_md() {
+    let project = TempDir::new("gc-project");
+    let room = TempDir::new("gc-room");
+    assert!(launch_files(&room, &project).is_empty(), "a project with no CLAUDE.md gets no file");
+    std::fs::write(project.join("CLAUDE.md"), "Root.\n@AGENTS.md\n").unwrap();
+    std::fs::write(project.join("AGENTS.md"), "The fact is 42.\n").unwrap();
+    let files = launch_files(&room, &project);
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].path, room.join(INSTRUCTIONS_FILE));
+    assert!(files[0].instructions);
+    assert!(files[0].body.contains("The fact is 42."), "{}", files[0].body);
 }
 
 #[test]
@@ -39,6 +102,11 @@ fn a_resumed_run_adds_resume_and_its_session_id() {
             "plan",
             "--strict-mcp-config",
             "--disable-slash-commands",
+            "--setting-sources",
+            "user",
+            "--disallowedTools",
+            "WebFetch",
+            "WebSearch",
             "--resume",
             SESSION,
         ]
@@ -56,7 +124,12 @@ fn no_run_ever_skips_permissions_loosens_setup_or_carries_the_prompt_as_an_argum
             "--mcp-config",
             "--safe-mode",
             "--bare",
-            "--setting-sources",
+            "--settings",
+            "--allowedTools",
+            "--allowed-tools",
+            "--add-dir",
+            "--plugin-dir",
+            "--agents",
         ] {
             assert!(!cmd.args.iter().any(|a| a == forbidden), "unexpected {forbidden} in {:?}", cmd.args);
         }
