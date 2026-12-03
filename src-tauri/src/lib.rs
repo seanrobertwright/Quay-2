@@ -131,7 +131,7 @@ pub fn run() {
     a2a_router.follow_turns(&pty_manager);
 
     let topos_settings = ToposSettingsStore::new();
-    let room_manager = slices::group_chat::room_manager();
+    let room_manager = slices::group_chat::room_manager(machina_manager.clone());
     // Session history leaves out Group chat seats' sessions
     let seat_sessions = room_manager.clone();
 

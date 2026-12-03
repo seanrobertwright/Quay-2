@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
+use crate::slices::group_chat::factory_check::{FactoryCheck, FactoryConfig};
 use crate::slices::group_chat::tree_check::{TreeSnapshot, WorkingTreeCheck};
 
 /// 2026-11-30T00:00:00Z.
@@ -52,5 +53,35 @@ impl WorkingTreeCheck for FakeTree {
             return Err(error);
         }
         Ok(self.tree.lock().unwrap().clone())
+    }
+}
+
+/// A factory check over a repository whose factory config the test sets by hand, and that can be
+/// made to fail. It starts with the config approved.
+pub struct FakeFactory {
+    config: Mutex<Result<FactoryConfig, String>>,
+}
+
+impl Default for FakeFactory {
+    fn default() -> Self {
+        FakeFactory { config: Mutex::new(Ok(FactoryConfig::Approved)) }
+    }
+}
+
+impl FakeFactory {
+    /// Makes every check from now on find `config`.
+    pub fn set(&self, config: FactoryConfig) {
+        *self.config.lock().unwrap() = Ok(config);
+    }
+
+    /// Makes every check from now on fail with `error`.
+    pub fn fail(&self, error: &str) {
+        *self.config.lock().unwrap() = Err(error.to_string());
+    }
+}
+
+impl FactoryCheck for FakeFactory {
+    fn config(&self, _folder: &Path) -> Result<FactoryConfig, String> {
+        self.config.lock().unwrap().clone()
     }
 }
