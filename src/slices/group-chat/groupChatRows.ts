@@ -43,7 +43,10 @@ export type GroupChatRow =
       folder: string;
       status: "Couldn't be read";
       reason: string;
-      /** "Project unknown" when the room's project folder couldn't be read, so its row shows under every folder; otherwise null. */
+      /**
+       * "Project unknown" when the room's project folder couldn't be read, so its row shows under
+       * every folder; otherwise null.
+       */
       project: typeof PROJECT_UNKNOWN | null;
     };
 
@@ -104,7 +107,8 @@ function spendOf(room: Room): string {
 /**
  * The Group chats rows of `folder`, as of `now`: its live room on top, then its other rooms newest
  * first, at most `ROOMS_LOADED` of them, then the rooms that couldn't be read whose folder is
- * `folder` or unknown, a row whose folder is unknown saying so. `terminalName` names the open terminals a Handed off room's row names.
+ * `folder` or unknown, a row whose folder is unknown saying so. `terminalName` names the open
+ * terminals a Handed off room's row names.
  */
 export function groupChatRows(
   rooms: Iterable<Room>,

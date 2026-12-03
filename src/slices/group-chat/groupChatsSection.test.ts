@@ -90,14 +90,13 @@ test("a room that can't be read shows Couldn't be read with Open folder and Dele
   assert.deepEqual(deleted, [unreadable.id]);
 });
 
-test("a room that can't be read says Project unknown when its folder is unknown, and nothing of the kind when it is known", async () => {
+test("a room that can't be read says Project unknown when its folder is unknown", async () => {
   const unknown = { ...unreadable, id: "0193d1f2-7a6b-4c8d-9e0f-bbbbbbbbbbbb", projectFolder: null };
   await render(createElement(GroupChatsSection, { rows: groupChatRows([], [unknown], "E:/Projects/beta", NOW), onOpen: noop, onOpenFolder: noop, onDelete: async () => {} }));
   assert.ok(document.body.textContent!.includes("Project unknown"));
-  act(() => mounted?.root.unmount());
-  mounted?.container.remove();
-  mounted = null;
+});
 
+test("a room that can't be read whose folder is known doesn't say Project unknown", async () => {
   await render(createElement(GroupChatsSection, { rows: groupChatRows([], [unreadable], FOLDER, NOW), onOpen: noop, onOpenFolder: noop, onDelete: async () => {} }));
   assert.ok(document.body.textContent!.includes("Couldn't be read"));
   assert.equal(document.body.textContent!.includes("Project unknown"), false);
