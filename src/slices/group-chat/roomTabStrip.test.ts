@@ -1,16 +1,18 @@
 /// <reference types="node" />
 // A room's tab in the stage's tab strip: a record tab's accessible name starts with its visible label, and a
-// room's tab selected when the operator left its folder is selected again on coming back. The
-// harness puts the tabs in the real tab strip, as App does. Only Tauri's `invoke` and its events
+// room's tab selected when the operator left its folder is selected again on coming back, which the
+// stage's front by folder does. The harness puts the tabs in the real tab strip with the stage's front,
+// as App does. Only Tauri's `invoke` and its events
 // are faked.
 import { fakeInvoke } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { act, createElement, Fragment, useState } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 const { useGroupChatTabs } = await import("./useGroupChatTabs.tsx");
 const { StageTabBar } = await import("../stage/StageTabBar.tsx");
+const { useFrontByFolder, useStageFront } = await import("../stage/useFrontByFolder.ts");
 const { parseRoom } = await import("./roomTypes.ts");
 const { OPENING, rawRoom } = await import("./roomFixtures.ts");
 
@@ -31,8 +33,10 @@ afterEach(() => {
 
 /** The tabs in the stage's tab strip, with a button that opens each of `rooms` as Start does. */
 function Harness({ folder, rooms }: { folder: string; rooms: unknown[] }) {
-  const [front, setFront] = useState<string | null>(null);
+  const stageFront = useStageFront();
+  const { id: front, set: setFront } = stageFront;
   const tabs = useGroupChatTabs({ activeProject: folder, frontId: front, onFront: setFront });
+  useFrontByFolder(stageFront, { folder, toolIds: tabs.tools.map((tool) => tool.id) });
   return createElement(
     Fragment,
     null,
