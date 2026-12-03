@@ -246,13 +246,13 @@ export const ArchonRunMonitor: FC<ArchonRunMonitorProps> = ({
 
   const runAction = async (action: ArchonRunAction) => {
     if (!run) return;
-    const question =
+    const ask =
       action === "cancel"
         ? { question: `Cancel run ${run.id.slice(0, 8)} (${shortWorkflowName(run.workflow_name)})?`, confirmLabel: "Cancel run", cancelLabel: "Keep running" }
         : action === "abandon"
           ? { question: `Abandon run ${run.id.slice(0, 8)}? It cannot be resumed afterwards.`, confirmLabel: "Abandon run" }
           : null;
-    if (question && !(await askToConfirm({ ...question, destructive: true }))) return;
+    if (ask && !(await askToConfirm({ ...ask, destructive: true }))) return;
     setActionBusy(action);
     setActionError(null);
     try {
