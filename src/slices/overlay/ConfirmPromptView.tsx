@@ -2,7 +2,7 @@
 // in `./confirmPrompt.ts`, which loads this module when it first shows a prompt.
 import { useId, useRef, useState, type FC } from "react";
 import { createRoot } from "react-dom/client";
-import { confirmButtonClass } from "../git/topos/confirmStyle.ts";
+import { confirmButtonClass } from "./confirmButton.ts";
 import type { ConfirmQuestion } from "./confirmPrompt.ts";
 import { useDialogFocus, usePopupLayer } from "./useOverlay.ts";
 
@@ -17,7 +17,7 @@ export interface PromptProps extends ConfirmQuestion {
  * declines, the safe choice, Tab stays inside it, Escape declines, and on close focus goes back to
  * what had it.
  */
-const ConfirmPrompt: FC<PromptProps> = ({ question, confirmLabel, cancelLabel, destructive, noticeOnly, onAnswer }) => {
+const PromptDialog: FC<PromptProps> = ({ question, confirmLabel, cancelLabel, destructive, noticeOnly, onAnswer }) => {
   const questionId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const [answered, setAnswered] = useState(false);
@@ -77,6 +77,6 @@ export function showPrompt(props: Omit<PromptProps, "onAnswer">): Promise<boolea
         resolve(confirmed);
       });
     };
-    root.render(<ConfirmPrompt {...props} onAnswer={onAnswer} />);
+    root.render(<PromptDialog {...props} onAnswer={onAnswer} />);
   });
 }
