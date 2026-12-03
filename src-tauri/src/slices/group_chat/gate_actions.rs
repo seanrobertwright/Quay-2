@@ -127,13 +127,15 @@ impl RoomManager {
 
     /// Save plan: writes the plan of room `id` as Markdown to `path`, the file the operator
     /// confirmed in a save dialog, with Plan saved as the status in its header, then ends the room
-    /// as Plan saved.
+    /// as Plan saved. A work order drafting turn under way ends with the room: its run never
+    /// starts, or is killed.
     pub fn save_plan_to(&self, id: &str, path: &Path) -> Result<RoomView, String> {
         self.check_save_plan(id)?;
         self.export_plan_as(id, RoomStatus::PlanSaved, path)?;
         self.at_gate(id, |room, now| {
             room.state.status = RoomStatus::PlanSaved;
             room.state.status_since_ms = now;
+            self.inner.end_drafting_run(room);
             Ok(Vec::new())
         })
     }
