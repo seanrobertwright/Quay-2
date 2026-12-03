@@ -1270,16 +1270,16 @@ impl PtyManager {
         let question = TrustQuestion::of(run_kind)?;
         let manager = self.clone();
         let launch = launch.clone();
-        let mut up = false;
+        let mut shown_last = false;
         Some(Box::new(move |chunk, screen| {
-            if !up && !question.may_draw(chunk) {
+            if !shown_last && !question.may_draw(chunk) {
                 return;
             }
             let shown = question.shown_on(&screen());
-            if shown == up {
+            if shown == shown_last {
                 return;
             }
-            up = shown;
+            shown_last = shown;
             if manager.show_trust_question(&launch, shown).is_some() {
                 manager.send_status(&launch.terminal_id, |status| webview.emit("terminal-status", status));
             }

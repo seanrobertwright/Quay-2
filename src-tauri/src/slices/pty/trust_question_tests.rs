@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 use serde_json::Value;
 
 use super::manager::PtyManager;
-use super::models::{ClaudeStatus, PermissionMode, RunKind, TerminalInfo};
+use super::models::{test_terminal, ClaudeStatus, PermissionMode, RunKind, TerminalInfo};
 use super::plugin_watch::LaunchRef;
 use super::screen::ScreenRecorder;
 use super::session::TrustQuestionHook;
@@ -31,27 +31,9 @@ const CLAUDE_SESSION: &str = "\x1b[2J\x1b[H \u{259b}\u{2588}\u{2588}\u{2588}\u{2
 
 fn terminal(id: &str, run_kind: RunKind) -> TerminalInfo {
     TerminalInfo {
-        id: id.to_string(),
-        name: id.to_string(),
-        project_path: "C:\\scratch".to_string(),
-        run_kind,
         permission_mode: PermissionMode::Normal,
         live_mode: PermissionMode::Normal,
-        claude_status: ClaudeStatus::Starting,
-        status_since: 0,
-        auto_approved_count: 0,
-        exit_code: None,
-        task_title: None,
-        current_tool: None,
-        custom_name: false,
-        custom_flags: None,
-        env_vars: None,
-        command_text: None,
-        claude_session_id: None,
-        created_at: 1000,
-        plugin_hint: false,
-        link: None,
-        status_under_trust_question: None,
+        ..test_terminal(id, run_kind, ClaudeStatus::Starting)
     }
 }
 
