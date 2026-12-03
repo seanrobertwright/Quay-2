@@ -47,9 +47,7 @@ fn build_sidecar(package: &str, name: &str) {
         println!("cargo:rerun-if-changed={}", watched.display());
     }
 
-    // A target folder of the sidecars' own, since the app's build holds the lock on the
-    // app's. They build one after the other, so they share it and the crates they share.
-    let target_dir = PathBuf::from(env("OUT_DIR")).join("sidecars-target");
+    let target_dir = sidecars_target_dir(&PathBuf::from(env("OUT_DIR")));
     let release = env("PROFILE") == "release";
     let mut cargo = Command::new(env("CARGO"));
     cargo
@@ -75,6 +73,24 @@ fn build_sidecar(package: &str, name: &str) {
         .join(if release { "release" } else { "debug" })
         .join(format!("{}{}", name, exe_suffix));
     copy_if_changed(&built, &dest);
+}
+
+/// The sidecars' own target folder, since the app's build holds the lock on the app's. They
+/// build one after the other, so they share it and the crates they share.
+///
+/// It is `sidecars` beside the app's profile folders, found from `out_dir`, which cargo lays
+/// out as `<target>/[<triple>/]<profile>/build/<package>-<hash>/out`. Nested inside `out_dir`
+/// instead, its paths passed Windows' 260-character limit in a deep checkout and the MSVC
+/// linker failed with LNK1104. A layout other than that one keeps the folder inside `out_dir`.
+fn sidecars_target_dir(out_dir: &Path) -> PathBuf {
+    let build = out_dir.parent().and_then(Path::parent);
+    match build.filter(|dir| dir.file_name().is_some_and(|name| name == "build")) {
+        Some(build) => match build.parent().and_then(Path::parent) {
+            Some(target) => target.join("sidecars"),
+            None => out_dir.join("sidecars-target"),
+        },
+        None => out_dir.join("sidecars-target"),
+    }
 }
 
 /// The PiG version the PiG extension is built against: the tag its `pig-sdk` dependency is
