@@ -2,6 +2,7 @@ import { Fragment, useState, useId, type MouseEvent, type KeyboardEvent } from "
 import type { PermissionMode, TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import { projectFolders } from "../workspace/projectRemoval.ts";
+import { folderMark } from "../workspace/projectFolder.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { SurfaceKey } from "../surface/surfaceTypes.ts";
 import { TerminalRow } from "./TerminalRow.tsx";
@@ -23,6 +24,7 @@ import {
   GitBranch,
   Coins,
   X,
+  AlertTriangle,
 } from "lucide-react";
 import { VsCodeIcon } from "../workspace/VsCodeIcon.tsx";
 import type { ClaudeTokenStats } from "../sessions/types.ts";
@@ -365,6 +367,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
           {projects.map((proj, projIdx) => {
             const isCollapsed = !!collapsedProjects[proj.path];
             const isProjectActive = isSamePath(proj.path, activeProject);
+            const mark = folderMark(proj);
             const projectTerminals = terminals.filter((t) => isSamePath(t.project_path, proj.path));
             const projectWts = projectWorktrees?.[proj.path] || [];
             const secondaryWts = secondaryWorktrees(proj.path, projectWts);
@@ -423,6 +426,17 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       {proj.name}
                     </span>
                     {unsavedPraxisProjects?.has(normalizePath(proj.path)) && <UnsavedDot />}
+                    {mark && (
+                      // Said in words, not by color alone: the project's folder can't be used
+                      <span
+                        data-folder-mark
+                        title={`${mark}: ${proj.path}`}
+                        className="flex items-center gap-1 shrink-0 px-1.5 rounded border border-[#d29922]/50 text-[10px] text-[#d29922] font-normal"
+                      >
+                        <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                        {mark}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
@@ -491,8 +505,10 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                         e.stopPropagation();
                         void removeProject(proj);
                       }}
-                      className="opacity-0 group-hover:opacity-100 p-0.5 hover:bg-[#30363d] text-[#8b949e] hover:text-[#f85149] rounded transition-all"
+                      // A project whose folder can't be used shows its Remove button without a hover
+                      className={`${mark ? "" : "opacity-0 group-hover:opacity-100 "}p-0.5 hover:bg-[#30363d] text-[#8b949e] hover:text-[#f85149] rounded transition-all`}
                       title={`Remove workspace ${proj.name}`}
+                      aria-label={`Remove workspace ${proj.name}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

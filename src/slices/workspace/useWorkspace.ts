@@ -12,7 +12,7 @@ import {
   notificationBlocks,
 } from "../terminal/types";
 import { Envelope, isSubagentTurn } from "../bridge/useBridgeEvents";
-import { Project } from "./types";
+import { Project, ProjectRefusal } from "./types";
 import { SwarmPreset } from "../orchestrator/swarmTypes";
 import { GitWorktree } from "../git/types";
 import { playTurnCompletedChime, playAttentionChime } from "../metrics/audioChime";
@@ -24,6 +24,7 @@ import { focusTerminal } from "../terminal/terminalRequests";
 import { removeWorktreeSafely, WorktreeRemovalResult } from "./worktreeRemoval";
 import { stopRoomsIn } from "../group-chat/groupChatApi";
 import { projectFolders, removeProjectSafely } from "./projectRemoval";
+import { isUsable, launchProject } from "./projectFolder";
 import { createCtrlBKeyHandler, type CtrlBActions } from "./ctrlBPrefix";
 import { useCtrlBPrefix } from "./useCtrlBPrefix";
 import { messageTitle, promptTitle } from "./taskTitle";
@@ -41,7 +42,7 @@ import {
   toStoredView,
 } from "./viewState";
 
-export type { Project };
+export type { Project, ProjectRefusal };
 
 /** How long a project's view must sit still before it is written to disk. */
 const VIEW_SAVE_DEBOUNCE_MS = 500;
@@ -53,10 +54,24 @@ export type WorkflowOpeners = Pick<CtrlBActions, "openWorkflows" | "openEngineSt
 /** What chords `t`, `$` (Project panel) and `u` (Settings dialog) open, owned by the app. */
 export type ProjectOpeners = Pick<CtrlBActions, "openThisProject" | "openCheckForUpdates">;
 
+/** The refusal of the project at `path`, worded by the backend's `err`; `name` defaults to the folder's own name. */
+function refusalOf(path: string, err: unknown, name?: string): ProjectRefusal {
+  const message = typeof err === "string" ? err : err instanceof Error ? err.message : String(err);
+  return { path, name: name ?? path.split(/[/\\]/).filter(Boolean).pop() ?? path, message };
+}
+
 export function useWorkspace() {
   const [projects, setProjects] = useState<Project[]>([]);
   // Empty until the backend reports the persisted active project
   const [activeProject, setActiveProject] = useState<string>("");
+  /** The last project the stage would not open, until the operator dismisses it or opens a project. */
+  const [projectRefusal, setProjectRefusal] = useState<ProjectRefusal | null>(null);
+  /** Why the stage is empty at launch when no project's folder can be used, or null. */
+  const [noProjectReason, setNoProjectReason] = useState<string | null>(null);
+  const projectsRef = useRef<Project[]>([]);
+  projectsRef.current = projects;
+  /** Bumped on each switch of project, so the check of an earlier selection can't open its project over a later one. */
+  const switchRequestRef = useRef(0);
   const [terminals, setTerminals] = useState<TerminalInfo[]>([]);
   const [activeTerminalId, setActiveTerminalId] = useState<string | null>(null);
   const [bridgePort, setBridgePort] = useState<number>(0);
@@ -119,8 +134,13 @@ export function useWorkspace() {
       const projs = await invoke<Project[]>("list_projects");
       setProjects(projs);
       const active = await invoke<string | null>("get_active_project");
-      // Once a project's view is showing, switching goes through enterProject
-      if (active && viewOwnerRef.current === null) setActiveProject(active);
+      // Once a project's view is showing, switching goes through enterProject. At launch the stage
+      // opens the saved project only when its folder can be used, and no project is dropped.
+      if (viewOwnerRef.current === null) {
+        const launch = launchProject(projs, active);
+        if (launch.path) setActiveProject(launch.path);
+        setNoProjectReason(launch.reason);
+      }
     } catch (err) {
       console.error("Failed to load projects:", err);
     }
@@ -191,11 +211,16 @@ export function useWorkspace() {
         view = showTerminal(view, targetTerminalId);
       }
       viewOwnerRef.current = path;
+      switchRequestRef.current += 1;
       setActiveProject(path);
       if (path) {
-        invoke("set_active_project", { path }).catch((err) =>
-          console.error("Failed to save active project:", err)
-        );
+        setNoProjectReason(null);
+        // The folder can go between the listing and now: the operator is told, and the list marks it
+        invoke("set_active_project", { path }).catch((err) => {
+          console.error("Failed to save active project:", err);
+          setProjectRefusal(refusalOf(path, err));
+          void refreshProjects();
+        });
       }
       setLayout(view.layout);
       setPrimaryTerminalId(view.primaryTerminalId);
@@ -206,7 +231,7 @@ export function useWorkspace() {
       setZoomedFromLayout(view.zoomedFromLayout);
       setActiveTerminalId(view.activeTerminalId);
     },
-    []
+    [refreshProjects]
   );
 
   const refreshClaudeStats = useCallback(async () => {
@@ -471,9 +496,11 @@ export function useWorkspace() {
     setTerminals((prev) => prev.filter((t) => !isSamePath(t.project_path, path) && !isSubpathOf(t.project_path, path)));
     setProjects(updated);
 
+    if (projectRefusal && isSamePath(projectRefusal.path, path)) setProjectRefusal(null);
     if (isSamePath(activeProject, path)) {
-      const nextActive = updated[0]?.path || "";
-      enterProject(nextActive, terminals.filter((t) => !projectTerms.includes(t)));
+      const next = launchProject(updated, null);
+      enterProject(next.path, terminals.filter((t) => !projectTerms.includes(t)));
+      setNoProjectReason(next.reason);
     }
     return true;
   };
@@ -876,12 +903,29 @@ export function useWorkspace() {
     rememberView,
   ]);
 
-  // Switch active project, restoring the layout it was left in
+  // Switch active project, restoring the layout it was left in. A project listed as unusable is
+  // checked again first, and the stage switches to it only once its folder is back.
   const selectProject = useCallback(
     async (path: string, targetTerminalId?: string) => {
+      const target = projects.find((p) => isSamePath(p.path, path));
+      if (!target || isUsable(target)) {
+        enterProject(path, terminals, targetTerminalId);
+        return;
+      }
+      const request = (switchRequestRef.current += 1);
+      try {
+        await invoke("set_active_project", { path });
+      } catch (err) {
+        if (request === switchRequestRef.current) setProjectRefusal(refusalOf(path, err, target.name));
+        return;
+      } finally {
+        void refreshProjects();
+      }
+      if (request !== switchRequestRef.current) return;
+      setProjectRefusal(null);
       enterProject(path, terminals, targetTerminalId);
     },
-    [terminals, enterProject]
+    [projects, terminals, enterProject, refreshProjects]
   );
 
   // Select / activate a terminal (e.g. from the Projects panel or shortcut)
@@ -1456,6 +1500,9 @@ export function useWorkspace() {
   return {
     projects,
     activeProject,
+    projectRefusal,
+    dismissProjectRefusal: () => setProjectRefusal(null),
+    noProjectReason,
     terminals,
     visibleTerminals,
     activeTerminalId,

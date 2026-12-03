@@ -53,6 +53,8 @@ import { AgentsPanel, type SessionHistoryRequest } from "./slices/agents/AgentsP
 import { useTrailMessages } from "./slices/orchestrator/trailMessages";
 import { BroadcastDialog } from "./slices/orchestrator/BroadcastDialog";
 import { GroupChatNotice } from "./slices/group-chat/GroupChatNotice";
+import { ProjectRefusalNotice } from "./slices/workspace/ProjectRefusalNotice";
+import { projectFolders } from "./slices/workspace/projectRemoval";
 import { NewGroupChatDialog } from "./slices/group-chat/NewGroupChatDialog";
 import { removalWords } from "./slices/group-chat/roomFolders";
 import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
@@ -150,6 +152,9 @@ export function App() {
   const {
     projects,
     activeProject,
+    projectRefusal,
+    dismissProjectRefusal,
+    noProjectReason,
     terminals,
     activeTerminalId,
     primaryTerminalId,
@@ -429,6 +434,15 @@ export function App() {
   const [praxisUnsaved, setPraxisUnsaved] = useState<ReadonlySet<string>>(new Set());
   const onPraxisUnsavedChange = useCallback((keys: string[]) => setPraxisUnsaved(new Set(keys)), []);
   const praxisBuilder = useRef<PraxisBuilderHandle | null>(null);
+  /** Removes a project, from the Projects panel or the notice for a project that can't be opened; resolves to whether it was removed. */
+  const removeProjectAndHistories = (path: string) => {
+    const worktrees = projectWorktrees[path]?.map((w) => w.path) ?? [];
+    return removeProject(path).then((removed) => {
+      // Removing a project drops the builder's undo histories for it and its worktrees (#248).
+      if (removed) praxisBuilder.current?.forgetProjects([path, ...worktrees]);
+      return removed;
+    });
+  };
 
   // Where a start action works unless told otherwise: the active worktree, with Archon told to stay
   // in it, or the active project's root repository.
@@ -1435,14 +1449,7 @@ export function App() {
               }}
               onSelectProject={(path) => setActiveProject(path)}
               onAddProject={() => setIsAddProjectOpen(true)}
-              onRemoveProject={(path) => {
-                const worktrees = projectWorktrees[path]?.map((w) => w.path) ?? [];
-                return removeProject(path).then((removed) => {
-                  // Removing a project drops the builder's undo histories for it and its worktrees (#248).
-                  if (removed) praxisBuilder.current?.forgetProjects([path, ...worktrees]);
-                  return removed;
-                });
-              }}
+              onRemoveProject={removeProjectAndHistories}
               onReorderProjects={reorderProjects}
               onRenameTerminal={renameTerminal}
               onOpenSettings={(proj) => openWorkspaceSettings(proj)}
@@ -1535,6 +1542,7 @@ export function App() {
       <Stage
         terminals={terminals}
         activeProject={activeProject}
+        noProjectReason={noProjectReason}
         activeTerminalId={activeTerminalId}
         primaryTerminalId={primaryTerminalId}
         secondaryTerminalId={secondaryTerminalId}
@@ -1777,6 +1785,17 @@ export function App() {
         onOpenRoom={groupChatTabs.open}
       />
       <GroupChatNotice text={groupChatTabs.notice} />
+      {projectRefusal && (
+        <ProjectRefusalNotice
+          refusal={projectRefusal}
+          onRemove={(path) => {
+            const note = removalWords(groupChatTabs.liveRoomsIn(projectFolders(path, projectWorktrees[path] ?? [])));
+            if (!window.confirm(`Remove workspace "${projectRefusal.name}"? Any active terminals in this workspace will be closed.${note}`)) return;
+            void removeProjectAndHistories(path);
+          }}
+          onDismiss={dismissProjectRefusal}
+        />
+      )}
 
       {/* Open Project Dialog */}
       <OpenProjectDialog
