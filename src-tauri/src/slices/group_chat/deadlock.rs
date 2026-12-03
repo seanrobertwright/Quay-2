@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::prompts::{labelled, your_name, Labelled, READ_ONLY, REVIEW_WORDS};
+use super::prompts::{labelled, your_name_and_perspective, Labelled, READ_ONLY, REVIEW_WORDS};
 use super::room::Seat;
 
 /// The most competing options a deadlock summary lists.
@@ -112,7 +112,7 @@ fn summary_prompt(why: &str, answers_heading: &str, answers: &[Labelled], seats:
          commas. Use only these seat names: {}. If no seat backs any option other than the \
          leading draft, write None under the heading. Write nothing after the options.\n\n\
          {answers_heading}, word for word:\n\n{}",
-        your_name(synthesizer, true),
+        your_name_and_perspective(synthesizer),
         names.join(", "),
         labelled(answers, REVIEW_WORDS, true),
     )

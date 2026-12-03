@@ -110,6 +110,6 @@ fn every_deadlock_summary_prompt_names_the_synthesizer_as_the_roster_does() {
         extra_round_deadlock_prompt(3, &[], &seats(), &synthesizer),
         gate_now_prompt(1, &[], &seats(), &synthesizer),
     ] {
-        assert!(prompt.starts_with(line), "{prompt}");
+        assert!(prompt.starts_with(&line), "{prompt}");
     }
 }

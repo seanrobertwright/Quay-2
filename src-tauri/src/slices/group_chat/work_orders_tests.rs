@@ -93,8 +93,8 @@ fn work_order_limits_match_the_review_list() {
 fn the_drafting_prompt_and_its_reprompt_name_the_synthesizer_as_the_roster_does() {
     let synthesizer = crate::slices::group_chat::room::synthesizer_seat(crate::slices::group_chat::room::Cli::Claude);
     let tasks = ["Normalise paths".to_string()];
-    let line = "In this room your name is Synthesizer. The room shows what you write under that name; use it whenever you name yourself.";
+    let line = crate::slices::group_chat::prompts::your_name_and_perspective(&synthesizer);
     for prompt in [drafting_prompt(&tasks, &synthesizer), drafting_reprompt("No JSON list.", &tasks, &synthesizer)] {
-        assert!(prompt.contains(line), "missing {line:?} in {prompt}");
+        assert!(prompt.contains(&line), "missing {line:?} in {prompt}");
     }
 }

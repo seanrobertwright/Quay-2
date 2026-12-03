@@ -21,7 +21,7 @@ pub fn proposals_prompt(problem: &str, seat: &Seat) -> String {
          Write your proposal: how you would solve the problem, and why. Use at most \
          {PROPOSAL_WORDS} words. You write it without seeing the other participants' proposals.\n\n\
          The problem:\n\n{problem}",
-        your_name(seat, false)
+        your_name(seat)
     );
     match seat.perspective.as_deref() {
         Some(perspective) => perspective_prompt(&prompt, perspective),
@@ -29,14 +29,23 @@ pub fn proposals_prompt(problem: &str, seat: &Seat) -> String {
     }
 }
 
-/// The sentence that tells `seat` who it is in the room: its name, `Seat::name`, which the roster
-/// and the stream show it under, and its perspective when `with_perspective` is set and it has one.
-pub(super) fn your_name(seat: &Seat, with_perspective: bool) -> String {
+/// The sentence that tells `seat` its name in the room, `Seat::name`, which the roster and the
+/// stream show it under. The Proposals prompt uses it, since it gives the perspective on a line of
+/// its own.
+pub(super) fn your_name(seat: &Seat) -> String {
+    name_sentence(seat, "")
+}
+
+/// [`your_name`], plus the seat's perspective when it has one.
+pub(super) fn your_name_and_perspective(seat: &Seat) -> String {
+    match seat.perspective.as_deref() {
+        Some(perspective) => name_sentence(seat, &format!(", and your perspective is {perspective}")),
+        None => your_name(seat),
+    }
+}
+
+fn name_sentence(seat: &Seat, perspective: &str) -> String {
     let name = &seat.name;
-    let perspective = match seat.perspective.as_deref() {
-        Some(perspective) if with_perspective => format!(", and your perspective is {perspective}"),
-        _ => String::new(),
-    };
     format!(
         "In this room your name is {name}{perspective}. The room shows what you write under that name; use it \
          whenever you name yourself."
@@ -152,7 +161,7 @@ pub fn synthesis_prompt(problem: &str, round: u32, answers: &[Labelled], synthes
          After the six sections, add the heading `## {DISAGREEMENTS_HEADING}` and list the points the \
          participants still disagree on, or write None.\n\n\
          {material}",
-        your_name(synthesizer, true),
+        your_name_and_perspective(synthesizer),
         headings.join("\n"),
         in_words(SYNTHESIS_WORDS),
     )
@@ -198,7 +207,7 @@ pub fn review_prompt(
          a reply that ends any other way counts as no answer.\n\n\
          The draft plan:\n\n{}\n\n\
          The open disagreements:\n\n{disagreements}{last_round}",
-        your_name(seat, true),
+        your_name_and_perspective(seat),
         in_words(REVIEW_WORDS),
         draft.plan,
     )

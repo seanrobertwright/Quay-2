@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::adapters::Cli;
-use super::prompts::your_name;
+use super::prompts::your_name_and_perspective;
 use super::replies::{known_heading, DRAFT_HEADINGS};
 use super::room::{RoomState, Seat};
 use crate::slices::machina::supervisor::MAX_TITLE_CHARS;
@@ -166,7 +166,7 @@ pub fn drafting_prompt(tasks: &[String], synthesizer: &Seat) -> String {
             "The operator approved the plan and chose to submit it as Machina work orders. {} Draft one Machina work \
              order for each task of the plan's Work breakdown, listed below. This turn is read-only, like the \
              deliberation: don't change, create or delete any file.",
-            your_name(synthesizer, true)
+            your_name_and_perspective(synthesizer)
         ),
         format!("Reply with only a JSON list, one object per task in task order ({count} in all), each with these fields:"),
         [
