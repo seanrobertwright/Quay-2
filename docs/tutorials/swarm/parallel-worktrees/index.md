@@ -118,11 +118,12 @@ The project's first branch isn't called `main`. Paste `git branch -m main` into 
 ## 3. Launch the first experiment
 
 ::: do
-1. Click `try-scan` under **Worktrees** in the rail. The stage empties and says **No Terminal in this Project**: this worktree has no terminals yet.
-2. Press `Ctrl+Shift+B S`. The Swarm Launcher opens with **Dev & Watcher** selected. Check that it says **Target: try-scan**.
-3. Click **Launch Swarm Now**. Dev & Watcher opens two panes side by side in `try-scan`: `lead-dev`, a Claude Code agent, on the left, and `build-watcher`, a PowerShell pane for running the tests, on the right.
-4. Wait until `lead-dev` has confirmed its role. Quay tells each agent it launches what its job is, and the agent answers in one line, then waits for your task. In the rail, the line under `lead-dev` changes to `Role: Lead Developer`.
-5. Press `Ctrl+Shift+B O` to move focus to `build-watcher`. Its border lights up.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Click `try-scan` under **Worktrees** in the rail. The stage empties and says **No Terminal in this Project**: this worktree has no terminals yet.
+3. Press `Ctrl+Shift+B S`. The Swarm builder opens in a tab on the stage, with **Dev & Watcher** selected. Check that it says **Target: try-scan**.
+4. Click **Launch Swarm Now**. Dev & Watcher opens two panes side by side in `try-scan`: `lead-dev`, a Claude Code agent, on the left, and `build-watcher`, a PowerShell pane for running the tests, on the right.
+5. Wait until `lead-dev` has confirmed its role. Quay tells each agent it launches what its job is, and the agent answers in one line, then waits for your task. In the rail, the line under `lead-dev` changes to `Role: Lead Developer`.
+6. Press `Ctrl+Shift+B O` to move focus to `build-watcher`. Its border lights up.
 :::
 
 ::: paste `build-watcher`
@@ -146,12 +147,12 @@ npm ci; npm test
 - The package counts and timings `npm ci` prints.
 :::
 
-::: ifnot the launcher's Target isn't try-scan
-The launcher launches into the folder selected in the rail. Press `Esc` to close it, click `try-scan` under **Worktrees** in the rail, and press `Ctrl+Shift+B S` again.
+::: ifnot the builder's Target isn't try-scan
+The builder launches into the folder selected in the rail. Press `Esc` to close it, click `try-scan` under **Worktrees** in the rail, and press `Ctrl+Shift+B S` again.
 :::
 
 ::: ifnot lead-dev asks whether you trust this folder
-Claude Code asks once for each new folder, and each worktree is a new folder: `Quick safety check: Is this a project you created or one you trust?` It lists **No, exit** first, with the cursor on it. Click into `lead-dev`, press the Down arrow to move to **Yes, I trust this folder**, and press Enter. It then confirms its role.
+Claude Code asks once for a folder it hasn't seen: `Quick safety check: Is this a project you created or one you trust?` It lists **No, exit** first, with the cursor on it. Click into `lead-dev`, press the Down arrow to move to **Yes, I trust this folder and its repository**, and press Enter. It then confirms its role. That answer trusts the whole repository, so `try-index`'s `lead-dev` doesn't ask again.
 :::
 
 ::: ifnot lead-dev asks you to accept Bypass Permissions mode
@@ -179,11 +180,11 @@ Implement findDuplicates in src/dedupe.ts so every test in test/dedupe.test.ts p
 :::
 
 ::: see
-![try-scan's lead-dev has started on the task: its pane header shows a spinner beside Bash, and its row in the rail names the command it is running. build-watcher still shows the six failures.](./04-scan-working.webp)
+![try-scan's lead-dev has started on the task: its pane header reads Working, and so does its row in the rail. build-watcher still shows the six failures.](./04-scan-working.webp)
 :::
 
 ::: must
-- While it works, `lead-dev`'s pane header shows a spinner beside the tool it is using, or beside `Working`.
+- While it works, `lead-dev`'s pane header reads `Working`, or `Working:` and the tool it is using.
 :::
 
 ::: may
@@ -198,8 +199,8 @@ Implement findDuplicates in src/dedupe.ts so every test in test/dedupe.test.ts p
 ## 5. Launch the second experiment
 
 ::: do
-1. Click `try-index` under **Worktrees** in the rail. The stage empties again and says **No Terminal in this Project**. `try-scan`'s swarm keeps working out of sight: in the rail, its `lead-dev` row shows a spinner and `Working...` until it finishes.
-2. Press `Ctrl+Shift+B S`. Check that the launcher says **Target: try-index**, with **Dev & Watcher** selected.
+1. Click `try-index` under **Worktrees** in the rail. The stage empties again and says **No Terminal in this Project**. `try-scan`'s swarm keeps working out of sight: in the rail, its `lead-dev` row shows `Working...` until it finishes.
+2. Press `Ctrl+Shift+B S`. Check that the builder says **Target: try-index**, with **Dev & Watcher** selected.
 3. Click **Launch Swarm Now**, and wait until this `lead-dev` has confirmed its role in one line.
 4. Press `Ctrl+Shift+B O` to move focus to `build-watcher`.
 :::
@@ -220,11 +221,11 @@ npm ci; npm test
 :::
 
 ::: may
-- Whether `try-scan`'s `lead-dev` row in the rail still shows a spinner, or has already finished.
+- Whether `try-scan`'s `lead-dev` row in the rail still shows `Working...`, or has already finished.
 - The package counts and timings `npm ci` prints.
 :::
 
-::: ifnot the launcher's Target isn't try-index
+::: ifnot the builder's Target isn't try-index
 Press `Esc` to close it, click `try-index` under **Worktrees** in the rail, and press `Ctrl+Shift+B S` again.
 :::
 
@@ -245,11 +246,11 @@ Implement findDuplicates in src/dedupe.ts so every test in test/dedupe.test.ts p
 :::
 
 ::: see
-![try-index's lead-dev is working, its pane header showing a spinner beside Bash and its rail row naming the command, while try-scan's lead-dev in the rail shows a green dot.](./06-index-working.webp)
+![try-index's lead-dev is working, its pane header reading Working: Bash and its rail row naming the command, while try-scan's lead-dev in the rail shows a green dot.](./06-index-working.webp)
 :::
 
 ::: must
-- While it works, this `lead-dev`'s pane header shows a spinner beside the tool it is using, or beside `Working`.
+- While it works, this `lead-dev`'s pane header reads `Working`, or `Working:` and the tool it is using.
 :::
 
 ::: may
@@ -304,7 +305,7 @@ It still works; the lesson is just quieter. When it finishes, paste `Thanks. Fro
 :::
 
 ::: see
-![The Visual Diff & File Changes drawer filtered to try-index: one dedupe.ts entry from lead-dev, marked Write, open on the right with the union-find and the Maps of normalized email and phone.](./08-diff-inspector.webp)
+![The Visual Diff & File Changes drawer filtered to try-index: dedupe.ts entries from lead-dev, marked Write, the first open on the right with the start of the union-find.](./08-diff-inspector.webp)
 :::
 
 ::: must
@@ -337,7 +338,7 @@ npm run compare -- try-scan try-index
 :::
 
 ::: see
-![main-shell: the compare table has one row per experiment. Both pass 6/6, but try-scan takes over 5 s on 50,000 contacts and fails the 500 ms bar, while try-index takes 76 ms, finds 2500 groups and passes.](./09-compare.webp)
+![main-shell: the compare table has one row per experiment. Both pass 6/6, but try-scan takes over 5 s on 50,000 contacts and fails the 500 ms bar, while try-index takes 64 ms, finds 2500 groups and passes.](./09-compare.webp)
 :::
 
 ::: must
