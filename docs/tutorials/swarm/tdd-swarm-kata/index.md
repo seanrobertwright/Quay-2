@@ -69,14 +69,15 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 ## 2. Launch the TDD Swarm
 
 ::: do
-1. Press `Ctrl+Shift+B S`. The Swarm Launcher opens with **Dev & Watcher** selected.
-2. Click the **TDD Swarm** card.
-3. Click **Launch Swarm Now**.
-4. Wait until each of the three Claude Code panes has confirmed its role in one line.
+1. Press `Ctrl+Shift+B b` to fold the **companion**, the panel down the window's right edge, so the four panes have room. The same keys bring it back.
+2. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a stage tab, with **Dev & Watcher** selected.
+3. Click the **TDD Swarm** card.
+4. Click **Launch Swarm Now**.
+5. Wait until each of the three Claude Code panes has confirmed its role in one line.
 :::
 
 ::: see
-![The launcher closes and four panes open in a 2x2 grid: test-architect top left, feature-impl top right, test-runner bottom left at a PowerShell prompt, and reviewer bottom right. test-architect has confirmed its role in one line, feature-impl and reviewer are still starting, and a red banner across the top of the stage names reviewer.](./02-swarm-launched.webp)
+![The Swarm builder tab closes and four panes open in a 2x2 grid: test-architect top left, feature-impl top right, test-runner bottom left at a PowerShell prompt, and reviewer bottom right. Each of the three Claude Code panes has confirmed its role in one line under its own red DANGEROUSLY SKIPPING PERMISSIONS banner.](./02-swarm-launched.webp)
 :::
 
 ::: must
@@ -84,13 +85,13 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 - The rail lists all four under the project, beside the PowerShell pane from step 1.
 - `test-architect`, `feature-impl` and `reviewer` each confirm their role in one line, then wait for your task.
 - `test-runner` sits at a PowerShell prompt.
-- While a Claude Code pane has focus, a red **DANGEROUSLY SKIPPING PERMISSIONS** banner runs across the top of the stage and names that pane. That is expected: swarm agents run in Skip mode.
+- Each Claude Code pane shows a red **DANGEROUSLY SKIPPING PERMISSIONS** banner under its header. That is expected: swarm agents run in Skip mode.
 :::
 
 ::: may
 - The wording of each one-line confirmation, and how long each pane takes to start.
 - The port number in the rail header.
-- Which pane the red banner names, and whether it shows at all while `test-runner` has focus.
+- How much of each red banner's text fits in its pane.
 :::
 
 ::: ifnot a Claude Code pane asks whether you trust this folder
@@ -117,7 +118,8 @@ Your Claude Code sign-in can't use `claude-sonnet-5-5`, the model the TDD Swarm 
 
 ::: do
 1. Close the PowerShell pane from step 1, which you don't need again: in the rail, hover over `pwsh` under the project and click the **×** that appears, **Close terminal**.
-2. Click inside `test-runner`, the bottom-left pane. Its border lights up.
+2. Closing it leaves the stage showing one pane. Click **2 x 2 grid**, the fourth layout button at the top right of the stage, to bring the four panes back.
+3. Click inside `test-runner`, the bottom-left pane. Its border lights up.
 :::
 
 ::: paste `test-runner`
@@ -164,7 +166,7 @@ Read AGENTS.md. In test/strength.test.ts, replace the todo with failing Vitest t
 :::
 
 ::: see
-![test-architect says the tests should fail until feature-impl replaces the "not implemented" throw in src/strength.ts, and that it didn't touch src/. test-runner has re-run on its own and shows both tests failing.](./04-round-one-red.webp)
+![test-architect has finished and says it's ready for the next task. test-runner has re-run on its own and shows both tests failing.](./04-round-one-red.webp)
 :::
 
 ::: must
@@ -206,7 +208,7 @@ Read AGENTS.md. Make every test in test/ pass with the simplest correct implemen
 :::
 
 ::: see
-![feature-impl says it left test/ alone and is ready for the next rule, and test-runner has turned green: both tests pass and none fails.](./05-round-one-green.webp)
+![feature-impl says it didn't touch test/, and test-runner has turned green: both tests pass and none fails.](./05-round-one-green.webp)
 :::
 
 ::: must
