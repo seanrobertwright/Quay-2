@@ -74,10 +74,11 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 You'll run the agents side by side in a 2x2 grid with `shell`. Both Claude panes open in Skip mode, Quay's default, so they edit files and run commands without asking for confirmation.
 
 ::: do
-1. Press `Ctrl+Shift+B G` for the 2x2 grid. `shell` sits in the top-left cell and the other three are empty.
-2. Press `Ctrl+Shift+B N`. Under **Autonomous AI Agents**, click **Claude**. Leave **Permission Mode** on **Skip Permissions (Default)**. **Terminal Label (Optional)** still holds `shell` from step 1: replace it with `developer` and click **Start Terminal (Enter)**. `developer` opens in the top-right cell.
-3. Press `Ctrl+Shift+B N` again. The dialog keeps your last choices, so **Claude** is still chosen. Replace `developer` with `reviewer` and click **Start Terminal (Enter)**. `reviewer` opens in the bottom-left cell.
-4. Wait until both Claude panes show Claude Code's prompt and each pane header shows a green dot and `Ready`. Claude Code may ask first whether you trust this folder, and to accept Bypass Permissions mode; the If nots below show how to answer.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Press `Ctrl+Shift+B G` for the 2x2 grid. `shell` sits in the top-left cell and the other three are empty.
+3. Press `Ctrl+Shift+B N`. Under **Autonomous AI Agents**, click **Claude**. Leave **Permission Mode** on **Skip Permissions (Default)**. **Terminal Label (Optional)** still holds `shell` from step 1: replace it with `developer` and click **Start Terminal (Enter)**. `developer` opens in the top-right cell.
+4. Press `Ctrl+Shift+B N` again. The dialog keeps your last choices, so **Claude** is still chosen. Replace `developer` with `reviewer` and click **Start Terminal (Enter)**. `reviewer` opens in the bottom-left cell.
+5. Wait until both Claude panes show Claude Code's prompt and each pane header shows a green dot and `Ready`. Claude Code may ask first whether you trust this folder, and to accept Bypass Permissions mode; the If nots below show how to answer.
 :::
 
 ::: see
@@ -97,7 +98,7 @@ You'll run the agents side by side in a 2x2 grid with `shell`. Both Claude panes
 :::
 
 ::: ifnot a pane asks whether you trust this folder
-Claude Code asks once for each new folder: `Quick safety check: Is this a project you created or one you trust?` It lists **No, exit** first, with the cursor on it. Click into that pane, press the Down arrow to move to **Yes, I trust this folder**, and press Enter. Only the first Claude pane asks; the second opens straight to the prompt.
+Claude Code asks once for each new folder: `Quick safety check: Is this a project you created or one you trust?` It lists **No, exit** first, with the cursor on it. Click into that pane, press the Down arrow to move to **Yes, I trust this folder**, and press Enter. Both panes ask if you started them before answering, so answer each the same way.
 :::
 
 ::: ifnot a pane asks you to accept Bypass Permissions mode
@@ -148,7 +149,7 @@ You are the reviewer for this project. You never edit, stage or commit files, an
 Now prompt `developer` to implement the rate limiter in `src/limiter.ts` so that `npm test` passes, without staging or committing yet.
 
 ::: do
-1. Click into `developer` and paste this step's prompt. Its header shows a spinner while it works, often for a minute or two.
+1. Click into `developer` and paste this step's prompt. Its header shows `Working` while it works, often for a minute or two.
 2. When it has answered and its header reads `Ready` again, press `Ctrl+Shift+B Z`, or click its header's **Zoom pane** button, to zoom it to the whole stage, and read its summary. Press `Ctrl+Shift+B Z` again to put the grid back.
 :::
 
@@ -159,7 +160,7 @@ Read AGENTS.md. Implement createLimiter in src/limiter.ts so that npm test passe
 :::
 
 ::: see
-![developer zoomed to the whole stage: its summary opens with npm test passes: 4 of 4 tests, says only src/limiter.ts changed and nothing is staged or committed, then explains how the limiter works.](./04-tests-green.webp)
+![developer zoomed to the whole stage: its summary opens with npm test passes: all 4 tests in test/limiter.test.ts pass, says the typecheck is clean and nothing is staged or committed, then explains how the limiter works.](./04-tests-green.webp)
 :::
 
 ::: must
@@ -187,8 +188,8 @@ This is the lesson. One prompt starts a loop the two agents run on their own wit
 
 ::: do
 1. Click into `developer` and paste this step's prompt.
-2. Watch `developer`. It stages its work with `git add -A`, then calls `quay_send_message`, and its pane header shows `mcp__quay__quay_send_message` with a spinner while it waits for the reply.
-3. Watch `reviewer`. The message lands as a new prompt, `[Peer agent (developer)]: Review round 1: run git diff --cached against your checklist.`, its header shows a spinner, and it runs `git diff --cached`. Its answer ends with its verdict.
+2. Watch `developer`. It stages its work with `git add -A`, then calls `quay_send_message`, and its pane header shows `Working: mcp__quay__quay_send_message` while it waits for the reply.
+3. Watch `reviewer`. The message lands as a new prompt, `[Peer agent (developer)]: Review round 1: run git diff --cached against your checklist.`, its header shows `Working`, and it runs `git diff --cached`. Its answer ends with its verdict.
 4. Watch `developer` again. When the verdict is `CHANGES REQUESTED`, it fixes the findings, runs `npm test`, stages again and sends round 2.
 :::
 
@@ -199,7 +200,7 @@ Now pass the review gate. Stage everything with git add -A, then call quay_send_
 :::
 
 ::: see
-![Round 1's verdict: reviewer's answer ends with CHANGES REQUESTED while it finishes its turn, and developer, its header showing mcp__quay__quay_send_message, is still waiting on the call after running git add -A.](./05-round-one-verdict.webp)
+![Round 1's verdict: reviewer's header reads Ready and its numbered list ends with CHANGES REQUESTED, failing the tests and CHANGELOG.md items. developer already has the answer and is working on the fixes, its header showing a Bash call.](./05-round-one-verdict.webp)
 :::
 
 ::: must
@@ -239,13 +240,13 @@ Paste into `reviewer`: `You never edit or stage files. Undo what you just change
 The reviewer's Activity view lists every message it got on the A2A bus, with the answer it gave.
 
 ::: do
-1. While the loop runs, click into `reviewer` to select it, then press `Ctrl+Shift+B M`, or pick **Activity** in the companion's view switch. The companion opens its Activity view for `reviewer`.
+1. While the loop runs, click into `reviewer` to select it, then press `Ctrl+Shift+B M`. The companion unfolds and opens its Activity view for `reviewer`.
 2. Each round is one `From developer` entry: the message, its status, and the reviewer's answer under it. The view lists the oldest entry first, so the latest round sits at the bottom. Between the rounds are the reviewer's own tool calls, such as the `git diff --cached` it runs.
 3. Stay until the bottom `From developer` entry reads `completed` with an answer ending `APPROVED`.
 :::
 
 ::: see
-![The companion's Activity view for reviewer: two From developer entries, each with a Bash git diff --cached call after it. The bottom one, Review round 2, reads completed, with the answer No checklist items fail. APPROVED under it.](./06-trail-approved.webp)
+![The companion's Activity view for reviewer: a From developer entry for Review round 1 that reads completed, with an answer ending CHANGES REQUESTED, then the reviewer's Bash git diff --cached call, then the bottom From developer entry, Review round 2, completed, with the answer Every item passes: and a numbered list ending APPROVED.](./06-trail-approved.webp)
 :::
 
 ::: must
@@ -279,7 +280,8 @@ Once `developer` reports that the review gate passed and gives you the commit ha
 
 ::: do
 1. Wait until `developer` reports the commit hash and the number of review rounds.
-2. Click into `shell` (or press `Ctrl+Shift+B 1`).
+2. Fold the companion again with `Ctrl+Shift+B B`.
+3. Click into `shell` (or press `Ctrl+Shift+B 1`).
 :::
 
 ::: paste `shell`
@@ -289,7 +291,7 @@ npm test; git log --oneline; git show --stat --format= HEAD; git status --short
 :::
 
 ::: see
-![The grid at the end: shell, the focused cell, shows two commits, feat: add fixed-window rate limiter on top of Starter, and a last commit that changes CHANGELOG.md, src/limiter.ts and test/limiter.test.ts, then a bare prompt; reviewer below it still shows its APPROVED verdict.](./07-committed.webp)
+![The grid at the end: shell, the focused cell, shows two commits, feat: add fixed-window rate limiter on top of Starter, and a last commit that changes CHANGELOG.md, src/limiter.ts and test/limiter.test.ts, then a bare prompt; developer and reviewer sit at their prompts beside and below it.](./07-committed.webp)
 :::
 
 ::: must
