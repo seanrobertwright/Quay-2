@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useId, useRef } from "react";
 import { AlertTriangle, Trash2 } from "lucide-react";
+import { useDialogFocus } from "../overlay/useOverlay.ts";
 
 export interface WorktreeRemovalPrompt {
   repoPath: string;
@@ -15,7 +16,10 @@ interface RemoveWorktreeDialogProps {
   onRemoveAnyway: (prompt: WorktreeRemovalPrompt) => Promise<void>;
 }
 
-/** Shows why git would not remove a worktree and offers Remove anyway. */
+/**
+ * Shows why git would not remove a worktree and offers Remove anyway. Focus starts on Cancel, stays
+ * inside the dialog while it is open (`useDialogFocus`) and goes back to what had it on close.
+ */
 export const RemoveWorktreeDialog: React.FC<RemoveWorktreeDialogProps> = ({
   prompt,
   onCancel,
@@ -25,16 +29,13 @@ export const RemoveWorktreeDialog: React.FC<RemoveWorktreeDialogProps> = ({
   const messageId = useId();
   const [isRemoving, setIsRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  // Cancel is the dialog's first control, so it is where focus starts.
+  useDialogFocus(prompt !== null, panelRef);
 
   useEffect(() => {
     setIsRemoving(false);
     setError(null);
-    if (prompt) {
-      setTimeout(() => {
-        cancelButtonRef.current?.focus();
-      }, 0);
-    }
   }, [prompt]);
 
   useEffect(() => {
@@ -64,6 +65,7 @@ export const RemoveWorktreeDialog: React.FC<RemoveWorktreeDialogProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
       <div
+        ref={panelRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -108,7 +110,6 @@ export const RemoveWorktreeDialog: React.FC<RemoveWorktreeDialogProps> = ({
 
         <div className="px-5 py-3 border-t border-[#30363d] flex items-center justify-end gap-2">
           <button
-            ref={cancelButtonRef}
             type="button"
             onClick={onCancel}
             disabled={isRemoving}
