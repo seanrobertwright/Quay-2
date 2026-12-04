@@ -326,7 +326,8 @@ Quay isn't hearing from the event-bridge plugin, which reports each edit. Check 
 ## 9. Measure both
 
 ::: do
-1. Click the project's name in the rail. The stage shows `main-shell`.
+1. The drawer's shortcut left **Source control** in the rail's place. Click the **Projects** icon at the top of the module bar to bring the rail back.
+2. Click the project's name in the rail. The stage shows `main-shell`.
 :::
 
 ::: paste `main-shell`
@@ -398,8 +399,8 @@ The commit didn't happen, so `try-index` holds nothing new. Read the commit's me
 ## 11. Clean up and check it worked
 
 ::: do
-1. In the rail, hover over `try-index` under **Worktrees** and click the trash icon that appears on its row. Its tooltip says **Remove worktree try-index**. Quay asks `Remove worktree "try-index"? Any active terminals in this worktree will be closed. Its branch is kept.`: click **OK**. Its two terminals close and its row goes.
-2. Do the same for `try-scan`: hover over its row, click its trash icon and click **OK**. This time Quay shows **Worktree not removed**, with git's error: `try-scan` still holds `lead-dev`'s uncommitted change to `src/dedupe.ts`, and nothing has been closed yet. Click **Remove anyway** to throw the experiment away. Its two terminals close and its row goes.
+1. In the rail, hover over `try-index` under **Worktrees** and click the trash icon that appears on its row. Its tooltip says **Remove worktree try-index**. Quay asks `Remove worktree "try-index"? Any active terminals in this worktree will be closed. Its branch is kept.`: click **Remove worktree**. Its two terminals close and its row goes.
+2. Do the same for `try-scan`: hover over its row, click its trash icon and click **Remove worktree**. This time Quay shows **Worktree not removed**, with git's error: `try-scan` still holds `lead-dev`'s uncommitted change to `src/dedupe.ts`, and nothing has been closed yet. Click **Remove anyway** to throw the experiment away. Its two terminals close and its row goes.
 :::
 
 ::: paste `main-shell`
