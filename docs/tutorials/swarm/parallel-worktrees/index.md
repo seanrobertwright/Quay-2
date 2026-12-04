@@ -398,7 +398,7 @@ The commit didn't happen, so `try-index` holds nothing new. Read the commit's me
 ## 11. Clean up and check it worked
 
 ::: do
-1. In the rail, hover over `try-index` under **Worktrees** and click the trash icon that appears on its row. Its tooltip says **Remove worktree try-index**. Quay asks `Remove worktree "try-index"? Any active terminals in this worktree will be closed.`: click **OK**. Its two terminals close and its row goes.
+1. In the rail, hover over `try-index` under **Worktrees** and click the trash icon that appears on its row. Its tooltip says **Remove worktree try-index**. Quay asks `Remove worktree "try-index"? Any active terminals in this worktree will be closed. Its branch is kept.`: click **OK**. Its two terminals close and its row goes.
 2. Do the same for `try-scan`: hover over its row, click its trash icon and click **OK**. This time Quay shows **Worktree not removed**, with git's error: `try-scan` still holds `lead-dev`'s uncommitted change to `src/dedupe.ts`, and nothing has been closed yet. Click **Remove anyway** to throw the experiment away. Its two terminals close and its row goes.
 :::
 

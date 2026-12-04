@@ -33,7 +33,7 @@ import { secondaryWorktrees } from "../shell/terminalStatus.ts";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
 import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";
-import { worktreeRowName } from "./worktreeMenu.ts";
+import { worktreeRemovalQuestion, worktreeRowName } from "./worktreeMenu.ts";
 import { useProjectReorder } from "./useProjectReorder.ts";
 
 interface ProjectsPanelProps {
@@ -160,7 +160,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   const removeWorktree = async (repoPath: string, wt: GitWorktree) => {
     if (!onRemoveWorktree) return;
     const note = removalNote?.([wt.path]) ?? "";
-    const question = `Remove worktree "${worktreeRowName(wt)}"? Any active terminals in this worktree will be closed.${note}`;
+    const question = worktreeRemovalQuestion(wt, note);
     if (!(await askToConfirm({ question, confirmLabel: "Remove worktree", destructive: true }))) return;
     try {
       await onRemoveWorktree(repoPath, wt.path);
