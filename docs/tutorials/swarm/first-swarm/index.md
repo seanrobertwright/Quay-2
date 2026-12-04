@@ -9,7 +9,7 @@ Launch Quay's Dev & Watcher swarm: a Claude Code agent beside a PowerShell pane 
 - **Level** Starter
 :::
 
-**You'll learn:** how to launch a swarm from the Swarm Launcher (`Ctrl+Shift+B S`), work in a side-by-side split, move focus between panes (`Ctrl+Shift+B O`) and zoom a pane to the whole stage (`Ctrl+Shift+B Z`).
+**You'll learn:** how to launch a swarm from the Swarm builder (`Ctrl+Shift+B S`), work in a side-by-side split, move focus between panes (`Ctrl+Shift+B O`) and zoom a pane to the whole stage (`Ctrl+Shift+B Z`).
 
 Quay's window has two parts: the **rail**, the panel down the left that lists your projects and their terminals, and the **stage** to its right, where the terminal panes open. When the stage is split, each pane has a **header** along its top with the terminal's name and, for an agent, its status. Every `Ctrl+Shift+B` shortcut is two key presses: press `Ctrl+Shift+B`, let go, then press the next key within a second and a half.
 
@@ -68,12 +68,12 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 ## 2. Launch the swarm
 
 ::: do
-1. Press `Ctrl+Shift+B S`. The Swarm Launcher opens with **Dev & Watcher** already selected.
+1. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a stage tab, with **Dev & Watcher** already selected.
 2. Click **Launch Swarm Now**.
 :::
 
 ::: see
-![The launcher closes and two panes open side by side: lead-dev on the left confirms its role in one line and waits, and build-watcher on the right sits at a PowerShell prompt.](./02-swarm-launched.webp)
+![The Swarm builder tab closes and two panes open side by side: lead-dev on the left confirms its role in one line and waits, and build-watcher on the right sits at a PowerShell prompt.](./02-swarm-launched.webp)
 :::
 
 ::: must
@@ -121,7 +121,7 @@ npm test
 
 ::: must
 - `Tests  5 failed (5)`.
-- A `Waiting for file changes...` line under it.
+- `Tests failed. Watching for file changes...` under it.
 :::
 
 ::: may
@@ -154,7 +154,7 @@ Implement src/tip.ts so every test in test/tip.test.ts passes. Don't run the tes
 
 ::: must
 - `build-watcher` shows `Tests  5 passed (5)`.
-- At the end, `lead-dev`'s pane header shows a green dot and `Ready`.
+- At the end, `lead-dev`'s pane header shows a green dot and `Ready`. In a narrow pane the word is cut short, to `R.` or `Re…`.
 - `lead-dev` tells you it believes the tests pass.
 :::
 
