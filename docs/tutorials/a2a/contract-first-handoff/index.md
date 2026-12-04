@@ -82,13 +82,14 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 The starter splits the app so two agents can't collide. `backend-agent` owns `shared/types.ts` and `server/`. `frontend-agent` owns `web/` and never edits `shared/types.ts`. Nobody edits `server/health.test.ts`. The starter's `AGENTS.md` says so, and both agents read it.
 
 ::: do
-1. Press `Ctrl+Shift+B S` to open the Swarm Launcher.
-2. Click the **Full-Stack Pair** card.
-3. Click **Launch Swarm Now**.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a tab on the stage.
+3. Click the **Full-Stack Pair** card.
+4. Click **Launch Swarm Now**.
 :::
 
 ::: see
-![The launcher has closed and two panes sit side by side: backend-agent on the left and frontend-agent on the right, each under its role prompt with a one-line reply saying what it owns and that it is waiting for your task. Both badges show Ready, and the rail lists app, backend-agent and frontend-agent.](./02-pair-launched.webp)
+![The builder's tab has closed and two panes sit side by side: backend-agent on the left and frontend-agent on the right, each under its role prompt with a one-line reply saying what it owns and that it is waiting for your task. Both badges show Ready, and the rail lists app, backend-agent and frontend-agent.](./02-pair-launched.webp)
 :::
 
 ::: must
@@ -135,7 +136,7 @@ Read AGENTS.md. You own shared/types.ts and server/. Write no code yet: frontend
 :::
 
 ::: see
-![backend-agent, on the left, below the pasted prompt: one line saying it owns shared/types.ts and server/ and will write the v1 contract when frontend-agent asks. Both badges show Ready, and frontend-agent still shows only its role reply.](./03-backend-ready.webp)
+![backend-agent, on the left, below the pasted prompt: one line saying it will write the contract in shared/types.ts when frontend-agent asks and start on server/ after CONTRACT AGREED. Both badges show Ready, and frontend-agent still shows only its role reply.](./03-backend-ready.webp)
 :::
 
 ::: must
@@ -204,12 +205,12 @@ Each agent's **Activity** view, in the companion on the window's right, lists th
 
 ::: do
 1. Make sure `frontend-agent` is still the focused pane, so it is the selected terminal.
-2. Press `Ctrl+Shift+B M`, or pick **Activity** in the companion's view switch. The companion shows `frontend-agent`'s Activity view.
-3. Scroll the view to read every entry. The oldest is at the top: the first request, then the change, then the hand-off at the bottom. The agents keep working while you read.
+2. Press `Ctrl+Shift+B M`. The companion unfolds and shows `frontend-agent`'s Activity view.
+3. Scroll the view to read every entry. The oldest is at the top: the first request, then the change, then the hand-off near the bottom, followed by `frontend-agent`'s own tool calls. The agents keep working while you read.
 :::
 
 ::: see
-![frontend-agent's Activity view in the companion, scrolled to the bottom. The last entry, To backend-agent, reads CONTRACT AGREED. Build server/ against shared/types.ts. and shows dispatched. Above it, a completed To backend-agent entry asks for the pinning changes to shared/types.ts, with backend-agent's reply ending CONTRACT v2 READY under it.](./05-message-trail.webp)
+![frontend-agent's Activity view in the companion, scrolled to the bottom. The last To backend-agent entry reads CONTRACT AGREED. Build server/ against shared/types.ts. and shows dispatched, with frontend-agent's own Read, Write and Bash calls listed after it. Above it, a completed To backend-agent entry asks for the pinning changes to shared/types.ts, with backend-agent's reply ending CONTRACT v2 READY under it.](./05-message-trail.webp)
 :::
 
 ::: must
@@ -223,7 +224,7 @@ Each agent's **Activity** view, in the companion on the window's right, lists th
 - The number of rounds: a third (`CONTRACT v3 READY`) if `frontend-agent` asked twice, or only v1 if it asked for no change.
 :::
 
-::: ifnot the last entry already says completed
+::: ifnot the last To backend-agent entry already says completed
 `backend-agent` finished building before you looked. The answer under the entry is its build summary.
 :::
 
@@ -234,12 +235,13 @@ Each agent's **Activity** view, in the companion on the window's right, lists th
 ## 6. Watch them finish
 
 ::: do
-1. `Ctrl+Shift+B O` moves focus between the panes; `Ctrl+Shift+B Z` zooms the focused one while you read it, and `Ctrl+Shift+B Z` again returns to the split.
-2. Wait until both agents say they're done.
+1. Fold the companion again with `Ctrl+Shift+B B` so the panes have room.
+2. `Ctrl+Shift+B O` moves focus between the panes; `Ctrl+Shift+B Z` zooms the focused one while you read it, and `Ctrl+Shift+B Z` again returns to the split.
+3. Wait until both agents say they're done.
 :::
 
 ::: see
-![Both agents have finished. backend-agent, on the left, ends its summary with the tests it wrote and the choices it made beyond the contract; frontend-agent, on the right, ends with the Pin/Unpin and Delete buttons and the relative /api URLs. Both badges show Ready.](./06-both-done.webp)
+![Both agents have finished. backend-agent, on the left, ends its summary with the tests it wrote and the choices it made beyond the contract; frontend-agent, on the right, ends with the UI it built, including the Pin/Unpin and Delete buttons on each note, and the types it imports from shared/types.ts. Both badges show Ready.](./06-both-done.webp)
 :::
 
 ::: must
@@ -249,7 +251,7 @@ Each agent's **Activity** view, in the companion on the window's right, lists th
 :::
 
 ::: may
-- How long it takes (expect 3 to 15 minutes), which agent finishes first, and the number of tests.
+- How long it takes (expect 1 to 15 minutes), which agent finishes first, and the number of tests.
 - The port number in the rail header.
 :::
 
