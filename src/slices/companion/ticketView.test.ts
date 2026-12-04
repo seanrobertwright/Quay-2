@@ -791,3 +791,12 @@ test("a link or image in a ticket opens and reads nothing: a link is its label, 
   assert.match(body.textContent ?? "", /See the file and/);
   assert.equal(calls.some(([cmd]) => cmd === "surface_image" || cmd === "surface_show_file"), false);
 });
+
+test("a web link in a ticket is a link that opens its address in the browser, with its host beside it", async () => {
+  const { container, calls } = await render(github({ body: "See [the docs](https://example.com/a?b=1) and [a file](notes.md)." }));
+  await until(() => description(container)?.querySelector('[role="link"]') != null, "the web link was never drawn as a link");
+  const links = [...description(container)!.querySelectorAll<HTMLElement>('[role="link"]')];
+  assert.deepEqual(links.map((link) => link.textContent), ["the docs example.com"], "the file link stays text");
+  await click(links[0]);
+  assert.deepEqual(calls.filter(([cmd]) => cmd === "plugin:opener|open_url").map(([, args]) => args.url), ["https://example.com/a?b=1"]);
+});
