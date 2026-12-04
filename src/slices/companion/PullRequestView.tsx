@@ -24,6 +24,7 @@ import { CellDetail } from "./CellDetail.tsx";
 import { usePopupLayer } from "../overlay/useOverlay.ts";
 import { errorText, usePullRequestReadiness, type PullRequestLocation } from "./usePullRequestReadiness.ts";
 import { PRIMARY, SECONDARY } from "./buttonStyles.ts";
+import { GitHubMarkdown } from "./GitHubMarkdown.tsx";
 
 const PILL: Record<PullRequestState | "DRAFT", { label: string; className: string }> = {
   OPEN: { label: "Open", className: "bg-[#238636]" },
@@ -208,8 +209,8 @@ const PullRequestBody = ({
         />
       ) : (
         pr.body.trim() !== "" && (
-          <section aria-label="Description" className="whitespace-pre-wrap break-words text-[#c9d1d9]">
-            {pr.body}
+          <section aria-label="Description">
+            <GitHubMarkdown text={pr.body} />
           </section>
         )
       )}

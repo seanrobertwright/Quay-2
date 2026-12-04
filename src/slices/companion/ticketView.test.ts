@@ -751,3 +751,43 @@ test("an initial ticket load error offers Retry, which reloads the ticket", asyn
   await settle();
   assert.match(container.querySelector("[data-ticket-header] h2")?.textContent ?? "", /Recovered ticket/);
 });
+
+/** Settles renders until `ready` holds, as the Markdown module loads with import(). */
+async function until(ready: () => boolean, what: string) {
+  for (let i = 0; i < 200 && !ready(); i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+  }
+  assert.ok(ready(), what);
+}
+
+const MARKDOWN = "## What happens\n\n- one\n- two\n\nIt is *slow* in `paste.ts`.";
+
+test("the description and comments are drawn as Markdown, not as the text they are written in", async () => {
+  const { container } = await render(github({ body: MARKDOWN }));
+  await until(() => description(container)?.querySelector("li") != null, "the description was never drawn as Markdown");
+  const body = description(container)!;
+  assert.equal(body.querySelector("h1, h2, h3, h4, h5, h6")?.textContent, "What happens");
+  assert.deepEqual([...body.querySelectorAll("li")].map((li) => li.textContent), ["one", "two"]);
+  assert.equal(body.querySelector("em")?.textContent, "slow");
+  assert.equal(body.querySelector("code")?.textContent, "paste.ts");
+  assert.doesNotMatch(body.textContent ?? "", /##|\*slow\*|`/);
+  unmount();
+
+  const commented = await render(github({ comments: [comment("c1", "ann", "2026-11-13T11:00:00Z", MARKDOWN)], commentCount: 1 }));
+  if (detail(commented.container)?.getAttribute("aria-label") !== "Comments") await click(cellButton(commented.container, "comments"));
+  const posted = () => commented.container.querySelector<HTMLElement>('[data-comment="c1"]');
+  await until(() => posted()?.querySelector("li") != null, "the comment was never drawn as Markdown");
+  assert.equal(posted()?.querySelector("em")?.textContent, "slow");
+});
+
+test("a link or image in a ticket opens and reads nothing: a link is its label, an image is not shown", async () => {
+  const { container, calls } = await render(github({ body: "See [the file](C:/Windows/win.ini) and ![shot](https://e.com/a.png) or ![local](notes.png)." }));
+  await until(() => description(container)?.querySelector("[data-image-refused]") != null, "the description was never drawn as Markdown");
+  const body = description(container)!;
+  assert.equal(body.querySelector("a, button, [role='link']") === null, true);
+  assert.equal(body.querySelector("img") === null, true);
+  assert.match(body.textContent ?? "", /See the file and/);
+  assert.equal(calls.some(([cmd]) => cmd === "surface_image" || cmd === "surface_show_file"), false);
+});

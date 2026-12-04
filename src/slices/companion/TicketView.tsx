@@ -20,6 +20,7 @@ import { useGithubRead } from "./useGithubRead.ts";
 import { SplitButton } from "./SplitButton.tsx";
 import { Failure, useAction } from "./PullRequestView.tsx";
 import { MUTED, SECONDARY } from "./buttonStyles.ts";
+import { GitHubMarkdown } from "./GitHubMarkdown.tsx";
 
 /** Where a ticket lives: the folder `gh` runs in, the slot's repository when it names one, and its number. */
 export interface TicketLocation {
@@ -166,8 +167,8 @@ const TicketBody = ({
         <TicketCellDetail key={open} cell={open} id={detailId} issue={issue} acting={acting} refreshSeq={refreshSeq} />
       ) : (
         issue.body.trim() !== "" && (
-          <section aria-label="Description" className="whitespace-pre-wrap break-words text-[#c9d1d9]">
-            {issue.body}
+          <section aria-label="Description">
+            <GitHubMarkdown text={issue.body} />
           </section>
         )
       )}

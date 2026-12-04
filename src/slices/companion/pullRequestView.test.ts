@@ -802,3 +802,46 @@ test("an initial pull request load error offers Retry, which reloads the view", 
   await click(retry);
   assert.match(container.querySelector("[data-pr-header] h2")?.textContent ?? "", /Recovered PR/);
 });
+
+/** Settles renders until `ready` holds, as the Markdown module loads with import(). */
+async function until(ready: () => boolean, what: string) {
+  for (let i = 0; i < 200 && !ready(); i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+  }
+  assert.ok(ready(), what);
+}
+
+test("the description, comments and replies are drawn as Markdown", async () => {
+  const markdown = "## Summary\n\n- one\n- two\n\nUses `paste.ts`.";
+  const items: PullRequestTimeline["items"] = [
+    { id: "C1", kind: "comment", author: "ann", createdAt: "2026-11-01T10:00:00Z", body: "**Looks** good", url: null, reviewState: null, path: null, resolved: null, replies: [] },
+    {
+      id: "T1",
+      kind: "thread",
+      author: "bob",
+      createdAt: "2026-11-02T10:30:00Z",
+      body: "Why `x`?",
+      url: null,
+      reviewState: null,
+      path: "src/a.ts",
+      resolved: false,
+      replies: [{ id: "TC2", author: "me", createdAt: "2026-11-02T12:00:00Z", body: "Because *reasons*" }],
+    },
+  ];
+  const { container } = await render(
+    github((cmd) => (cmd === "get_github_pr_timeline" ? { viewer: "me", items, truncated: false } : undefined), { body: markdown, comments: { total: 2, unresolved: 0 } }),
+  );
+  await until(() => description(container)?.querySelector("li") != null, "the description was never drawn as Markdown");
+  const body = description(container)!;
+  assert.equal(body.querySelector("h1, h2, h3, h4, h5, h6")?.textContent, "Summary");
+  assert.equal(body.querySelector("code")?.textContent, "paste.ts");
+  assert.doesNotMatch(body.textContent ?? "", /##|`/);
+  await click(cellButton(container, "comments"));
+  const item = (id: string) => container.querySelector<HTMLElement>(`[data-timeline-item="${id}"]`);
+  await until(() => item("T1")?.querySelector("em") != null, "the comments were never drawn as Markdown");
+  assert.equal(item("C1")?.querySelector("strong")?.textContent, "Looks");
+  assert.ok([...(item("T1")?.querySelectorAll("code") ?? [])].some((code) => code.textContent === "x"), "the code span in a thread is drawn as code");
+  assert.equal(item("T1")?.querySelector("em")?.textContent, "reasons");
+});
