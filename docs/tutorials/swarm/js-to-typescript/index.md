@@ -9,11 +9,11 @@ Three Claude Code agents convert one small JavaScript project to TypeScript at t
 - **Level** Intermediate
 :::
 
-**You'll learn:** how to build a custom swarm for one job in the Swarm Launcher's builder, with a role prompt for each agent; how to give each agent one folder and a frozen test suite as its contract; how to use a shell pane as the swarm's shared gauge; and how to jump between terminals with `Ctrl+Shift+B 1` to `Ctrl+Shift+B 5`.
+**You'll learn:** how to build a custom swarm for one job in the swarm builder, with a role prompt for each agent; how to give each agent one folder and a frozen test suite as its contract; how to use a shell pane as the swarm's shared gauge; and how to jump between terminals with `Ctrl+Shift+B 1` to `Ctrl+Shift+B 5`.
 
 Quay's window has two parts: the **rail**, the panel down the left that lists your projects and their terminals, and the **stage** to its right, where the terminal panes open. When the stage is split, each pane has a **header** along its top with the terminal's name and, for an agent, its status. Every `Ctrl+Shift+B` shortcut is two key presses: press `Ctrl+Shift+B`, let go, then press the next key within a second and a half.
 
-Each **Paste** box below has a copy button at its top right. To paste into a pane, move focus to it, press `Ctrl+V`, then press Enter to run the command or send the prompt. A role prompt goes into a box in the Swarm Launcher instead: paste it there and don't press Enter.
+Each **Paste** box below has a copy button at its top right. To paste into a pane, move focus to it, press `Ctrl+V`, then press Enter to run the command or send the prompt. A role prompt goes into a box in the swarm builder instead: paste it there and don't press Enter.
 
 ::: before
 ## Before you start
@@ -78,7 +78,7 @@ The starter needs Node.js 24 or later. Check with `node --version`, install a ne
 No built-in preset gives each of three agents one folder and adds a shell pane, so you build this swarm yourself. You launch it without saving it; nothing reuses it.
 
 ::: do
-1. Press `Ctrl+Shift+B S` to open the Swarm Launcher, then click **Create Custom Swarm** in the bar under its title.
+1. Press `Ctrl+Shift+B S`. The swarm builder opens in a tab on the stage, on the **Preset Catalog**. Click **Create Custom Swarm** in the bar under its title.
 2. In **Swarm Name**, replace `Custom Swarm` with `JS to TS`.
 3. Under **Layout Arrangement**, click **2x2 Quad Grid**.
 4. Click **Add Agent** twice, so the **Agents Roster** has four rows. New rows start on **Claude Code**.
@@ -114,7 +114,7 @@ You are the Parse Migrator. You own src/parse/ and nothing else, including the i
 
 ::: may
 - How the role prompt wraps in its box. Drag the box's corner to make it taller if you want to read it all.
-- The project name in the launcher's title and footer, which is your folder's name.
+- The project name in the builder's title and footer, which is your folder's name.
 :::
 
 :::
@@ -183,10 +183,11 @@ You are the CLI Migrator. You own src/cli/ and nothing else, including its impor
 ## 5. Launch the swarm
 
 ::: do
-1. Click **Launch Swarm Now**, the green button at the right of the launcher's footer, after **Cancel** and **Save**. Don't click **Save**: this swarm isn't kept.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room. The companion is the panel down the right of the window; the same keys bring it back.
+2. Click **Launch Swarm Now**, the green button at the right of the builder's footer, after **Cancel** and **Save**. Don't click **Save**: this swarm isn't kept.
 :::
 
-The launcher closes and the four panes open in a 2x2 grid, in roster order. The PowerShell pane from step 1 is still open: it is listed in the rail, just not on the stage. Terminals keep the order you opened them in, so `Ctrl+Shift+B 1` is the PowerShell pane from step 1, and `Ctrl+Shift+B 2` to `Ctrl+Shift+B 5` are `parse-agent`, `format-agent`, `cli-agent` and `tsc-watcher`.
+The builder's tab closes and the four panes open in a 2x2 grid, in roster order. The PowerShell pane from step 1 is still open: it is listed in the rail and keeps its tab, just not a place in the grid. Terminals keep the order you opened them in, so `Ctrl+Shift+B 1` is the PowerShell pane from step 1, and `Ctrl+Shift+B 2` to `Ctrl+Shift+B 5` are `parse-agent`, `format-agent`, `cli-agent` and `tsc-watcher`.
 
 ::: see
 ![A 2x2 grid: parse-agent, format-agent and cli-agent each confirm their role and folder in one line and wait, and tsc-watcher at bottom right sits at a PowerShell prompt.](./05-swarm-launched.webp)
@@ -271,17 +272,18 @@ Convert src/parse/ from JavaScript to TypeScript now, as your role says: git mv 
 :::
 
 ::: see
-![parse-agent reads AGENTS.md and renames the files in src/parse/, its pane header showing a spinner, while tsc-watcher re-runs below.](./07-parse-working.webp)
+![parse-agent wrapping up src/parse/, its pane header still reading Working, with a hand-off card showing the message it sent format-agent about its types, and tsc-watcher below down to 16 errors.](./07-parse-working.webp)
 :::
 
 ::: must
-- `parse-agent`'s pane header shows a spinner beside a tool name or `Working`.
+- `parse-agent`'s pane header reads `Working`, alone or with the tool it is running.
 - Every file `parse-agent` renames or edits is under `src/parse/`.
 :::
 
 ::: may
 - Which file it starts with, and how many tool calls it makes.
 - The count `tsc-watcher` shows on the way.
+- Whether an agent messages a teammate about its types; Quay shows each message as a hand-off card for a few seconds.
 :::
 
 :::
@@ -303,11 +305,11 @@ Convert src/format/ from JavaScript to TypeScript now, as your role says: git mv
 :::
 
 ::: see
-![parse-agent and format-agent both working in the top two panes, each header showing a spinner, with tsc-watcher re-running below.](./08-two-working.webp)
+![format-agent at work in the top right pane, its header reading Working. Here parse-agent, top left, has already ended with DONE src/parse/ and reads Ready.](./08-two-working.webp)
 :::
 
 ::: must
-- `parse-agent`'s and `format-agent`'s pane headers both show a spinner.
+- `format-agent`'s pane header reads `Working`, and so does `parse-agent`'s unless it has already finished.
 :::
 
 ::: may
@@ -334,11 +336,11 @@ Convert src/cli/ from JavaScript to TypeScript now, as your role says. parse-age
 :::
 
 ::: see
-![All three Claude Code panes working, each header showing a spinner, and tsc-watcher reporting a count below 24.](./09-three-working.webp)
+![cli-agent at work at bottom left, its header reading Working, and tsc-watcher reporting 8 errors. Here parse-agent and format-agent have already ended with their DONE lines and read Ready.](./09-three-working.webp)
 :::
 
 ::: must
-- All three Claude Code pane headers show a spinner, unless an agent has already finished.
+- Every Claude Code pane header reads `Working`, unless that agent has already finished.
 - `tsc-watcher`'s last line reports `Found N errors`, with N below 24.
 :::
 
