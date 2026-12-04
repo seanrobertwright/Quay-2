@@ -103,7 +103,7 @@ test("one that settles or ends between two draws is drawn so, and one that leave
   const fold = [...container.querySelectorAll("button")].find((button) => button.textContent === "1 finished earlier")!;
   await act(async () => fold.click());
   assert.ok(line(container, "done")!.textContent!.includes("Done"));
-  assert.equal(line(container, "gone"), undefined);
+  assert.equal(line(container, "gone") === undefined, true);
 });
 
 test("a board is not held back by another, nor is a surface of another kind", async () => {

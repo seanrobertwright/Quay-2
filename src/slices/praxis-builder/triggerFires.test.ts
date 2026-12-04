@@ -249,7 +249,7 @@ test("hiding the panel stops the poller and kills its call; showing it again rea
   assert.equal(toggle?.getAttribute("aria-expanded"), "true");
   await click(toggle);
   assert.equal(button(root, /^Show fires$/)?.getAttribute("aria-expanded"), "false");
-  assert.equal(list(root), null, "the hidden panel draws no list");
+  assert.equal(list(root) === null, true, "the hidden panel draws no list");
   await stopped(backend, callId);
   await openFires(root);
   assert.equal(backend.reads().length, 3);
@@ -373,7 +373,7 @@ test("20 fires are shown; Show more raises the limit to the host's cap of 100 an
   assert.equal(backend.reads()[1].args.limit, 100);
   await act(async () => backend.reads()[1].answer(page(Array.from({ length: 100 }, (_, i) => fire(300 - i)), 201)));
   assert.equal(rows(root).length, 100);
-  assert.equal(button(root, /^Show more$/), undefined);
+  assert.equal(button(root, /^Show more$/) === undefined, true);
   assert.match(text(root), /Showing the newest 100 fires, the most the host gives at once\. Older fires aren't shown\./);
   await tick(15_000);
   assert.equal(backend.reads()[2].args.limit, 100, "the raised limit holds for the polls that follow");
@@ -385,7 +385,7 @@ test("a page the host says is the last offers no Show more and no cap note, even
   await openFires(root);
   await act(async () => backend.reads()[0].answer(page(Array.from({ length: 20 }, (_, i) => fire(20 - i)), null)));
   assert.equal(rows(root).length, 20);
-  assert.equal(button(root, /^Show more$/), undefined);
+  assert.equal(button(root, /^Show more$/) === undefined, true);
   assert.doesNotMatch(text(root), /newest 100/);
 });
 
@@ -395,7 +395,7 @@ test("a trigger with no fires says so", async () => {
   await openFires(root);
   await act(async () => backend.reads()[0].answer({ kind: "record", record: recordedTrigger("triggers fires: none") }));
   assert.match(text(root), /The host has no fires of later\./);
-  assert.equal(list(root), null);
+  assert.equal(list(root) === null, true);
 });
 
 test("a skipped fire shows its time, disposition and reason, and nothing else", async () => {
@@ -418,7 +418,7 @@ test("a fire that created a graph run links to that run in the target graph work
   await openFires(root);
   await act(async () => backend.reads()[0].answer(recordedFires()));
   const [refused, , admitted] = rows(root);
-  assert.equal(button(refused, /^Show the run/), undefined, "a refused fire created no run");
+  assert.equal(button(refused, /^Show the run/) === undefined, true, "a refused fire created no run");
   await click(button(admitted, /^Show the run fire 1 created in the Runs of release-review$/));
   assert.deepEqual(shown, [[WORKFLOW, RECORDED_RUN]]);
   assert.deepEqual(backend.opened(), [], "the run is shown in Quay, not opened in the browser");
@@ -429,7 +429,7 @@ test("without a saved target to show it in, a fire's run has no link", async () 
   const root = await render(form({ workflow: null }));
   await openFires(root);
   await act(async () => backend.reads()[0].answer(recordedFires()));
-  assert.equal(button(root, /^Show the run/), undefined);
+  assert.equal(button(root, /^Show the run/) === undefined, true);
 });
 
 test("a name the host refuses is never sent to praxis", async () => {
@@ -439,7 +439,7 @@ test("a name the host refuses is never sent to praxis", async () => {
   assert.match(text(root), /Quay doesn't send praxis a name the host refuses\./);
   await tick(10 * 60_000);
   assert.equal(backend.reads().length, 0);
-  assert.equal(button(root, /^Read again$/), undefined);
+  assert.equal(button(root, /^Read again$/) === undefined, true);
 });
 
 test("the Fires panel has no fire, admit, reject or enable control", async () => {
@@ -456,5 +456,5 @@ test("the Fires panel has no fire, admit, reject or enable control", async () =>
 test("without what the Fires panel needs from the builder, the form draws none", async () => {
   fakeBackend();
   const root = await render(createElement(TriggerForm, { ...form().props, fires: undefined }));
-  assert.equal(button(root, /^Show fires$/), undefined);
+  assert.equal(button(root, /^Show fires$/) === undefined, true);
 });

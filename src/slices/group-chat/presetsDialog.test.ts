@@ -154,7 +154,7 @@ test("a name the store refuses is shown, and a built-in title is held back befor
 test("an operator's preset can be removed, and a built-in one offers no remove", async () => {
   const calls = backend([OURS]);
   await open();
-  assert.equal(button("Remove the preset Codebase Review", column()), undefined);
+  assert.equal(button("Remove the preset Codebase Review", column()) === undefined, true);
   await act(async () => button("Remove the preset Our Review", column())!.click());
   assert.deepEqual(calls.filter((c) => c.cmd === "group_chat_remove_preset").map((c) => c.args.id), ["custom-1"]);
   const titles = [...column().querySelectorAll("li b")].map((b) => b.textContent);

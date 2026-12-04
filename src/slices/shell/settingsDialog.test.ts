@@ -106,7 +106,7 @@ const isFocused = (el: HTMLElement) => document.activeElement === el;
 
 test("renders nothing while closed", async () => {
   const { container } = await render({ isOpen: false });
-  assert.equal(container.querySelector('[role="dialog"]'), null);
+  assert.equal(container.querySelector('[role="dialog"]') === null, true);
 });
 
 test("opens as a modal dialog with four sections, starting on General", async () => {
@@ -168,7 +168,7 @@ test("General holds companion, merge undo, and sound chime settings with volume 
 
   // With Sound chime off, volume and test buttons hide.
   await rerender({ prefs: { ...DEFAULTS, soundChime: false } });
-  assert.equal(dlg.querySelector('input[type="range"]'), null);
+  assert.equal(dlg.querySelector('input[type="range"]') === null, true);
 });
 
 test("Pie menu shows the live preview pie and pie settings with arrow-key radio navigation", async () => {

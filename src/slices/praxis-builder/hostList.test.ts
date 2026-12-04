@@ -312,7 +312,7 @@ test("Import to project keeps focus while its import runs: it is aria-disabled, 
   // all the same, so the attributes are what prove it here.
   assert.equal(importBtn.hasAttribute("disabled"), false);
   assert.equal(importBtn.getAttribute("aria-disabled"), "true");
-  assert.equal(document.activeElement, importBtn);
+  assert.equal(document.activeElement === importBtn, true);
 
   await click(importBtn);
   assert.deepEqual(calls, ["deploy"], "a second click starts no second import");
@@ -332,7 +332,7 @@ test("after a refused import, Import to project is still focused and works again
 
   const importBtn = importButton(root);
   assert.match(importBtn.textContent ?? "", /Import to project/);
-  assert.equal(document.activeElement, importBtn);
+  assert.equal(document.activeElement === importBtn, true);
   assert.equal(importBtn.hasAttribute("disabled"), false);
   assert.notEqual(importBtn.getAttribute("aria-disabled"), "true");
 
@@ -390,7 +390,7 @@ test("Check host keeps focus while its check runs: it is aria-disabled, not disa
   assert.match(checkBtn.textContent ?? "", /Checking…/);
   assert.equal(checkBtn.hasAttribute("disabled"), false);
   assert.equal(checkBtn.getAttribute("aria-disabled"), "true");
-  assert.equal(document.activeElement, checkBtn);
+  assert.equal(document.activeElement === checkBtn, true);
 
   await click(checkBtn);
   assert.equal(checks, 1, "a second click starts no second check");
@@ -398,7 +398,7 @@ test("Check host keeps focus while its check runs: it is aria-disabled, not disa
   await act(async () => finishCheck());
   assert.match(checkBtn.textContent ?? "", /Check host/);
   assert.notEqual(checkBtn.getAttribute("aria-disabled"), "true");
-  assert.equal(document.activeElement, checkBtn);
+  assert.equal(document.activeElement === checkBtn, true);
   await click(checkBtn);
   assert.equal(checks, 2, "once the check ends, Check host works again");
   await act(async () => finishCheck());

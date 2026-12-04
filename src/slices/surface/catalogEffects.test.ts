@@ -94,7 +94,7 @@ test("why a link was not opened closes with its ×, above the line of addresses,
   assert.equal(alert.nextElementSibling?.hasAttribute("data-surface-foot"), true, "the addresses are below it");
   await click(alert.querySelector<HTMLElement>('button[aria-label="Dismiss this notice"]')!);
   assert.equal(notice(), null);
-  assert.equal(document.activeElement, document.querySelector("section[data-surface]"));
+  assert.equal(document.activeElement === document.querySelector("section[data-surface]"), true);
   assert.equal(foot(), "");
   assert.deepEqual(opened(), []);
 });

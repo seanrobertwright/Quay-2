@@ -128,7 +128,7 @@ test("replies are drawn as text, never as markup", async () => {
   const tile = cardOf("Proposals").querySelector<HTMLButtonElement>("[data-tile]")!;
   await act(async () => tile.click());
   assert.ok(cardOf("Proposals").textContent?.includes("<b>Bold</b>"));
-  assert.equal(cardOf("Proposals").querySelector("b, a"), null);
+  assert.equal(cardOf("Proposals").querySelector("b, a") === null, true);
 });
 
 test("a sat-out seat shows as a notice between cards", async () => {

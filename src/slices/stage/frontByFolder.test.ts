@@ -142,7 +142,7 @@ test("a surface's tab in front when its folder was left is in front again on com
   assert.ok(isFront(tabNamed(REVIEW.title)));
 
   await shell.select(BETA);
-  assert.equal(tabNamed(REVIEW.title), null, "the surface's tab shows only in its folder");
+  assert.equal(tabNamed(REVIEW.title) === null, true, "the surface's tab shows only in its folder");
   assert.equal(front(), "terminals");
 
   await shell.select(ALPHA);
@@ -160,7 +160,7 @@ test("a surface's tab closed while its folder was not showing leaves the termina
 
   const drawnBefore = fronts.length;
   await shell.select(ALPHA);
-  assert.equal(tabNamed(REVIEW.title), null, "the surface's tab has gone");
+  assert.equal(tabNamed(REVIEW.title) === null, true, "the surface's tab has gone");
   assert.equal(front(), "terminals");
   assert.ok(fronts.slice(drawnBefore).every((id) => id === null), "the gone tab is never brought in front");
 });

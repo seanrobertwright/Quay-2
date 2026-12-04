@@ -168,7 +168,7 @@ test("Withdraw shows on the pending candidate's row and in the status line, and 
   assert.ok(buttonIn(statusLine(root), "Withdraw revision 2"), "the status line's Withdraw");
   const [candidate, current] = rows(root);
   assert.ok(buttonIn(candidate, "Withdraw revision 2"), "the candidate row's Withdraw");
-  assert.equal(current.querySelector("button"), null, "an admitted revision has no Withdraw");
+  assert.equal(current.querySelector("button") === null, true, "an admitted revision has no Withdraw");
 });
 
 test("the confirm names the revision and says the owner can no longer admit it, and Cancel withdraws nothing", async () => {
@@ -180,7 +180,7 @@ test("the confirm names the revision and says the owner can no longer admit it, 
     assert.equal(text(root.querySelector(`#${shown.getAttribute("aria-labelledby")}`)), "Withdraw revision 2 of ship?");
     assert.match(text(shown), /The owner can no longer admit revision 2\./);
     await click(buttonIn(shown, "Cancel"));
-    assert.equal(dialog(root), null, "Cancel closes the confirm");
+    assert.equal(dialog(root) === null, true, "Cancel closes the confirm");
   }
   assert.deepEqual(host.open(), [], "nothing was sent to the host");
 });
@@ -194,10 +194,10 @@ test("after withdrawing, the record falls back to its admitted revision's state,
   await host.answer("withdraw 2", withdrawnRecord(NAME, 2));
   // The host is read again once it has answered.
   await host.answer("show", show("WITHDRAWN"));
-  assert.equal(dialog(root), null, "the confirm closes once the withdrawal is done");
+  assert.equal(dialog(root) === null, true, "the confirm closes once the withdrawal is done");
   assert.equal(text(root.querySelector('[role="status"]')).split(" · ")[0], "On the host: Admitted");
   assert.deepEqual(rows(root).map((tr) => [...tr.querySelectorAll("th, td")].slice(0, 2).map(text)), [["2", "Withdrawn"], ["1", "Current"]]);
-  assert.equal(buttonIn(root, "Withdraw revision 2"), undefined, "nothing pending is left to withdraw");
+  assert.equal(buttonIn(root, "Withdraw revision 2") === undefined, true, "nothing pending is left to withdraw");
 });
 
 test("a withdrawal the host refuses because the candidate is already decided stays in the confirm with the host's reason, and Withdraw is withheld", async () => {

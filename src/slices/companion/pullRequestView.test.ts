@@ -205,7 +205,7 @@ test("merge is a split button on squash by default, whose menu picks merge commi
     ["Rebase and merge", "false"],
   ]);
   await click(options[2]);
-  assert.equal(container.querySelector('[role="menu"]'), null);
+  assert.equal(container.querySelector('[role="menu"]') === null, true);
   assert.ok(byName(container, "button", "Rebase and merge"));
 });
 
@@ -295,18 +295,18 @@ test("clicking a cell opens its detail under the card, clicking it again closes 
   const { container } = await render(github(undefined, { comments: { total: 2, unresolved: 0 } }));
   const button = cellButton(container, "checks");
   assert.equal(button?.getAttribute("aria-expanded"), "false");
-  assert.equal(detail(container), null);
+  assert.equal(detail(container) === null, true);
   assert.ok(description(container), "the description shows with no cell open");
   await click(button);
   assert.equal(button?.getAttribute("aria-expanded"), "true");
   assert.equal(detail(container)?.getAttribute("aria-label"), "Checks");
   assert.equal(detail(container)?.id, button?.getAttribute("aria-controls"));
-  assert.equal(description(container), null, "an open cell takes the description's place");
+  assert.equal(description(container) === null, true, "an open cell takes the description's place");
   await click(cellButton(container, "commits"));
   assert.equal(detail(container)?.getAttribute("aria-label"), "Commits");
   assert.equal(button?.getAttribute("aria-expanded"), "false");
   await click(cellButton(container, "commits"));
-  assert.equal(detail(container), null);
+  assert.equal(detail(container) === null, true);
   assert.ok(description(container));
 });
 
@@ -323,7 +323,7 @@ test("on arrival the view opens Checks for a failing check, else Comments on the
   unmount();
 
   const clean = await render(github(undefined, { comments: { total: 3, unresolved: 0 } }));
-  assert.equal(detail(clean.container), null);
+  assert.equal(detail(clean.container) === null, true);
   assert.ok(description(clean.container));
 });
 
@@ -483,7 +483,7 @@ test("Close pull request closes it, and a closed pull request offers no close", 
   assert.deepEqual(calls.find(([cmd]) => cmd === "close_github_pr")?.[1], { repoPath: "E:/alpha", repo: "o/r", number: 12 });
   assert.equal(calls.some(([cmd]) => cmd === "comment_on_github_pr"), false, "an empty box posts no comment");
   assert.equal(container.querySelector('[aria-label="Readiness"] h3')?.textContent, "Closed without merging");
-  assert.equal(byName(container, "button", "Close pull request"), undefined);
+  assert.equal(byName(container, "button", "Close pull request") === undefined, true);
 });
 
 test("Close pull request with text in the box closes it without posting the text", async () => {
@@ -717,10 +717,10 @@ test("an ask is taken once: the view switched away and back does not repeat it",
   const activity = { events: [], messages: [], waiting: [], answer: async () => {} };
   const { container } = await render(github(undefined, { comments: { total: 0, unresolved: 0 } }), { ...ask({ kind: "checks" }), activity });
   await click(cellButton(container, "checks"));
-  assert.equal(detail(container), null, "closed by hand");
+  assert.equal(detail(container) === null, true, "closed by hand");
   await click(byName(container, "radio", "Activity"));
   await click(byName(container, "radio", "Pull request"));
-  assert.equal(detail(container), null, "the ask did not open Checks again");
+  assert.equal(detail(container) === null, true, "the ask did not open Checks again");
 });
 
 test("the companion shows the Merge undo toast it is handed", async () => {

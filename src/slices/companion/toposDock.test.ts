@@ -130,7 +130,7 @@ for (const [how, close] of [
       assert.equal(ui.layer().dataset.placement, "lens");
       assert.equal(ui.layer().hidden, false);
       act(() => void close(ui));
-      assert.equal(ui.lens(), null, "the lens closed");
+      assert.equal(ui.lens() === null, true, "the lens closed");
       assert.equal(ui.layer().dataset.placement, "companion");
       assert.ok(document.activeElement === pane.textarea, "focus is back on the terminal");
     } finally {
@@ -163,5 +163,5 @@ test("selecting another terminal closes the Topos lens", () => {
   act(() =>
     mounted!.root.render(createElement(Shell, { terminal: terminalInfo("b", "E:/alpha"), showRequest: null })),
   );
-  assert.equal(ui.lens(), null);
+  assert.equal(ui.lens() === null, true);
 });

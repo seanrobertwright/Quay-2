@@ -142,7 +142,7 @@ const body = (container: HTMLElement) => container.querySelector('[data-companio
 
 test("with no terminal selected the companion says so", () => {
   const { container } = render({ selected: null });
-  assert.equal(body(container), null);
+  assert.equal(body(container) === null, true);
   assert.match(container.textContent ?? "", /Select a terminal/);
 });
 
@@ -171,7 +171,7 @@ test("selecting another terminal changes what the companion shows, with no fetch
   assert.equal(view?.querySelector("h2")?.textContent, "Beta");
   assert.match(view?.textContent ?? "", /develop/);
   select(null);
-  assert.equal(body(container), null);
+  assert.equal(body(container) === null, true);
 });
 
 /** A stand-in for a later view, which only terminal "linked" has. */
@@ -221,7 +221,7 @@ test("arrow keys move the view switch's choice, as a radio group does", () => {
   assert.deepEqual(radios(container).map((r) => r.tabIndex), [-1, 0, -1]);
   key(radios(container)[1], "ArrowRight");
   assert.equal(body(container)?.dataset.companionView, "ticket");
-  assert.equal(document.activeElement, radios(container)[2]);
+  assert.equal(document.activeElement === radios(container)[2], true);
   key(radios(container)[2], "ArrowRight");
   assert.equal(body(container)?.dataset.companionView, "repository");
   key(radios(container)[0], "ArrowLeft");
@@ -273,5 +273,5 @@ test("folding keeps what the companion holds: the same element comes back, not a
   const { container, aside, fold } = render({ selected: null });
   fold(null, true);
   fold(null, false);
-  assert.equal(container.querySelector("aside"), aside);
+  assert.equal(container.querySelector("aside") === aside, true);
 });

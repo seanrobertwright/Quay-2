@@ -100,7 +100,7 @@ test("the row opens in place on the file's path and the exact entry, and writes 
   const region = document.getElementById(row(container).getAttribute("aria-controls") ?? "");
   assert.equal(region?.textContent?.includes(FILE), true);
   assert.equal(region?.querySelector("pre")?.textContent, ENTRY);
-  assert.equal(button(container, "Remove"), undefined);
+  assert.equal(button(container, "Remove") === undefined, true);
   assert.deepEqual(written(), []);
 
   await act(async () => row(container).click());
@@ -115,7 +115,7 @@ test("Connect writes the entry, and Remove takes out the one that is shown", asy
   assert.deepEqual(written(), [{ cmd: "antigravity_connect", args: { seen: null } }]);
   assert.match(text(container), /AntigravityConnected/);
   assert.match(text(container), /Relaunch an Antigravity terminal that is already open/);
-  assert.equal(button(container, "Connect"), undefined);
+  assert.equal(button(container, "Connect") === undefined, true);
 
   calls = [];
   await press(container, "Remove");
@@ -168,7 +168,7 @@ test("a refused write says why and shows the entry that is in the file now", asy
   refusal = null;
   await press(container, "Remove");
   assert.deepEqual(written()[written().length - 1], { cmd: "antigravity_remove", args: { seen: CHANGED.found } });
-  assert.equal(container.querySelector("[role=alert]"), null);
+  assert.equal(container.querySelector("[role=alert]") === null, true);
 });
 
 test("an entry with an old relay can be connected again in its place", async () => {
@@ -187,7 +187,7 @@ test("a file that cannot be edited is named with the reason, and nothing can be 
 
   assert.equal(text(container).includes(FILE), true);
   assert.match(text(container), /it is not JSON: trailing comma at line 1 column 19/);
-  assert.deepEqual([button(container, "Connect"), button(container, "Connect again"), button(container, "Remove")], [undefined, undefined, undefined]);
+  assert.deepEqual([button(container, "Connect"), button(container, "Connect again"), button(container, "Remove")].map((b) => b === undefined), [true, true, true]);
 
   now = MISSING;
   await press(container, "Read it again");

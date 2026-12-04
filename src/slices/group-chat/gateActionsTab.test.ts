@@ -160,7 +160,7 @@ test("reopening the gate with an unfinished edit offers Continue editing or Thro
   const calls = recordCommands();
   const tab = await render({ ...gateRoom("consensus"), planEdit: "Half an edit" });
   assert.ok(tab.textContent?.includes("unfinished edit"));
-  assert.equal(button(tab, "Edit"), undefined, "Continue editing takes the place of Edit");
+  assert.equal(button(tab, "Edit") === undefined, true, "Continue editing takes the place of Edit");
   assert.ok(tab.querySelector("[aria-label='Gate plan']")?.textContent?.includes("Cache the index."), "the agreed plan is untouched");
   await click(button(tab, "Continue editing"));
   assert.equal(field(tab, "Edit the plan in Markdown").value, "Half an edit");
@@ -219,7 +219,7 @@ test("a refused action shows why", async () => {
 test("a room whose plan was saved shows its plan and offers no action", async () => {
   recordCommands();
   const tab = await render({ ...gateRoom("consensus"), status: "planSaved" });
-  assert.equal(button(tab, "Edit"), undefined);
-  assert.equal(button(tab, "Discard"), undefined);
+  assert.equal(button(tab, "Edit") === undefined, true);
+  assert.equal(button(tab, "Discard") === undefined, true);
   assert.ok(tab.textContent?.includes("Plan saved"));
 });

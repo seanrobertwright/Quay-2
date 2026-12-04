@@ -150,7 +150,7 @@ test("the band is tinted in the colour of its state, with the time at its right 
     assert.ok(names.includes("bg-current/8") && names.includes(tone), `${record.id}: ${band.className}`);
     const time = band.querySelector("time")!;
     assert.ok(time.className.split(" ").includes("ml-auto"), `${record.id}: ${time.className}`);
-    assert.equal(band.lastElementChild, time, `${record.id}: the time is last`);
+    assert.equal(band.lastElementChild === time, true, `${record.id}: the time is last`);
     assert.equal(time.textContent, formatClock(AT));
   }
 });
@@ -211,7 +211,7 @@ test("an ended question says that the terminal exited, what it asked, and keeps 
   assert.ok(section.textContent?.includes("Which base?"));
   assert.ok(section.textContent?.includes("You had typed, not sent") && section.textContent.includes("Rebase, but\n  leave the drawer"));
   assert.equal(section.querySelectorAll("input, textarea").length, 0);
-  assert.equal(findButton(section, "Send"), undefined);
+  assert.equal(findButton(section, "Send") === undefined, true);
 
   const written = clipboard(true);
   assert.deepEqual(written, [], "nothing is copied without a click");
@@ -240,7 +240,7 @@ test("an ended question that nothing was typed in has no Copy", async () => {
   const record = await asked(1);
   held = [{ terminal_id: "t1", id: "ask_1", order: 1, revision: 1, values: { "/answers/0/chosen": ["Yes"] } }];
   const section = await open("ask_1", ended(record));
-  assert.equal(findButton(section, "Copy"), undefined);
+  assert.equal(findButton(section, "Copy") === undefined, true);
   assert.ok(!section.textContent?.includes("not sent"));
 });
 
@@ -252,7 +252,7 @@ test("what was typed up to the exit is kept, also what had not been sent to Rust
 
   await changes(ended(record));
   await showView();
-  assert.equal(findButton(container(), "Send"), undefined, "it cannot be answered");
+  assert.equal(findButton(container(), "Send") === undefined, true, "it cannot be answered");
   assert.deepEqual(
     called("surface_save_unsent").map(({ id, unsent }) => [id, (unsent as { values: object }).values]),
     [["ask_1", { "/answers/0/text": "half a thought" }]],
@@ -260,7 +260,7 @@ test("what was typed up to the exit is kept, also what had not been sent to Rust
   await openLocked(container(), "ask_1");
   assert.ok(region("ask_1").textContent?.includes("half a thought"));
   await act(async () => emitEvent("surface-removed", { terminal_id: "t1", id: "ask_1" }));
-  assert.equal(earlier(), undefined);
+  assert.equal(earlier() === undefined, true);
 });
 
 test("a surface that asked for nothing ended as its terminal exited, and no text of an agent's is read as anything but text", async () => {
@@ -281,7 +281,7 @@ const alerts = () => [...container().querySelectorAll('[role="alert"]')].map((al
 test("Dismiss all is there while Earlier is open, and takes the locked ones once", async () => {
   const records = [settled(await asked(1), ANSWERS("Question 1?", ["Yes"])), ended(await asked(2)), await asked(3)];
   await load(...records);
-  assert.equal(button("Dismiss all"), undefined);
+  assert.equal(button("Dismiss all") === undefined, true);
   await click(earlier()!);
   let taken = () => {};
   onDismissLocked = () => new Promise((resolve) => (taken = resolve));
@@ -295,7 +295,7 @@ test("Dismiss all is there while Earlier is open, and takes the locked ones once
   assert.equal(lines().length, 2, "Rust decides that they leave");
   await removed("ask_1", "ask_2");
   await act(async () => taken());
-  assert.equal(earlier(), undefined);
+  assert.equal(earlier() === undefined, true);
   assert.deepEqual(regions().map((section) => section.dataset.surface), ["ask_3"]);
 });
 

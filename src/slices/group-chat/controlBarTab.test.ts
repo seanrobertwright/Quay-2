@@ -98,7 +98,7 @@ test("the spend meter says its level in words and opens a small editor to set or
   assert.equal(meter.tagName, "BUTTON");
   assert.ok(meter.textContent?.includes("85% of the budget: nearing it"), meter.textContent ?? "");
   assert.equal(meter.getAttribute("aria-expanded"), "false");
-  assert.equal(tab.querySelector("input"), null, "the editor is closed");
+  assert.equal(tab.querySelector("input") === null, true, "the editor is closed");
 
   await click(meter);
   assert.equal(meter.getAttribute("aria-expanded"), "true");
@@ -192,8 +192,8 @@ test("only a room paused by the operator has Resume in the bar; other pauses go 
   const operator = await render(PAUSED("operator"));
   assert.ok(button(bar(operator), "Resume"));
   await rerender(PAUSED("interrupted"));
-  assert.equal(button(bar(operator), "Resume"), undefined);
-  assert.equal(button(bar(operator), "Pause"), undefined);
+  assert.equal(button(bar(operator), "Resume") === undefined, true);
+  assert.equal(button(bar(operator), "Pause") === undefined, true);
   assert.ok(button(bar(operator), "Stop"));
 });
 

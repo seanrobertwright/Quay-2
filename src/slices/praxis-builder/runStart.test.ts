@@ -214,7 +214,7 @@ test("Run sits in the Runs view header, disabled with show's reasons when the ho
     "the same words as the confirm's warning"
   );
   await click(run);
-  assert.equal(dialog(root), null, "a disabled Run opens nothing");
+  assert.equal(dialog(root) === null, true, "a disabled Run opens nothing");
 });
 
 test("the confirm says the host's installed copy runs, with its revision and digest, after one fresh workflows show", async () => {
@@ -276,7 +276,7 @@ test("the confirm warns about unsaved and uncommitted edits, linking Install on 
   assert.equal(button(confirm, /^Start run$/)?.getAttribute("aria-disabled"), "false", "edits warn but don't stop a run");
   await click(button(confirm, /^Install on host…$/));
   assert.equal(installs, 1);
-  assert.equal(dialog(root), null, "Install on host… takes the place of the confirm");
+  assert.equal(dialog(root) === null, true, "Install on host… takes the place of the confirm");
 });
 
 test("a git status Quay couldn't read is a warning of its own", async () => {
@@ -299,15 +299,15 @@ test("the confirm keeps focus inside it and gives it back to Run when it closes"
     act(async () => void (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true })));
   lastOf(controls)?.focus();
   await press("Tab");
-  assert.equal(document.activeElement, controls[0], "Tab from the last control wraps to the first");
+  assert.equal(document.activeElement === controls[0], true, "Tab from the last control wraps to the first");
   await press("Tab", true);
-  assert.equal(document.activeElement, lastOf(controls), "Shift+Tab from the first wraps to the last");
+  assert.equal(document.activeElement === lastOf(controls), true, "Shift+Tab from the first wraps to the last");
   await press("Escape");
-  assert.equal(dialog(root), null, "Escape closes it");
-  assert.equal(document.activeElement, runButton(root), "focus is back on Run");
+  assert.equal(dialog(root) === null, true, "Escape closes it");
+  assert.equal(document.activeElement === runButton(root), true, "focus is back on Run");
   await click(runButton(root));
   await click(button(dialog(root) as HTMLElement, /^Cancel$/));
-  assert.equal(document.activeElement, runButton(root));
+  assert.equal(document.activeElement === runButton(root), true);
 });
 
 /** Opens the confirm, presses Start run, and returns the `praxis_host_run` call it sent. */
@@ -328,12 +328,12 @@ test("Run is a headless praxis run of the template's name through the runner, an
   assert.deepEqual(Object.keys(call.args).sort(), ["callId", "name", "projectPath"], "no flag such as --follow is passed");
   assert.equal(call.args.name, NAME);
   assert.equal(call.args.projectPath, project);
-  assert.equal(dialog(root), null);
+  assert.equal(dialog(root) === null, true);
   const run = runButton(root) as HTMLButtonElement;
   assert.equal(run.getAttribute("aria-disabled"), "true");
   assert.match(text(root.querySelector(`[id="${run.getAttribute("aria-describedby")}"]`)), /Starting a run of review-code/);
   await click(run);
-  assert.equal(dialog(root), null, "a Run in flight can't be pressed again");
+  assert.equal(dialog(root) === null, true, "a Run in flight can't be pressed again");
   await act(async () => call.answer(created()));
   assert.equal(runButton(root)?.getAttribute("aria-disabled"), "false");
 });
@@ -395,7 +395,7 @@ test("exit 1 for host down, signed out and expired each get their own message", 
     await act(async () => call.answer(outcome));
     const shown = notice(root, "Run not started") as HTMLElement;
     assert.match(text(shown), expected, outcome.kind);
-    assert.equal(button(shown, /^Copy$/), undefined, `${outcome.kind} has its own words, not praxis's`);
+    assert.equal(button(shown, /^Copy$/) === undefined, true, `${outcome.kind} has its own words, not praxis's`);
   }
 });
 

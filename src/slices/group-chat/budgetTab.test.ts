@@ -111,7 +111,7 @@ test("the budget pause's band offers Raise the budget by 50%, naming the new amo
   const calls = recordCommands();
   const tab = await render(room({ status: "paused", pauseReason: "budget" }));
   assert.ok(tab.textContent?.includes("Paused: budget reached"));
-  assert.equal(button(tab, "Resume"), undefined);
+  assert.equal(button(tab, "Resume") === undefined, true);
   await click(button(tab, "Raise the budget by 50%, to $15.00"));
   await click(button(tab, "Go to the gate now"));
   assert.deepEqual(calls, [
@@ -124,7 +124,7 @@ test("a room that is over keeps its meter and offers no budget control", async (
   recordCommands();
   const tab = await render(gateRoom("consensus", "discarded"));
   assert.ok(tab.querySelector("[data-bar-part=meter]")?.textContent?.includes("$0.00 of $10.00"));
-  assert.equal(tab.querySelector("button[data-bar-part=meter]"), null);
-  assert.equal(button(tab, "Set budget"), undefined);
-  assert.equal(button(tab, "Raise the budget by 50%, to $15.00"), undefined);
+  assert.equal(tab.querySelector("button[data-bar-part=meter]") === null, true);
+  assert.equal(button(tab, "Set budget") === undefined, true);
+  assert.equal(button(tab, "Raise the budget by 50%, to $15.00") === undefined, true);
 });

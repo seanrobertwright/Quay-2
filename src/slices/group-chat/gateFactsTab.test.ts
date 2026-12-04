@@ -62,14 +62,14 @@ test("many interjections stay readable: the list scrolls, says how many there ar
   assert.equal(list.querySelectorAll("li").length, MANY);
   assert.ok(list.className.includes("overflow-y-auto") && list.className.includes("max-h-"), list.className);
   assert.equal(list.getAttribute("tabindex"), "0", "a scrolling list is reachable by keyboard");
-  assert.equal(list.querySelector("b"), null, "an interjection is never drawn as markup");
+  assert.equal(list.querySelector("b") === null, true, "an interjection is never drawn as markup");
   assert.equal(list.querySelector("li")?.textContent, "1 · For Round 1 · ReviewNote 1: <b>keep</b> it small.");
 });
 
 test("a gate with no interjections lists none, and a gate saved before Quay wrote them lists the ones in its record", async () => {
   const raw = busyGate();
   raw.gate.facts = { ...raw.gate.facts, interjections: [] } as typeof raw.gate.facts;
-  assert.equal(facts(await render(raw))?.querySelector("ol"), null);
+  assert.equal(facts(await render(raw))?.querySelector("ol") === null, true);
   act(() => mounted?.root.unmount());
   mounted?.container.remove();
   mounted = null;

@@ -103,8 +103,8 @@ test("Shift+F10 or the Menu key on the focused row opens the menu at its lower l
     assert.deepEqual([menu()?.style.left, menu()?.style.top], ["12px", "64px"], keys.key);
     assert.equal(document.activeElement?.textContent, "Rename…", "focus starts on the first item");
     press("Escape");
-    assert.equal(menu(), null);
-    assert.equal(document.activeElement, row, keys.key);
+    assert.equal(menu() === null, true);
+    assert.equal(document.activeElement === row, true, keys.key);
   }
   assert.deepEqual(calls, []);
 });
@@ -120,7 +120,7 @@ function choose(row: HTMLElement, name: string) {
 test("each item runs the row's own action, and choosing one closes the menu", () => {
   const row = renderRow({ ...TERMINAL, claude_status: "exited" });
   choose(row, "Relaunch agent");
-  assert.equal(menu(), null);
+  assert.equal(menu() === null, true);
   choose(row, "Ask before tool calls");
   choose(row, "Show in focused pane");
   choose(row, "Close terminal");
@@ -161,7 +161,7 @@ test("Rename… opens the row's rename box, and Enter saves the new name", () =>
   const input = row.querySelector<HTMLInputElement>("input");
   assert.ok(input, "the rename box shows");
   assert.equal(input.value, "claude-1");
-  assert.equal(document.activeElement, input);
+  assert.equal(document.activeElement === input, true);
   act(() => {
     // React tracks a controlled input's value through the native setter.
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, "lead");
@@ -169,7 +169,7 @@ test("Rename… opens the row's rename box, and Enter saves the new name", () =>
   });
   press("Enter");
   assert.deepEqual(calls, ["rename t1 lead"]);
-  assert.equal(row.querySelector("input"), null, "the box closes");
+  assert.equal(row.querySelector("input") === null, true, "the box closes");
 });
 
 test("Copy working directory writes the terminal's folder to the clipboard", async () => {
@@ -210,7 +210,7 @@ test("the pie's Rename on a row opens that row's rename box, and says no row too
   assert.equal(requestTerminal("t1", "rename", "row"), false, "no row drawn yet");
   const row = renderRow();
   assert.equal(requestTerminal("t2", "rename", "row"), false, "another terminal's row");
-  assert.equal(row.querySelector("input"), null);
+  assert.equal(row.querySelector("input") === null, true);
   let taken = false;
   act(() => {
     taken = requestTerminal("t1", "rename", "row");

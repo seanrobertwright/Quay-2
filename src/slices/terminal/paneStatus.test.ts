@@ -90,12 +90,12 @@ test("the Skip/Ask pill names Ask while the agent asks before tool calls", () =>
 
 test("an agent that never asks before tools gets no pill, only a Skip badge", () => {
   const { pill, container } = render(agent({ run_kind: "pi", permission_mode: "skip", live_mode: "skip" }));
-  assert.equal(pill(), null);
+  assert.equal(pill() === null, true);
   assert.ok(container.textContent?.includes("SKIP"));
 });
 
 test("a shell terminal shows no agent state and no pill", () => {
   const { container, pill } = render(agent({ run_kind: "powershell", claude_status: "unknown" }));
-  assert.equal(pill(), null);
+  assert.equal(pill() === null, true);
   assert.equal(container.textContent, "");
 });

@@ -252,7 +252,7 @@ test("what cannot be recorded is fired all the same, and the operator is told no
     await click(buttonOf(content, "a"));
     await settle();
     assert.equal(called("plugin:opener|open_url").length, 1);
-    assert.equal(document.querySelector('[role="alert"]'), null);
+    assert.equal(document.querySelector('[role="alert"]') === null, true);
     assert.equal(logged.some((args) => String(args[1]).includes("no record")), true);
   } finally {
     console.error = error;

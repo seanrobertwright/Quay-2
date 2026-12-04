@@ -125,7 +125,7 @@ test("past the cap a last +N row opens the Projects panel and the waiting termin
 
 test("with no terminals the list does not render", () => {
   const { list } = render([]);
-  assert.equal(list, null);
+  assert.equal(list === null, true);
 });
 
 test("on a short window fewer rows show and the waiting terminal keeps its row", () => {

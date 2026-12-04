@@ -74,7 +74,7 @@ const panelFacts = (root: HTMLElement) => [...(nodePanel(root)?.querySelectorAll
 test("choosing a card opens the node panel, headed with the node's id, and never called an inspector", async () => {
   const backend = fakeBackend();
   const root = await drawRun(backend);
-  assert.equal(nodePanel(root), null, "no node panel before a node is selected");
+  assert.equal(nodePanel(root) === null, true, "no node panel before a node is selected");
   await click(card(root, "build") as HTMLElement);
   const panel = nodePanel(root);
   assert.ok(panel, "the node panel opened");
@@ -190,7 +190,7 @@ test("a selected card with focus shows both the ring a card with focus has and t
   await act(async () => cooldown.focus());
   await press(cooldown, "Enter");
   assert.deepEqual(selectedCards(root), ["cooldown"]);
-  assert.equal(document.activeElement, card(root, "cooldown"), "it keeps focus");
+  assert.equal(document.activeElement === card(root, "cooldown"), true, "it keeps focus");
   assert.deepEqual(
     NODE_FOCUS_CLASS.split(" ").filter((c) => !card(root, "cooldown")?.classList.contains(c)),
     [],
@@ -237,12 +237,12 @@ test("in the node table, each row's node id is a button in the tab order, so Tab
   for (const id of ["package", "cooldown"]) {
     const b = rowButton(root, id) as HTMLButtonElement;
     await act(async () => b.focus());
-    assert.equal(document.activeElement, b);
+    assert.equal(document.activeElement === b, true);
     await click(b);
     assert.deepEqual(selectedRows(root), [id]);
     assert.deepEqual(selectedCards(root), [id]);
     assert.equal(text(nodePanel(root)?.querySelector("h4")), `Node panel: ${id}`);
-    assert.equal(document.activeElement, rowButton(root, id), "focus stays on the row, so Tab goes on from it");
+    assert.equal(document.activeElement === rowButton(root, id), true, "focus stays on the row, so Tab goes on from it");
   }
 });
 
@@ -357,12 +357,12 @@ test("a node held, or blocked by a hold, links to that hold's panel in the detai
     assert.deepEqual(panelFacts(root).slice(-1), [["Hold", "Held: EXECUTION_FAILED on node test"]], "named as the hold panel is");
     assert.equal(link.getAttribute("href"), `#${panel.id}`);
     await click(link);
-    assert.equal(document.activeElement, panel, `${id}'s link moved focus to the hold panel`);
+    assert.equal(document.activeElement === panel, true, `${id}'s link moved focus to the hold panel`);
     assert.equal(panel.tabIndex, -1, "the hold panel takes focus from the link, and isn't a tab stop");
     await act(async () => (card(root, "build") as HTMLElement).focus());
   }
   await click(card(root, "build") as HTMLElement);
-  assert.equal(nodePanel(root)?.querySelector("a"), null, "a node with no hold has no link");
+  assert.equal(nodePanel(root)?.querySelector("a") === null, true, "a node with no hold has no link");
   assert.ok(!panelFacts(root).some(([term]) => term === "Hold"));
 });
 
@@ -375,7 +375,7 @@ async function showUndrawn(backend: Backend): Promise<HTMLElement> {
 
 /** Chooses cooldown's row in the open node table, and asserts its node panel opened beside the run canvas's place, which has no drawing. */
 async function choosingARowOpensItsPanel(root: HTMLElement): Promise<void> {
-  assert.equal(runCanvas(root)?.querySelector(".react-flow"), null, "no drawing");
+  assert.equal(runCanvas(root)?.querySelector(".react-flow") === null, true, "no drawing");
   await click(rowButton(root, "cooldown") as HTMLButtonElement);
   assert.deepEqual(selectedRows(root), ["cooldown"]);
   assert.equal(text(nodePanel(root)?.querySelector("h4")), "Node panel: cooldown");
@@ -383,7 +383,7 @@ async function choosingARowOpensItsPanel(root: HTMLElement): Promise<void> {
     ["Kind", "WAIT"],
     ["Phase", "WAITING"],
   ]);
-  assert.equal(nodePanel(root)?.parentElement, runCanvas(root)?.parentElement?.parentElement, "beside the run canvas's place");
+  assert.equal(nodePanel(root)?.parentElement === runCanvas(root)?.parentElement?.parentElement, true, "beside the run canvas's place");
 }
 
 test("when the revision can't be read, the node table opens by itself, and choosing a row opens the node panel beside the run canvas's place", async () => {
@@ -529,7 +529,7 @@ test("a node whose hold has no hold panel in the detail names the hold, with no 
   await click(nodesToggle(root));
   await click(rowButton(root, "build") as HTMLButtonElement);
   assert.deepEqual(panelFacts(root).slice(-1), [["Hold", "hold-9"]]);
-  assert.equal(nodePanel(root)?.querySelector("a"), null);
+  assert.equal(nodePanel(root)?.querySelector("a") === null, true);
 });
 
 // Closing the node panel (#577): its close button, or Escape on the run canvas, in the node table or
@@ -557,7 +557,7 @@ async function escapeFrom(target: HTMLElement): Promise<KeyboardEvent> {
 async function showUnreadable(backend: Backend): Promise<HTMLElement> {
   const root = await showUndrawn(backend);
   await answer(backend.revisionReads()[0], refused());
-  assert.equal(runCanvas(root)?.querySelector(".react-flow"), null, "no drawing");
+  assert.equal(runCanvas(root)?.querySelector(".react-flow") === null, true, "no drawing");
   assert.equal(nodesToggle(root).getAttribute("aria-expanded"), "true");
   return root;
 }
@@ -572,7 +572,7 @@ test("the node panel's close button, a native button named for what it closes, c
   assert.equal(close.type, "button");
   assert.equal(close.getAttribute("aria-label"), "Close node panel");
   await click(close);
-  assert.equal(nodePanel(root), null, "the node panel closed");
+  assert.equal(nodePanel(root) === null, true, "the node panel closed");
   assert.deepEqual(selectedCards(root), [], "no card is selected");
   assert.deepEqual(selectedRows(root), [], "no row is selected");
 });
@@ -584,7 +584,7 @@ test("while the run canvas is drawn, the close button puts focus on the node's c
   // Chosen from its row, so focus wasn't on the card before.
   await click(rowButton(root, "cooldown") as HTMLButtonElement);
   await clickWithFocus(closeButton(root));
-  assert.equal(nodePanel(root), null);
+  assert.equal(nodePanel(root) === null, true);
   // Compared by identity, so a failure doesn't print two whole DOM nodes.
   assert.ok(document.activeElement === card(root, "cooldown"), "focus is on cooldown's card");
 });
@@ -597,13 +597,13 @@ test("with a node selected, Escape inside the node panel clears the selection, p
   await click(rowButton(root, "package") as HTMLButtonElement);
   const escape = await escapeFrom(holdLink(root));
   assert.equal(escape.defaultPrevented, true, "the key is the detail's");
-  assert.equal(nodePanel(root), null, "the node panel closed");
+  assert.equal(nodePanel(root) === null, true, "the node panel closed");
   assert.deepEqual(selectedCards(root), []);
   assert.deepEqual(selectedRows(root), []);
   assert.ok(document.activeElement === card(root, "package"), "from the hold link, focus is on package's card");
   await click(rowButton(root, "deploy") as HTMLButtonElement);
   await escapeFrom(closeButton(root));
-  assert.equal(nodePanel(root), null);
+  assert.equal(nodePanel(root) === null, true);
   assert.ok(document.activeElement === card(root, "deploy"), "from the close button, focus is on deploy's card");
   assert.equal(builderEscapes, 0, "the builder got no Escape, so it didn't hide");
 });
@@ -613,12 +613,12 @@ test("while the run canvas isn't drawn, the close button, and Escape inside the 
   const root = await showUnreadable(backend);
   await click(rowButton(root, "cooldown") as HTMLButtonElement);
   await clickWithFocus(closeButton(root));
-  assert.equal(nodePanel(root), null);
+  assert.equal(nodePanel(root) === null, true);
   assert.deepEqual(selectedRows(root), []);
   assert.ok(document.activeElement === rowButton(root, "cooldown"), "from the close button, focus is on cooldown's row");
   await click(rowButton(root, "package") as HTMLButtonElement);
   await escapeFrom(holdLink(root));
-  assert.equal(nodePanel(root), null);
+  assert.equal(nodePanel(root) === null, true);
   assert.deepEqual(selectedRows(root), []);
   assert.ok(document.activeElement === rowButton(root, "package"), "from Escape on the hold link, focus is on package's row");
   assert.equal(builderEscapes, 0, "the builder got no Escape, so it didn't hide");
@@ -632,7 +632,7 @@ test("closing the node panel while neither the run canvas nor the collapsed node
   assert.equal(nodesToggle(root).getAttribute("aria-expanded"), "false", "the node table is collapsed");
   assert.equal(text(nodePanel(root)?.querySelector("h4")), "Node panel: cooldown", "with cooldown's node panel still open");
   await clickWithFocus(closeButton(root));
-  assert.equal(nodePanel(root), null);
+  assert.equal(nodePanel(root) === null, true);
   assert.ok(document.activeElement === nodesToggle(root), "focus is on the Nodes toggle, which shows the node's row");
 });
 
@@ -647,7 +647,7 @@ test("with a node selected, Escape on a card clears the selection on the run can
     const focused = card(root, id) as HTMLElement;
     const escape = await escapeFrom(focused);
     assert.equal(escape.defaultPrevented, true, "the key is the detail's");
-    assert.equal(nodePanel(root), null, `${id}: the node panel closed`);
+    assert.equal(nodePanel(root) === null, true, `${id}: the node panel closed`);
     assert.deepEqual(selectedCards(root), []);
     assert.deepEqual(selectedRows(root), []);
     assert.ok(document.activeElement === focused, `focus stays on ${id}'s card`);
@@ -666,7 +666,7 @@ test("with a node selected, Escape on a row of the node table clears the selecti
     const focused = rowButton(root, id) as HTMLButtonElement;
     const escape = await escapeFrom(focused);
     assert.equal(escape.defaultPrevented, true, "the key is the detail's");
-    assert.equal(nodePanel(root), null, `${id}: the node panel closed`);
+    assert.equal(nodePanel(root) === null, true, `${id}: the node panel closed`);
     assert.deepEqual(selectedRows(root), []);
     assert.deepEqual(selectedCards(root), []);
     assert.ok(document.activeElement === focused, `focus stays on ${id}'s row`);
@@ -770,7 +770,7 @@ test("when a read of the run shows the hold closed while the node panel's hold l
   await act(async () => holdLink(root).focus());
   await readAgain(backend, released());
   assert.equal(holdPanels(root).length, 0, "the hold closed");
-  assert.equal(nodePanel(root)?.querySelector("a"), null, "the hold link went with it");
+  assert.equal(nodePanel(root)?.querySelector("a") === null, true, "the hold link went with it");
   const heading = nodePanel(root)?.querySelector("h4") as HTMLElement;
   assert.equal(text(heading), "Node panel: package", "package is still selected, so its node panel is still open");
   // Compared by identity, so a failure doesn't print two whole DOM nodes.

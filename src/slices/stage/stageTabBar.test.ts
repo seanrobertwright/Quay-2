@@ -128,11 +128,11 @@ test("the arrow keys move focus between layouts, wrapping, without switching the
   const key = (el: HTMLElement, k: string) =>
     act(() => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
   key(radios()[1], "ArrowRight");
-  assert.equal(document.activeElement, radios()[2]);
+  assert.equal(document.activeElement === radios()[2], true);
   key(radios()[2], "ArrowLeft");
-  assert.equal(document.activeElement, radios()[1]);
+  assert.equal(document.activeElement === radios()[1], true);
   key(radios()[0], "ArrowLeft");
-  assert.equal(document.activeElement, radios()[3]);
+  assert.equal(document.activeElement === radios()[3], true);
   assert.deepEqual(calls, []);
 });
 
@@ -185,7 +185,7 @@ test("the active stage tab's underline glows in the accent, for a terminal tab a
   const coder = bar.querySelector('[data-terminal-id="b"]');
   assert.equal(underline(coder).backgroundColor, "#18e0ff");
   assert.match(underline(coder).boxShadow, /#18e0ff/);
-  assert.equal(bar.querySelector('[data-terminal-id="a"] [data-neon]'), null, "only the active tab is lit");
+  assert.equal(bar.querySelector('[data-terminal-id="a"] [data-neon]') === null, true, "only the active tab is lit");
   act(() => mounted!.root.unmount());
   mounted!.container.remove();
   mounted = null;
@@ -224,10 +224,10 @@ test("a folded companion with a question waiting marks the toggle, in its name a
 
 test("the toggle has no waiting mark while the companion shows, since its view switch has one", () => {
   const { named } = render({ companion: { folded: false, waiting: true } });
-  assert.equal(named("Fold companion").querySelector("[data-waiting-dot]"), null);
+  assert.equal(named("Fold companion").querySelector("[data-waiting-dot]") === null, true);
 });
 
 test("the toggle of a folded companion has no waiting mark while nothing waits", () => {
   const { named } = render({ companion: { folded: true, waiting: false } });
-  assert.equal(named("Unfold companion").querySelector("[data-waiting-dot]"), null);
+  assert.equal(named("Unfold companion").querySelector("[data-waiting-dot]") === null, true);
 });

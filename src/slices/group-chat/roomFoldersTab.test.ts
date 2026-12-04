@@ -102,7 +102,7 @@ test("a start refused for another reason offers no room", async () => {
   await render(FOLDER);
   await startRoom();
   assert.ok(text("[role=alert]").includes("couldn't be found"));
-  assert.equal(button("Open the live Group chat"), undefined);
+  assert.equal(button("Open the live Group chat") === undefined, true);
 });
 
 test("closing a running room's tab only closes the view, shows the notice and asks nothing", async () => {
@@ -121,7 +121,7 @@ test("closing a running room's tab only closes the view, shows the notice and as
 
   assert.equal(text("[data-tabs]"), "");
   assert.equal(text("[data-notice]"), "Still running. Reopen it from the Agents panel.");
-  assert.equal(document.querySelector("[role=dialog] [role=alertdialog]"), null, "nothing is asked");
+  assert.equal(document.querySelector("[role=dialog] [role=alertdialog]") === null, true, "nothing is asked");
   assert.deepEqual(roomCommands(sent), ["group_chat_rooms", "group_chat_start"], "no room command is sent");
 });
 

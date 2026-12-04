@@ -88,7 +88,7 @@ test("a saved edit whose Reservations differs from Quay's opens without an error
   const tab = await render({ ...gateRoom("consensus"), planEdit: `${EDITABLE}\n\n## Reservations\n\nnone\n\nA line I typed.` });
   await click(button(tab, "Continue editing"));
   assert.equal(editor(tab)?.value, EDITABLE);
-  assert.equal(tab.querySelector("[role=alert]"), null, "no error");
+  assert.equal(tab.querySelector("[role=alert]") === null, true, "no error");
   const says = reservations(tab)?.textContent ?? "";
   assert.ok(says.includes("Your saved edit changed this section. It will be written again from the seats' reasons."), says);
   assert.equal(says.includes("A line I typed."), false, "the section shown is Quay's");

@@ -42,7 +42,7 @@ const toggle = (card: Element) => [...card.querySelectorAll("button")].find((b) 
 test("with the only change in a folded section, there is no caption, and the control that unfolds it says changes are inside", async () => {
   const card = await render(plan().replace("## Rationale\n\nr", "## Rationale\n\nAn older reason."));
   assert.equal(caption(card), false, "no caption while no highlight is in view");
-  assert.equal(card.querySelector("mark"), null);
+  assert.equal(card.querySelector("mark") === null, true);
   assert.equal(toggle(card)?.textContent, "Show all six sections, with changes since round 1");
 
   await act(async () => toggle(card)?.click());

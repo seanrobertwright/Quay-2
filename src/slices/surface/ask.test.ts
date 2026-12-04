@@ -111,7 +111,7 @@ test("Next opens the question after it, which takes the focus, and the last has 
   assert.ok(document.activeElement === rows(region)[1], "the focus is on the row that opened");
   await click(button(region, "Next"));
   assert.deepEqual(openRows(region), [false, false, true]);
-  assert.equal(button(region, "Next"), undefined);
+  assert.equal(button(region, "Next") === undefined, true);
 });
 
 test("a closed row shows its answer, and the open one its inputs only", async () => {
@@ -264,7 +264,7 @@ test("a few lines of context are drawn whole, and no context draws nothing", asy
   await withHeights((text) => text.length, async () => {
     const region = await ask({ context: "Two branches moved.", questions: [BASE] });
     assert.ok(words(region).includes(`Two branches moved. ${BASE.question}`));
-    assert.equal(button(region, "Show all"), undefined);
+    assert.equal(button(region, "Show all") === undefined, true);
   });
 });
 

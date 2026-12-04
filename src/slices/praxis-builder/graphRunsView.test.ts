@@ -138,11 +138,11 @@ test("the switch is a two-radio group, Workflow first, and never tabs", async ()
   assert.equal(first?.getAttribute("aria-checked"), "true");
   assert.equal(runsButton?.getAttribute("aria-checked"), "false");
   assert.ok(group?.querySelector("[aria-pressed]") === null, "the switch has no toggle buttons");
-  assert.equal(root.querySelector('[role="tab"], [role="tablist"]'), null);
+  assert.equal(root.querySelector('[role="tab"], [role="tablist"]') === null, true);
   await click(runsButton);
   assert.equal(first?.getAttribute("aria-checked"), "false");
   assert.equal(runsButton?.getAttribute("aria-checked"), "true");
-  assert.equal(root.querySelector("form"), null, "the form gives way to the runs");
+  assert.equal(root.querySelector("form") === null, true, "the form gives way to the runs");
   await click(first);
   assert.ok(root.querySelector("form"), "and comes back");
 });
@@ -339,7 +339,7 @@ test("20 rows are shown; Show more raises the limit to the host's cap of 100 and
   assert.equal(backend.reads()[1].args.limit, 100);
   await act(async () => backend.reads()[1].answer(runs(Array.from({ length: 100 }, (_, i) => entry(200 - i)))));
   assert.equal(rows(root).length, 100);
-  assert.equal(button(root, /^Show more$/), undefined);
+  assert.equal(button(root, /^Show more$/) === undefined, true);
   assert.match(text(root), /Showing the newest 100 runs, the most praxis lists/);
   await tick(15_000);
   assert.equal(backend.reads()[2].args.limit, 100, "the raised limit holds for the polls that follow");
@@ -350,7 +350,7 @@ test("a graph workflow with fewer runs than 20 offers no Show more and no cap no
   const root = await render(form());
   await openRuns(root);
   await act(async () => backend.reads()[0].answer(runs([entry(1)])));
-  assert.equal(button(root, /^Show more$/), undefined);
+  assert.equal(button(root, /^Show more$/) === undefined, true);
   assert.doesNotMatch(text(root), /newest 100/);
 });
 
@@ -373,7 +373,7 @@ test("a run awaiting approval or held needs you, and its Open in browser opens t
   assert.match(text(awaiting), /Needs you/);
   assert.match(text(held), /Needs you/);
   assert.doesNotMatch(text(plain), /Needs you/);
-  assert.equal(button(plain, /Open .* in browser/), undefined);
+  assert.equal(button(plain, /Open .* in browser/) === undefined, true);
   await click(button(awaiting, /^Open run-3 in browser$/));
   await flush();
   assert.deepEqual(backend.opened(), [`${BROWSER_ORIGIN}/#work-order=wo-3`]);
@@ -421,7 +421,7 @@ test("a form asked to show a run, as a trigger's fire asks, opens on Runs with t
   const backend = fakeBackend();
   const root = await render(form({ showRun: "wo-2" }));
   assert.equal(button(root, /^Runs$/)?.getAttribute("aria-checked"), "true", "the Runs view is shown");
-  assert.equal(root.querySelector("form"), null);
+  assert.equal(root.querySelector("form") === null, true);
   assert.equal(backend.reads().length, 1, "the runs are read");
   assert.ok(backend.lookups().includes("wo-2"), "the run's detail follows it");
   assert.ok(root.querySelector('section[aria-label^="Run "]'), "the run's detail is drawn");

@@ -48,13 +48,13 @@ test("the Arrange button opens its menu under it, toggles it, and Escape gives t
   assert.deepEqual([menu()?.style.left, menu()?.style.top], ["724px", "38px"]);
   assert.equal(document.activeElement?.textContent?.startsWith("Auto-arrange"), true);
   act(() => button.click());
-  assert.equal(menu(), null);
+  assert.equal(menu() === null, true);
   act(() => button.click());
   act(() => {
     document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   });
-  assert.equal(menu(), null);
-  assert.equal(document.activeElement, button);
+  assert.equal(menu() === null, true);
+  assert.equal(document.activeElement === button, true);
 });
 
 test("choosing an item runs its layout command and gives the button focus back", () => {
@@ -65,6 +65,6 @@ test("choosing an item runs its layout command and gives the button focus back",
   assert.ok(align, "no Align left item");
   act(() => align.click());
   assert.deepEqual(chosen, [{ type: "align", mode: "left" }]);
-  assert.equal(menu(), null);
-  assert.equal(document.activeElement, button);
+  assert.equal(menu() === null, true);
+  assert.equal(document.activeElement === button, true);
 });

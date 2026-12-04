@@ -61,7 +61,7 @@ test("a board arrives as a line: its title, the current step, how far it is, its
   const bar = line(container, "board")!.querySelector<HTMLElement>("[data-bar]")!;
   assert.equal(Math.round(parseFloat(bar.style.width)), 43);
   assert.equal(line(container, "board")!.getAttribute("aria-expanded"), "false");
-  assert.equal(opened(container), null, "it arrives folded");
+  assert.equal(opened(container) === null, true, "it arrives folded");
 });
 
 test("a quiet board says when it was last updated, and one that has just been does not", async () => {
@@ -109,7 +109,7 @@ test("opened, a board drops over the terminal in its frame, with its steps, amou
   assert.ok(region.querySelector("ol")!.className.includes("@lg:columns-2"));
 
   await act(async () => line(container, "board")!.click());
-  assert.equal(opened(container), null);
+  assert.equal(opened(container) === null, true);
   assert.equal(line(container, "board")!.getAttribute("aria-controls"), null);
 });
 
@@ -179,7 +179,7 @@ test("four live boards and the newest finished one have lines, and the rest fold
   assert.equal((await open(container, "f3")).dataset.surface, "f3");
 
   await act(async () => fold.click());
-  assert.equal(opened(container), null, "what is folded is not left open with no line to fold it by");
+  assert.equal(opened(container) === null, true, "what is folded is not left open with no line to fold it by");
   assert.equal(lines(container).length, 5);
 });
 
@@ -207,7 +207,7 @@ test("a dismissal leaves, with the keyboard's place moved to what is left and th
       await act(async () => button.click());
       assert.deepEqual(dismissals[i], { terminalId: "t1", id });
       await removed(list[i]);
-      assert.equal(line(container, id), undefined);
+      assert.equal(line(container, id) === undefined, true);
       if (i === 0) assert.ok(document.activeElement === line(container, "two"));
     }
   } finally {
@@ -264,7 +264,7 @@ test("a board stays open while another terminal's strip is shown in its place, a
   assert.ok(opened(container), "it is as it was left");
 
   await redrawn(board("one"));
-  assert.equal(opened(container), null);
+  assert.equal(opened(container) === null, true);
 });
 
 test("the companion has no Surface view for a terminal that only has boards", async () => {
