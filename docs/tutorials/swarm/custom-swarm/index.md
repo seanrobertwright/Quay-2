@@ -9,7 +9,7 @@ No built-in preset fits every job, so you build your own. In the swarm builder y
 - **Level** Starter
 :::
 
-**You'll learn:** how to build a custom swarm in the Swarm Launcher (`Ctrl+Shift+B S`, **Create Custom Swarm**), name its agents and their sessions, write a role prompt for each agent, save the swarm so it survives a restart, and launch it again from the Preset Catalog.
+**You'll learn:** how to build a custom swarm in the swarm builder (`Ctrl+Shift+B S`, **Create Custom Swarm**), name its agents and their sessions, write a role prompt for each agent, save the swarm so it survives a restart, and launch it again from the Preset Catalog.
 
 Quay's window has two parts: the **rail**, the panel down the left that lists your projects and their terminals, and the **stage** to its right, where the terminal panes open. When the stage is split, each pane has a **header** along its top with the terminal's name and, for an agent, its status. Every `Ctrl+Shift+B` shortcut is two key presses: press `Ctrl+Shift+B`, let go, then press the next key within a second and a half.
 
@@ -70,8 +70,8 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 ## 2. Open the swarm builder
 
 ::: do
-1. Press `Ctrl+Shift+B S`. The Swarm Launcher opens on the **Preset Catalog**, the swarms that come with Quay.
-2. Click **Create Custom Swarm** in the bar under the launcher's title.
+1. Press `Ctrl+Shift+B S`. The swarm builder opens in a tab on the stage, on the **Preset Catalog**, the swarms that come with Quay.
+2. Click **Create Custom Swarm** in the bar under the builder's title.
 3. In **Swarm Name**, replace `Custom Swarm` with `Docs Squad`.
 4. Leave **Layout Arrangement** on **Side-by-Side Split**.
 :::
@@ -90,7 +90,7 @@ Under the layout is the **Agents Roster**. Each row is one terminal in the swarm
 :::
 
 ::: may
-- The project name in the launcher's title and footer, which is your folder's name.
+- The project name in the builder's title and footer, which is your folder's name.
 :::
 
 :::
@@ -167,14 +167,15 @@ You write only the role prompt. When the swarm launches, Quay adds the rest of e
 ## 5. Save and launch the squad
 
 ::: do
-1. Click **Save**, in the launcher's footer between **Cancel** and **Launch Swarm Now**. Once Docs Squad is saved, the button reads **Update**.
-2. Click **Launch Swarm Now**.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room. The companion is the panel down the right of the window; the same keys bring it back.
+2. Click **Save**, in the builder's footer between **Cancel** and **Launch Swarm Now**. Once Docs Squad is saved, the button reads **Update**.
+3. Click **Launch Swarm Now**.
 :::
 
 Save keeps Docs Squad in Quay's settings on this computer, for your Windows user, until you remove it. Saving again under the same name replaces it, which is why the button now reads **Update**. **Launch Swarm Now** starts the swarm as the form shows it.
 
 ::: see
-![The launcher closes and two panes open side by side: writer on the left and editor on the right, each confirming its role in one line and waiting.](./05-squad-launched.webp)
+![The builder's tab closes and two panes open side by side: writer on the left and editor on the right, each confirming its role in one line and waiting.](./05-squad-launched.webp)
 :::
 
 ::: must
@@ -286,7 +287,7 @@ Paste `Fix those in README.md yourself, run npm test, and end your reply with AP
 2. Start Quay again from the Start menu.
 :::
 
-Quay brings back your project, your saved swarm and every terminal you had open, but none of them is running. The rail lists each one as `exited 0` with a **Relaunch** button, and the stage comes back as you left it: `writer` and `editor` side by side, each showing its old output under a **Session Inactive** ribbon with a **Relaunch Agent** button. Don't relaunch `writer` or `editor`. **Relaunch Agent** picks up an agent's earlier Claude Code session when Quay recorded one, and otherwise starts the agent with no launch prompt, so without its role or its team briefing. The next step launches them fresh from the saved swarm instead, which is what this tutorial shows.
+Quay brings back your project, your saved swarm and every terminal you had open, but none of them is running. The rail lists each one as `exited 0` with a **Relaunch** button, and the stage comes back as you left it: `writer` and `editor` side by side, each showing its old output under a **Session Inactive** ribbon with a **Relaunch agent** button. Don't relaunch `writer` or `editor`. **Relaunch agent** picks up an agent's earlier Claude Code session when Quay recorded one, and otherwise starts the agent with no launch prompt, so without its role or its team briefing. The next step launches them fresh from the saved swarm instead, which is what this tutorial shows.
 
 ::: see
 ![Quay after the restart: the project in the rail with writer and editor listed as exited, and the stage split as before, writer on the left and editor on the right, each under a Session Inactive ribbon.](./08-restarted.webp)
@@ -315,7 +316,7 @@ Quay didn't bring them back, which is fine: go on to the next step and skip its 
 ::: do
 1. In the rail, point at the exited `writer` and click the **×** at the end of its row to close it.
 2. Close the exited `editor` the same way.
-3. Press `Ctrl+Shift+B S`. The Swarm Launcher opens on the Preset Catalog, with **Docs Squad** under **Your swarms** at the top.
+3. Press `Ctrl+Shift+B S`. The swarm builder opens on the Preset Catalog, with **Docs Squad** under **Your swarms** at the top.
 4. Click the **Docs Squad** card. It opens in the builder with your two rows and their role prompts, and the save button reads **Update**.
 5. Click **Launch Swarm Now**.
 :::
