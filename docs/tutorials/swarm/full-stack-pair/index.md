@@ -1,9 +1,5 @@
 # Swarm 3: Full-Stack Pair: bookmarks app
 
-<!-- Draft for #188. Every still is a placeholder until the walk-through. The captions, Must match
-     and May differ are written from the outline and a reference build of the starter, and are
-     rewritten from the walk-through's screenshots before the page is published. -->
-
 Two Claude Code agents build one web app at the same time: `backend-agent` writes the API in `server/` while `frontend-agent` writes the React page in `web/`. You hand each its half, watch them work side by side, then start the app and use it in your browser.
 
 ::: glance
@@ -77,13 +73,14 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 The starter splits the app so two agents can't collide. `API.md` is the contract both halves build to, and `shared/api.ts` holds its types. `backend-agent` owns `server/` and `frontend-agent` owns `web/`. Nobody edits `shared/`, `API.md` or `server/api.test.ts`, the contract tests that tell the backend when it's done. The starter's `AGENTS.md` says so, and both agents read it.
 
 ::: do
-1. Press `Ctrl+Shift+B S` to open the Swarm Launcher.
-2. Click the **Full-Stack Pair** card.
-3. Click **Launch Swarm Now**.
+1. If the companion, the panel down the window's right edge, is open, press `Ctrl+Shift+B B` to fold it, so the two panes have room.
+2. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a tab on the stage.
+3. Click the **Full-Stack Pair** card.
+4. Click **Launch Swarm Now**.
 :::
 
 ::: see
-![The launcher closes and two panes open side by side: backend-agent on the left and frontend-agent on the right, each confirming its role in one line and waiting.](./02-pair-launched.webp)
+![The Swarm builder's tab closes and two panes open side by side: backend-agent on the left and frontend-agent on the right, each confirming its role in one line and waiting.](./02-pair-launched.webp)
 :::
 
 ::: must
@@ -126,16 +123,16 @@ Build the bookmarks API described in API.md, inside server/ only. Implement ever
 :::
 
 ::: see
-![backend-agent reads API.md and edits server/app.ts; its pane header shows a spinner beside the tool it is using, while frontend-agent waits.](./03-backend-working.webp)
+![backend-agent reads API.md and writes server/app.ts; its pane header reads Working, with the tool it is using, while frontend-agent waits and reads Ready.](./03-backend-working.webp)
 :::
 
 ::: must
-- `backend-agent`'s pane header shows a spinner.
+- `backend-agent`'s pane header reads `Working`.
 - Every file `backend-agent` creates or edits is under `server/`.
 :::
 
 ::: may
-- The tool name beside the spinner, which changes as it works.
+- The tool name after `Working`, which changes as it works.
 - Which files it reads first, how many steps it takes, and how long.
 :::
 
@@ -158,17 +155,18 @@ Build the bookmarks UI described in API.md, inside web/ only. In web/src/App.tsx
 :::
 
 ::: see
-![Both agents at work at once: each pane header shows a spinner, backend-agent editing files under server/ and frontend-agent editing web/src/App.tsx.](./04-both-working.webp)
+![frontend-agent at work, its pane header reading Working as it reads web/index.html, while backend-agent has already finished and reads Ready.](./04-both-working.webp)
 :::
 
 ::: must
-- Both pane headers show a spinner at the same time.
+- `frontend-agent`'s pane header reads `Working`.
 - Every file `frontend-agent` creates or edits is under `web/`.
 :::
 
 ::: may
+- Whether `backend-agent` is still working or has already finished and reads `Ready`.
 - Which agent finishes first.
-- The tool names beside the spinners.
+- The tool names after `Working`.
 :::
 
 :::
@@ -285,14 +283,14 @@ Another program is using port 3000. Close it and paste `npm start` again, or pas
 ::: may
 - The time after each status.
 - The number in the `DELETE` line.
-- Other `GET` lines in between, for the page and its files.
+- Other `GET` lines in between, for the page and its files, including a `GET /favicon.ico` answered `404`: the starter has no icon.
 :::
 
 ::: ifnot the page in the browser is blank
 The build in step 6 didn't produce the page. Look at the build output above `Listening` in `app` for an error, and follow the If not under step 6.
 :::
 
-::: ifnot a request in the log has a 4xx or 5xx status
+::: ifnot an /api request in the log has a 4xx or 5xx status
 The UI and the API disagree about the contract. Press `Ctrl+C` in `app` to stop the server, press `Ctrl+Shift+B 3`, and paste `npm start logged a failed request. Compare web/src/App.tsx with API.md and fix web/ only.` into `frontend-agent`. Then press `Ctrl+Shift+B 1` and paste `npm start` into `app` again.
 :::
 
