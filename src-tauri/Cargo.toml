@@ -65,6 +65,8 @@ windows-sys = { version = "0.52", features = [
     "Win32_System_LibraryLoader",
     # RtlGetVersion and OSVERSIONINFOW: the Windows build xterm's windowsPty option names (#813).
     "Win32_System_SystemInformation",
+    # RegGetValueW: reads the live User and Machine PATH so Group chat CLI detection survives a stale startup PATH.
+    "Win32_System_Registry",
     "Wdk_System_SystemServices",
 ] }
 # The WebView2 bindings Tauri's own webview is built on, at its versions, for its ProcessFailed event (#799)

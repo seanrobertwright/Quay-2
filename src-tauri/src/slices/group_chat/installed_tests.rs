@@ -55,3 +55,59 @@ fn antigravity_is_off_in_a_project_with_workspace_hooks_or_custom_agents_and_say
     // Without a folder nothing is off
     assert!(seat_clis_in(None, None).iter().all(|c| c.off_reason.is_none()));
 }
+
+#[test]
+fn extra_path_sources_and_home_fallbacks_find_clis_missing_from_process_path() {
+    let stale = TempDir::new("gc-path-stale");
+    let user_bin = TempDir::new("gc-path-user");
+    let home = TempDir::new("gc-home");
+
+    std::fs::write(user_bin.join(program_file("codex")), b"").unwrap();
+    let bun_bin = home.join(".bun").join("bin");
+    std::fs::create_dir_all(&bun_bin).unwrap();
+    std::fs::write(bun_bin.join(program_file("opencode")), b"").unwrap();
+
+    let stale_path = std::env::join_paths([stale.path()]).unwrap();
+    let user_path = std::env::join_paths([user_bin.path()]).unwrap();
+    let dirs = merge_path_dirs([Some(stale_path.as_os_str()), Some(user_path.as_os_str())]);
+
+    assert_eq!(resolve_program_in(Cli::Codex, &dirs, Some(home.path())), Some(user_bin.join(program_file("codex"))));
+    assert_eq!(resolve_program_in(Cli::OpenCode, &dirs, Some(home.path())), Some(bun_bin.join(program_file("opencode"))));
+    assert_eq!(resolve_program_in(Cli::Claude, &dirs, Some(home.path())), None);
+
+    // An entry on PATH wins over a home fallback
+    std::fs::write(user_bin.join(program_file("opencode")), b"").unwrap();
+    assert_eq!(resolve_program_in(Cli::OpenCode, &dirs, Some(home.path())), Some(user_bin.join(program_file("opencode"))));
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_shims_and_npm_pig_binary_are_found_with_exe_preferred_over_cmd() {
+    let npm = TempDir::new("gc-npm-shims");
+    std::fs::write(npm.join("codex.cmd"), b"@echo off\r\n").unwrap();
+    std::fs::write(npm.join("claude.cmd"), b"@echo off\r\n").unwrap();
+    std::fs::write(npm.join("claude.exe"), b"").unwrap();
+
+    // PiG's npm shim with its real binary behind it resolves to the real binary
+    std::fs::write(npm.join("pig.cmd"), b"@echo off\r\n").unwrap();
+    let pig_bin_dir = PIG_NPM_BINARY_DIR.iter().fold(npm.path().to_path_buf(), |d, part| d.join(part));
+    std::fs::create_dir_all(&pig_bin_dir).unwrap();
+    let pig_real = pig_bin_dir.join("pig.exe");
+    std::fs::write(&pig_real, b"").unwrap();
+
+    let dirs = vec![npm.path().to_path_buf()];
+    assert_eq!(resolve_program_in(Cli::Codex, &dirs, None), Some(npm.join("codex.cmd")));
+    assert_eq!(resolve_program_in(Cli::Claude, &dirs, None), Some(npm.join("claude.exe")));
+    assert_eq!(resolve_program_in(Cli::Pig, &dirs, None), Some(pig_real));
+}
+
+#[test]
+fn merge_path_dirs_skips_empty_entries_and_deduplicates() {
+    let a = TempDir::new("gc-dedup-a");
+    let b = TempDir::new("gc-dedup-b");
+    let first = std::env::join_paths([a.path(), b.path()]).unwrap();
+    let second = std::env::join_paths([b.path(), a.path()]).unwrap();
+
+    let dirs = merge_path_dirs([Some(first.as_os_str()), Some(second.as_os_str()), None]);
+    assert_eq!(dirs, vec![a.path().to_path_buf(), b.path().to_path_buf()]);
+}

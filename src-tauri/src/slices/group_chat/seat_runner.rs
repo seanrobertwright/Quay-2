@@ -118,7 +118,11 @@ fn start_and_answer(request: SeatRunRequest, tie: &RunTie, out: &mut Vec<u8>) ->
     };
     let command = seat_command(request.cli, &input, &request.flags);
     let launch = request.cli.launch();
-    let mut cmd = hidden_command(command.program);
+    let resolved = super::installed::resolve_program(request.cli);
+    let mut cmd = match &resolved {
+        Some(path) => hidden_command(path),
+        None => hidden_command(command.program),
+    };
     for name in launch.env_remove {
         cmd.env_remove(name);
     }
