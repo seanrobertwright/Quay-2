@@ -58,6 +58,7 @@ git init -b main; git add -A; git commit -m Starter; npm install
 - The commit id, and the package counts and timings `npm install` prints.
 - Whether the commit's first line, with `Starter`, has scrolled above the pane.
 - `npm notice` lines after the install summary, such as one saying a new version of npm is available.
+- A `quay: could not find the repo's hooks dir` line above git's output.
 :::
 
 ::: ifnot node or npm is not recognised
@@ -102,11 +103,12 @@ The code is fine: all 15 unit tests pass. The README isn't. Its one sample says 
 ## 3. Build, save and launch the Fact-Check Desk
 
 ::: do
-1. Press `Ctrl+Shift+B S`, then click **Create Custom Swarm** in the bar under the launcher's title.
-2. In **Swarm Name**, replace `Custom Swarm` with `Fact-Check Desk`. Set **Layout Arrangement** to **2x2 Quad Grid**.
-3. Click **Add Agent** once, so the **Agents Roster** has three rows. New rows start on **Claude Code**, so leave each row's CLI as it is.
-4. Fill in each row from the table below: replace the role, replace the session name, then copy the row's role prompt from under the table with its block's copy button and paste it into the row's **Role prompt** box.
-5. Check that the launcher's footer reads `Spawns 3 terminals`. Click **Save**, which then reads **Update**, and click **Launch Swarm Now**.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a tab on the stage. Click **Create Custom Swarm** in the bar under its title.
+3. In **Swarm Name**, replace `Custom Swarm` with `Fact-Check Desk`. Set **Layout Arrangement** to **2x2 Quad Grid**.
+4. Click **Add Agent** once, so the **Agents Roster** has three rows. New rows start on **Claude Code**, so leave each row's CLI as it is.
+5. Fill in each row from the table below: replace the role, replace the session name, then copy the row's role prompt from under the table with its block's copy button and paste it into the row's **Role prompt** box.
+6. Check that the builder's footer reads `Spawns 3 terminals`. Click **Save**, which then reads **Update**, and click **Launch Swarm Now**.
 :::
 
 | Row | Role | Session name |
@@ -186,11 +188,11 @@ Rewrite README.md for slugkit 2.0.0. Don't open src/, test/ or CHANGELOG.md, so 
 `doc-writer` asks its questions one at a time and waits for each answer before it asks the next, all inside one turn. So `doc-writer` stays busy the whole time, while `code-owner` starts and finishes one short turn per question.
 
 ::: see
-![doc-writer reads Calling quay, with mcp__quay__quay_send_message in its pane header, while a doc-writer → code-owner card in the top-right corner shows its question about uniqueSlug's exact output, code-owner works on the answer under an Incoming A2A Task banner, and fact-checker still shows Ready.](./04-questions-flowing.webp)
+![doc-writer reads Reading 2 files, calling quay, with Working and mcp__quay__quay_send_message in its pane header and its rail row, while a doc-writer → code-owner card in the top-right corner, marked DISPATCHED, shows its first question, about the exact output of slugify("Crème Brûlée Recipes"). The card covers code-owner's pane, which shows Working in the rail, and fact-checker still shows Ready.](./04-questions-flowing.webp)
 :::
 
 ::: must
-- `doc-writer`'s pane header shows a spinner and `mcp__quay__quay_send_message` while it waits for each answer.
+- `doc-writer`'s pane header shows `Working` and `mcp__quay__quay_send_message` while it waits for each answer.
 - Each question pops a `doc-writer → code-owner` card in the top-right corner and an **Incoming A2A Task** banner at the top of `code-owner`'s pane.
 - `fact-checker` still waits, with `Ready` in its pane header.
 :::
@@ -221,14 +223,14 @@ Two live terminals share that name, usually an old desk left open beside a new o
 
 ::: do
 1. Click into `doc-writer`, the top-left pane, to select it.
-2. Press `Ctrl+Shift+B M`, or pick **Activity** in the companion's view switch. The companion shows `doc-writer`'s Activity view.
+2. Press `Ctrl+Shift+B M`. The companion unfolds and shows `doc-writer`'s Activity view.
 3. Scroll the view to read every entry. It lists the oldest first, so the newest is at the bottom, and mixes `doc-writer`'s tool calls in with its messages.
 :::
 
 Each `To code-owner` entry is one question, with `code-owner`'s answer under it. Every fact in the new README crossed the bus as one of these entries, so you can see after the fact who said what.
 
 ::: see
-![doc-writer's Activity view in the companion, scrolled to a To code-owner entry marked completed: the question asks for the exact output of two uniqueSlug calls, and code-owner's reply under it gives hello-world-3 and new-post and explains why. Tool call entries sit above and below it.](./05-trail.webp)
+![doc-writer's Activity view in the companion, scrolled to a To code-owner entry marked completed: the question asks for the exact output of two uniqueSlug calls, and code-owner's reply under it gives hello-world-3 and new-post and explains why. Below it are doc-writer's Write and quay_send_message tool calls and a To fact-checker entry with Draft ready.](./05-trail.webp)
 :::
 
 ::: must
@@ -247,16 +249,17 @@ Each `To code-owner` entry is one question, with `code-owner`'s answer under it.
 ## 6. Let fact-checker rule
 
 ::: do
-1. Watch `fact-checker`. Don't type into any pane.
-2. `doc-writer` sends `Draft ready` and stops. `fact-checker` runs the checker.
-3. If a sample fails, `fact-checker` sends `doc-writer` one line starting `Round <n> of 3 failed:` that points at `.readme-samples/report.md`. `doc-writer` reads the report, fixes `README.md` and sends `Draft ready` again.
-4. This repeats until every sample passes, or until the third failing run, when `fact-checker` stops with `NOT VERIFIED:`.
+1. Fold the companion again with `Ctrl+Shift+B B` so the panes have room.
+2. Watch `fact-checker`. Don't type into any pane.
+3. `doc-writer` sends `Draft ready` and stops. `fact-checker` runs the checker.
+4. If a sample fails, `fact-checker` sends `doc-writer` one line starting `Round <n> of 3 failed:` that points at `.readme-samples/report.md`. `doc-writer` reads the report, fixes `README.md` and sends `Draft ready` again.
+5. This repeats until every sample passes, or until the third failing run, when `fact-checker` stops with `NOT VERIFIED:`.
 :::
 
 Neither agent waits for the other here. If `fact-checker` waited for `doc-writer`'s fix while `doc-writer` waited for `fact-checker`'s verdict, both would sit blocked until the minute ran out. That's why `AGENTS.md` lets only `doc-writer` wait, and only on `code-owner`. Nobody waited on `Draft ready` or on a failure line: each one's answer reached its sender's Activity view later, without holding up its sender's turn.
 
 ::: see
-![fact-checker says the checker passed on round 1 with all three exports covered, so it sent doc-writer no message, and ends VERIFIED: 4 of 4 samples ran as written, while doc-writer explains its draft and all three agents show Ready.](./06-verified.webp)
+![fact-checker ends VERIFIED: 4 of 4 samples ran as written, doc-writer says the four samples passed, one for the Quick start and one for each export, and all three agents show Ready.](./06-verified.webp)
 :::
 
 ::: must
