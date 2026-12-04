@@ -45,7 +45,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function renderRail() {
+function renderRail(worktree: GitWorktree = BETA_WT) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -59,7 +59,7 @@ function renderRail() {
         terminals: [],
         activeTerminalId: null,
         bridgePort: 0,
-        projectWorktrees: { [BETA.path]: [BETA_MAIN, BETA_WT] },
+        projectWorktrees: { [BETA.path]: [BETA_MAIN, worktree] },
         onSelectTerminal: log("selectTerminal"),
         onCloseTerminal: log("closeTerminal"),
         onNewTerminal: log("newTerminal"),
@@ -111,11 +111,20 @@ test("confirming Remove project removes it once, after asking the unchanged ques
   assert.deepEqual(calls, [`removeProject ${BETA.path}`]);
 });
 
-test("confirming Remove worktree removes it once, after asking the unchanged question", async () => {
+test("confirming Remove worktree removes it once, after asking a question that says its branch is kept, before the removal note", async () => {
   renderRail();
   trashWorktree();
   assert.deepEqual(calls, [], "nothing is removed before the operator answers");
   const question = await answerConfirm(true);
-  assert.equal(question, `Remove worktree "ticket-890"? Any active terminals in this worktree will be closed.${NOTE}`);
+  assert.equal(question, `Remove worktree "ticket-890"? Any active terminals in this worktree will be closed. Its branch is kept.${NOTE}`);
+  assert.deepEqual(calls, [`removeWorktree ${BETA.path} ${BETA_WT.path}`]);
+});
+
+test("a detached worktree's Remove worktree question says nothing about a branch", async () => {
+  renderRail({ ...BETA_WT, branch: "" });
+  press("Expand worktrees");
+  press("Remove worktree 0123456");
+  const question = await answerConfirm(true);
+  assert.equal(question, `Remove worktree "0123456"? Any active terminals in this worktree will be closed.${NOTE}`);
   assert.deepEqual(calls, [`removeWorktree ${BETA.path} ${BETA_WT.path}`]);
 });

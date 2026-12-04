@@ -25,6 +25,16 @@ export function worktreeRowName(worktree: Pick<GitWorktree, "branch" | "head">):
   return worktreeBranch(worktree) ?? worktree.head.slice(0, 7);
 }
 
+/**
+ * What the Projects panel asks before it removes `worktree`, from its trash button or its row menu.
+ * Removal keeps the worktree's branch, so a worktree on a branch is told so; `note` (the live Group
+ * chats the removal stops, or empty) follows.
+ */
+export function worktreeRemovalQuestion(worktree: Pick<GitWorktree, "branch" | "head">, note: string): string {
+  const branchKept = worktreeBranch(worktree) === null ? "" : " Its branch is kept.";
+  return `Remove worktree "${worktreeRowName(worktree)}"? Any active terminals in this worktree will be closed.${branchKept}${note}`;
+}
+
 /** The worktree menu for `worktree`, in order, its groups kept together. */
 export function worktreeMenu(worktree: Pick<GitWorktree, "branch">): WorktreeMenuEntry[] {
   const onBranch = worktreeBranch(worktree) !== null;
