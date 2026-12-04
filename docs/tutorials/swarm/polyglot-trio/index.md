@@ -73,14 +73,15 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 
 ## 2. Launch the Polyglot Trio
 
-The four panes this step opens are four different programs: Claude Code, Antigravity, Codex and PowerShell. The launcher starts all three agents in Skip mode, so each runs its tools without asking you first.
+The four panes this step opens are four different programs: Claude Code, Antigravity, Codex and PowerShell. Quay starts all three agents in Skip mode, so each runs its tools without asking you first.
 
 ::: do
-1. Press `Ctrl+Shift+B S` to open the Swarm Launcher.
-2. Select the **Polyglot Agent Trio** card. The `agy-planner` row is marked **No launch prompt**: Antigravity can't take a first message on its command line, so it starts without its role. You give it one in step 4.
-3. Click **Launch Swarm Now**.
-4. If a pane asks whether you trust this folder, click into that pane, move the selection to trust the folder (such as with the arrow keys) and press Enter. If Codex asks about hooks, choose **Trust all and continue**. Antigravity and Codex may each ask, the first time they open a folder.
-5. Wait until the headers of `claude-dev`, `agy-planner` and `codex-reviewer` all read `Ready`, which is how Quay shows an agent waiting for its next task.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Press `Ctrl+Shift+B S` to open the Swarm builder. It opens in a tab on the stage.
+3. Select the **Polyglot Agent Trio** card. The `agy-planner` row is marked **No launch prompt**: Antigravity can't take a first message on its command line, so it starts without its role. You give it one in step 4.
+4. Click **Launch Swarm Now**.
+5. If a pane asks whether you trust this folder, click into that pane, move the selection to trust the folder (such as with the arrow keys) and press Enter. If Codex asks about hooks, choose **Trust all and continue**. Claude Code, Antigravity and Codex may each ask, the first time they open a folder.
+6. Wait until the headers of `claude-dev`, `agy-planner` and `codex-reviewer` all read `Ready`, which is how Quay shows an agent waiting for its next task.
 :::
 
 ::: see
@@ -240,7 +241,7 @@ Read PLAN.md and build it in src/ and test/: replace every it.todo in test/csv.t
 :::
 
 ::: see
-![claude-dev, its header Ready, with its summary: the tests it wrote pass, the type check is clean, and its last line is BUILD DONE.](./06-build-done.webp)
+![claude-dev zoomed to the whole stage, its header Ready, with the end of its summary and its last line, BUILD DONE. The summary's first line, above, reports that npm test and npm run typecheck pass.](./06-build-done.webp)
 :::
 
 ::: must
@@ -275,12 +276,12 @@ Review src/ against every rule in SPEC.md. Write review.md at the project root a
 :::
 
 ::: see
-![codex-reviewer reports its verdict line and that it sent the message, while claude-dev, its header showing a spinner, starts on the message after the prefix Peer agent (codex-reviewer).](./07-review-sent.webp)
+![codex-reviewer ends with its verdict line, while claude-dev, its header reading Working, starts on the message after the prefix Peer agent (codex-reviewer).](./07-review-sent.webp)
 :::
 
 ::: must
 - `codex-reviewer` quotes a first line that starts `VERDICT:`.
-- The message appears in `claude-dev`'s pane after `[Peer agent (codex-reviewer)]:`, and `claude-dev`'s header shows a spinner while it works on it.
+- The message appears in `claude-dev`'s pane after `[Peer agent (codex-reviewer)]:`, and `claude-dev`'s header reads `Working` while it works on it.
 :::
 
 ::: may
@@ -304,7 +305,7 @@ Codex waited for a reply after all. The message still reached `claude-dev`, so c
 
 ::: do
 1. Press `Ctrl+Shift+B 2` to move focus to `claude-dev`, and wait until it ends with `FIXES DONE`.
-2. Press `Ctrl+Shift+B M` to open the companion's **Activity** view for `claude-dev`. It lists `claude-dev`'s tool calls and its messages, oldest first, so the newest is at the bottom.
+2. Press `Ctrl+Shift+B M` to open the companion's **Activity** view for `claude-dev`. The companion unfolds to show it. The view lists `claude-dev`'s tool calls and its messages, oldest first, so the newest is at the bottom.
 3. Find its two messages: **To agy-planner**, with `agy-planner`'s reply under it, and below it **From codex-reviewer**.
 :::
 
@@ -332,7 +333,8 @@ The check suite is a set of tests none of the agents saw. Each runs the finished
 
 ::: do
 1. Download [`polyglot-trio-check.zip`](/starters/polyglot-trio-check.zip). Unzip it into the project folder itself, not into a new folder inside it, so that `check` sits beside `src`.
-2. Press `Ctrl+Shift+B 5` to move focus to `test-runner`.
+2. Fold the companion again with `Ctrl+Shift+B B`.
+3. Press `Ctrl+Shift+B 5` to move focus to `test-runner`.
 :::
 
 ::: paste `test-runner`
@@ -342,7 +344,7 @@ npx vitest run check; node src/cli.ts samples/orders.csv; Get-Content review.md 
 :::
 
 ::: see
-![test-runner: Vitest reports the check tests passed, the converter prints the JSON for orders.csv, then the verdict line of review.md and the git status lines.](./09-check.webp)
+![test-runner ends with the last record of the converter's JSON for orders.csv, the verdict line of review.md and the git status lines. Vitest's report, above, is scrolled out of the pane.](./09-check.webp)
 :::
 
 ::: must
