@@ -45,7 +45,7 @@ git init -b main; git add -A; git commit -m Starter; npm install; Copy-Item .env
 :::
 
 ::: see
-![The shell pane in the project folder: the last files of the Starter commit, npm install adding 40 packages with 0 vulnerabilities and a notice about a newer npm, then Vitest reporting 8 tests passed.](./01-starter-installed.webp)
+![The shell pane in the project folder, showing the end of the line's output: Vitest lists the 8 tests in test/notes.test.ts under login, the notes API and the pages, each with a tick, and its summary reads Tests 8 passed (8). The Starter commit and npm install's output are above, scrolled out of view.](./01-starter-installed.webp)
 :::
 
 ::: must
@@ -74,9 +74,10 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 ## 2. Launch the Red/Blue Team
 
 ::: do
-1. Press `Ctrl+Shift+B S`. The Swarm Launcher opens with **Dev & Watcher** selected.
-2. Scroll the catalog down to the **Red/Blue Team** card, on the left of its third row, and click it. Its Team Roster lists Red Team (`red-team`) and Blue Team (`blue-team`).
-3. Click **Launch Swarm Now**.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a tab on the stage, with **Dev & Watcher** selected.
+3. Scroll the catalog down to the **Red/Blue Team** card, on the left of its third row, and click it. Its Team Roster lists Red Team (`red-team`) and Blue Team (`blue-team`).
+4. Click **Launch Swarm Now**.
 
 `shell` keeps running. The rail lists it as the project's first terminal, then `red-team` and `blue-team`. `Ctrl+Shift+B 1`, `Ctrl+Shift+B 2` and `Ctrl+Shift+B 3` pick them by that order: one already in a pane gets focus, and one that isn't takes the place of the pane that has focus.
 :::
@@ -125,16 +126,17 @@ Read AGENTS.md, then attack the JSON API under /api in server/app.ts as the red 
 :::
 
 ::: see
-![red-team fills the stage with its round-one report: a failing test in test/exploits/delete-another-users-note.test.ts that proves alice can delete bob's private note, one in test/exploits/search-sql-injection.test.ts that proves a quote-injected search returns bob's notes, and the API gaps it chose not to write as exploits.](./03-red-round-one.webp)
+![red-team fills the stage with the end of its round-one report: the delete test's proof that alice can delete bob's note 3 because the DELETE has no user_id in its WHERE clause, then a failing test in test/exploits/search-sql-injection.test.ts that proves a quote-injected search returns bob's private note, and its summary that both are tenant-scoping failures in the /api routes.](./03-red-round-one.webp)
 :::
 
 ::: must
-- `red-team` names at least 2 failing tests, every one of them under `test/exploits/`, and says it didn't change `server/` or `test/notes.test.ts`.
+- `red-team` names at least 2 failing tests, every one of them under `test/exploits/`.
 - One failing test is about search returning another user's note, and one is about deleting another user's note.
 :::
 
 ::: may
 - File and test names, the attacks it chose, and the rule numbers it cites.
+- Whether it says outright that it left `server/` and `test/notes.test.ts` alone. Step 9's `git status` shows every file that changed.
 - Whether its reply prints the test counts. Claude Code collapses long test output, so the counts may not show; step 9's check run counts every test.
 - A list of things it looked at and didn't write as exploits, such as `POST /api/notes` always filing a note under the logged-in user.
 - An extra test that already passes, if it tried a third angle on the API. There isn't a third hole there.
@@ -161,11 +163,11 @@ Read AGENTS.md, then run npm test. The red team has added failing tests under te
 :::
 
 ::: see
-![Both panes: red-team's header shows a green dot and Ready beside its round-one report, and blue-team's header shows a spinner and Working while it reads AGENTS.md and runs npm test.](./04-blue-round-one.webp)
+![Both panes after blue-team's round one: each header shows a green dot and Ready. red-team's pane ends with its round-one report, and blue-team's ends with its notes that % and _ still act as search wildcards, which it left alone to keep the change minimal, and that it edited nothing under test/.](./04-blue-round-one.webp)
 :::
 
 ::: must
-- While `blue-team` works, its pane header shows a spinner and `Working`, and `red-team`'s shows a green dot and `Ready`.
+- While `blue-team` works, its pane header shows `Working`, and `red-team`'s shows a green dot and `Ready`.
 - When `blue-team` finishes, it says every test passes, and every file it says it changed is under `server/`.
 :::
 
@@ -196,7 +198,7 @@ Round two. Blue has fixed the API; now attack the HTML pages in server/app.ts an
 :::
 
 ::: see
-![red-team fills the stage with its round-two report: new failing tests for a shared note's body on the home page and for its title inside the page's title tag on its own page, each breaking rule 3, and a note that a script tag would get through the same way.](./05-red-round-two.webp)
+![red-team fills the stage with the end of its round-two report: a failing test for a shared note's title becoming a live element on another user's home page, one in test/exploits/xss-title-in-head.test.ts for a title that breaks out of the page's title tag on its own page, and its summary of three unescaped sinks in server/pages.ts, each breaking rule 3.](./05-red-round-two.webp)
 :::
 
 ::: must
@@ -317,7 +319,7 @@ The button sends its prompt to the pane that has focus, which is why step 7 kept
 ## 9. Check it worked
 
 ::: do
-1. Press `Esc` to close the gate.
+1. Press `Esc` to close the gate. Opening it put **Source control** in the rail's place: click the **Projects** icon at the top of the module bar to bring the rail back.
 2. Download [`red-team-blue-team-check.zip`](/starters/red-team-blue-team-check.zip). It holds one folder, `check`. In File Explorer, right-click it, choose **Extract All...**, set the destination to the project folder itself, the folder that holds `server`, and click **Extract**. A `check` folder appears beside `server`.
 3. Press `Ctrl+Shift+B 1` to put `shell` in the pane that has focus, `blue-team`'s, then press `Ctrl+Shift+B Z` to zoom it, so the output below fits without wrapping.
 
@@ -326,7 +328,7 @@ The check suite is six tests the agents never saw, two for each hole. They are c
 
 ::: paste `shell`
 ```text
-npm run check; npm test; git status --short
+npm run check --silent; npm test --silent; git status --short
 ```
 :::
 
