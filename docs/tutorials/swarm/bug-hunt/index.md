@@ -9,7 +9,7 @@ A shopping-cart library ships with a bug report naming three things that go wron
 - **Level** Intermediate
 :::
 
-**You'll learn:** how to launch the Bug Hunter swarm from the Swarm Launcher (`Ctrl+Shift+B S`), give four agents one job each in a fixed order, hand work from one pane to the next through files the agents write, move focus around a 2x2 grid (`Ctrl+Shift+B O`), bring an earlier terminal back onto the stage (`Ctrl+Shift+B 1`), and prove a fix with tests the agents never saw.
+**You'll learn:** how to launch the Bug Hunter swarm from the Swarm builder (`Ctrl+Shift+B S`), give four agents one job each in a fixed order, hand work from one pane to the next through files the agents write, move focus around a 2x2 grid (`Ctrl+Shift+B O`), bring an earlier terminal back onto the stage (`Ctrl+Shift+B 1`), and prove a fix with tests the agents never saw.
 
 Quay's window has two parts: the **rail**, the panel down the left that lists your projects and their terminals, and the **stage** to its right, where the terminal panes open. When the stage is split, each pane has a **header** along its top with the terminal's name and, for an agent, its status, and the pane that has focus has a lit border. Every `Ctrl+Shift+B` shortcut is two key presses: press `Ctrl+Shift+B`, let go, then press the next key within a second and a half. Each Paste box names the pane its line goes into: with that pane focused, press `Ctrl+V` to paste the line, then press Enter to run it, or to send it to the agent.
 
@@ -54,6 +54,7 @@ git init -b main; git add -A; git commit -m Starter; npm install
 ::: may
 - The commit id, and the package counts and timings `npm install` prints.
 - An `npm notice` about a newer version of npm after `found 0 vulnerabilities`.
+- A `fatal: not a git repository` line and a `quay:` line about the reference-transaction hook before `Initialized empty Git repository`. Quay prints them while the folder has no repository yet.
 :::
 
 ::: ifnot node or npm is not recognised
@@ -71,9 +72,10 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 ## 2. Launch the Bug Hunter
 
 ::: do
-1. Press `Ctrl+Shift+B S`. The Swarm Launcher opens with **Dev & Watcher** already selected.
-2. Click the **Bug Hunter** card, on the right of the catalog's second row. The catalog scrolls it into view, and its Team Roster lists Reproducer (`reproducer`), Tracer (`tracer`), Patcher (`patcher`) and Verifier (`verifier`).
-3. Click **Launch Swarm Now**.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Press `Ctrl+Shift+B S`. The Swarm builder opens in a stage tab, with **Dev & Watcher** already selected.
+3. Click the **Bug Hunter** card, on the right of the catalog's second row. The catalog scrolls it into view, and its Team Roster lists Reproducer (`reproducer`), Tracer (`tracer`), Patcher (`patcher`) and Verifier (`verifier`).
+4. Click **Launch Swarm Now**.
 :::
 
 ::: see
@@ -193,7 +195,7 @@ Read TRACE.md and AGENTS.md. Fix the three causes in src/cart.ts with the smalle
 :::
 
 ::: see
-![The grid, with focus on patcher in the bottom-left pane: its reply says it changed no exported signature and nothing under test/, and ends with PATCHED.](./05-patched.webp)
+![The grid, with focus on patcher in the bottom-left pane: the end of its reply, which says how removing a SKU that isn't in the cart now behaves and ends with PATCHED, beside tracer's TRACED 3.](./05-patched.webp)
 :::
 
 ::: must
@@ -232,7 +234,7 @@ Run npm test and npm run typecheck yourself, then read git diff, BUG-REPORT.md a
 :::
 
 ::: see
-![verifier fills the stage: npm test passes all 10 tests and the type check reports no errors, only src/cart.ts changed, each complaint's receipt now matches the report, and its reply ends with VERIFIED.](./06-verified.webp)
+![verifier fills the stage: the end of its reply says each cause in TRACE.md matches the code and is fixed, each cart's receipt now matches the report, lists two small notes that don't block, and ends with VERIFIED.](./06-verified.webp)
 :::
 
 ::: must
