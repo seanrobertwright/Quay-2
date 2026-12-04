@@ -74,9 +74,10 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 
 ::: do
 1. In the rail, point at the `pwsh` terminal under your project and click the **×** at the right end of its row (**Close terminal**). The terminal closes at once. The Council brings its own PowerShell pane, `terminal-shell`, so this one isn't needed.
-2. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a tab on the stage.
-3. Click the **Tri-Agent Council** card.
-4. Click **Launch Swarm Now**.
+2. Fold the companion with `Ctrl+Shift+B B` so the four panes have room.
+3. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a tab on the stage.
+4. Click the **Tri-Agent Council** card.
+5. Click **Launch Swarm Now**.
 :::
 
 ::: see
@@ -151,7 +152,7 @@ The panel lists the agents in the project of the selected terminal, and that is 
 ## 4. Send two tasks at once
 
 ::: do
-1. Click into `planner-agent`'s pane, top left, so it is the selected terminal, then press `Ctrl+Shift+B M`. The companion opens its **Activity** view for `planner-agent`, and the message strip at the foot of the view reads `Send planner-agent a task`.
+1. Click into `planner-agent`'s pane, top left, so it is the selected terminal, then press `Ctrl+Shift+B M`. The companion unfolds on its **Activity** view for `planner-agent`, and the message strip at the foot of the view reads `Send planner-agent a task`.
 2. Paste the line below into the message strip and press Enter (or click **Send**). The strip empties, and a new entry, **From You**, joins the view with the line you sent.
 3. Without waiting, click into `verifier-agent`'s pane, bottom left, and press `Ctrl+Shift+B M`. Type or paste this shorter task into its message strip and press Enter: `Run npm test. Edit no file and do not message other agents. Reply with the Vitest summary line and the name of every failing test, then the line BASELINE.`
 4. Watch `verifier-agent`'s Activity view. Its **From You** entry reads `dispatched` while the verifier works, and each tool call it makes joins the list below it. When its turn ends, the entry reads `completed`, with the verifier's reply under it. The list runs oldest first, so scroll down inside the view to follow the newest. Both agents work at the same time: `planner-agent`'s pane header shows it working too.
@@ -164,7 +165,7 @@ Read SPEC.md and AGENTS.md, then write PLAN.md: the functions in src/stats.ts, t
 :::
 
 ::: see
-![The companion's Activity view for verifier-agent: one entry, From You, with the npm test task and the status completed, the verifier's reply under it giving Tests 6 failed (6) and listing the failing tests by name, and its Bash tool call running npm test below, marked done.](./04-two-working.webp)
+![The companion's Activity view for verifier-agent: one entry, From You, with the npm test task and the status completed, the verifier's reply under it giving Tests 6 failed (6) and listing the failing tests by name, and its PowerShell tool call running npm test below, marked failed because the tests fail.](./04-two-working.webp)
 :::
 
 ::: must
@@ -176,7 +177,7 @@ Read SPEC.md and AGENTS.md, then write PLAN.md: the functions in src/stats.ts, t
 ::: may
 - The times on each entry.
 - Whether you catch the verifier's entry still `dispatched`, and which agent finishes first. The verifier usually finishes in under a minute and the planner in one or two.
-- Which tool calls the verifier lists, and how it lays out the failing tests.
+- Which tool calls the verifier lists, whether its `npm test` call reads `done` or `failed`, and how it lays out the failing tests.
 - Whether you saw the toast in the top right as each message left.
 :::
 
@@ -283,7 +284,7 @@ Roll call: reply with one line, your session name and the files you changed, or 
 :::
 
 ::: see
-![The companion's Activity view for verifier-agent, scrolled to the bottom: the newest entry, From You, holds the roll-call line with the status completed, and the verifier's answer under it names verifier-agent and none.](./07-roll-call.webp)
+![The companion's Activity view for verifier-agent, scrolled to the bottom: the newest entry, From You, holds the roll-call line with the status completed, and the verifier's one-line answer under it says it changed no files, none.](./07-roll-call.webp)
 :::
 
 ::: must
@@ -358,6 +359,7 @@ Relay the report as in step 5. Read what the verifier's reply says failed, then 
 
 ::: do
 1. Click into `terminal-shell`'s pane, bottom right. The Activity views drove the agents; you check their work yourself.
+2. Fold the companion with `Ctrl+Shift+B B`, so the four panes have room again.
 :::
 
 ::: paste `terminal-shell`
