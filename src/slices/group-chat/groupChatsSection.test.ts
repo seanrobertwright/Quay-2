@@ -4,7 +4,7 @@
 import { emitEvent, fakeInvoke } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { act, createElement } from "react";
+import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 const { GroupChatsSection } = await import("./GroupChatsSection.tsx");
@@ -185,4 +185,50 @@ test("the Agents panel lists the selected folder's rooms in its Group chats sect
   const section = document.querySelector('section[aria-label="Group chats"]')!;
   assert.ok(section.textContent!.includes("Why is the build slow?"));
   assert.ok(section.textContent!.includes("Stopped"));
+});
+
+const WORKTREE = "E:/Projects/alpha/.wt/fix";
+/** The Projects panel showing alpha with no worktree left. */
+const alphaAlone = (project: string) => (project === FOLDER ? [FOLDER] : null);
+
+/** The section and the stage tab in front for `FOLDER`, wired as the app wires them, listing removed worktrees' rooms. */
+function ProjectSection() {
+  const [front, setFront] = useState<string | null>(null);
+  const tabs = useGroupChatTabs({ activeProject: FOLDER, shownFolders: alphaAlone, frontId: front, onFront: setFront });
+  return createElement(
+    Fragment,
+    null,
+    createElement(GroupChatsSection, {
+      rows: groupChatRows(tabs.rooms, [], FOLDER, NOW, undefined, alphaAlone),
+      onOpen: (roomId: string) => {
+        const room = tabs.rooms.find((r) => r.id === roomId);
+        if (room) tabs.open(room);
+      },
+      onOpenFolder: noop,
+      onDelete: async () => {},
+    }),
+    createElement("section", { "data-front": tabs.tools.find((tool) => tool.id === front)?.label ?? "" }, tabs.tools.find((tool) => tool.id === front)?.content ?? null),
+  );
+}
+
+test("a removed worktree's record is listed under its project, opens in its tab, and Delete record removes it", async () => {
+  const calls: string[] = [];
+  const record = { ...rawRoom(OPENING, [], WORKTREE), status: "stopped", projectFolder: FOLDER };
+  fakeInvoke(async (command) => {
+    calls.push(command);
+    return command === "group_chat_rooms" ? [record] : null;
+  });
+  await render(createElement(ProjectSection));
+  const row = buttons().find((b) => b.getAttribute("aria-label")?.startsWith("Open Group chat"))!;
+  assert.ok(row.textContent!.includes(`Worktree removed: ${WORKTREE}`), "the row names the removed worktree's folder");
+  assert.ok(row.getAttribute("aria-label")!.includes(`Worktree removed: ${WORKTREE}`));
+
+  await act(async () => row.click());
+  assert.equal(document.querySelector("[data-front]")!.getAttribute("data-front"), "Group chat · Stopped");
+
+  await act(async () => button("Delete record")!.click());
+  await act(async () => button("Delete")!.click());
+  assert.ok(calls.includes("group_chat_delete_room_record"));
+  assert.equal(buttons().some((b) => b.getAttribute("aria-label")?.startsWith("Open Group chat")), false, "the row is gone");
+  assert.equal(document.querySelector("[data-front]")!.getAttribute("data-front"), "", "the tab is gone");
 });

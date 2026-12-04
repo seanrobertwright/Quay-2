@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { GROUP_CHAT_ROWS_SHOWN } from "./groupChatRows.ts";
+import { GROUP_CHAT_ROWS_SHOWN, WORKTREE_REMOVED } from "./groupChatRows.ts";
 import { BUILTIN_PRESETS } from "./presets.ts";
 import { handoffPicker, permissionModes } from "./handoffView.ts";
 import { BAND_LABELS } from "./pauseBand.ts";
@@ -100,4 +100,9 @@ test("the page uses the tab's own words for statuses, waiting rows, gate and ban
   const picker = handoffPicker(parseRoom(gateRoom("consensus")));
   for (const target of picker.targets) states(`**${target.label}**`);
   states(`**${permissionModes("claude").options[0].label}**`);
+});
+
+test("the page says where a removed worktree's rooms are listed, in the row's own words", () => {
+  states(`Each row says **${WORKTREE_REMOVED}** and names the worktree's folder`);
+  states("listed in the Group chats section of the project the worktree belonged to");
 });

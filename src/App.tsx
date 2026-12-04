@@ -57,7 +57,7 @@ import { GroupChatNotice } from "./slices/group-chat/GroupChatNotice";
 import { ProjectRefusalNotice } from "./slices/workspace/ProjectRefusalNotice";
 import { confirmProjectRemoval, projectFolders } from "./slices/workspace/projectRemoval";
 import { NewGroupChatDialog } from "./slices/group-chat/NewGroupChatDialog";
-import { removalWords } from "./slices/group-chat/roomFolders";
+import { removalWords, type ShownFolders } from "./slices/group-chat/roomFolders";
 import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
 import type { HandoffWorkspace } from "./slices/group-chat/handoffApi";
 import type { MachinaHandoff } from "./slices/group-chat/workOrdersApi";
@@ -1001,8 +1001,26 @@ export function App() {
     }),
     [groupChatTerminalNames, groupChatMachina, setFrontToolId],
   );
+  // The folders the Projects panel shows for a project, once it has listed the project's worktrees:
+  // a Group chat in a worktree missing from them is listed under the project as a removed worktree's
+  const groupChatShownFolders = useCallback<ShownFolders>(
+    (projectFolder) => {
+      const project = projects.find((p) => isSamePath(p.path, projectFolder));
+      const worktrees = project && Object.prototype.hasOwnProperty.call(projectWorktrees, project.path) ? projectWorktrees[project.path] : null;
+      return project && worktrees ? projectFolders(project.path, worktrees) : null;
+    },
+    [projects, projectWorktrees],
+  );
+  // The project the selected folder is part of, which a Group chat started in it records: the folder
+  // itself when it is a project, or the project that lists it as a worktree
+  const groupChatProject = useMemo(() => {
+    const registered = projects.find((p) => isSamePath(p.path, activeProject));
+    if (registered) return registered.path;
+    return projects.find((p) => projectWorktrees[p.path]?.some((wt) => isSamePath(wt.path, activeProject)))?.path ?? null;
+  }, [projects, projectWorktrees, activeProject]);
   const groupChatTabs = useGroupChatTabs({
     activeProject,
+    shownFolders: groupChatShownFolders,
     frontId: frontToolId,
     onFront: setFrontToolId,
     onViewChange: viewGroupChatChange,
@@ -1500,7 +1518,14 @@ export function App() {
               onOpenSwarmBuilder={openSwarmBuilder}
               onNewGroupChat={() => openNewGroupChat()}
               groupChats={{
-                rows: groupChatRows(groupChatTabs.rooms, unreadableRooms.unreadable, activeProject, Date.now(), (id) => groupChatTerminalNames.get(id) ?? null),
+                rows: groupChatRows(
+                  groupChatTabs.rooms,
+                  unreadableRooms.unreadable,
+                  activeProject,
+                  Date.now(),
+                  (id) => groupChatTerminalNames.get(id) ?? null,
+                  groupChatShownFolders,
+                ),
                 onOpen: (roomId) => {
                   const room = groupChatTabs.rooms.find((r) => r.id === roomId);
                   if (room) groupChatTabs.open(room);
@@ -1779,6 +1804,7 @@ export function App() {
         from={groupChatFrom}
         isOpen={isNewGroupChatOpen}
         folder={activeProject}
+        projectFolder={groupChatProject}
         onClose={() => setIsNewGroupChatOpen(false)}
         onStarted={groupChatTabs.open}
         onOpenRoom={groupChatTabs.open}

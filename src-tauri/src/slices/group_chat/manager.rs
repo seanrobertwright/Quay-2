@@ -181,8 +181,20 @@ impl RoomManager {
     /// Creates a room for `folder` from `setup` and starts it: Opening, then Proposals. The folder
     /// is the room's for its life and its seats run in it. Refused while the folder has a live
     /// room; `folders.rs` keys live rooms on their folder. Refused too when a seat or the
-    /// Synthesizer is on Antigravity and the folder has workspace hooks or custom agents.
+    /// Synthesizer is on Antigravity and the folder has workspace hooks or custom agents. The room
+    /// records no project; `start_in_project` records one.
     pub fn start(&self, folder: &str, setup: &SetupInput) -> Result<RoomView, String> {
+        self.start_in_project(folder, None, setup)
+    }
+
+    /// `start`, and the room records `project_folder`, the project `folder` is part of, so its
+    /// record can be listed under the project once `folder`, a worktree, is removed. The project
+    /// folder is kept without surrounding spaces; one that is empty or only spaces is refused.
+    pub fn start_in_project(&self, folder: &str, project_folder: Option<&str>, setup: &SetupInput) -> Result<RoomView, String> {
+        let project_folder = project_folder.map(str::trim);
+        if project_folder.is_some_and(str::is_empty) {
+            return Err("The room's project folder is empty.".to_string());
+        }
         let folder_path = Path::new(folder);
         if folder.trim().is_empty() || !folder_path.is_dir() {
             return Err(format!("The folder {folder} couldn't be found."));
@@ -210,6 +222,7 @@ impl RoomManager {
         let state = RoomState {
             id,
             folder: folder.to_string(),
+            project_folder: project_folder.map(str::to_string),
             created_at_ms: now,
             status: RoomStatus::Running,
             status_since_ms: now,

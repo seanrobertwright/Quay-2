@@ -3,14 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessagesSquare } from "lucide-react";
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
-import { isSamePath } from "../../utils/paths.ts";
 import type { StageTool } from "../stage/stageTools.ts";
 import { followRemovedRooms, followRooms, listRooms } from "./groupChatApi.ts";
 import { roomTabLabel } from "./groupChatRows.ts";
 import { GroupChatTab, type TabView } from "./GroupChatTab.tsx";
 import type { HandoffWorkspace } from "./handoffApi.ts";
 import { roomTabLook } from "./roomAttention.ts";
-import { closeNotice, isLive, liveRoomsIn, roomName } from "./roomFolders.ts";
+import { closeNotice, isListedUnder, isLive, liveRoomsIn, NO_SHOWN_FOLDERS, roomName, type ShownFolders } from "./roomFolders.ts";
 import type { Room } from "./roomTypes.ts";
 
 const PREFIX = "group-chat:";
@@ -22,8 +21,10 @@ export const groupChatTabId = (roomId: string) => `${PREFIX}${roomId}`;
 const NOTICE_MS = 6000;
 
 interface GroupChatTabsOptions {
-  /** The selected folder: only its rooms' tabs show. */
+  /** The selected folder: only the tabs of the rooms its Group chats section lists show. */
   activeProject: string;
+  /** The folders the Projects panel shows for a project, which say whose worktree was removed. */
+  shownFolders?: ShownFolders;
   /** The stage tab in front, or null while the terminals are. */
   frontId: string | null;
   onFront: (id: string | null) => void;
@@ -38,7 +39,7 @@ interface GroupChatTabsOptions {
 }
 
 export interface GroupChatTabs {
-  /** A tab for each room the operator opened whose folder is selected. */
+  /** A tab for each room the operator opened that the selected folder's Group chats section lists. */
   tools: StageTool[];
   /** Takes in `room`, opens its tab and brings it in front, as Start does. */
   open: (room: Room) => void;
@@ -61,7 +62,16 @@ export interface GroupChatTabs {
   forget: (roomId: string) => void;
 }
 
-export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange, canViewChange, onNewFrom, handoff }: GroupChatTabsOptions): GroupChatTabs {
+export function useGroupChatTabs({
+  activeProject,
+  shownFolders = NO_SHOWN_FOLDERS,
+  frontId,
+  onFront,
+  onViewChange,
+  canViewChange,
+  onNewFrom,
+  handoff,
+}: GroupChatTabsOptions): GroupChatTabs {
   const [rooms, setRooms] = useState<ReadonlyMap<string, Room>>(new Map());
   const [openIds, setOpenIds] = useState<readonly string[]>([]);
   // Each open tab's view, which lasts until its tab is closed and is never saved
@@ -115,7 +125,7 @@ export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange
   const roomList = useMemo(() => [...rooms.values()], [rooms]);
   const shown = openIds.flatMap((id) => {
     const room = rooms.get(id);
-    return room && isSamePath(room.folder, activeProject) ? [room] : [];
+    return room && isListedUnder(room, activeProject, shownFolders) ? [room] : [];
   });
 
   // A tab that has gone, or whose folder is no longer selected, has been left
@@ -130,7 +140,7 @@ export function useGroupChatTabs({ activeProject, frontId, onFront, onViewChange
   };
   const open = (room: Room) => {
     keepOpen(room);
-    if (isSamePath(room.folder, activeProject)) onFront(groupChatTabId(room.id));
+    if (isListedUnder(room, activeProject, shownFolders)) onFront(groupChatTabId(room.id));
   };
   const reveal = (room: Room) => {
     keepOpen(room);

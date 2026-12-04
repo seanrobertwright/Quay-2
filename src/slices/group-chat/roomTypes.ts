@@ -217,6 +217,12 @@ const workOrders = z.object({
 const room = z.object({
   id: z.string().uuid(),
   folder: z.string(),
+  /**
+   * The project `folder` was part of in the Projects panel when the room started: `folder` itself,
+   * or the project whose worktree it is. Null for a room started without one, as every room saved
+   * before Quay recorded it was.
+   */
+  projectFolder: z.string().nullable().default(null),
   createdAtMs: z.number(),
   status: z.enum(["running", "paused", "atTheGate", "planSaved", "discarded", "stopped", "handedOff"]),
   /** Set while the room is paused, and only then. */

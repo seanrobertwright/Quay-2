@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { groupChatRows, handedOffStatus, ROOMS_LOADED, roomTabLabel, type GroupChatRow } from "./groupChatRows.ts";
+import { isSamePath } from "../../utils/paths.ts";
 import type { UnreadableRoom } from "./roomTypes.ts";
 import { OPENING, rawRoom } from "./roomFixtures.ts";
 import { parseRoom, type Room } from "./roomTypes.ts";
@@ -177,4 +178,74 @@ test("a Handed off room's row reads Handed off and its target: the open terminal
     const [row] = roomRows(groupChatRows([handedOff], [], FOLDER, NOW, (id) => names.get(id) ?? null));
     assert.deepEqual([row.status, row.mark], [status, "none"], `the row, ${name}`);
   }
+});
+
+const WORKTREE = "E:/Projects/alpha/.wt/fix";
+const OTHER_WORKTREE = "E:/Projects/alpha/.wt/docs";
+/** The Projects panel showing alpha with `worktrees`, and no other project. */
+const showing = (...worktrees: string[]) => (project: string) => (isSamePath(project, FOLDER) ? [FOLDER, ...worktrees] : null);
+const removedRow = (rows: GroupChatRow[], id: string) => roomRows(rows).find((row) => row.roomId === id);
+
+test("a room of a removed worktree is listed under its project, marked with the worktree's folder, and nowhere else", () => {
+  const removed = room(2, { status: "stopped", projectFolder: FOLDER }, WORKTREE);
+  const shown = showing(OTHER_WORKTREE);
+  const row = removedRow(groupChatRows([removed], [], FOLDER, NOW, undefined, shown), removed.id);
+  assert.equal(row?.removedWorktree, WORKTREE);
+  assert.equal(groupChatRows([removed], [], WORKTREE, NOW, undefined, shown).length, 1, "its own folder still lists it, as today");
+  assert.equal(groupChatRows([removed], [], OTHER_WORKTREE, NOW, undefined, shown).length, 0);
+  assert.equal(groupChatRows([removed], [], "E:/Projects/beta", NOW, undefined, shown).length, 0);
+});
+
+test("a project's own rooms and a shown worktree's rooms carry no removed-worktree mark", () => {
+  const own = room(1, { status: "stopped", projectFolder: FOLDER });
+  const [row] = roomRows(groupChatRows([own], [], FOLDER, NOW, undefined, showing()));
+  assert.equal(row.removedWorktree, null);
+});
+
+test("while its worktree is shown, a room is listed under the worktree and not under the project", () => {
+  const inWorktree = room(2, { status: "stopped", projectFolder: FOLDER }, WORKTREE);
+  const shown = showing(WORKTREE);
+  assert.equal(groupChatRows([inWorktree], [], FOLDER, NOW, undefined, shown).length, 0);
+  const [row] = roomRows(groupChatRows([inWorktree], [], WORKTREE, NOW, undefined, shown));
+  assert.equal(row.roomId, inWorktree.id);
+  assert.equal(row.removedWorktree, null);
+});
+
+test("a removed worktree's room is not listed under the project before the project's worktrees are known", () => {
+  const inWorktree = room(2, { status: "stopped", projectFolder: FOLDER }, WORKTREE);
+  assert.equal(groupChatRows([inWorktree], [], FOLDER, NOW, undefined, () => null).length, 0);
+});
+
+test("a removed project's rooms are listed as before: only under their own folder", () => {
+  const beta = "E:/Projects/beta";
+  const inBeta = room(2, { status: "stopped", projectFolder: beta }, beta);
+  const inBetaWorktree = room(3, { status: "stopped", projectFolder: beta }, `${beta}/.wt/x`);
+  const shown = showing();
+  assert.equal(groupChatRows([inBeta, inBetaWorktree], [], beta, NOW, undefined, shown).length, 1);
+  assert.equal(groupChatRows([inBeta, inBetaWorktree], [], FOLDER, NOW, undefined, shown).length, 0);
+});
+
+test("a room saved before rooms recorded a project stays under its own folder", () => {
+  const old = room(2, { status: "stopped" }, WORKTREE);
+  assert.equal(old.projectFolder, null);
+  assert.equal(groupChatRows([old], [], FOLDER, NOW, undefined, showing()).length, 0);
+});
+
+test("a removed worktree's rooms sort with the project's own, newest first, under the same cap", () => {
+  const own = room(3, { status: "stopped", projectFolder: FOLDER });
+  const removed = room(1, { status: "stopped", projectFolder: "e:\\Projects\\alpha\\" }, WORKTREE);
+  const live = room(9, { status: "paused", pauseReason: "operator" });
+  const rows = roomRows(groupChatRows([own, removed, live], [], FOLDER, NOW, undefined, showing()));
+  assert.deepEqual(rows.map((row) => row.roomId), [live.id, removed.id, own.id]);
+
+  const many = Array.from({ length: ROOMS_LOADED }, (_, i) => room(i + 2, { status: "stopped" }));
+  const capped = roomRows(groupChatRows([...many, removed], [], FOLDER, NOW, undefined, showing()));
+  assert.equal(capped.length, ROOMS_LOADED);
+  assert.equal(capped[0].roomId, removed.id);
+});
+
+test("a live room in a worktree the Projects panel hasn't listed yet is not taken for a removed worktree's", () => {
+  const live = room(1, { status: "running", projectFolder: FOLDER }, WORKTREE);
+  assert.equal(groupChatRows([live], [], FOLDER, NOW, undefined, showing()).length, 0);
+  assert.equal(groupChatRows([live], [], WORKTREE, NOW, undefined, showing()).length, 1);
 });

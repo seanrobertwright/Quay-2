@@ -1,12 +1,13 @@
 // The Group chats section of the Agents panel: the selected folder's rooms, the live one on top and
-// then the records newest first, and the rooms that couldn't be read. Worked out from what the room
-// manager reports; nothing here decides anything about a room.
+// then the records newest first, and the rooms that couldn't be read. A project's rooms include
+// those of its worktrees that were removed. Worked out from what the room manager reports; nothing
+// here decides anything about a room.
 import { formatRelative } from "../../lib/dates.ts";
 import { isSamePath } from "../../utils/paths.ts";
 import { cardTitle } from "./phaseCards.ts";
 import { waitingWords } from "./roomAttention.ts";
 import { STATUS_WORDS } from "./roomLabels.ts";
-import { isLive } from "./roomFolders.ts";
+import { isLive, NO_SHOWN_FOLDERS, removedWorktreeOf, type ShownFolders } from "./roomFolders.ts";
 import { unpricedCount, type Room, type UnreadableRoom } from "./roomTypes.ts";
 import { formatUsd } from "./spendView.ts";
 
@@ -35,6 +36,8 @@ export type GroupChatRow =
       /** When the room started, relative to now. */
       started: string;
       spend: string;
+      /** The folder of the removed worktree the room ran in, when it is listed under its project for that; otherwise null. */
+      removedWorktree: string | null;
     }
   | {
       kind: "unreadable";
@@ -49,6 +52,9 @@ export type GroupChatRow =
        */
       project: typeof PROJECT_UNKNOWN | null;
     };
+
+/** What the row of a removed worktree's room says before the worktree's folder. */
+export const WORKTREE_REMOVED = "Worktree removed";
 
 /** What the row of a room that couldn't be read says when its project folder is unknown too. */
 export const PROJECT_UNKNOWN = "Project unknown";
@@ -107,8 +113,9 @@ function spendOf(room: Room): string {
 /**
  * The Group chats rows of `folder`, as of `now`: its live room on top, then its other rooms newest
  * first, at most `ROOMS_LOADED` of them, then the rooms that couldn't be read whose folder is
- * `folder` or unknown, a row whose folder is unknown saying so. `terminalName` names the open
- * terminals a Handed off room's row names.
+ * `folder` or unknown, a row whose folder is unknown saying so. When `folder` is a project, its
+ * rooms include those of its worktrees that `shownFolders` no longer lists, each row naming the
+ * worktree's folder. `terminalName` names the open terminals a Handed off room's row names.
  */
 export function groupChatRows(
   rooms: Iterable<Room>,
@@ -116,12 +123,22 @@ export function groupChatRows(
   folder: string,
   now: number,
   terminalName: TerminalName = NO_TERMINALS,
+  shownFolders: ShownFolders = NO_SHOWN_FOLDERS,
 ): GroupChatRow[] {
+  // Each project's shown folders are worked out once, not once per room
+  const shown = new Map<string, readonly string[] | null>();
+  const shownOnce: ShownFolders = (project) => {
+    if (!shown.has(project)) shown.set(project, shownFolders(project));
+    return shown.get(project) ?? null;
+  };
   const mine = [...rooms]
-    .filter((room) => isSamePath(room.folder, folder))
-    .sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.createdAtMs - a.createdAtMs)
+    .flatMap((room) => {
+      const removedWorktree = removedWorktreeOf(room, folder, shownOnce);
+      return isSamePath(room.folder, folder) || removedWorktree !== null ? [{ room, removedWorktree }] : [];
+    })
+    .sort((a, b) => Number(isLive(b.room)) - Number(isLive(a.room)) || b.room.createdAtMs - a.room.createdAtMs)
     .slice(0, ROOMS_LOADED);
-  const rows: GroupChatRow[] = mine.map((room) => ({
+  const rows: GroupChatRow[] = mine.map(({ room, removedWorktree }) => ({
     kind: "room",
     key: `room:${room.id}`,
     roomId: room.id,
@@ -129,6 +146,7 @@ export function groupChatRows(
     ...statusOf(room, terminalName),
     started: formatRelative(room.createdAtMs, now),
     spend: spendOf(room),
+    removedWorktree,
   }));
   for (const room of unreadable) {
     if (room.projectFolder !== null && !isSamePath(room.projectFolder, folder)) continue;

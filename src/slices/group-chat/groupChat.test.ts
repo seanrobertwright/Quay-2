@@ -43,13 +43,13 @@ async function render(element: ReturnType<typeof createElement>) {
 }
 
 /** The dialog and the tabs, as App puts them together, with the tab in front drawn. */
-function Harness({ folder }: { folder: string }) {
+function Harness({ folder, projectFolder = null }: { folder: string; projectFolder?: string | null }) {
   const [front, setFront] = useState<string | null>(null);
   const tabs = useGroupChatTabs({ activeProject: folder, frontId: front, onFront: setFront });
   return createElement(
     Fragment,
     null,
-    createElement(NewGroupChatDialog, { isOpen: true, folder, onClose: () => {}, onStarted: tabs.open }),
+    createElement(NewGroupChatDialog, { isOpen: true, folder, projectFolder, onClose: () => {}, onStarted: tabs.open }),
     createElement(
       "ul",
       { "data-tabs": "" },
@@ -94,7 +94,7 @@ test("New Group chat in the command palette opens the dialog", async () => {
   assert.deepEqual(calls, ["new group chat"]);
 });
 
-test("Start creates a room for the selected folder, with two generalist seats on the team CLI, and opens its Group chat tab", async () => {
+test("Start creates a room for the selected folder and its project, with two generalist seats on the team CLI, and opens its Group chat tab", async () => {
   const sent: Record<string, unknown>[] = [];
   fakeInvoke(async (cmd, args) => {
     if (cmd === "group_chat_rooms") return [];
@@ -105,7 +105,7 @@ test("Start creates a room for the selected folder, with two generalist seats on
     }
     throw new Error(`unexpected ${cmd}`);
   });
-  await render(createElement(Harness, { folder: FOLDER }));
+  await render(createElement(Harness, { folder: FOLDER, projectFolder: FOLDER }));
   assert.ok(text("[role=dialog]").includes("Up to 12 turns · 3 rounds · 5 runs at a time · $10 budget · 0 of 3 seats unpriced"));
 
   await act(async () => typeInto(document.querySelector("textarea")!, PROBLEM));
@@ -115,6 +115,7 @@ test("Start creates a room for the selected folder, with two generalist seats on
   assert.deepEqual(sent, [
     {
       folder: FOLDER,
+      projectFolder: FOLDER,
       setup: {
         problem: PROBLEM,
         participants: [generalist, generalist],
@@ -205,6 +206,7 @@ test("each seat takes a perspective and its CLI, the team default or an override
   assert.deepEqual(sent, [
     {
       folder: FOLDER,
+      projectFolder: null,
       setup: {
         problem: PROBLEM,
         participants: [
