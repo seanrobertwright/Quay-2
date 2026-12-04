@@ -124,7 +124,7 @@ test("the switch is a two-radio group, Template first, and never tabs", async ()
   assert.equal(first?.getAttribute("aria-checked"), "true");
   assert.equal(runsButton?.getAttribute("aria-checked"), "false");
   assert.ok(group?.querySelector("[aria-pressed]") === null, "the switch has no toggle buttons");
-  assert.equal(root.querySelector('[role="tab"], [role="tablist"]'), null);
+  assert.equal(root.querySelector('[role="tab"], [role="tablist"]') === null, true);
   await click(runsButton);
   assert.equal(first?.getAttribute("aria-checked"), "false");
   assert.equal(runsButton?.getAttribute("aria-checked"), "true");
@@ -276,7 +276,7 @@ test("Show more raises the limit to 100 and says so at the cap", async () => {
   assert.equal(backend.reads()[1].args.limit, 100);
   await act(async () => backend.reads()[1].answer(runs(Array.from({ length: 100 }, (_, i) => entry(200 - i)))));
   assert.equal(root.querySelectorAll('[aria-label="Runs"] li').length, 100);
-  assert.equal(button(root, /^Show more$/), undefined);
+  assert.equal(button(root, /^Show more$/) === undefined, true);
   assert.match(text(root), /Showing the newest 100 runs, the most praxis lists/);
 });
 
@@ -289,7 +289,7 @@ test("a run waiting for a decision has a Needs you marker whose Open in browser 
   assert.match(text(rows[0]), /Needs you/);
   assert.doesNotMatch(text(rows[0]), /Awaiting approval/, "a template entry doesn't say so itself, so it gets no chip");
   assert.doesNotMatch(text(rows[1]), /Needs you/);
-  assert.equal(button(rows[1], /Open .* in browser/), undefined);
+  assert.equal(button(rows[1], /Open .* in browser/) === undefined, true);
   await click(button(rows[0], /^Open run-2 in browser$/));
   await flush();
   assert.deepEqual(backend.opened(), ["https://127.0.0.1:7443/#/runs/wo-2"]);

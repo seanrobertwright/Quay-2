@@ -441,7 +441,7 @@ async function openSearch(container: HTMLElement): Promise<HTMLInputElement> {
 }
 
 /** Asserts that terminal a's search bar is closed. */
-const assertBarClosed = (container: HTMLElement, message: string) => assert.equal(searchField(container), null, message);
+const assertBarClosed = (container: HTMLElement, message: string) => assert.equal(searchField(container) === null, true, message);
 
 test("Escape in a terminal's search field closes the bar and gives the terminal the focus", async () => {
   const { container } = await mountStage();
@@ -521,7 +521,7 @@ test("in a project with no terminals and no stage tabs, a folded companion still
 test("in a project with no terminals and no stage tabs, an unfolded companion adds no tab bar (#861)", async () => {
   const companion = { folded: false, waiting: false, onToggle: () => {} };
   const { container } = await mountStage({ terminals: [], tools: [], stage: { companion } });
-  assert.equal(container.querySelector('[aria-label="Stage tabs"]'), null);
+  assert.equal(container.querySelector('[aria-label="Stage tabs"]') === null, true);
 });
 
 test("with terminals, the stage tab bar carries the companion's toggle (#861)", async () => {

@@ -53,7 +53,7 @@ async function click(target: HTMLElement | undefined) {
 test("Pause sends the room's pause, and a paused room offers Resume", async () => {
   const calls = recordCommands();
   const running = await render(RUNNING());
-  assert.equal(button(running, "Resume"), undefined);
+  assert.equal(button(running, "Resume") === undefined, true);
   await click(button(running, "Pause"));
   assert.deepEqual(calls, [["group_chat_pause", { roomId: ROOM_ID }]]);
 
@@ -61,7 +61,7 @@ test("Pause sends the room's pause, and a paused room offers Resume", async () =
   mounted = null;
   const paused = await render({ ...RUNNING(), status: "paused", pauseReason: "operator" });
   assert.ok(paused.textContent?.includes("Paused by you"));
-  assert.equal(button(paused, "Pause"), undefined);
+  assert.equal(button(paused, "Pause") === undefined, true);
   await click(button(paused, "Resume"));
   assert.deepEqual(calls[calls.length - 1], ["group_chat_resume", { roomId: ROOM_ID }]);
 });
@@ -83,8 +83,8 @@ test("Stop asks first, saying running turns are killed and their partial replies
 test("at the gate there is no Pause or Stop, and the interject box is off", async () => {
   recordCommands();
   const tab = await render(gateRoom("consensus"));
-  assert.equal(button(tab, "Pause"), undefined);
-  assert.equal(button(tab, "Stop"), undefined);
+  assert.equal(button(tab, "Pause") === undefined, true);
+  assert.equal(button(tab, "Stop") === undefined, true);
   assert.equal(box(tab)?.disabled, true);
   assert.ok(tab.textContent?.includes("Off at the gate. To send the room feedback, use Another round."));
 });
@@ -93,7 +93,7 @@ test("a room that is over has its interject box off and names a process Stop lef
   recordCommands();
   const tab = await render({ ...RUNNING(), status: "stopped", strays: [{ seatId: "seat-1", pid: 4100 }] });
   assert.equal(box(tab)?.disabled, true);
-  assert.equal(button(tab, "Stop"), undefined);
+  assert.equal(button(tab, "Stop") === undefined, true);
   assert.ok(tab.textContent?.includes("Claude 1's run, process id 4100, was still alive when the room stopped waiting for it after Stop."), tab.textContent ?? "");
 });
 

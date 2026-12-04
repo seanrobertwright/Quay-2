@@ -80,7 +80,7 @@ test("a record's tab offers New Group chat from this record, and a live room's d
   await act(async () => button("New Group chat from this record")!.click());
   assert.deepEqual(asked, [record("stopped").id]);
   await act(async () => mounted!.root.render(createElement(GroupChatTab, { room: record("running"), onNewFrom: noop })));
-  assert.equal(button("New Group chat from this record"), undefined);
+  assert.equal(button("New Group chat from this record") === undefined, true);
 });
 
 test("New Group chat from this record fills in the problem, the seats, their perspectives and the limits", async () => {

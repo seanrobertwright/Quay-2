@@ -52,7 +52,7 @@ test("eight wedges; those that do not apply are dim and empty, the others carry 
 test("lines only: nothing in the wire is filled, and there is no background", async () => {
   const { svg } = await render();
   for (const shape of svg.querySelectorAll("path, circle")) assert.equal(shape.getAttribute("fill"), "none", shape.outerHTML);
-  assert.equal(svg.querySelector("rect"), null);
+  assert.equal(svg.querySelector("rect") === null, true);
 });
 
 test("the palette sets the lines: resting in its first colour, the aimed wedge in its second", async () => {

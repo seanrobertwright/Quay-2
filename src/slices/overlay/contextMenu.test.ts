@@ -84,7 +84,7 @@ test("an item with a title shows it as the item's tooltip", () => {
 
 test("the menu renders in the document body, outside the element that opened it", () => {
   const container = render(createElement(ContextMenu, { label: "Node", items: items(["Cut"]), at: { x: 10, y: 10 }, onClose: () => {} }));
-  assert.equal(menu()?.parentElement, document.body);
+  assert.equal(menu()?.parentElement === document.body, true);
   assert.equal(container.contains(menu()), false);
 });
 
@@ -247,7 +247,7 @@ test("Escape closes an open menu before the overlay behind it, then the overlay"
   assert.equal(focusedName(), "Rename");
   press("Escape");
   assert.deepEqual(log, ["menu"]);
-  assert.equal(menu(), null);
+  assert.equal(menu() === null, true);
   press("Escape");
   assert.deepEqual(log, ["menu", "overlay"]);
 });
@@ -267,7 +267,7 @@ test("choosing an item of a menu opened in an overlay runs it and leaves the ove
     rename.click();
   });
   assert.deepEqual([chosen, log], [["Rename"], ["menu"]]);
-  assert.notEqual(document.querySelector('[role="dialog"]'), null);
+  assert.equal(document.querySelector('[role="dialog"]') !== null, true);
 });
 
 test("an item with a swatch shows its color as a dot before its name, which only sighted users get", () => {
@@ -280,7 +280,7 @@ test("an item with a swatch shows its color as a dot before its name, which only
   const dot = main.querySelector<HTMLElement>('[aria-hidden="true"]');
   assert.equal(dot?.style.background, "rgb(88, 166, 255)");
   assert.equal(main.textContent, "main");
-  assert.equal(rename.querySelector('[aria-hidden="true"]'), null);
+  assert.equal(rename.querySelector('[aria-hidden="true"]') === null, true);
 });
 
 test("an item with a checked state is a checkbox item announcing it, and the keys still reach it", () => {
@@ -360,8 +360,8 @@ test("Shift+F10 on a focused row opens its menu at the row's lower left corner; 
   assert.deepEqual(placeOf(), { x: 40, y: 74 });
   assert.equal(focusedName(), "Rename");
   press("Escape");
-  assert.equal(menu(), null);
-  assert.equal(document.activeElement, row());
+  assert.equal(menu() === null, true);
+  assert.equal(document.activeElement === row(), true);
 });
 
 test("the Menu key opens the menu too, and the contextmenu event that can follow it leaves the menu where it is", () => {
@@ -375,7 +375,7 @@ test("the Menu key opens the menu too, and the contextmenu event that can follow
   });
   assert.deepEqual(placeOf(), { x: 40, y: 74 });
   press("Escape");
-  assert.equal(document.activeElement, row());
+  assert.equal(document.activeElement === row(), true);
 });
 
 test("F10 without Shift, and other keys on the row, open nothing", () => {
@@ -384,7 +384,7 @@ test("F10 without Shift, and other keys on the row, open nothing", () => {
   press("F10");
   press("Enter");
   press("F10", { shiftKey: true, ctrlKey: true });
-  assert.equal(menu(), null);
+  assert.equal(menu() === null, true);
 });
 
 test("a right-click on the open menu shows no native menu and doesn't reach the surface it opened from", () => {

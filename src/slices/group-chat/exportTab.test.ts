@@ -52,13 +52,13 @@ test("the Export menu opens and closes, and says so", async () => {
   const tab = await render(gateRoom("consensus"));
   const menu = button(tab, "Export");
   assert.equal(menu?.getAttribute("aria-expanded"), "false");
-  assert.equal(button(tab, "Export plan"), undefined);
+  assert.equal(button(tab, "Export plan") === undefined, true);
   await click(menu);
   assert.equal(menu?.getAttribute("aria-expanded"), "true");
   const controls = menu?.getAttribute("aria-controls");
   assert.ok(controls && tab.querySelector(`[id="${controls}"]`)?.textContent?.includes("Export transcript"));
   await click(menu);
-  assert.equal(button(tab, "Export transcript"), undefined);
+  assert.equal(button(tab, "Export transcript") === undefined, true);
 });
 
 test("Export transcript sends the room's export with the operator's local day, and a saved file is named", async (t) => {
@@ -79,7 +79,7 @@ test("Export plan sends the plan's export with the operator's local day, and a c
   await click(button(tab, "Export plan"));
   assert.deepEqual(calls, [["group_chat_export", { roomId: ROOM_ID, kind: "plan", localDay: "2026-12-01" }]]);
   assert.equal(tab.textContent?.includes("Saved"), false);
-  assert.equal(tab.querySelector("[role=alert]"), null);
+  assert.equal(tab.querySelector("[role=alert]") === null, true);
 });
 
 test("with no draft yet, Export plan is off and says why", async () => {

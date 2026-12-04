@@ -105,7 +105,7 @@ test("a room's tab selected when its folder was left is selected again on coming
   assert.equal(tabOf(ALPHA_ROOM)?.getAttribute("aria-current"), "true");
 
   await shell.select(BETA);
-  assert.equal(tabOf(ALPHA_ROOM), null, "the room's tab shows only in its folder");
+  assert.equal(tabOf(ALPHA_ROOM) === null, true, "the room's tab shows only in its folder");
   assert.equal(front(), "terminals");
 
   await shell.select(ALPHA);

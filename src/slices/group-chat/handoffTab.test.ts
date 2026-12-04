@@ -109,7 +109,7 @@ function recordCommands(reply: (cmd: string) => unknown) {
 test("Approve and start work opens a picker: Run in one terminal is the default, Machina is off until checked, the Synthesizer and Interactive Approvals are chosen", async () => {
   recordCommands(() => atGate());
   const tab = await render(atGate(), hooks().handoff);
-  assert.equal(radio(tab, "Run in one terminal"), undefined, "no picker before Approve");
+  assert.equal(radio(tab, "Run in one terminal") === undefined, true, "no picker before Approve");
 
   await click(button(tab, "Approve and start work"));
 
@@ -187,7 +187,7 @@ test("a handed-off room is a read-only record whose Handed off to line focuses t
   const { handoff, shown } = hooks([["term-7", "Handoff: Synthesizer"]]);
   const tab = await render(handedOff(), handoff);
 
-  assert.equal(button(tab, "Approve and start work"), undefined, "no gate action on a record");
+  assert.equal(button(tab, "Approve and start work") === undefined, true, "no gate action on a record");
   assert.ok(tab.textContent?.includes("It resumed the Synthesizer's session from the deliberation."));
   await click(button(tab, "Handed off to Handoff: Synthesizer"));
   assert.deepEqual(shown, ["term-7"]);
@@ -197,7 +197,7 @@ test("a handed-off room whose terminal has closed says so and focuses nothing", 
   recordCommands(() => handedOff());
   const tab = await render(handedOff(), hooks().handoff);
   assert.ok(tab.textContent?.includes("Handed off to a terminal that has since closed"));
-  assert.equal(button(tab, "Handed off to a terminal that has since closed"), undefined);
+  assert.equal(button(tab, "Handed off to a terminal that has since closed") === undefined, true);
 });
 
 /** The text of the elements that describe the seat choice. */

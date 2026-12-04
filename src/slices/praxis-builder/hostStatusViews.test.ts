@@ -109,8 +109,8 @@ test("Installed: the dialog says there's nothing to do and holds back the steps"
   fakeBackend();
   const root = await render(dialog(host({ kind: "installed" })));
   assert.match(text(root), /nothing to do/);
-  assert.equal(section(root, "Template file"), null);
-  assert.equal(root.querySelector('[aria-label^="Copy"]'), null);
+  assert.equal(section(root, "Template file") === null, true);
+  assert.equal(root.querySelector('[aria-label^="Copy"]') === null, true);
   assert.ok(section(root, "On the host"), "Check again is still offered");
 });
 
@@ -120,16 +120,16 @@ test("Name the host refuses: the steps are withheld and the rule is explained", 
   const refused = section(root, "Name the host refuses");
   assert.ok(refused);
   assert.match(text(refused), /Use lowercase letters, digits and dashes\./);
-  assert.equal(section(root, "Template file"), null);
+  assert.equal(section(root, "Template file") === null, true);
   assert.doesNotMatch(text(root), /Reading /);
-  assert.equal(checkAgainButton(root), null, "a refused name is never read, so there is nothing to check again");
+  assert.equal(checkAgainButton(root) === null, true, "a refused name is never read, so there is nothing to check again");
 });
 
 test("without a host catalog the dialog opens on the steps, as before", async () => {
   fakeBackend();
   const root = await render(dialog(null));
   assert.ok(section(root, "Template file"));
-  assert.equal(section(root, "On the host"), null);
+  assert.equal(section(root, "On the host") === null, true);
 });
 
 test("Check again asks the catalog, and does nothing more while that check runs", async () => {

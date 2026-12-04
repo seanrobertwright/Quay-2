@@ -92,7 +92,7 @@ test("an exited terminal's Session Inactive ribbon sits in the pane's column abo
   assert.ok(ribbon.compareDocumentPosition(xterm) & Node.DOCUMENT_POSITION_FOLLOWING, "the terminal comes after the ribbon");
   const viewport = [...pane.children].find((child) => child.contains(xterm));
   assert.ok(viewport && !viewport.contains(ribbon), "the ribbon is outside the terminal's viewport");
-  assert.equal(ribbon.parentElement, pane, "the ribbon is a row of the pane's column");
+  assert.equal(ribbon.parentElement === pane, true, "the ribbon is a row of the pane's column");
 });
 
 test("the ribbon's relaunch button relaunches the terminal", async () => {
@@ -106,5 +106,5 @@ test("the ribbon's relaunch button relaunches the terminal", async () => {
 
 test("a running terminal shows no Session Inactive ribbon", async () => {
   const pane = await mountPane({ ...EXITED, claude_status: "idle" });
-  assert.equal(inactiveLabel(pane), undefined);
+  assert.equal(inactiveLabel(pane) === undefined, true);
 });

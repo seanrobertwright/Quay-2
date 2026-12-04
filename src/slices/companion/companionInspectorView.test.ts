@@ -89,7 +89,7 @@ test("once the builder leaves, the view the companion showed before comes back",
   assert.equal(shownView(container), "inspector");
   render(selected, false);
   assert.equal(shownView(container), "activity");
-  assert.equal(slot, null, "the slot is taken back");
+  assert.equal(slot === null, true, "the slot is taken back");
 });
 
 test("with no terminal selected, the Inspector still shows while the builder is in front", () => {

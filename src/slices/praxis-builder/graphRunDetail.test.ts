@@ -219,7 +219,7 @@ test("the recorded completed run shows its status with its outcome and is no lon
   assert.match(text(header(root)), /COMPLETED\s*NOT_SUCCEEDED/);
   assert.equal(text(header(root).querySelector('[data-chip="control"]')), "RUNNING");
   assert.doesNotMatch(text(header(root)), /Held|Awaiting approval/);
-  assert.equal(banner(root), null, "it waits for no decision");
+  assert.equal(banner(root) === null, true, "it waits for no decision");
   await tick(10 * 60_000);
   assert.equal(backend.statuses().length, 1);
   assert.match(text(detail(root)), /The run has ended, so it is no longer read/);
@@ -242,7 +242,7 @@ test("the recorded held run is RUNNING and Held, with a hold panel drawn from it
   assert.match(text(panel), /Effect: CONFIRMED_APPLIED/);
   assert.match(text(panel), /Attempts: 1 of 2/);
   assert.deepEqual(exitsOf(panel), [RELEASE]);
-  assert.equal(banner(root), null, "the hold panel stands in for the waiting banner");
+  assert.equal(banner(root) === null, true, "the hold panel stands in for the waiting banner");
   assert.deepEqual(buttons(panel).map((b) => text(b)), ["Resolve in browser"], "the exits are words, never controls");
 });
 
@@ -579,7 +579,7 @@ test("a run that waits for nothing has no waiting banner", async () => {
   const backend = fakeBackend();
   const root = await showRun(backend);
   await answer(backend.statuses()[0], working(0));
-  assert.equal(banner(root), null);
+  assert.equal(banner(root) === null, true);
   assert.ok(button(header(root), /^Open in browser for run-1$/), "the header still opens the run's page");
 });
 
@@ -619,7 +619,7 @@ test("a held run gets a Held badge and a hold panel per graph hold card, each wi
   assert.match(text(second), /Effect: UNKNOWN/);
   assert.match(text(second), /Attempts: 1, with no bound/);
   assert.deepEqual(exitsOf(second), ["Reconcile: Records whether the attempt's action took effect."]);
-  assert.equal(banner(root), null, "the hold panels stand in for the waiting banner");
+  assert.equal(banner(root) === null, true, "the hold panels stand in for the waiting banner");
   await click(button(second, /^Resolve in browser for run-1$/));
   await flush();
   assert.deepEqual(backend.opened(), [`${BROWSER_ORIGIN}/#work-order=wo-1`]);
@@ -740,7 +740,7 @@ test("without the hint, or with one praxis trust can't help, there is no Trust c
     const backend = fakeBackend();
     const root = await showRun(backend);
     await answer(backend.statuses()[0], statusRecord(awaiting(), hint));
-    assert.equal(button(detail(root) as HTMLElement, /^Trust certificate$/), undefined, String(hint));
+    assert.equal(button(detail(root) as HTMLElement, /^Trust certificate$/) === undefined, true, String(hint));
     if (hint) assert.ok(text(banner(root)).includes(hint), "the hint itself is still shown");
     unmount();
   }
@@ -796,7 +796,7 @@ test("the detail lists each of the run's nodes behind a Nodes toggle that states
   const toggle = nodesToggle(root);
   assert.equal(text(toggle), "Nodes (3)");
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
-  assert.equal(nodeTable(root), null, "the table is collapsed at first");
+  assert.equal(nodeTable(root) === null, true, "the table is collapsed at first");
   await click(toggle);
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
   assert.deepEqual(nodeRows(root), [
@@ -806,7 +806,7 @@ test("the detail lists each of the run's nodes behind a Nodes toggle that states
   ]);
   await click(toggle);
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
-  assert.equal(nodeTable(root), null, "the toggle collapses it again");
+  assert.equal(nodeTable(root) === null, true, "the toggle collapses it again");
 });
 
 /** A node's `scope` with `attempts` used of `maxAttempts`, which it leaves out when the scope has no bound. */
@@ -914,12 +914,12 @@ test("a view without nodes[] gets one line saying the host doesn't report node p
     const backend = fakeBackend();
     const root = await showRun(backend);
     assert.doesNotMatch(text(detail(root)), /node phases/, "not before the first read");
-    assert.equal(nodesToggle(root), undefined);
+    assert.equal(nodesToggle(root) === undefined, true);
     const { nodes: _, ...view } = graphOperatorView(1);
     await answer(backend.statuses()[0], statusRecord(nodes === undefined ? view : { ...view, nodes }));
     assert.equal(text(detail(root)).match(/This host doesn't report node phases\./g)?.length, 1, JSON.stringify(nodes));
-    assert.equal(nodesToggle(root), undefined, "no Nodes toggle");
-    assert.equal(nodeTable(root), null, "no table");
+    assert.equal(nodesToggle(root) === undefined, true, "no Nodes toggle");
+    assert.equal(nodeTable(root) === null, true, "no table");
     unmount();
   }
 });
@@ -1096,7 +1096,7 @@ test("when the read after Resolve in browser shows the hold closed, focus on Res
   assert.deepEqual(backend.opened(), [`${BROWSER_ORIGIN}/#work-order=wo-1`]);
   await windowLosesFocus();
   await readAgain(backend, working(1));
-  assert.deepEqual(panels(root), [], "the hold was resolved in the browser");
+  assert.equal(panels(root).length, 0, "the hold was resolved in the browser");
   assert.equal(text(heading(root)), "run-1");
   // Compared by identity, so a failure doesn't print two whole DOM nodes.
   assert.ok(document.activeElement === heading(root), "focus is on the run detail's heading, not the page");
@@ -1111,7 +1111,7 @@ test("when the read after the waiting banner's Open in browser shows the run wai
   assert.deepEqual(backend.opened(), [`${BROWSER_ORIGIN}/#work-order=wo-1`]);
   await windowLosesFocus();
   await readAgain(backend, working(1));
-  assert.equal(banner(root), null, "the run was approved in the browser");
+  assert.equal(banner(root) === null, true, "the run was approved in the browser");
   assert.ok(document.activeElement === heading(root), "focus is on the run detail's heading, not the page");
 });
 
@@ -1133,7 +1133,7 @@ test("a read that closes the hold leaves focus the reader moved from its panel t
   const close = button(header(root), /^Close run-1$/) as HTMLButtonElement;
   await act(async () => close.focus());
   await readAgain(backend, working(1));
-  assert.deepEqual(panels(root), []);
+  assert.equal(panels(root).length, 0);
   assert.ok(document.activeElement === close, "focus stays on the detail's Close");
 });
 
@@ -1146,6 +1146,6 @@ test("a read that ends the run's wait leaves focus the reader moved from the ban
   assert.equal(detail(root)?.contains(show), false, "the Runs list's Show is out of the detail");
   await act(async () => show.focus());
   await readAgain(backend, working(1));
-  assert.equal(banner(root), null);
+  assert.equal(banner(root) === null, true);
   assert.ok(document.activeElement === show, "focus stays on Show in the Runs list");
 });

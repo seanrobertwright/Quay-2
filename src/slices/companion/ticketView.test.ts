@@ -149,7 +149,7 @@ test("Ready to start shows an Implement split button whose menu holds Implement,
   const items = [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')];
   assert.deepEqual(items.map((i) => i.textContent), ["Implement", "Triage", "New worktree"]);
   await click(items[1]);
-  assert.equal(container.querySelector('[role="menu"]'), null);
+  assert.equal(container.querySelector('[role="menu"]') === null, true);
   await click(toggle);
   await click([...container.querySelectorAll<HTMLElement>('[role="menuitem"]')][2]);
   assert.deepEqual(started.slice(1), [["triage", ticket], ["newWorktree", ticket]]);
@@ -159,7 +159,7 @@ test("a ticket in another repository offers no Implement, and says where it live
   const { started, ticketActions } = recordingActions();
   const elsewhere: TerminalLink = { ...ticketOnly, ticket: { ...ticketOnly.ticket!, repo: "other/repo" } };
   const { container } = await render(github({ repo: "other/repo" }), { link: elsewhere, ticketActions });
-  assert.equal(byName(card(container)!, "button", "Implement"), undefined);
+  assert.equal(byName(card(container)!, "button", "Implement") === undefined, true);
   assert.match(card(container)?.textContent ?? "", /other\/repo is not this terminal's repository/);
   assert.deepEqual(started, []);
 });
@@ -193,7 +193,7 @@ test("Blocked shows Show the blocker, which pins the blocker as the terminal's t
   const { pins, linking } = recordingLinking(ticketOnly);
   const { container } = await render(github({ blockedBy: [blocker], openBlockerCount: 1 }), { linking });
   assert.equal(card(container)?.querySelector("h3")?.textContent, "Blocked by 1 open ticket");
-  assert.equal(byName(card(container)!, "button", "Implement"), undefined);
+  assert.equal(byName(card(container)!, "button", "Implement") === undefined, true);
   await click(byName(card(container)!, "button", "Show the blocker"));
   assert.deepEqual(pins, [["a", "ticket", { repo: "o/r", number: 4 }]]);
 });
@@ -252,7 +252,7 @@ test("the cells are Blocked by, Comments, Pull request and Details; one opens it
       ["details", "Detailsclaude · 1 label"],
     ],
   );
-  assert.equal(detail(container), null);
+  assert.equal(detail(container) === null, true);
   assert.equal(description(container)?.textContent, "What to build");
   const details = cellButton(container, "details");
   assert.equal(details?.getAttribute("aria-expanded"), "false");
@@ -260,12 +260,12 @@ test("the cells are Blocked by, Comments, Pull request and Details; one opens it
   assert.equal(details?.getAttribute("aria-expanded"), "true");
   assert.equal(detail(container)?.getAttribute("aria-label"), "Details");
   assert.equal(detail(container)?.id, details?.getAttribute("aria-controls"));
-  assert.equal(description(container), null);
+  assert.equal(description(container) === null, true);
   await click(cellButton(container, "comments"));
   assert.equal(detail(container)?.getAttribute("aria-label"), "Comments");
   assert.equal(details?.getAttribute("aria-expanded"), "false");
   await click(cellButton(container, "comments"));
-  assert.equal(detail(container), null);
+  assert.equal(detail(container) === null, true);
   assert.ok(description(container));
 });
 
@@ -281,7 +281,7 @@ test("on arrival the view opens an open blocker, else a new comment, else nothin
   unmount();
 
   const quiet = await render(github());
-  assert.equal(detail(quiet.container), null);
+  assert.equal(detail(quiet.container) === null, true);
 });
 
 const typeInto = (el: HTMLTextAreaElement | null, value: string) => {
@@ -307,7 +307,7 @@ test("Comments shows the comment box above the timeline, oldest first, with new 
   assert.ok(box.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING, "the box is above the timeline");
   const items = [...timeline.querySelectorAll<HTMLElement>("[data-comment]")];
   assert.deepEqual(items.map((i) => i.dataset.comment), ["c1", "c2"]);
-  assert.equal(items[0].querySelector("[data-new]"), null);
+  assert.equal(items[0].querySelector("[data-new]") === null, true);
   assert.equal(items[1].querySelector("[data-new]")?.textContent, "New");
 });
 
@@ -362,7 +362,7 @@ test("a closed ticket's comment box has no close button", async () => {
   const { container } = await render(github({ state: "CLOSED", stateReason: "COMPLETED" }));
   await click(cellButton(container, "comments"));
   assert.ok(byName(detail(container)!, "button", "Comment"));
-  assert.equal(byName(detail(container)!, "button", "Choose a close reason"), undefined);
+  assert.equal(byName(detail(container)!, "button", "Choose a close reason") === undefined, true);
 });
 
 const choices: IssueChoices = {
@@ -396,7 +396,7 @@ test("Details lists Assignees, Labels, Type, Milestone, Parent, Blocked by and D
   assert.deepEqual(links("Blocked by"), [["Graph run events #4", "https://github.com/o/r/issues/4"]]);
   assert.deepEqual(links("Development"), [["Node phases #12", "https://github.com/o/r/pull/12"]]);
   for (const name of ["Milestone", "Parent", "Blocked by", "Development"]) {
-    assert.equal(row(container, name)?.querySelector("button"), null, `${name} is read-only`);
+    assert.equal(row(container, name)?.querySelector("button") === null, true, `${name} is read-only`);
   }
 });
 
@@ -417,7 +417,7 @@ test("Assign yourself shows while the ticket is unassigned and assigns the viewe
     add: ["you"],
     remove: [],
   });
-  assert.equal(byName(row(container, "Assignees")!, "button", "Assign yourself"), undefined);
+  assert.equal(byName(row(container, "Assignees")!, "button", "Assign yourself") === undefined, true);
   assert.match(row(container, "Assignees")?.textContent ?? "", /you/);
 });
 
@@ -560,14 +560,14 @@ test("with both slots filled the pull request shows first, and a switch naming e
 
 test("the slot switch shows only when both slots are filled", async () => {
   const ticket = await render(github());
-  assert.equal(slotSwitch(ticket.container), null);
+  assert.equal(slotSwitch(ticket.container) === null, true);
   assert.deepEqual(viewSwitchLabels(ticket.container), ["Ticket", "Repository"]);
   unmount();
 
   const prOnly: TerminalLink = { ticket: null, pull_request: { repo: "o/r", number: 12, source: "branch", pinned: false, at: 2 }, candidates: [] };
   const pr = await render(() => readiness(), { link: prOnly });
   assert.equal(shownView(pr.container), "pull-request");
-  assert.equal(slotSwitch(pr.container), null);
+  assert.equal(slotSwitch(pr.container) === null, true);
 });
 
 test("a ticket handed to the companion shows in the Ticket view over the terminal's views, and Show the blocker opens the blocker there", async () => {
@@ -595,7 +595,7 @@ test("a ticket handed to the companion shows with no terminal selected, and Back
   const back = container.querySelector<HTMLButtonElement>('button[aria-label="Close this ticket"]');
   assert.ok(back);
   act(() => back.click());
-  assert.equal(container.querySelector("[data-companion-view]"), null);
+  assert.equal(container.querySelector("[data-companion-view]") === null, true);
 });
 
 test("a ticket handed to the companion gives way once another terminal is selected", async () => {
@@ -611,7 +611,7 @@ test("a ticket handed to the companion gives way once another terminal is select
   const other: TerminalInfo = { ...terminalInfo("b", "E:/alpha"), link: { ticket: null, pull_request: null, candidates: [] } };
   act(() => mounted!.root.render(createElement(Companion, { ...props, selectedTerminal: other })));
   await settle();
-  assert.equal(container.querySelector('button[aria-label="Close this ticket"]'), null);
+  assert.equal(container.querySelector('button[aria-label="Close this ticket"]') === null, true);
   assert.equal(container.querySelector("[data-companion-view]")?.getAttribute("data-companion-view"), "repository");
 });
 

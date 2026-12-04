@@ -120,7 +120,7 @@ test("the Machina target is on once the repository's factory config is approved,
   assert.equal(machina?.disabled, false);
   await click(machina);
   assert.equal(machina?.checked, true);
-  assert.equal(button(tab, "Open terminal"), undefined, "the terminal's choices go");
+  assert.equal(button(tab, "Open terminal") === undefined, true, "the terminal's choices go");
 
   await click(button(tab, "Draft the work orders"));
 
@@ -206,7 +206,7 @@ test("a room handed off to work orders is a record whose line opens them in the 
   const { handoff, opened } = hooks();
   const { container: tab } = await render(handedOff(), handoff);
 
-  assert.equal(button(tab, "Approve and start work"), undefined, "no gate action on a record");
+  assert.equal(button(tab, "Approve and start work") === undefined, true, "no gate action on a record");
   await click(button(tab, "Handed off to 2 Machina work orders"));
   assert.deepEqual(opened, [["WO-1", "WO-2"]]);
   assert.ok(tab.textContent?.includes("Workflows panel"));

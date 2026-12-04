@@ -82,7 +82,7 @@ test("the run lens shows a run's graph and log, and closes from its button with 
     assert.match(lens.textContent ?? "", /build/);
     assert.match(lens.textContent ?? "", /Ran the test suite/);
     // The run list beside the monitor is the panel's job, so the lens shows the one run.
-    assert.equal(lens.querySelector('nav[aria-label="Archon runs"]'), null);
+    assert.equal(lens.querySelector('nav[aria-label="Archon runs"]') === null, true);
     await act(async () => [...lens.querySelectorAll("button")].find((b) => b.textContent === "Close lens")!.click());
     assert.equal(closed(), 1);
     assert.deepEqual(focused, ["t1"]);

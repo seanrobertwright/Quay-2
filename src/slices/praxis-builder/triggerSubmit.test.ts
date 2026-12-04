@@ -252,7 +252,7 @@ async function assertWithheld(root: HTMLElement, backend: ReturnType<typeof fake
   assert.ok(submitReason(root).includes(reason), submitReason(root));
   const before = backend.hostCalls().length;
   await click(submit);
-  assert.equal(dialog(root), null, "a disabled Submit opens nothing");
+  assert.equal(dialog(root) === null, true, "a disabled Submit opens nothing");
   assert.deepEqual(backend.hostCalls().slice(before), [], "and calls nothing on the host");
 }
 
@@ -411,7 +411,7 @@ test("Submit reads the target on the host first, then runs the check, and a fail
   await click(submitButton(root));
   assert.deepEqual(backend.hostCalls().slice(before), ["praxis_host_graph_show", "praxis_host_trigger_check"]);
   assert.equal(backend.targetShows()[backend.targetShows().length - 1]?.args.name, TARGET);
-  assert.equal(dialog(root), null, "no confirm");
+  assert.equal(dialog(root) === null, true, "no confirm");
   assert.equal(backend.submits().length, 0, "nothing was submitted");
   assert.match(text(root.querySelector('[aria-label="Host findings"]')), /The host found faults in the saved trigger\.EVENT_SOURCE_NOT_ADMITTED at \/source/);
 });
@@ -423,7 +423,7 @@ test("Submit stops before the check when the target has gone from the host since
   const before = backend.hostCalls().length;
   await click(submitButton(root));
   assert.deepEqual(backend.hostCalls().slice(before), ["praxis_host_graph_show"]);
-  assert.equal(dialog(root), null);
+  assert.equal(dialog(root) === null, true);
   assert.ok(submitReason(root).includes("Graph workflow release-review, which the trigger starts, isn't on the host."), submitReason(root));
 });
 
@@ -506,7 +506,7 @@ test("faults the host finds at submission close the confirm and list as the chec
   await click(submitButton(root));
   await click(button(dialog(root) as HTMLElement, /^Submit$/));
   assert.equal(backend.submits().length, 1);
-  assert.equal(dialog(root), null);
+  assert.equal(dialog(root) === null, true);
   assert.match(text(root.querySelector('[aria-label="Host findings"]')), /TRIGGER_DEPTH_UNSUPPORTED at \/maxDepth/);
 });
 

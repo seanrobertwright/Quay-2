@@ -242,7 +242,7 @@ test("Submit is disabled, with the reason shown, while a bundle file has unsaved
   assert.equal(submit?.getAttribute("aria-disabled"), "true");
   assert.match(submitReason(root), /Unsaved edits: graph release-review, grant grant-one\. Only saved files are submitted, so save them first\./);
   await click(submit);
-  assert.equal(dialog(root), null, "a disabled Submit opens nothing");
+  assert.equal(dialog(root) === null, true, "a disabled Submit opens nothing");
   assert.equal(backend.checks().length, 0, "and runs no check");
 });
 
@@ -365,7 +365,7 @@ test("Submit runs the check first, and a failing check stops it with the host's 
   await flush();
   await click(submitButton(root));
   assert.equal(backend.checks().length, 1, "the check ran");
-  assert.equal(dialog(root), null, "no confirm");
+  assert.equal(dialog(root) === null, true, "no confirm");
   assert.equal(backend.submits().length, 0, "nothing was submitted");
   assert.match(text(root.querySelector('[aria-label="Host findings"]')), /The host found faults in the saved bundle\.contract release: TIME_PASSED at \/deadline/);
 });
@@ -389,7 +389,7 @@ test("a bundle identical to a pending candidate or the current revision is refus
     const showsBefore = backend.shows().length;
     await click(submitButton(root));
     assert.ok(backend.shows().length > showsBefore, "the host state is reread before comparing");
-    assert.equal(dialog(root), null, `revision ${revision}: no confirm`);
+    assert.equal(dialog(root) === null, true, `revision ${revision}: no confirm`);
     assert.equal(backend.submits().length, 0);
     assert.ok(text(root.querySelector('[role="alert"]')).includes(`Nothing has changed since revision ${revision}.`), `revision ${revision}: the refusal names it`);
     unmount();
@@ -468,7 +468,7 @@ test("faults the host finds at submission close the confirm and list with the ch
   await click(submitButton(root));
   await click(button(dialog(root) as HTMLElement, /^Submit$/));
   assert.equal(backend.submits().length, 1);
-  assert.equal(dialog(root), null);
+  assert.equal(dialog(root) === null, true);
   assert.match(text(root.querySelector('[aria-label="Host findings"]')), /contract release: TIME_PASSED at \/deadline/);
 });
 

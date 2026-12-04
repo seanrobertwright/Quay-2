@@ -61,7 +61,7 @@ test("the pause names the phase, its seats and the changed files, and offers Vie
   assert.ok(text.includes("The working tree changed during Proposals, in which Claude 1 and Claude 2 took turns."), text);
   assert.ok(text.includes("src/lib.rs") && text.includes("notes/plan.md"), text);
   assert.ok(button(tab, "Stop"), "Stop is offered");
-  assert.equal(button(tab, "Resume"), undefined, "Resume is named for the room");
+  assert.equal(button(tab, "Resume") === undefined, true, "Resume is named for the room");
 
   await click(button(tab, "View the change"));
   assert.equal(viewed.map(String).join(" | "), "E:/Projects/alpha", "View the change opens the room's folder");

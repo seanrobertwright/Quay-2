@@ -164,7 +164,7 @@ test("a pending permission request shows at the top with Allow once, Allow for s
     backend.calls.filter((c) => c.command === "resolve_permission").map((c) => c.args),
     [{ requestId: "req-1", decision: "allow", reason: null, rememberForSession: true }],
   );
-  assert.equal(view().querySelector('[aria-label="Permission request"]'), null);
+  assert.equal(view().querySelector('[aria-label="Permission request"]') === null, true);
 });
 
 /** A request the backend holds for `agent`, as `get_pending_permissions` lists it. */
@@ -429,7 +429,7 @@ test("two requests with the same field names share no element ids", async () => 
 
 test("a request to show a message marks that message as the one shown", async () => {
   const { rerender } = await render();
-  assert.equal(view().querySelector('[aria-current="true"]'), null);
+  assert.equal(view().querySelector('[aria-current="true"]') === null, true);
   await rerender({ terminalId: agent.id, view: "activity", entryId: "message:m1", seq: 2 });
   const current = view().querySelector('[aria-current="true"]');
   assert.ok(current);

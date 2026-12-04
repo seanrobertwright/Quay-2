@@ -83,7 +83,7 @@ test("a room that can't be read shows Couldn't be read with Open folder and Dele
   assert.deepEqual(deleted, [], "nothing is deleted before the operator confirms");
   assert.ok(document.body.textContent!.includes("Delete this record?"));
   await act(async () => button("Cancel")!.click());
-  assert.equal(button("Delete"), undefined);
+  assert.equal(button("Delete") === undefined, true);
 
   await act(async () => button("Delete record")!.click());
   await act(async () => button("Delete")!.click());
@@ -135,7 +135,7 @@ test("a record's tab offers Delete record, which confirms and then deletes the r
 
 test("a live room's tab offers no Delete record", async () => {
   await render(createElement(GroupChatTab, { room: parseRoom(rawRoom(OPENING, [])), onNewFrom: noop, onDeleted: noop }));
-  assert.equal(button("Delete record"), undefined);
+  assert.equal(button("Delete record") === undefined, true);
 });
 
 /** Draws `useGroupChatTabs` for `FOLDER` and hands back what it returns each draw. */

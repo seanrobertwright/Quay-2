@@ -220,7 +220,7 @@ test("Withdraw on a pending candidate asks first, naming the revision, then send
   assert.equal(dialogTitle(root), "Withdraw revision 1 of nightly?");
   assert.match(text(dialog(root)), /The owner can no longer admit revision 1\./);
   await click(buttonIn(dialog(root), "Cancel"));
-  assert.equal(dialog(root), null, "Cancel closes the confirm");
+  assert.equal(dialog(root) === null, true, "Cancel closes the confirm");
   assert.deepEqual(host.open(), [], "nothing was sent to the host");
 
   await click(buttonIn(root, "Withdraw revision 1"));
@@ -231,9 +231,9 @@ test("Withdraw on a pending candidate asks first, naming the revision, then send
   await host.answer("withdraw", recordOf("triggers withdraw: a pending candidate"));
   // The host is read again once it has answered.
   await host.answer("show", nightly("WITHDRAWN"));
-  assert.equal(dialog(root), null, "the confirm closes once the host has been read again");
+  assert.equal(dialog(root) === null, true, "the confirm closes once the host has been read again");
   assert.match(statusLine(root), /^On the host: Not submitted/);
-  assert.equal(buttonIn(root, "Withdraw revision 1"), undefined, "nothing pending is left to withdraw");
+  assert.equal(buttonIn(root, "Withdraw revision 1") === undefined, true, "nothing pending is left to withdraw");
 });
 
 test("a withdrawal the host refuses stays in the confirm in the host's words, with Withdraw withheld, and the state is the host's afterwards", async () => {
@@ -258,7 +258,7 @@ test("a withdrawal the host refuses stays in the confirm in the host's words, wi
 
 test("Disable on an enabled trigger asks first, saying new fires stop and only the owner can enable it again, then rereads the host", async () => {
   const { host, root } = await render("on-push", enabledOnPush());
-  assert.equal(buttonIn(root, "Withdraw revision 1"), undefined, "an admitted revision has no Withdraw");
+  assert.equal(buttonIn(root, "Withdraw revision 1") === undefined, true, "an admitted revision has no Withdraw");
   await click(buttonIn(root, "Disable"));
   assert.equal(dialogTitle(root), "Disable on-push?");
   assert.match(text(dialog(root)), /New fires stop:/);
@@ -273,9 +273,9 @@ test("Disable on an enabled trigger asks first, saying new fires stop and only t
   assert.match(text(dialog(root)), /Disabling on-push/);
   await host.answer("disable", recordOf("triggers disable"));
   await host.answer("show", disabledOnPush());
-  assert.equal(dialog(root), null, "the confirm closes once the host has been read again");
+  assert.equal(dialog(root) === null, true, "the confirm closes once the host has been read again");
   assert.match(statusLine(root), /^On the host: Admitted, disabled/);
-  assert.equal(buttonIn(root, "Disable"), undefined, "a disabled trigger has no Disable");
+  assert.equal(buttonIn(root, "Disable") === undefined, true, "a disabled trigger has no Disable");
 });
 
 test("a disabling the host refuses shows the host's message, and the state is the host's afterwards", async () => {
@@ -318,9 +318,9 @@ test("Retire asks behind a stronger, danger-styled confirm that says it can't be
   assert.match(text(dialog(root)), /Retiring on-push/);
   await host.answer("retire", recordOf("triggers retire"));
   await host.answer("show", triggerShow("triggers show: retired", "on-push"));
-  assert.equal(dialog(root), null, "the confirm closes once the host has been read again");
+  assert.equal(dialog(root) === null, true, "the confirm closes once the host has been read again");
   assert.match(statusLine(root), /^On the host: Retired/);
-  for (const name of ["Retire", "Disable", "Enable in browser"]) assert.equal(buttonIn(root, name), undefined, `a retired trigger has no ${name}`);
+  for (const name of ["Retire", "Disable", "Enable in browser"]) assert.equal(buttonIn(root, name) === undefined, true, `a retired trigger has no ${name}`);
 });
 
 test("a retirement the host refuses shows the host's message with Retire withheld; one praxis couldn't confirm may be sent again with its request id", async () => {

@@ -365,7 +365,7 @@ test("a failed operation read under the open resolver keeps it, with its unsaved
   await until(() => drop() !== undefined, "leaving asked nothing");
   await act(async () => drop()!.click());
   await settle();
-  assert.equal(resolverBack(), undefined, "the resolver closed");
+  assert.equal(resolverBack() === undefined, true, "the resolver closed");
   assert.deepEqual([...layer.querySelectorAll("[inert]")].length, 0, "nothing in Topos is inert with no resolver over it");
 });
 
@@ -394,7 +394,7 @@ test("Back to the graph in the conflict resolver, with the focus on it, puts the
   await act(async () => back.click());
   await settle();
 
-  assert.equal(resolverBack(container), undefined, "Back to the graph closes the resolver");
+  assert.equal(resolverBack(container) === undefined, true, "Back to the graph closes the resolver");
   assert.equal(document.activeElement === graphList(container), true, "the focus left in the resolver goes to the graph");
 });
 
@@ -474,6 +474,6 @@ test("Back to the graph in the conflict resolver, with the focus on it, opens th
 
   const focused = document.activeElement;
   assert.equal(focused !== null && focused !== document.body, true, "the focus fell to the page");
-  assert.equal(focused?.closest("[inert]"), null, "the focus is left under the diff, in the inert graph");
+  assert.equal(focused?.closest("[inert]") === null, true, "the focus is left under the diff, in the inert graph");
   assert.equal(focused === container.querySelector('[data-topos-layer] section[aria-labelledby]'), true, "the focus is on Topos's panel");
 });

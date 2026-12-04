@@ -172,7 +172,7 @@ test("the Revisions panel lists number, status, submitted and decided times and 
   assert.deepEqual([rows()[0][4], rows()[1][4]], ["", "Current"]);
   await click(button(root, "Show 5 more"));
   assert.equal(rows().length, 25);
-  assert.equal(button(root, "Show 5 more"), undefined);
+  assert.equal(button(root, "Show 5 more") === undefined, true);
   assert.match(text(root), /The host holds older revisions than these\./);
 });
 
@@ -196,6 +196,6 @@ test("there is no admit, reject or retire control in any state", async () => {
 test("without a host, the form draws no host parts", async () => {
   fakeBackend();
   const root = await render(undefined);
-  assert.equal(root.querySelector('table[aria-label="Revisions on the host"]'), null);
-  assert.equal(button(root, "Check again"), undefined);
+  assert.equal(root.querySelector('table[aria-label="Revisions on the host"]') === null, true);
+  assert.equal(button(root, "Check again") === undefined, true);
 });

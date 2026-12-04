@@ -114,10 +114,10 @@ const buttonNamed = (name: string, within: ParentNode = document) =>
 
 test("a permission request opens no modal; it waits in the Activity view", async () => {
   await render();
-  assert.equal(document.querySelector('[role="dialog"], [aria-modal="true"]'), null);
+  assert.equal(document.querySelector('[role="dialog"], [aria-modal="true"]') === null, true);
   // Nothing lies over the workspace: the only fixed layer would be a notice, and none shows.
-  assert.equal(document.querySelector(".fixed"), null);
-  assert.equal(buttonNamed("Later"), undefined);
+  assert.equal(document.querySelector(".fixed") === null, true);
+  assert.equal(buttonNamed("Later") === undefined, true);
   assert.ok(document.querySelector('[data-companion-view="activity"] [aria-label="Permission request"]'));
 });
 
@@ -128,10 +128,10 @@ test("an answer from Activity that reaches no agent clears the request and says 
 
   const notice = [...document.querySelectorAll('[role="alert"]')].find((a) => a.textContent?.includes("Answer not delivered"));
   assert.match(notice?.textContent ?? "", /The Bash request in Agent A had stopped waiting/);
-  assert.equal(document.querySelector('[aria-label="Permission request"]'), null);
+  assert.equal(document.querySelector('[aria-label="Permission request"]') === null, true);
 
   await act(async () => buttonNamed("Dismiss undelivered answer notice")!.click());
-  assert.equal(document.querySelector('[role="alert"]'), null);
+  assert.equal(document.querySelector('[role="alert"]') === null, true);
 });
 
 test("Whole input in the reply strip shows the terminal's Activity view, over which no ticket stays", async () => {

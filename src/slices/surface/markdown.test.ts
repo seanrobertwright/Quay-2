@@ -130,7 +130,7 @@ test("a table scrolls in its own box, and takes no more room than the surface ha
   const box = table.parentElement!;
   for (const name of ["overflow-x-auto", "max-w-full"]) assert.ok(box.className.split(" ").includes(name), name);
   assert.ok(table.className.split(" ").includes("w-max"), "it is not squeezed into the surface");
-  assert.equal(table.querySelector("[style]"), null);
+  assert.equal(table.querySelector("[style]") === null, true);
 });
 
 test("a diff block has its added and removed lines tinted, with their signs", async () => {
@@ -411,7 +411,7 @@ test("a file the file manager shows says so at the frame's foot, as information"
   assert.equal(notice(), "Shown in the file manager: a.txt.", "it replaces a refusal");
   await act(async () => noticeBox()!.querySelector<HTMLElement>('button[aria-label="Dismiss this notice"]')!.click());
   assert.equal(notice(), null, "its × takes it away");
-  assert.equal(document.activeElement, mounted!.container.querySelector("section[data-surface]"), "as a refusal's does");
+  assert.equal(document.activeElement === mounted!.container.querySelector("section[data-surface]"), true, "as a refusal's does");
 });
 
 test("a file the file manager shows at a line says that it cannot go to the line", async () => {
@@ -427,7 +427,7 @@ test("the name of a file the file manager shows is plain text, cut where it is l
   const content = await drawText("[a](a.txt)");
   await act(async () => links(content)[0].click());
   assert.equal(notice(), `Shown in the file manager: <b>x</b> ${"y".repeat(191)}….`);
-  assert.equal(noticeBox()?.querySelector("b"), null);
+  assert.equal(noticeBox()?.querySelector("b") === null, true);
 });
 
 test("a path that is not opened says so at the frame's foot, until the next click", async () => {

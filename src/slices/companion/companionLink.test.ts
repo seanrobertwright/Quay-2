@@ -87,7 +87,7 @@ test("a pull request that closes several tickets lists them all", () => {
 
 test("a pinned slot shows a pin mark that unpins it", () => {
   const { container, unpins } = render(linked);
-  assert.equal(button(container, "Unpin ticket #637"), undefined, "an unpinned slot has no pin mark");
+  assert.equal(button(container, "Unpin ticket #637") === undefined, true, "an unpinned slot has no pin mark");
   const mark = button(container, "Unpin pull request #659");
   assert.ok(mark, "the pinned pull request has a pin mark");
   act(() => mark.click());
@@ -146,5 +146,5 @@ test("with nothing linked, Link to... lists guesses first, then search, and pick
 
 test("Link to... shows only while nothing is linked", () => {
   const { container } = render(linked);
-  assert.equal(button(container, "Link to..."), undefined);
+  assert.equal(button(container, "Link to...") === undefined, true);
 });

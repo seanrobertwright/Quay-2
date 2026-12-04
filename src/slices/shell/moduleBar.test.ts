@@ -183,7 +183,7 @@ test("the open module's edge glows in the pie palette's accent, and follows a pa
   assert.match(edgeOf(named("Agents")).boxShadow, /#00f0ff/);
   installShellLook("sunset");
   assert.equal(edgeOf(named("Agents")).backgroundColor, "#ff3d81");
-  assert.equal(named("Projects").querySelector("[data-neon]"), null, "only the open module has an edge");
+  assert.equal(named("Projects").querySelector("[data-neon]") === null, true, "only the open module has an edge");
 });
 
 test("with Spectrum the open module's icon and edge take its own hue, the pie's N wedge hue for Projects", () => {

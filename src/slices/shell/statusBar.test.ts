@@ -248,11 +248,11 @@ test("StatusBar renders at 26 px and each item opens its panel or modal", () => 
 test("StatusBar hides Archon when unknown or not-installed and glows only live dots", () => {
   const notInstalled = renderBar({ archon: { kind: "not-installed" }, waitingCount: 0 });
   assert.equal(
-    notInstalled.footer.querySelector('button[aria-label^="Archon"]'),
-    null,
+    notInstalled.footer.querySelector('button[aria-label^="Archon"]') === null,
+    true,
     "not-installed hides Archon",
   );
-  assert.equal(notInstalled.footer.querySelector('[data-neon="dot"]'), null, "no live dots when idle");
+  assert.equal(notInstalled.footer.querySelector('[data-neon="dot"]') === null, true, "no live dots when idle");
 
   act(() => mounted!.root.unmount());
   mounted!.container.remove();
@@ -268,11 +268,11 @@ test("StatusBar shows Archon offline without a glowing dot and omits missing pro
     projectBranch: null,
     archon: { kind: "offline", port: 3090 },
   });
-  assert.equal(footer.querySelector('button[aria-label^="Project:"]'), null);
-  assert.equal(footer.querySelector('button[aria-label^="Branch:"]'), null);
+  assert.equal(footer.querySelector('button[aria-label^="Project:"]') === null, true);
+  assert.equal(footer.querySelector('button[aria-label^="Branch:"]') === null, true);
   const archonBtn = buttonNamed("Archon: offline");
   assert.match(archonBtn.textContent ?? "", /Archon.*offline/);
-  assert.equal(archonBtn.querySelector('[data-neon="dot"]'), null);
+  assert.equal(archonBtn.querySelector('[data-neon="dot"]') === null, true);
 });
 
 test("right-clicking the status bar opens Hide status bar and invokes onHide", () => {

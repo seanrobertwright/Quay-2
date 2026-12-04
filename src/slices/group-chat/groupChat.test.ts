@@ -262,7 +262,7 @@ test("the tab shows each reply as it arrives, and a failed run as failed", async
   const reply = replyEntry("seat-2", "<b>Cache</b> the index.");
   await act(async () => emitEvent("group-chat-room-changed", room([...OPENING, reply], [["seat-1", "running"], ["seat-2", "answered"]])));
   assert.ok(text("[data-front]").includes("<b>Cache</b> the index."), "a reply is drawn as text");
-  assert.equal(document.querySelector("[data-front] b"), null);
+  assert.equal(document.querySelector("[data-front] b") === null, true);
 
   const failed = satOutEntries("seat-1", "Claude returned an empty reply.");
   await act(async () => emitEvent("group-chat-room-changed", room([...OPENING, reply, ...failed], [["seat-1", "satOut"], ["seat-2", "answered"]])));
@@ -313,7 +313,7 @@ test("a room at the gate shows the gate plan word for word and the facts, and Di
   assert.deepEqual(sent, [], "nothing is discarded before the operator confirms");
   assert.ok(text("[role=dialog], [aria-label='Confirm discard']").includes("The transcript and the plan are kept."));
   await act(async () => button("Cancel")!.click());
-  assert.equal(button("Discard room"), undefined);
+  assert.equal(button("Discard room") === undefined, true);
 
   await act(async () => button("Discard")!.click());
   await act(async () => button("Discard room")!.click());
@@ -325,7 +325,7 @@ test("a room at the gate shows the gate plan word for word and the facts, and Di
   assert.ok((container.querySelector("[role=status]")?.textContent ?? "").includes("Discarded"));
   await act(async () => button("Transcript")!.click());
   assert.ok(container.querySelector("[aria-label='Group chat stream']")?.textContent?.includes("Round 1 · Review"), "the transcript is still there behind the Transcript switch");
-  assert.equal(button("Discard"), undefined);
+  assert.equal(button("Discard") === undefined, true);
 });
 
 test("a Discard the room manager refuses says why", async () => {
@@ -352,5 +352,5 @@ test("a room at its No-consensus gate shows the leading draft, the competing opt
   const objections = [...container.querySelectorAll("[aria-label='Open objections'] li")].map((li) => li.textContent ?? "");
   assert.equal(objections.length, 1);
   assert.ok(objections[0].includes("Claude 2") && objections[0].includes(OBJECTION), "the objection is drawn word for word, as text");
-  assert.equal(container.querySelector("[aria-label='Open objections'] b"), null, "markup in a reply is never drawn as markup");
+  assert.equal(container.querySelector("[aria-label='Open objections'] b") === null, true, "markup in a reply is never drawn as markup");
 });

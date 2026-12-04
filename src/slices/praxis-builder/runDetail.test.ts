@@ -151,7 +151,7 @@ test("showing a run reads praxis status for its work order and draws it on the t
   });
   await answer(backend.statuses()[0], statusRecord(view));
   assert.ok(strip(root), "the stage strip is drawn");
-  assert.equal(root.querySelector("canvas, .react-flow, [data-graph-canvas]"), null);
+  assert.equal(root.querySelector("canvas, .react-flow, [data-graph-canvas]") === null, true);
   assert.equal(stage(root, "Validation").getAttribute("aria-current"), "step");
   assert.match(text(stage(root, "Validation")), /Current/);
   for (const done of ["Approve", "Implementation", "Correction"]) {
@@ -319,7 +319,7 @@ test("a run that waits for nothing has no waiting banner", async () => {
   const backend = fakeBackend();
   const root = await showRun(backend);
   await answer(backend.statuses()[0], working(0));
-  assert.equal(banner(root), null);
+  assert.equal(banner(root) === null, true);
   assert.ok(button(header(root), /^Open in browser for run-1$/), "the header still opens the run's page");
 });
 
@@ -360,7 +360,7 @@ test("a held run gets a Held badge, its stopping stage marked on the strip, and 
   assert.match(text(hold), /The run used 4 of its 5 attempts\./);
   assert.match(text(hold), /Abandon the run: Ends the run without success\./);
   assert.match(text(hold), /Allow another correction: Raises the correction limit by one\. \(not available now\)/);
-  assert.equal(banner(root), null, "the hold panel stands in for the waiting banner");
+  assert.equal(banner(root) === null, true, "the hold panel stands in for the waiting banner");
   await click(button(hold, /^Resolve in browser for run-1$/));
   await flush();
   assert.deepEqual(backend.opened(), [`${BROWSER_ORIGIN}/#work-order=wo-1`]);
@@ -429,7 +429,7 @@ test("without the hint, or with one praxis trust can't help, there is no Trust c
     const backend = fakeBackend();
     const root = await showRun(backend);
     await answer(backend.statuses()[0], statusRecord(awaiting(), hint));
-    assert.equal(button(detail(root) as HTMLElement, /^Trust certificate$/), undefined, String(hint));
+    assert.equal(button(detail(root) as HTMLElement, /^Trust certificate$/) === undefined, true, String(hint));
     if (hint) assert.ok(text(banner(root)).includes(hint), "the hint itself is still shown");
     unmount();
   }
@@ -440,7 +440,7 @@ test("the certificate hint goes when a later status gives none", async () => {
   const root = await showRun(backend);
   await answer(backend.statuses()[0], statusRecord(awaiting(), TRUST_HINT));
   await nextReadAfter(backend, 15_000, statusRecord(awaiting()));
-  assert.equal(button(detail(root) as HTMLElement, /^Trust certificate$/), undefined);
+  assert.equal(button(detail(root) as HTMLElement, /^Trust certificate$/) === undefined, true);
 });
 
 test("the detail reads only the fields it draws, leniently, falling back to the run's row", async () => {
@@ -483,7 +483,7 @@ test("a succeeded run checks every stage it passed and lights none", async () =>
   await answer(backend.statuses()[0], statusRecord(operatorView(1, { status: "SUCCEEDED", stage: "VALIDATION", attempts: [attempt("a1", "t-impl", 0), attempt("a2", "t-val", 1)] })));
   for (const done of ["Approve", "Implementation", "Validation", "Acceptance"]) assert.match(text(stage(root, done)), /Finished/, done);
   assert.doesNotMatch(text(stage(root, "Correction")), /Finished|Current/);
-  assert.equal(strip(root)?.querySelector('[aria-current="step"]'), null);
+  assert.equal(strip(root)?.querySelector('[aria-current="step"]') === null, true);
 });
 
 // Keeping focus when a read removes what had it (#578): the hold panel or the waiting banner goes
@@ -530,7 +530,7 @@ test("when the read after the hold panel's Resolve in browser shows the run held
   assert.deepEqual(backend.opened(), [`${BROWSER_ORIGIN}/#work-order=wo-1`]);
   await windowLosesFocus();
   await readAgain(backend, working(1));
-  assert.equal(panel(root), undefined, "the hold was resolved in the browser");
+  assert.equal(panel(root) === undefined, true, "the hold was resolved in the browser");
   assert.equal(text(heading(root)), "run-1");
   // Compared by identity, so a failure doesn't print two whole DOM nodes.
   assert.ok(document.activeElement === heading(root), "focus is on the run detail's heading, not the page");
@@ -545,6 +545,6 @@ test("when the read after the waiting banner's Open in browser shows the run wai
   assert.deepEqual(backend.opened(), [`${BROWSER_ORIGIN}/#work-order=wo-1`]);
   await windowLosesFocus();
   await readAgain(backend, working(1));
-  assert.equal(banner(root), null, "the run was approved in the browser");
+  assert.equal(banner(root) === null, true, "the run was approved in the browser");
   assert.ok(document.activeElement === heading(root), "focus is on the run detail's heading, not the page");
 });

@@ -232,7 +232,7 @@ test("Run sits in the Runs header, disabled with the reason when the host has no
     assert.equal(run.getAttribute("aria-disabled"), "true");
     assert.match(reasonOf(root, run), reason);
     await click(run);
-    assert.equal(dialog(root), null, "a disabled Run opens nothing");
+    assert.equal(dialog(root) === null, true, "a disabled Run opens nothing");
     act(() => mounted?.root.unmount());
     mounted?.container.remove();
     mounted = null;
@@ -359,10 +359,10 @@ test("the confirm keeps focus inside it and gives it back to Run when it closes"
     act(async () => void (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true })));
   lastOf(controls)?.focus();
   await press("Tab");
-  assert.equal(document.activeElement, controls[0], "Tab from the last control wraps to the first");
+  assert.equal(document.activeElement === controls[0], true, "Tab from the last control wraps to the first");
   await press("Escape");
-  assert.equal(dialog(root), null, "Escape closes it");
-  assert.equal(document.activeElement, runButton(root), "focus is back on Run");
+  assert.equal(dialog(root) === null, true, "Escape closes it");
+  assert.equal(document.activeElement === runButton(root), true, "focus is back on Run");
 });
 
 /** Opens the confirm, presses Start run, and returns the `praxis_host_graph_run` call it sent. */
@@ -390,12 +390,12 @@ test("Run is a headless praxis run of the graph workflow's name through the runn
   assert.deepEqual(Object.keys(call.args).sort(), ["callId", "name", "projectPath"], "no flag such as --follow is passed");
   assert.equal(call.args.name, NAME);
   assert.equal(call.args.projectPath, project);
-  assert.equal(dialog(root), null);
+  assert.equal(dialog(root) === null, true);
   const run = runButton(root) as HTMLButtonElement;
   assert.equal(run.getAttribute("aria-disabled"), "true");
   assert.match(reasonOf(root, run), /Starting a run of nightly-build/);
   await click(run);
-  assert.equal(dialog(root), null, "a Run in flight can't be pressed again");
+  assert.equal(dialog(root) === null, true, "a Run in flight can't be pressed again");
   await act(async () => call.answer(created()));
   assert.equal(runButton(root)?.getAttribute("aria-disabled"), "false");
 });
@@ -512,7 +512,7 @@ test("exit 1 for host down, signed out and expired each get their own message", 
     await act(async () => call.answer(outcome));
     const shown = notice(root, "Run not started") as HTMLElement;
     assert.match(text(shown), expected, outcome.kind);
-    assert.equal(button(shown, /^Copy$/), undefined, `${outcome.kind} has its own words, not praxis's`);
+    assert.equal(button(shown, /^Copy$/) === undefined, true, `${outcome.kind} has its own words, not praxis's`);
   }
 });
 

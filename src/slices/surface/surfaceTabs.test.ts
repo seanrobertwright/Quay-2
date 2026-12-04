@@ -254,7 +254,7 @@ test("a notice of why the review was not dismissed closes with its ×, gives the
 
   await click(noticeCloser(container));
   assert.deepEqual(alertsIn(container), []);
-  assert.equal(document.activeElement, frame(container), "the focus goes to the frame");
+  assert.equal(document.activeElement === frame(container), true, "the focus goes to the frame");
   assert.equal(comment(container).value, "Keep the second one");
   assert.equal(tabs(container).length, 1);
 
@@ -272,7 +272,7 @@ test("a notice of why a tab could not be closed closes with its ×, and only tha
   assert.deepEqual(alertsIn(container), ["Not dismissed: its answer is being sent."]);
   await click(noticeCloser(container));
   assert.deepEqual(alertsIn(container), []);
-  assert.equal(document.activeElement, frame(container));
+  assert.equal(document.activeElement === frame(container), true);
   assert.equal(tabs(container).length, 2);
   await openTab(container, REVIEW.title);
   assert.deepEqual(alertsIn(container), ["Not dismissed: its answer is being sent."], "the other review's notice stays");

@@ -188,7 +188,7 @@ test("without a saved layout for the graph id or a layout problem, or when `prax
     const backend = fakeBackend(saved);
     const root = await drawRun(backend);
     assert.deepEqual(cardPositions(root), DAGRE_POSITIONS);
-    assert.equal(layoutNote(root), null, JSON.stringify(saved));
+    assert.equal(layoutNote(root) === null, true, JSON.stringify(saved));
     assert.equal(runCanvas(root)?.querySelector(".react-flow")?.hasAttribute("aria-describedby"), false, JSON.stringify(saved));
     onlyReads(backend);
     unmount();
@@ -322,7 +322,7 @@ test("a graph node with no view entry draws no chip and says no state is reporte
   await answer(backend.revisionReads()[0], revisionRecord([graphNode("build", "TASK"), graphNode("end", "END", ["build"])]));
   assert.deepEqual(cardIds(root), ["build", "end"], "the entry with no graph node draws no card");
   const end = cards(root)[1];
-  assert.equal(end.querySelector('[data-chip="phase"]'), null, "no chip");
+  assert.equal(end.querySelector('[data-chip="phase"]') === null, true, "no chip");
   assert.match(text(end), /no state reported/);
   assert.match(end.getAttribute("aria-label") ?? "", /no state reported$/);
   assert.deepEqual(problems(root), [
@@ -353,7 +353,7 @@ test("when the revision can't be read, the run canvas's place gives the host's p
   assert.match(text(runCanvas(root)), /Reading revision 1 of release-train/);
   await answer(backend.revisionReads()[1], recordedRevision());
   assert.deepEqual(cardIds(root), RECORDED_IDS);
-  assert.equal(button(runCanvas(root) as HTMLElement, /^Try again$/), undefined);
+  assert.equal(button(runCanvas(root) as HTMLElement, /^Try again$/) === undefined, true);
 });
 
 /** Answers shown run 1's first read, refuses its revision read, and presses Try again with focus on it. Returns Try again. */
@@ -451,8 +451,8 @@ test("a revision with more nodes than the builder draws isn't drawn: the run can
     text(runCanvas(root)),
     /Revision 1 of release-train isn't drawn\. Its graph has 1001 nodes, more than the 1000 the builder draws\. The node table lists the run's nodes\./,
   );
-  assert.equal(runCanvas(root)?.querySelector(".react-flow"), null, "no canvas");
-  assert.equal(button(runCanvas(root) as HTMLElement, /^Try again$/), undefined, "rereading it would give the same");
+  assert.equal(runCanvas(root)?.querySelector(".react-flow") === null, true, "no canvas");
+  assert.equal(button(runCanvas(root) as HTMLElement, /^Try again$/) === undefined, true, "rereading it would give the same");
   assert.equal(text(nodesToggle(root)), "Nodes (7)");
   assert.equal(nodesToggle(root).getAttribute("aria-expanded"), "true", "the node table opened by itself");
   assert.equal(nodeRows(root).length, 7);
@@ -466,7 +466,7 @@ test("a revision praxis gives without a graph, or with a graph the builder can't
     const backend = fakeBackend();
     const root = await drawRun(backend, revision);
     assert.equal(text(runCanvas(root)?.querySelector('[role="status"]')), `Revision 1 of release-train isn't drawn. ${reason} The node table lists the run's nodes.`);
-    assert.equal(runCanvas(root)?.querySelector(".react-flow"), null, `${reason}: no canvas`);
+    assert.equal(runCanvas(root)?.querySelector(".react-flow") === null, true, `${reason}: no canvas`);
     assert.equal(nodesToggle(root).getAttribute("aria-expanded"), "true", `${reason}: the node table opened by itself`);
     unmount();
   }
@@ -501,7 +501,7 @@ test("when the view has no nodes[], there is no run canvas and no revision is re
   const root = await showRun(backend);
   const { nodes: _, ...view } = graphOperatorView(1);
   await answer(backend.statuses()[0], statusRecord(view));
-  assert.equal(runCanvas(root), null);
+  assert.equal(runCanvas(root) === null, true);
   assert.deepEqual(backend.revisionReads(), []);
   assert.match(text(detail(root)), /This host doesn't report node phases\./);
 });
@@ -559,7 +559,7 @@ test("while the Runs list's first read, and its read of the newest 100, run, the
   assert.equal(limits(backend).length, 2, "the newest 100 are being read");
   assert.equal(unlistedLine(root), LOOKING);
   assert.equal(text(runCanvas(root)?.querySelector("h4")), `Run canvas: ${String(recordedStdout("status: nodes in several phases").runId)}`);
-  assert.equal(runCanvas(root)?.querySelector(".react-flow"), null);
+  assert.equal(runCanvas(root)?.querySelector(".react-flow") === null, true);
   assert.deepEqual(backend.revisionReads(), []);
   assert.equal(nodesToggle(root).getAttribute("aria-expanded"), "false", "the node table is left as it is");
   assert.equal(fact(root, "Created"), "Not given");
@@ -576,7 +576,7 @@ test("a run not among the newest 100 says Quay can't tell its revision because p
     unlistedLine(root),
     "Quay can't tell which revision this run runs, because praxis lists only the newest 100 runs of a graph workflow, and this run isn't among them. The run canvas isn't drawn: the node table shows the run's node phases.",
   );
-  assert.equal(runCanvas(root)?.querySelector(".react-flow"), null, "no run canvas");
+  assert.equal(runCanvas(root)?.querySelector(".react-flow") === null, true, "no run canvas");
   assert.deepEqual(backend.revisionReads(), [], "no revision is guessed");
   assert.equal(nodesToggle(root).getAttribute("aria-expanded"), "true", "the node table opened by itself");
   assert.equal(nodeRows(root).length, 7);
@@ -593,7 +593,7 @@ test("a run not among the newest 100 says Quay can't tell its revision because p
 /** Asserts the run canvas's place says the Runs list, holding every run, doesn't name the run, and that the node table opened. */
 function saysNotListed(backend: Backend, root: HTMLElement): void {
   assert.equal(unlistedLine(root), "The Runs list doesn't name this run, so Quay can't tell which revision it runs. The run canvas isn't drawn: the node table shows the run's node phases.");
-  assert.equal(runCanvas(root)?.querySelector(".react-flow"), null);
+  assert.equal(runCanvas(root)?.querySelector(".react-flow") === null, true);
   assert.deepEqual(backend.revisionReads(), []);
   assert.equal(nodesToggle(root).getAttribute("aria-expanded"), "true", "the node table opened by itself");
 }
@@ -723,7 +723,7 @@ test("no edit key or pointer action changes anything on the run canvas, and noth
   await mouse(build, "contextmenu", { x: 10, y: 10 }, { button: 2 });
   await mouse(canvas.querySelector(".react-flow__pane") as HTMLElement, "contextmenu", { x: 400, y: 400 }, { button: 2 });
   assert.equal(shown(), drawn, "a pointer action changed the run canvas");
-  assert.equal(root.querySelector('[role="menu"]'), null, "no menu opened");
+  assert.equal(root.querySelector('[role="menu"]') === null, true, "no menu opened");
   // Its only buttons are React Flow's view controls: no palette, no Arrange, no delete.
   assert.deepEqual(buttons(canvas).map((b) => b.getAttribute("aria-label") ?? text(b)), ["Zoom In", "Zoom Out", "Fit View"]);
   assert.deepEqual(edits, [], "the form's draft got no edit");

@@ -148,7 +148,7 @@ test("picking a lane selects its terminal; Merge starts the lane terminal's merg
 
 test("Merge shows only while the readiness card would read Ready to merge", () => {
   const { container } = render({}, (t) => (t.id === AGENT.id ? lane({ canMerge: false, needsYou: null, stateLine: "PR #574 · checks passing · review required" }) : null));
-  assert.equal(button(lanes(container)[0], "Merge #651"), undefined);
+  assert.equal(button(lanes(container)[0], "Merge #651") === undefined, true);
 });
 
 test("a blocked lane names its blocker, which opens in the companion", () => {

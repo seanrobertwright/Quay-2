@@ -194,7 +194,7 @@ test("there is no admit, reject or enable control in any state", async () => {
 test("a trigger the builder gives no host, one without a saved target, draws no host parts", async () => {
   fakeBackend();
   const root = await render(undefined);
-  assert.equal(root.querySelector('table[aria-label="Revisions on the host"]'), null);
-  assert.equal(button(root, "Check again"), undefined);
+  assert.equal(root.querySelector('table[aria-label="Revisions on the host"]') === null, true);
+  assert.equal(button(root, "Check again") === undefined, true);
   assert.equal(statusLine(root), undefined);
 });

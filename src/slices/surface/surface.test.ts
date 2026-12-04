@@ -246,7 +246,7 @@ test("an answer that is not taken says why, and can be sent again", async () => 
   await act(async () => button(container, "Send").click());
   await settle();
   assert.equal(called("surface_answer").length, 2);
-  assert.equal(regions(container)[0].querySelector('[role="alert"]'), null);
+  assert.equal(regions(container)[0].querySelector('[role="alert"]') === null, true);
 });
 
 test("an answered question is locked with its answer, and an older record does not open it again", async () => {
@@ -264,7 +264,7 @@ test("an answered question is locked with its answer, and an older record does n
   assert.equal(region.querySelector('[role="status"]')?.textContent, "Answered and sent to the agent.");
   for (const text of ["Which base should this branch take?", "Rebase onto master", "skip the suite"]) assert.ok(region.textContent?.includes(text), text);
   assert.equal(region.querySelectorAll("[data-surface-content] :is(input, textarea)").length, 0);
-  assert.equal(findButton(region, "Send"), undefined);
+  assert.equal(findButton(region, "Send") === undefined, true);
 });
 
 test("a surface Quay no longer has leaves the screen", async () => {
@@ -347,7 +347,7 @@ test("what was typed is kept while the question is off screen", async () => {
 test("a terminal shows its own surfaces, and no Surface view without one", async () => {
   list = [await accepted("ask_1", { terminal: "t2" })];
   const container = await open();
-  assert.equal(viewEntry(container, "Surface"), undefined);
+  assert.equal(viewEntry(container, "Surface") === undefined, true);
   await act(async () => mounted!.root.render(companion({ ...TERMINAL, id: "t2", name: "other" })));
   assert.ok(viewEntry(container, "Surface"));
 });
