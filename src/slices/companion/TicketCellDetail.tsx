@@ -19,6 +19,7 @@ import type { Acting, TicketLocation } from "./TicketView.tsx";
 import { Failure, useAction } from "./PullRequestView.tsx";
 import { useGithubRead, useReloadOn, type GithubRead } from "./useGithubRead.ts";
 import { MUTED, PRIMARY, SECONDARY } from "./buttonStyles.ts";
+import { GitHubMarkdown } from "./GitHubMarkdown.tsx";
 
 const LABELS: Record<TicketCellId, string> = {
   "blocked-by": "Blocked by",
@@ -77,7 +78,7 @@ const CommentsDetail = ({ issue, acting }: DetailProps) => {
                 </span>
               )}
             </p>
-            <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{c.body}</p>
+            <GitHubMarkdown text={c.body} />
           </li>
         ))}
       </ol>

@@ -17,6 +17,7 @@ import { useGithubRead, useReloadOn, type GithubRead } from "./useGithubRead.ts"
 import { FileDiff } from "./FileDiff.tsx";
 import { MUTED, PRIMARY, SECONDARY } from "./buttonStyles.ts";
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
+import { GitHubMarkdown } from "./GitHubMarkdown.tsx";
 
 const LABELS: Record<ReadinessCellId, string> = { checks: "Checks", comments: "Comments", files: "Files", commits: "Commits" };
 
@@ -248,7 +249,7 @@ const TimelineEntry = ({ item }: { item: TimelineItem }) => (
       )}
       <When at={item.createdAt} />
     </p>
-    {item.body.trim() !== "" && <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{item.body}</p>}
+    {item.body.trim() !== "" && <GitHubMarkdown text={item.body} />}
     {item.replies.length > 0 && (
       <ol className="space-y-1 border-l border-[#30363d] pl-2">
         {item.replies.map((reply) => (
@@ -257,7 +258,7 @@ const TimelineEntry = ({ item }: { item: TimelineItem }) => (
               <span className="font-semibold text-[#c9d1d9]">{reply.author}</span>
               <When at={reply.createdAt} />
             </p>
-            <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{reply.body}</p>
+            <GitHubMarkdown text={reply.body} />
           </li>
         ))}
       </ol>
