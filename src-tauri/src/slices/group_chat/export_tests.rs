@@ -51,6 +51,7 @@ fn room(transcript: Vec<Entry>) -> RoomView {
         state: RoomState {
             id: RoomId::parse("0193d1f2-7a6b-4c8d-9e0f-1a2b3c4d5e6f").unwrap(),
             folder: r"E:\Projects\alpha".to_string(),
+            project_folder: None,
             created_at_ms: DEC_1 - 3_600_000,
             status: RoomStatus::Running,
             status_since_ms: DEC_1 - 3_600_000,

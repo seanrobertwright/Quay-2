@@ -693,6 +693,12 @@ pub struct RoomState {
     pub id: RoomId,
     /// The folder the room belongs to and its seats run in.
     pub folder: String,
+    /// The project `folder` was part of in the Projects panel when the room started: `folder`
+    /// itself, or the project whose worktree it is. The Group chats section lists the room under it
+    /// once the worktree is removed. None when the room was started without one, as every room saved
+    /// before Quay recorded it was.
+    #[serde(default)]
+    pub project_folder: Option<String>,
     pub created_at_ms: i64,
     pub status: RoomStatus,
     pub status_since_ms: i64,

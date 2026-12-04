@@ -1,9 +1,10 @@
 // The rows of the Agents panel's Group chats section: the selected folder's rooms, the live one on
-// top, then the records newest first, and the rooms that couldn't be read. Five rows show, then
-// the list scrolls.
+// top, then the records newest first, and the rooms that couldn't be read. A removed worktree's
+// room listed under its project says so and names the worktree's folder. Five rows show, then the
+// list scrolls.
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { DeleteRoomRecord } from "./DeleteRoomRecord.tsx";
-import { GROUP_CHAT_ROWS_SHOWN, type GroupChatRow, type RowMark } from "./groupChatRows.ts";
+import { GROUP_CHAT_ROWS_SHOWN, WORKTREE_REMOVED, type GroupChatRow, type RowMark } from "./groupChatRows.ts";
 import { ROOM_RECORD_BUTTON } from "./roomRecordButton.ts";
 
 /** A row's height, in CSS px. */
@@ -20,6 +21,10 @@ export interface GroupChatsSectionProps {
 }
 
 const FOCUS = "focus-visible:outline focus-visible:outline-1 focus-visible:outline-(--quay-accent)";
+
+/** What a room row says under its problem: its status, and for a removed worktree's room, that the worktree was removed and its folder. */
+const statusLine = (row: Extract<GroupChatRow, { kind: "room" }>): string =>
+  row.removedWorktree === null ? row.status : `${row.status} · ${WORKTREE_REMOVED}: ${row.removedWorktree}`;
 
 /** How a row marks its status beside the words, which always say it too. */
 const Mark = ({ mark }: { mark: RowMark }) => {
@@ -44,8 +49,8 @@ export const GroupChatsSection = ({ rows, onOpen, onOpenFolder, onDelete }: Grou
           <li key={row.key} style={{ height: ROW_HEIGHT }}>
             <button
               type="button"
-              aria-label={`Open Group chat: ${row.problem}. ${row.status}, started ${row.started}, spent ${row.spend}`}
-              title={row.problem}
+              aria-label={`Open Group chat: ${row.problem}. ${statusLine(row)}, started ${row.started}, spent ${row.spend}`}
+              title={row.removedWorktree === null ? row.problem : `${row.problem}\n${WORKTREE_REMOVED}: ${row.removedWorktree}`}
               onClick={() => onOpen(row.roomId)}
               className={`w-full h-full px-2 flex items-center gap-2 rounded-md text-left hover:bg-[#161b22] ${FOCUS}`}
             >
@@ -53,7 +58,7 @@ export const GroupChatsSection = ({ rows, onOpen, onOpenFolder, onDelete }: Grou
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-white">{row.problem}</span>
                 <span className={`block truncate text-[11px] ${row.mark === "waiting" ? "text-[#d29922]" : "text-[#8b949e]"}`}>
-                  {row.status}
+                  {statusLine(row)}
                 </span>
               </span>
               <span className="shrink-0 text-right font-mono text-[10px] text-[#8b949e]">

@@ -406,3 +406,64 @@ fn an_opencode_seat_and_synthesizer_run_on_opencode_and_keep_the_session_and_a_0
     assert_eq!(seat.spend.unpriced_tokens(), (297_648, 72));
     assert!(seat.session_id.as_deref().is_some_and(|s| s.starts_with("ses_")), "the seat keeps its session for its next run");
 }
+
+fn stopped(view: &RoomView) -> bool {
+    view.state.status == crate::slices::group_chat::room::RoomStatus::Stopped
+}
+
+#[test]
+fn a_room_records_the_project_its_folder_is_part_of_and_reports_it_after_a_restart() {
+    let project = TempDir::new("gc-project");
+    let worktree = project.join(".wt").join("fix");
+    std::fs::create_dir_all(&worktree).unwrap();
+    let storage = TempDir::new("gc-storage");
+    let (rooms, changes) = manager(&storage, FakeRunner::new(|n, _| reply(n, "x")));
+
+    let started = rooms
+        .start_in_project(worktree.to_str().unwrap(), Some(project.to_str().unwrap()), &two_claude_seats("Fix it."))
+        .unwrap();
+    let id = started.state.id.to_string();
+    assert_eq!(serde_json::to_value(&started).unwrap()["projectFolder"], project.to_str().unwrap());
+    wait_for(&changes, synthesis_retrying);
+
+    // Removing the worktree stops its room; its record still names the project
+    rooms.stop(&id).unwrap();
+    wait_for(&changes, stopped);
+    std::fs::remove_dir_all(&worktree).unwrap();
+    let (again, _changes) = manager(&storage, FakeRunner::new(|n, _| reply(n, "x")));
+    let reported = serde_json::to_value(again.room(&id).unwrap()).unwrap();
+    assert_eq!(reported["projectFolder"], project.to_str().unwrap());
+    assert_eq!(reported["folder"], worktree.to_str().unwrap());
+}
+
+#[test]
+fn a_room_saved_before_rooms_recorded_a_project_reports_none() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let (rooms, changes) = manager(&storage, FakeRunner::new(|n, _| reply(n, "x")));
+    let id = rooms.start(project.to_str().unwrap(), &two_claude_seats("Old room.")).unwrap().state.id.to_string();
+    wait_for(&changes, synthesis_retrying);
+    rooms.stop(&id).unwrap();
+    wait_for(&changes, stopped);
+
+    let state_file = storage.join(&id).join("state.json");
+    let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&state_file).unwrap()).unwrap();
+    saved.as_object_mut().unwrap().remove("projectFolder");
+    std::fs::write(&state_file, serde_json::to_vec(&saved).unwrap()).unwrap();
+
+    let (again, _changes) = manager(&storage, FakeRunner::new(|n, _| reply(n, "x")));
+    assert_eq!(serde_json::to_value(again.room(&id).unwrap()).unwrap()["projectFolder"], serde_json::Value::Null);
+}
+
+#[test]
+fn an_empty_project_folder_is_refused_and_starts_nothing() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = FakeRunner::new(|n, _| reply(n, "x"));
+    let (rooms, _changes) = manager(&storage, runner.clone());
+
+    let err = rooms.start_in_project(project.to_str().unwrap(), Some("  "), &two_claude_seats("A problem.")).unwrap_err();
+    assert!(err.contains("project folder is empty"), "{err}");
+    assert!(files_in(&storage).is_empty());
+    assert!(runner.requests().is_empty());
+}

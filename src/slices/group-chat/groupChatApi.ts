@@ -10,8 +10,8 @@ import type { SetupPayload } from "./setupForm.ts";
 export const ROOM_CHANGED_EVENT = "group-chat-room-changed";
 
 /** Creates a room for `folder` from `setup` and starts it. The room manager parses every value against its range. */
-export async function startRoom(folder: string, setup: SetupPayload): Promise<Room> {
-  return parseRoom(await invoke("group_chat_start", { folder, setup }));
+export async function startRoom(folder: string, projectFolder: string | null, setup: SetupPayload): Promise<Room> {
+  return parseRoom(await invoke("group_chat_start", { folder, projectFolder, setup }));
 }
 
 /** The longest reason a CLI is off that the dialog shows; a longer one is cut. */

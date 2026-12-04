@@ -253,6 +253,7 @@ A room's status is one of **Running**, **Paused**, **At the gate**, **Handed off
 - **Export.** The **Export** menu offers **Export plan**, once a draft exists, and **Export transcript**. Both write Markdown through a save dialog, on a live room or a record, and neither changes the room.
 - **Retention.** A record is kept for 90 days after its room ended. Quay prunes older records at startup and once a day, and never prunes a live room. **Delete record**, with a confirmation, removes the room's folder at once. Quay never deletes a CLI's own session files, and seat sessions are left out of Session history.
 - **Removing a project or a worktree** stops its live rooms first, and its confirmation names them. Their records are kept.
+- **A removed worktree's rooms** are listed in the Group chats section of the project the worktree belonged to, sorted with the project's own rooms. Each row says **Worktree removed** and names the worktree's folder. Its record opens and deletes like any other, and **New Group chat from this record** starts the new room in the project. A room started before Quay recorded its project stays listed under its worktree's folder only. A removed project's rooms come back when you add the project again.
 
 ---
 

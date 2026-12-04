@@ -15,15 +15,17 @@ pub const ROOM_CHANGED_EVENT: &str = "group-chat-room-changed";
 /// The event a room's removal is reported on, by Delete record or a prune, with the room's id.
 pub const ROOM_REMOVED_EVENT: &str = "group-chat-room-removed";
 
-/// Creates a room for `folder` and starts it.
+/// Creates a room for `folder`, part of the project `project_folder` when the Projects panel shows
+/// one for it, and starts it.
 #[tauri::command]
 pub async fn group_chat_start(
     folder: String,
+    project_folder: Option<String>,
     setup: SetupInput,
     rooms: State<'_, RoomManager>,
 ) -> Result<RoomView, String> {
     let rooms = rooms.inner().clone();
-    tokio::task::spawn_blocking(move || rooms.start(&folder, &setup))
+    tokio::task::spawn_blocking(move || rooms.start_in_project(&folder, project_folder.as_deref(), &setup))
         .await
         .map_err(|e| format!("The room couldn't be started: {e}"))?
 }
