@@ -57,6 +57,7 @@ git init -b main; git add -A; git commit -m Starter; npm install
 ::: may
 - The commit id, and the package counts and timings `npm install` prints.
 - Whether the commit's first line, with `Starter`, has scrolled above the pane.
+- A `quay: could not find the repo's hooks dir` line before git's own output.
 :::
 
 ::: ifnot node or npm is not recognised
@@ -108,11 +109,12 @@ There are four test files, and each has one owner. Each worker runs only its own
 ## 3. Build and launch the Fan-out Crew
 
 ::: do
-1. Press `Ctrl+Shift+B S`, then click **Create Custom Swarm** in the bar under the launcher's title.
-2. In **Swarm Name**, replace `Custom Swarm` with `Fan-out Crew`. Set **Layout Arrangement** to **2x2 Quad Grid**.
-3. Click **Add Agent** twice, so the **Agents Roster** has four rows. New rows start on **Claude Code**, so leave each row's CLI as it is.
-4. Fill in each row from the table below: replace the role, replace the session name, then copy the row's role prompt from under the table with its block's copy button and paste it into the row's **Role prompt** box.
-5. Check that the launcher's footer reads `Spawns 4 terminals`. Click **Save**, which then reads **Update**, and click **Launch Swarm Now**.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a tab on the stage. Click **Create Custom Swarm** in the bar under its title.
+3. In **Swarm Name**, replace `Custom Swarm` with `Fan-out Crew`. Set **Layout Arrangement** to **2x2 Quad Grid**.
+4. Click **Add Agent** twice, so the **Agents Roster** has four rows. New rows start on **Claude Code**, so leave each row's CLI as it is.
+5. Fill in each row from the table below: replace the role, replace the session name, then copy the row's role prompt from under the table with its block's copy button and paste it into the row's **Role prompt** box.
+6. Check that the builder's footer reads `Spawns 4 terminals`. Click **Save**, which then reads **Update**, and click **Launch Swarm Now**. The builder's tab closes and the grid takes the stage.
 :::
 
 | Row | Role | Session name |
@@ -199,13 +201,13 @@ Fan out the three parts. With quay_send_message and wait_for_reply false, send p
 `lead` doesn't wait for any of the three replies: each part takes a minute or more, longer than the minute a reply can wait. It sends all three jobs, says what is outstanding, and finishes its turn. As each job goes out, a card such as `lead → parser-dev` with `DISPATCHED` appears in the top-right corner, and the workers start at once.
 
 ::: see
-![lead reads Called quay 3 times, then OUTSTANDING: parser, render, cli, and is Ready, while parser-dev, render-dev and cli-dev each run Bash on their own part at the same time.](./04-fan-out.webp)
+![lead ends with OUTSTANDING: parser, render, cli and is Ready, while parser-dev, render-dev and cli-dev each show Working: Bash, running their own test script at the same time. In the rail, each worker shows the command it is running.](./04-fan-out.webp)
 :::
 
 ::: must
-- `lead` reads `Called quay 3 times`, and its last line is `OUTSTANDING: parser, render, cli`.
-- All three workers are working at once: each pane header shows a spinner and the tool it is using, such as `Bash`.
-- In the rail, each worker's status line starts `[Peer agent (lead)]: Build src/`, the start of its job.
+- `lead` sends three messages, one to each worker, and its last line is `OUTSTANDING: parser, render, cli`.
+- All three workers are working at once: each pane header shows `Working` and the tool it is using, such as `Bash`.
+- In the rail, each worker's status line shows the command it is running, such as `Bash: npm run test:parser`. Once it stops, the line shows the start of its job, `[Peer agent (lead)]: Build src/`.
 :::
 
 ::: may
@@ -231,7 +233,7 @@ Press `Esc` in `lead` to stop it, then paste `Undo every change you made under s
 Quay types each `DONE` report into `lead` as a new prompt and shows it in an **Incoming A2A Task** banner at the top of `lead`'s pane. If a report comes in while `lead` is still answering the one before, Quay holds it until `lead` finishes, so `lead` answers one report per turn, even when two workers finish within seconds of each other.
 
 ::: see
-![The first report arrives: lead shows an Incoming A2A Task from cli-dev banner reading DONE cli, parser-dev has stopped after its report, and render-dev and cli-dev are finishing their turns.](./05-fan-in.webp)
+![A report arrives: lead shows an Incoming A2A Task from parser-dev banner reading DONE parser and is Working on it, while parser-dev, render-dev and cli-dev each say they are stopping and read Ready.](./05-fan-in.webp)
 :::
 
 ::: must
@@ -267,7 +269,7 @@ Click into that worker and paste `Undo your changes outside your own folder with
 If an end-to-end test fails, `lead` doesn't fix the part. It sends `FIX` and the failure to the part's owner and waits for that owner's `DONE` again.
 
 ::: see
-![lead fills the stage: its src/site.ts diff, a summary saying npm run e2e and npm run typecheck pass so no FIX message was needed, and FAN-IN COMPLETE.](./06-fan-in-complete.webp)
+![lead fills the stage: the end of its src/site.ts diff, a summary saying npm run e2e passed all 3 tests and npm run typecheck reported no errors, so no FIX message was needed, and FAN-IN COMPLETE.](./06-fan-in-complete.webp)
 :::
 
 ::: must
@@ -295,14 +297,14 @@ This is the fan-in loop working. The owner fixes its part and reports `DONE` aga
 
 ::: do
 1. Press `Ctrl+Shift+B Z` to put the grid back. `lead` stays selected.
-2. Press `Ctrl+Shift+B M`, or pick **Activity** in the companion's view switch. The companion shows `lead`'s Activity view.
+2. Press `Ctrl+Shift+B M`. The companion unfolds and shows `lead`'s Activity view.
 3. Scroll the view to read every entry. It lists the oldest first, so the newest is at the bottom, and mixes `lead`'s tool calls in with its messages.
 :::
 
 Every message `lead` sent or got is in this one view: the three jobs it sent are its `To <worker>` entries, and the reports it got are its `From <worker>` entries.
 
 ::: see
-![lead's Activity view in the companion, scrolled to a From cli-dev entry reading DONE cli with lead's answer OUTSTANDING: parser, render under it, followed by a From parser-dev entry reading DONE parser, both marked completed.](./07-trail.webp)
+![lead's Activity view in the companion, scrolled to the reports: From cli-dev reading DONE cli with lead's answer OUTSTANDING: parser, render under it, From parser-dev reading DONE parser with OUTSTANDING: render, and From render-dev reading DONE render with lead's summary ending FAN-IN COMPLETE, each marked completed.](./07-trail.webp)
 :::
 
 ::: must
@@ -323,8 +325,9 @@ Every message `lead` sent or got is in this one view: the three jobs it sent are
 ## 8. Check it worked
 
 ::: do
-1. Click into `cli-dev`, the bottom-right pane.
-2. Press `Ctrl+Shift+B 1`. `shell` takes the bottom-right cell. `cli-dev` keeps running, and the rail still lists it.
+1. Fold the companion again with `Ctrl+Shift+B B`.
+2. Click into `cli-dev`, the bottom-right pane.
+3. Press `Ctrl+Shift+B 1`. `shell` takes the bottom-right cell. `cli-dev` keeps running, and the rail still lists it.
 :::
 
 ::: paste `shell`
