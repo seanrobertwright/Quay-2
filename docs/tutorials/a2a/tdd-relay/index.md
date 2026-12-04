@@ -55,6 +55,7 @@ git init -b main; git add -A; git commit -m Starter; npm install
 ::: may
 - The commit id, and the package counts and timings `npm install` prints.
 - `npm notice` lines after `found 0 vulnerabilities`, such as one saying a newer npm is available.
+- A `quay: could not find the repo's hooks dir; skipping its reference-transaction hook` line before `git init`'s output.
 :::
 
 ::: ifnot node or npm is not recognised
@@ -73,10 +74,11 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 
 ::: do
 1. In the rail, point at the `pwsh` terminal under your project and click the **×** at the right end of its row (**Close terminal**). The terminal closes at once. The TDD Swarm brings its own PowerShell pane, so this one isn't needed.
-2. Press `Ctrl+Shift+B S`. The Swarm Launcher opens with **Dev & Watcher** selected.
-3. Click the **TDD Swarm** card.
-4. Click **Launch Swarm Now**.
-5. Wait until each of the three Claude Code panes has confirmed its role in one line.
+2. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+3. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a tab on the stage, with **Dev & Watcher** selected.
+4. Click the **TDD Swarm** card.
+5. Click **Launch Swarm Now**.
+6. Wait until each of the three Claude Code panes has confirmed its role in one line.
 :::
 
 ::: see
@@ -88,13 +90,12 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 - The rail lists the same four under the project.
 - `test-architect`, `feature-impl` and `reviewer` each confirm their role in one line, then wait. Each one's header says **Ready**.
 - `test-runner` sits at a PowerShell prompt.
-- While a Claude Code pane has focus, a red **DANGEROUSLY SKIPPING PERMISSIONS** banner runs across the top of the stage and names that pane. That is expected: swarm agents run in Skip mode.
+- Each Claude Code pane has a red **DANGEROUSLY SKIPPING PERMISSIONS** banner across its top. That is expected: swarm agents run in Skip mode.
 :::
 
 ::: may
 - The wording of each one-line confirmation, and how long each pane takes to start.
 - The port number in the rail header.
-- Which pane the red banner names.
 :::
 
 ::: ifnot a Claude Code pane asks whether you trust this folder
@@ -202,7 +203,7 @@ It set `wait_for_reply` true. The message was delivered anyway, so the relay car
 :::
 
 ::: see
-![test-runner has turned green: every test passes and none fails. feature-impl has finished and is waiting for its next task, and test-architect's pane already shows the Incoming A2A Task from feature-impl: GREEN banner.](./05-watcher-green.webp)
+![test-runner has turned green: every test passes and none fails. feature-impl has finished and its header says Ready, and test-architect is at work again under an Incoming A2A Task from feature-impl: GREEN banner.](./05-watcher-green.webp)
 :::
 
 ::: must
@@ -263,12 +264,12 @@ Paste `Send feature-impl the names of the failing tests with quay_send_message, 
 Both messages of the relay went to or from `test-architect`, so its **Activity** view holds the whole relay. The Activity view is one of the views of the **companion**, the column on the window's right that shows what the selected terminal is working on.
 
 ::: do
-1. Click inside `test-architect` to select it, then press `Ctrl+Shift+B M`, or pick **Activity** in the companion's view switch.
-2. Read the view. It lists `test-architect`'s tool calls and its messages, oldest first, so the newest is at the bottom. Each message shows its status, and the reply under it once one came.
+1. Click inside `test-architect` to select it, then press `Ctrl+Shift+B M`, or pick **Activity** in the companion's view switch. The companion unfolds to show it.
+2. Read the view. It lists `test-architect`'s tool calls and its messages, oldest first, so the newest is at the bottom: scroll down to reach the messages. Each message shows its status, and the reply under it once one came.
 :::
 
 ::: see
-![The companion's Activity view for test-architect: its tool calls, a To feature-impl entry with the hand-off message and feature-impl's report under it, and below it a From feature-impl entry with the message GREEN and a reply ending RELAY DONE. Both read completed.](./07-trail.webp)
+![The companion's Activity view for test-architect, scrolled to the end: a To feature-impl entry with the hand-off message and feature-impl's report under it, and below it a From feature-impl entry with the message GREEN and a reply ending RELAY DONE. Both read completed.](./07-trail.webp)
 :::
 
 ::: must
