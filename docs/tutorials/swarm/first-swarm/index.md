@@ -68,8 +68,9 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 ## 2. Launch the swarm
 
 ::: do
-1. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a stage tab, with **Dev & Watcher** already selected.
-2. Click **Launch Swarm Now**.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a stage tab, with **Dev & Watcher** already selected.
+3. Click **Launch Swarm Now**.
 :::
 
 ::: see
@@ -116,7 +117,7 @@ npm test
 :::
 
 ::: see
-![build-watcher: Vitest in watch mode lists the five tests, all failing in red, then waits for file changes.](./03-watcher-red.webp)
+![build-watcher, showing the end of Vitest's watch-mode run: the last of the five failures, splitBill's not implemented error, then Tests 5 failed (5) and Tests failed. Watching for file changes... in red.](./03-watcher-red.webp)
 :::
 
 ::: must
@@ -159,7 +160,7 @@ Implement src/tip.ts so every test in test/tip.test.ts passes. Don't run the tes
 :::
 
 ::: may
-- The tools `lead-dev`'s pane header names while it works, beside a spinner.
+- The tools `lead-dev`'s pane header names while it works, beside `Working`.
 - How many times the watcher re-runs on the way.
 - `lead-dev`'s wording, and how long it takes.
 :::
