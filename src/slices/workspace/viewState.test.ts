@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   closeTerminal,
+  launchSwarmView,
   dropMissingTerminals,
   findStoredView,
   restoreProjectView,
@@ -318,4 +319,23 @@ test("closing a grid pane's terminal with fewer than two terminals left shows th
   assert.equal(next.primaryTerminalId, "b");
   assert.equal(next.activeTerminalId, "b");
   assert.equal(next.focusedPane, "primary");
+});
+
+test("a grid swarm launch puts the first swarm terminal in the primary and focuses the first cell", () => {
+  const next = launchSwarmView(singleView, "grid", ["s1", "s2", "s3", "s4"]);
+
+  assert.equal(next.layout, "grid");
+  assert.deepEqual(next.gridTerminalIds, ["s1", "s2", "s3", "s4"]);
+  assert.equal(next.primaryTerminalId, "s1");
+  assert.equal(next.focusedPane, "grid-0");
+  assert.equal(next.activeTerminalId, "s1");
+});
+
+test("after a grid swarm launch, closing the terminal that was on the stage keeps the grid", () => {
+  const launched = launchSwarmView(singleView, "grid", ["s1", "s2", "s3", "s4"]);
+
+  const next = closeTerminal(launched, "a", ["s1", "s2", "s3", "s4"]);
+
+  assert.equal(next.layout, "grid");
+  assert.deepEqual(next.gridTerminalIds, ["s1", "s2", "s3", "s4"]);
 });

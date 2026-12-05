@@ -37,6 +37,7 @@ import {
   closeTerminal,
   dropMissingTerminals,
   findStoredView,
+  launchSwarmView,
   restoreProjectView,
   showTerminal,
   switchLayout,
@@ -604,25 +605,26 @@ export function useWorkspace() {
       setTerminals((prev) => [...prev, ...spawnedTerms]);
       void syncStartingStatus(spawnedTerms.map((t) => t.id));
 
-      if (preset.layout === "single") {
-        setLayout("single");
-        setPrimaryTerminalId(spawnedTerms[0]?.id || null);
-        setActiveTerminalId(spawnedTerms[0]?.id || null);
-      } else if (preset.layout === "split-horizontal" || preset.layout === "split-vertical") {
-        setLayout(preset.layout);
-        setPrimaryTerminalId(spawnedTerms[0]?.id || null);
-        setSecondaryTerminalId(spawnedTerms[1]?.id || spawnedTerms[0]?.id || null);
-        setActiveTerminalId(spawnedTerms[0]?.id || null);
-      } else if (preset.layout === "grid") {
-        setLayout("grid");
-        setGridTerminalIds([
-          spawnedTerms[0]?.id || null,
-          spawnedTerms[1]?.id || null,
-          spawnedTerms[2]?.id || null,
-          spawnedTerms[3]?.id || null,
-        ]);
-        setActiveTerminalId(spawnedTerms[0]?.id || null);
-      }
+      const next = launchSwarmView(
+        {
+          layout,
+          primaryTerminalId,
+          secondaryTerminalId,
+          gridTerminalIds,
+          focusedPane,
+          splitRatio,
+          zoomedFromLayout,
+          activeTerminalId,
+        },
+        preset.layout,
+        spawnedTerms.map((t) => t.id)
+      );
+      setLayout(next.layout);
+      setPrimaryTerminalId(next.primaryTerminalId);
+      setSecondaryTerminalId(next.secondaryTerminalId);
+      setGridTerminalIds(next.gridTerminalIds);
+      setFocusedPane(next.focusedPane);
+      setActiveTerminalId(next.activeTerminalId);
     } catch (err) {
       console.error("Failed to launch swarm:", err);
       throw err;

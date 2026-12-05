@@ -152,6 +152,26 @@ export function closeTerminal(
 }
 
 /**
+ * The view after a swarm launches its terminals `swarmIds` in `layout`. The primary pane, the
+ * focused pane and the selection all land on the first swarm terminal, so a terminal that was
+ * on the stage before the launch is no longer counted as on it.
+ */
+export function launchSwarmView(
+  view: ProjectView,
+  layout: StageLayout,
+  swarmIds: readonly string[]
+): ProjectView {
+  const first = swarmIds[0] ?? null;
+  const launched: ProjectView = { ...view, layout, primaryTerminalId: first, focusedPane: "primary", activeTerminalId: first };
+  if (isSplit(layout)) return { ...launched, secondaryTerminalId: swarmIds[1] ?? first };
+  if (layout === "grid") {
+    const gridTerminalIds: GridSlots = [first, swarmIds[1] ?? null, swarmIds[2] ?? null, swarmIds[3] ?? null];
+    return { ...launched, gridTerminalIds, focusedPane: "grid-0" };
+  }
+  return launched;
+}
+
+/**
  * Switches to `layout` at the user's request. Going into a split with no usable second pane
  * fills it with the first other terminal; with no other terminal the layout stays as it was.
  * (Restoring a saved split instead leaves a missing second terminal's pane empty.)
