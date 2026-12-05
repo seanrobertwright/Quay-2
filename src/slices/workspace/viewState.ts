@@ -152,9 +152,10 @@ export function closeTerminal(
 }
 
 /**
- * The view after a swarm launches its terminals `swarmIds` in `layout`. The primary pane, the
- * focused pane and the selection all land on the first swarm terminal, so a terminal that was
- * on the stage before the launch is no longer counted as on it.
+ * The view after a swarm launches its terminals `swarmIds` in `layout`. The primary pane and the
+ * selection land on the first swarm terminal, so a terminal that was on the stage before the
+ * launch is no longer counted as on it. A grid launch also focuses the first grid cell; other
+ * layouts leave the focused pane as it was.
  */
 export function launchSwarmView(
   view: ProjectView,
@@ -162,7 +163,7 @@ export function launchSwarmView(
   swarmIds: readonly string[]
 ): ProjectView {
   const first = swarmIds[0] ?? null;
-  const launched: ProjectView = { ...view, layout, primaryTerminalId: first, focusedPane: "primary", activeTerminalId: first };
+  const launched: ProjectView = { ...view, layout, primaryTerminalId: first, activeTerminalId: first };
   if (isSplit(layout)) return { ...launched, secondaryTerminalId: swarmIds[1] ?? first };
   if (layout === "grid") {
     const gridTerminalIds: GridSlots = [first, swarmIds[1] ?? null, swarmIds[2] ?? null, swarmIds[3] ?? null];

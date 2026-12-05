@@ -339,3 +339,16 @@ test("after a grid swarm launch, closing the terminal that was on the stage keep
   assert.equal(next.layout, "grid");
   assert.deepEqual(next.gridTerminalIds, ["s1", "s2", "s3", "s4"]);
 });
+
+test("a single or split swarm launch leaves the focused pane as it was", () => {
+  const focusedOnSecondary: ProjectView = { ...singleView, focusedPane: "secondary" };
+
+  for (const layout of ["single", "split-horizontal", "split-vertical"] as const) {
+    const next = launchSwarmView(focusedOnSecondary, layout, ["s1", "s2"]);
+
+    assert.equal(next.layout, layout);
+    assert.equal(next.primaryTerminalId, "s1");
+    assert.equal(next.activeTerminalId, "s1");
+    assert.equal(next.focusedPane, "secondary");
+  }
+});
