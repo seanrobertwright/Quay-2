@@ -49,6 +49,10 @@ struct Pane {
 
 impl Pane {
     fn launch(manager: &PtyManager, id: &str, run_kind: RunKind) -> Self {
+        Self::launch_sized(manager, id, run_kind, 30, 110)
+    }
+
+    fn launch_sized(manager: &PtyManager, id: &str, run_kind: RunKind, rows: u16, cols: u16) -> Self {
         let launch = manager.begin_launch(id, run_kind);
         manager.insert_launched(&launch, terminal(id, run_kind));
         manager.open_test_input(id);
@@ -60,7 +64,11 @@ impl Pane {
             }
         });
         let hook = manager.trust_question_hook(run_kind, &launch, events);
-        Self { launch, screen: ScreenRecorder::new(30, 110), hook, sent }
+        Self { launch, screen: ScreenRecorder::new(rows, cols), hook, sent }
+    }
+
+    fn resize(&mut self, rows: u16, cols: u16) {
+        self.screen.resize(rows, cols);
     }
 
     fn print(&mut self, text: &str) {
@@ -170,7 +178,9 @@ fn the_questions_words_quoted_in_a_reply_are_not_the_question() {
     let manager = PtyManager::new();
     let mut pane = Pane::launch(&manager, "term-trust-quoted", RunKind::Claude);
 
-    pane.print("It shows Accessing workspace: and asks No, exit or Yes, I trust this folder.\r\n");
+    pane.print(
+        "It shows Accessing workspace: and asks No, exit or Yes, I trust this folder, then Enter to confirm \u{00b7} Esc to cancel.\r\n",
+    );
     pane.print("Yes, I trust this folder\r\nNo, exit\r\n");
 
     assert_eq!(status_of(&manager, "term-trust-quoted"), ClaudeStatus::Starting);
@@ -199,4 +209,35 @@ fn a_plugin_event_that_leaves_the_status_as_it_was_leaves_the_one_under_the_ques
 
     pane.print(CLAUDE_SESSION);
     assert_eq!(status_of(&manager, "term-trust-heard"), ClaudeStatus::Idle);
+}
+
+#[test]
+fn a_short_claude_pane_still_waits_when_the_trust_question_header_scrolls_off() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch_sized(&manager, "term-trust-claude-short", RunKind::Claude, 12, 110);
+
+    pane.print(&output_of(CLAUDE));
+    assert!(!pane.screen.visible_text().contains("Accessing workspace:"));
+    assert_eq!(status_of(&manager, "term-trust-claude-short"), ClaudeStatus::Waiting);
+
+    pane.print(CLAUDE_SESSION);
+    assert_eq!(status_of(&manager, "term-trust-claude-short"), ClaudeStatus::Starting);
+}
+
+#[test]
+fn a_claude_pane_resized_shorter_stays_waiting_when_the_dialog_redraws() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-claude-resized", RunKind::Claude);
+
+    pane.print(&output_of(CLAUDE));
+    assert_eq!(status_of(&manager, "term-trust-claude-resized"), ClaudeStatus::Waiting);
+
+    pane.resize(12, 110);
+    pane.print("\r\n  No, exit\r\n\u{276f} Yes, I trust this folder\r\n\r\nEnter to confirm \u{00b7} Esc to cancel\r\n");
+    assert!(!pane.screen.visible_text().contains("Accessing workspace:"));
+    assert_eq!(status_of(&manager, "term-trust-claude-resized"), ClaudeStatus::Waiting);
+    assert_eq!(*pane.sent.lock(), ["waiting"]);
+
+    pane.print(CLAUDE_SESSION);
+    assert_eq!(status_of(&manager, "term-trust-claude-resized"), ClaudeStatus::Starting);
 }

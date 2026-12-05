@@ -43,9 +43,14 @@ pub struct TrustQuestion {
     word: &'static str,
 }
 
-/// Claude Code 2.1.335, in a folder no parent of which is trusted.
+/// Claude Code 2.1.335, in a folder no parent of which is trusted. Matched on the bottom of the
+/// dialog (choices and footer) so a short pane where the header scrolled off still matches.
 const CLAUDE: TrustQuestion = TrustQuestion {
-    lines: &[Line::Exact("Accessing workspace:"), Line::Choice("No, exit"), Line::Choice("Yes, I trust this folder")],
+    lines: &[
+        Line::Choice("No, exit"),
+        Line::Choice("Yes, I trust this folder"),
+        Line::Exact("Enter to confirm \u{00b7} Esc to cancel"),
+    ],
     word: "trust",
 };
 
