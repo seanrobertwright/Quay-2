@@ -1798,8 +1798,15 @@ mod tests {
         let cmd = crate::slices::pty::session::build_command(&request, &launch, 1234, "tok", None);
         let args: Vec<String> = cmd.get_argv().iter().map(|a| a.to_string_lossy().to_string()).collect();
         assert_eq!(
-            args[..4],
-            ["codex.exe", "--dangerously-bypass-approvals-and-sandbox", "--model", "gpt-5"]
+            args[..6],
+            [
+                "codex.exe",
+                "--dangerously-bypass-approvals-and-sandbox",
+                "-c",
+                "check_for_update_on_startup=false",
+                "--model",
+                "gpt-5",
+            ]
         );
         // Then Codex's bus overrides, ending with `notify`, and no prompt after them
         assert!(args.last().unwrap().starts_with("notify=["), "{:?}", args);

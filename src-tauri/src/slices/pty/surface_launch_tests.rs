@@ -350,7 +350,13 @@ fn quay_sets_nothing_of_the_operators_other_servers() {
 
     let codex = args(&launch(&request(RunKind::Codex)));
     for pair in codex.windows(2).filter(|pair| pair[0] == "-c") {
-        assert!(pair[1].starts_with("mcp_servers.quay.") || pair[1].starts_with("notify="), "{pair:?}");
+        // The update check is Codex's own setting, not a server's
+        assert!(
+            pair[1].starts_with("mcp_servers.quay.")
+                || pair[1].starts_with("notify=")
+                || pair[1] == "check_for_update_on_startup=false",
+            "{pair:?}"
+        );
     }
 }
 
