@@ -318,6 +318,13 @@ pub fn mcp_config_arg(mcp_url: &str) -> String {
 /// `tauri.conf.json` names it.
 const CODEX_NOTIFY_NAME: &str = "quay-codex-notify";
 
+/// The `-c` override that turns off Codex's startup update check. The check stops Codex at
+/// an "Update available" question while Quay shows the terminal as Ready, and A2A could
+/// deliver a held message into it. Checked on Codex 0.172.0: with this override the
+/// question never appears. It goes before the custom flags, so an operator's own
+/// `-c check_for_update_on_startup=true` turns the check back on.
+const CODEX_UPDATE_CHECK_OFF: [&str; 2] = ["-c", "check_for_update_on_startup=false"];
+
 /// The program name of Quay's PiG extension, as `bundle.externalBin` in `tauri.conf.json`
 /// names it. PiG loads an extension only under the name it registers, which is this one.
 const PIG_BRIDGE_NAME: &str = "quay-pig-bridge";
@@ -891,10 +898,7 @@ pub(crate) fn build_command(
             if perm == PermissionMode::Skip {
                 c.arg("--dangerously-bypass-approvals-and-sandbox");
             }
-            // Codex's startup update check stops it at an "Update available" question while
-            // Quay shows the terminal as Ready, and A2A could deliver a held message into it.
-            // Checked on Codex 0.172.0: with this override the question never appears.
-            c.args(["-c", "check_for_update_on_startup=false"]);
+            c.args(CODEX_UPDATE_CHECK_OFF);
             c
         }
         RunKind::Pi => through_cmd("pi"),
@@ -1859,11 +1863,11 @@ mod tests {
             "-c",
             "notify=[]",
         ]
-            .iter()
-            .map(|a| a.to_string())
-            .chain(bus_args())
-            .chain([MULTI_LINE_PROMPT.to_string()])
-            .collect();
+        .iter()
+        .map(|a| a.to_string())
+        .chain(bus_args())
+        .chain([MULTI_LINE_PROMPT.to_string()])
+        .collect();
         assert_eq!(args[1..], expected);
     }
 
