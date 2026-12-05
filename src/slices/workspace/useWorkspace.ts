@@ -114,6 +114,32 @@ export function useWorkspace() {
   const [splitRatio, setSplitRatio] = useState<number>(50);
   const [zoomedFromLayout, setZoomedFromLayout] = useState<StageLayout | null>(null);
 
+  // The stage's view as one value, for the pure functions in viewState.ts
+  const currentView = useMemo<ProjectView>(
+    () => ({
+      layout,
+      primaryTerminalId,
+      secondaryTerminalId,
+      gridTerminalIds,
+      focusedPane,
+      splitRatio,
+      zoomedFromLayout,
+      activeTerminalId,
+    }),
+    [layout, primaryTerminalId, secondaryTerminalId, gridTerminalIds, focusedPane, splitRatio, zoomedFromLayout, activeTerminalId]
+  );
+
+  const applyView = useCallback((view: ProjectView) => {
+    setLayout(view.layout);
+    setPrimaryTerminalId(view.primaryTerminalId);
+    setSecondaryTerminalId(view.secondaryTerminalId);
+    setGridTerminalIds(view.gridTerminalIds);
+    setFocusedPane(view.focusedPane);
+    setSplitRatio(view.splitRatio);
+    setZoomedFromLayout(view.zoomedFromLayout);
+    setActiveTerminalId(view.activeTerminalId);
+  }, []);
+
   // Per-project view state, saved to workspaces.json. The stage shows the view of
   // viewOwnerRef's project; until the first restore it is null and nothing is saved.
   const storedViewsRef = useRef<Record<string, StoredProjectView>>({});
@@ -227,16 +253,9 @@ export function useWorkspace() {
           void refreshProjects();
         });
       }
-      setLayout(view.layout);
-      setPrimaryTerminalId(view.primaryTerminalId);
-      setSecondaryTerminalId(view.secondaryTerminalId);
-      setGridTerminalIds(view.gridTerminalIds);
-      setFocusedPane(view.focusedPane);
-      setSplitRatio(view.splitRatio);
-      setZoomedFromLayout(view.zoomedFromLayout);
-      setActiveTerminalId(view.activeTerminalId);
+      applyView(view);
     },
-    [refreshProjects]
+    [refreshProjects, applyView]
   );
 
   const refreshClaudeStats = useCallback(async () => {
@@ -605,26 +624,7 @@ export function useWorkspace() {
       setTerminals((prev) => [...prev, ...spawnedTerms]);
       void syncStartingStatus(spawnedTerms.map((t) => t.id));
 
-      const next = launchSwarmView(
-        {
-          layout,
-          primaryTerminalId,
-          secondaryTerminalId,
-          gridTerminalIds,
-          focusedPane,
-          splitRatio,
-          zoomedFromLayout,
-          activeTerminalId,
-        },
-        preset.layout,
-        spawnedTerms.map((t) => t.id)
-      );
-      setLayout(next.layout);
-      setPrimaryTerminalId(next.primaryTerminalId);
-      setSecondaryTerminalId(next.secondaryTerminalId);
-      setGridTerminalIds(next.gridTerminalIds);
-      setFocusedPane(next.focusedPane);
-      setActiveTerminalId(next.activeTerminalId);
+      applyView(launchSwarmView(currentView, preset.layout, spawnedTerms.map((t) => t.id)));
     } catch (err) {
       console.error("Failed to launch swarm:", err);
       throw err;
@@ -848,33 +848,9 @@ export function useWorkspace() {
   // Keep the panes and the selection on terminals that exist in the active project. A pane
   // whose terminal is gone is left empty rather than given another terminal.
   useEffect(() => {
-    const current: ProjectView = {
-      layout,
-      primaryTerminalId,
-      secondaryTerminalId,
-      gridTerminalIds,
-      focusedPane,
-      splitRatio,
-      zoomedFromLayout,
-      activeTerminalId,
-    };
-    const next = dropMissingTerminals(current, visibleTerminals.map((t) => t.id));
-    if (next === current) return;
-    setPrimaryTerminalId(next.primaryTerminalId);
-    setSecondaryTerminalId(next.secondaryTerminalId);
-    setGridTerminalIds(next.gridTerminalIds);
-    setActiveTerminalId(next.activeTerminalId);
-  }, [
-    visibleTerminals,
-    activeTerminalId,
-    primaryTerminalId,
-    secondaryTerminalId,
-    gridTerminalIds,
-    layout,
-    focusedPane,
-    splitRatio,
-    zoomedFromLayout,
-  ]);
+    const next = dropMissingTerminals(currentView, visibleTerminals.map((t) => t.id));
+    if (next !== currentView) applyView(next);
+  }, [visibleTerminals, currentView, applyView]);
 
   // On startup, once the active project, its saved view and the terminals are known, show that view
   useEffect(() => {
@@ -886,28 +862,8 @@ export function useWorkspace() {
   useEffect(() => {
     const owner = viewOwnerRef.current;
     if (!activeProject || owner === null || !isSamePath(owner, activeProject)) return;
-    rememberView(activeProject, {
-      layout,
-      primaryTerminalId,
-      secondaryTerminalId,
-      gridTerminalIds,
-      focusedPane,
-      splitRatio,
-      zoomedFromLayout,
-      activeTerminalId,
-    });
-  }, [
-    activeProject,
-    layout,
-    primaryTerminalId,
-    secondaryTerminalId,
-    gridTerminalIds,
-    focusedPane,
-    splitRatio,
-    zoomedFromLayout,
-    activeTerminalId,
-    rememberView,
-  ]);
+    rememberView(activeProject, currentView);
+  }, [activeProject, currentView, rememberView]);
 
   // Switch active project, restoring the layout it was left in. A listed project's folder is
   // checked first, however it was last listed, and the stage switches to it only when it can be
@@ -1082,34 +1038,9 @@ export function useWorkspace() {
   // Change the layout at the user's request; a new split gets a terminal in its second pane
   const changeLayout = useCallback(
     (nextLayout: StageLayout) => {
-      const next = switchLayout(
-        {
-          layout,
-          primaryTerminalId,
-          secondaryTerminalId,
-          gridTerminalIds,
-          focusedPane,
-          splitRatio,
-          zoomedFromLayout,
-          activeTerminalId,
-        },
-        nextLayout,
-        visibleTerminals.map((t) => t.id)
-      );
-      setLayout(next.layout);
-      setSecondaryTerminalId(next.secondaryTerminalId);
+      applyView(switchLayout(currentView, nextLayout, visibleTerminals.map((t) => t.id)));
     },
-    [
-      layout,
-      primaryTerminalId,
-      secondaryTerminalId,
-      gridTerminalIds,
-      focusedPane,
-      splitRatio,
-      zoomedFromLayout,
-      activeTerminalId,
-      visibleTerminals,
-    ]
+    [currentView, visibleTerminals, applyView]
   );
 
   // Toggle Zoom on active pane
@@ -1317,26 +1248,8 @@ export function useWorkspace() {
       await invoke("kill_terminal", { terminalId: id });
       setTerminals((prev) => prev.filter((t) => t.id !== id));
 
-      const next = closeTerminal(
-        {
-          layout,
-          primaryTerminalId,
-          secondaryTerminalId,
-          gridTerminalIds,
-          focusedPane,
-          splitRatio,
-          zoomedFromLayout,
-          activeTerminalId,
-        },
-        id,
-        visibleTerminals.filter((t) => t.id !== id).map((t) => t.id)
-      );
-      setLayout(next.layout);
-      setPrimaryTerminalId(next.primaryTerminalId);
-      setSecondaryTerminalId(next.secondaryTerminalId);
-      setGridTerminalIds(next.gridTerminalIds);
-      setFocusedPane(next.focusedPane);
-      setActiveTerminalId(next.activeTerminalId);
+      const remainingIds = visibleTerminals.filter((t) => t.id !== id).map((t) => t.id);
+      applyView(closeTerminal(currentView, id, remainingIds));
     } catch (err) {
       console.error("Failed to kill terminal:", err);
     }
