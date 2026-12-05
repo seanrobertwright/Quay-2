@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { fetchReleaseNotes, GITHUB_REPO } from "./releaseNotes.ts";
 import type { UpdateInfo, UpdateProgress } from "./types.ts";
 
 export const APP_CURRENT_VERSION = "0.10.1";
-const GITHUB_REPO = "seanrobertwright/Quay-2";
 
 /**
  * Robust semver comparison (handles v0.1.0 vs 0.1.0, pre-releases, etc.)
@@ -63,6 +63,8 @@ function pickBestAsset(assets: any[]): { name: string; url: string } | undefined
  * Checks for available updates.
  * Attempts native Tauri updater plugin first (signed binaries).
  * Seamlessly falls back to GitHub Releases API if native manifest is pending or unavailable.
+ * A native update takes its notes from the GitHub release, since `latest.json` only
+ * carries the build's boilerplate.
  */
 export async function checkForUpdates(): Promise<UpdateInfo> {
   // 1. Try native Tauri updater plugin
@@ -74,7 +76,7 @@ export async function checkForUpdates(): Promise<UpdateInfo> {
         available: true,
         currentVersion: nativeUpdate.currentVersion || APP_CURRENT_VERSION,
         latestVersion: nativeUpdate.version,
-        body: nativeUpdate.body,
+        body: (await fetchReleaseNotes(nativeUpdate.version)) ?? nativeUpdate.body,
         publishedAt: nativeUpdate.date,
         rawUpdate: nativeUpdate,
       };
