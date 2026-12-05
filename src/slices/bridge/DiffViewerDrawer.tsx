@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import type { Envelope } from "./useBridgeEvents.ts";
 import type { TerminalInfo } from "../terminal/types.ts";
-import { computeLineDiff, type FileChangeRecord } from "./diffUtils.ts";
+import { computeLineDiff, fileChangesFrom } from "./diffUtils.ts";
 import { useOverlay } from "../overlay/useOverlay.ts";
 import {
   X,
@@ -48,65 +48,7 @@ export const DiffViewerDrawer: React.FC<DiffViewerDrawerProps> = ({
 
   const { backdropProps, panelProps } = useOverlay({ isOpen, onClose });
 
-  // Extract all file mutation events
-  const fileChanges = useMemo<FileChangeRecord[]>(() => {
-    const records: FileChangeRecord[] = [];
-
-    // Filter events for tool execution with edit/write
-    events.forEach((env, idx) => {
-      const tool = (env.data?.tool || "").toLowerCase();
-      const input = env.data?.input;
-
-      if (!input || typeof input !== "object") return;
-
-      const filePath = input.file_path || input.path || input.filePath;
-      if (!filePath || typeof filePath !== "string") return;
-
-      const isEdit =
-        tool === "edit" ||
-        tool.includes("edit") ||
-        (input.old_string !== undefined && input.new_string !== undefined);
-      const isWrite =
-        tool === "write" ||
-        tool.includes("write") ||
-        (input.content !== undefined && !isEdit);
-
-      if (!isEdit && !isWrite) return;
-
-      const fileName = filePath.split(/[/\\]/).pop() || filePath;
-      const oldString = input.old_string ?? "";
-      const newString = input.new_string ?? "";
-      const content = input.content ?? "";
-
-      let additions = 0;
-      let deletions = 0;
-
-      if (isEdit) {
-        const diff = computeLineDiff(oldString, newString);
-        additions = diff.additions;
-        deletions = diff.deletions;
-      } else if (isWrite) {
-        additions = content ? content.split(/\r?\n/).length : 0;
-        deletions = 0;
-      }
-
-      records.push({
-        id: `change-${env.sessionId}-${env.seq}-${idx}`,
-        filePath,
-        fileName,
-        tool: isEdit ? "Edit" : "Write",
-        terminalId: env.tag || "unknown",
-        ts: env.ts || Date.now(),
-        oldString: isEdit ? oldString : undefined,
-        newString: isEdit ? newString : undefined,
-        content: isWrite ? content : undefined,
-        additions,
-        deletions,
-      });
-    });
-
-    return records;
-  }, [events]);
+  const fileChanges = useMemo(() => fileChangesFrom(events), [events]);
 
   // Filter changes
   const filteredChanges = useMemo(() => {
