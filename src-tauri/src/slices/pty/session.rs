@@ -891,6 +891,10 @@ pub(crate) fn build_command(
             if perm == PermissionMode::Skip {
                 c.arg("--dangerously-bypass-approvals-and-sandbox");
             }
+            // Codex's startup update check stops it at an "Update available" question while
+            // Quay shows the terminal as Ready, and A2A could deliver a held message into it.
+            // Checked on Codex 0.172.0: with this override the question never appears.
+            c.args(["-c", "check_for_update_on_startup=false"]);
             c
         }
         RunKind::Pi => through_cmd("pi"),
@@ -1701,9 +1705,17 @@ mod tests {
         argv(&build_command(&request, "term-forms", 1234, "tok", Some(4567)))[1..].to_vec()
     }
 
-    /// Codex's arguments in Skip mode: its permission flag, then `rest`.
+    /// Codex's arguments in Skip mode: its permission flag, its update check turned off, then
+    /// `rest`.
     fn codex_args(rest: &[String]) -> Vec<String> {
-        let mut args = vec!["--dangerously-bypass-approvals-and-sandbox".to_string()];
+        let mut args: Vec<String> = [
+            "--dangerously-bypass-approvals-and-sandbox",
+            "-c",
+            "check_for_update_on_startup=false",
+        ]
+        .iter()
+        .map(|a| a.to_string())
+        .collect();
         args.extend_from_slice(rest);
         args
     }
@@ -1805,6 +1817,27 @@ mod tests {
     }
 
     #[test]
+    fn codex_starts_with_its_update_check_off_in_both_modes_before_any_prompt() {
+        let off = ["-c", "check_for_update_on_startup=false"];
+        for mode in [PermissionMode::Normal, PermissionMode::Skip] {
+            for prompt in [None, Some(MULTI_LINE_PROMPT)] {
+                let mut request = spawn_request(RunKind::Codex);
+                request.permission_mode = Some(mode);
+                request.initial_prompt = prompt.map(str::to_string);
+                let args = argv(&build_command(&request, "term-codex-update", 1234, "tok-1", Some(4567)));
+                let at = args
+                    .windows(2)
+                    .position(|w| w == off)
+                    .unwrap_or_else(|| panic!("{:?} {:?}: {:?}", mode, prompt, args));
+                if let Some(p) = prompt {
+                    let prompt_at = args.iter().position(|a| a == p).unwrap();
+                    assert!(at + 1 < prompt_at, "{:?}: {:?}", mode, args);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_quote_in_the_helper_path_stays_inside_the_toml_string() {
         assert_eq!(toml_string(r#"C:\a "b"\c"#), r#""C:\\a \"b\"\\c""#);
     }
@@ -1818,7 +1851,14 @@ mod tests {
 
         let args = argv(&build_command(&request, "term-codex-order", 1234, "tok-1", Some(4567)));
 
-        let expected: Vec<String> = ["--model", "gpt-5", "-c", "notify=[]"]
+        let expected: Vec<String> = [
+            "-c",
+            "check_for_update_on_startup=false",
+            "--model",
+            "gpt-5",
+            "-c",
+            "notify=[]",
+        ]
             .iter()
             .map(|a| a.to_string())
             .chain(bus_args())
