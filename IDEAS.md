@@ -273,6 +273,7 @@ S, M or L.
 | **P17** ✅ | **Agentic group chat** (idea 2) | L | **Built as Group chat** from spec #882: a read-only deliberation in a stage tab with fixed phases, a round cap, a room budget and a gate the operator decides at. See [the Group chat feature page](docs/features/group-chat.md). |
 | **P18** | **Observability** (idea 5) | L | Cross-repo with AI-WS-SDK; the error logs it builds on are done. |
 | **P19** | **Praxis server** (idea 1) and **Android app** (idea 3) | L | Largest scope; the server comes first. |
+| **P20** | **Edit a swarm** (enhancement 14) | M–L | Added after the ranking above, so it sits last rather than by value. Quay first needs a saved record of a launched swarm; adding an agent to it then builds on the swarm builder's form and the A2A bus. |
 
 Done and removed from the ranking: the Archon & SDD Graph Inspector, session
 scrollback persistence, GitKraken-like functionality and the dual-pane diff
