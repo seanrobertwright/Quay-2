@@ -5,6 +5,7 @@ pub mod spawn;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod webview;
+pub mod webview_debug_port;
 pub mod webview_recovery;
 
 use tauri::{Emitter, Manager};
@@ -86,9 +87,34 @@ use slices::workspace::{
 };
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Opens the main window's WebView2 debug port when `QUAY_WEBVIEW_DEBUG_PORT` asks for one, by
+/// giving the `main` window's config the arguments before the app is built. The webview
+/// recovery builds a lost main window from the same config, so a rebuilt window opens the port
+/// too. A bad value stops Quay here, naming the variable, rather than being ignored.
+fn with_webview_debug_port(mut context: tauri::Context) -> tauri::Context {
+    let raw = std::env::var_os(webview_debug_port::WEBVIEW_DEBUG_PORT_VAR);
+    let raw = raw.as_deref().map(|value| value.to_string_lossy());
+    let port = match webview_debug_port::parse_webview_debug_port(raw.as_deref()) {
+        Ok(port) => port,
+        Err(e) => {
+            tracing::error!("Quay can't start: {e}");
+            panic!("{e}");
+        }
+    };
+    if let Some(args) = webview_debug_port::main_window_browser_args(port) {
+        let windows = context.config_mut().app.windows.iter_mut();
+        for window in windows.filter(|window| window.label == webview_recovery::MAIN_WINDOW) {
+            window.additional_browser_args = Some(args.clone());
+        }
+        tracing::info!("The main window's WebView2 debug port is open: {args}");
+    }
+    context
+}
+
 pub fn run() {
     // Held until the app exits so the background log writer keeps draining.
     let _log_guard = slices::logging::init(&slices::logging::logs_dir());
+    let context = with_webview_debug_port(tauri::generate_context!());
     // After logging starts, so its one line reaches the daily log (#629)
     let redirection_guard = RedirectionGuardState::check_at_startup();
     #[cfg(windows)]
@@ -503,7 +529,7 @@ pub fn run() {
             praxis_host_workflow_show,
             praxis_host_workflows_list,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(move |app, event| {
             let recovery = app.state::<webview_recovery::WebviewRecovery>();
