@@ -125,6 +125,84 @@ export function computeLineDiff(oldStr: string = "", newStr: string = ""): {
 }
 
 /**
+ * The identity of a tool call: its terminal (`tag`) plus its `toolUseId`, which is how the bridge
+ * pairs `tool.started` with `tool.finished`. An envelope without a `toolUseId` cannot be paired,
+ * so it gets a key of its own from its position in the event list.
+ */
+function toolCallKey(env: Envelope, idx: number): string {
+  const useId = env.data?.toolUseId;
+  return typeof useId === "string" ? `call\u0000${env.tag ?? ""}\u0000${useId}` : `unpaired\u0000${idx}`;
+}
+
+/**
+ * The tool calls in `events`, one entry per call, in the order each call first appears. `env` is
+ * the call's `tool.finished` when it has arrived, else its `tool.started`; `idx` is the position
+ * of the call's first envelope. Envelopes of any other type are ignored.
+ */
+function pairToolCalls(events: readonly Envelope[]): { env: Envelope; idx: number }[] {
+  const calls = new Map<string, { env: Envelope; idx: number }>();
+  events.forEach((env, idx) => {
+    if (env.type !== "tool.started" && env.type !== "tool.finished") return;
+    const key = toolCallKey(env, idx);
+    const known = calls.get(key);
+    if (!known) {
+      calls.set(key, { env, idx });
+    } else if (env.type === "tool.finished") {
+      calls.set(key, { env, idx: known.idx });
+    }
+  });
+  return [...calls.values()];
+}
+
+/**
+ * The file change one tool call made, or `undefined` when the call is not an edit or write of a
+ * file, or when its `tool.finished` carries a `status` other than `"ok"` (it failed or was refused).
+ */
+function fileChangeFrom(env: Envelope, idx: number): FileChangeRecord | undefined {
+  if (env.type === "tool.finished" && env.data?.status !== undefined && env.data.status !== "ok") return undefined;
+
+  const tool = (env.data?.tool || "").toLowerCase();
+  const input = env.data?.input;
+  if (!input || typeof input !== "object") return undefined;
+
+  const filePath = input.file_path || input.path || input.filePath;
+  if (!filePath || typeof filePath !== "string") return undefined;
+
+  const isEdit = tool.includes("edit") || (input.old_string !== undefined && input.new_string !== undefined);
+  const isWrite = tool.includes("write") || (input.content !== undefined && !isEdit);
+  if (!isEdit && !isWrite) return undefined;
+
+  const fileName = filePath.split(/[/\\]/).pop() || filePath;
+  const oldString = input.old_string ?? "";
+  const newString = input.new_string ?? "";
+  const content = input.content ?? "";
+
+  let additions = 0;
+  let deletions = 0;
+  if (isEdit) {
+    const diff = computeLineDiff(oldString, newString);
+    additions = diff.additions;
+    deletions = diff.deletions;
+  } else {
+    additions = content ? content.split(/\r?\n/).length : 0;
+  }
+
+  return {
+    id: `change-${env.sessionId}-${env.seq}-${idx}`,
+    filePath,
+    fileName,
+    tool: isEdit ? "Edit" : "Write",
+    terminalId: env.tag || "unknown",
+    ts: env.ts || Date.now(),
+    oldString: isEdit ? oldString : undefined,
+    newString: isEdit ? newString : undefined,
+    content: isWrite ? content : undefined,
+    additions,
+    deletions,
+  };
+}
+
+/**
  * The edit and write tool calls in `events`, one record per tool call, in the order each call
  * first appears in `events`. A call's `tool.started` and `tool.finished` are matched by terminal
  * and `toolUseId`; the record comes from `tool.finished` when it has arrived, and from
@@ -133,73 +211,10 @@ export function computeLineDiff(oldStr: string = "", newStr: string = ""): {
  * ignored.
  */
 export function fileChangesFrom(events: readonly Envelope[]): FileChangeRecord[] {
-  const calls = new Map<string, { env: Envelope; idx: number }>();
-  events.forEach((env, idx) => {
-    if (env.type !== "tool.started" && env.type !== "tool.finished") return;
-    const useId = env.data?.toolUseId;
-    const key = typeof useId === "string" ? `${env.tag ?? ""}\u0000${useId}` : `seq\u0000${idx}`;
-    const known = calls.get(key);
-    if (!known) {
-      calls.set(key, { env, idx });
-    } else if (env.type === "tool.finished") {
-      calls.set(key, { env, idx: known.idx });
-    }
-  });
-
   const records: FileChangeRecord[] = [];
-  [...calls.values()].forEach(({ env, idx }) => {
-    if (env.type === "tool.finished" && env.data?.status !== undefined && env.data.status !== "ok") return;
-
-    const tool = (env.data?.tool || "").toLowerCase();
-    const input = env.data?.input;
-
-    if (!input || typeof input !== "object") return;
-
-    const filePath = input.file_path || input.path || input.filePath;
-    if (!filePath || typeof filePath !== "string") return;
-
-    const isEdit =
-      tool === "edit" ||
-      tool.includes("edit") ||
-      (input.old_string !== undefined && input.new_string !== undefined);
-    const isWrite =
-      tool === "write" ||
-      tool.includes("write") ||
-      (input.content !== undefined && !isEdit);
-
-    if (!isEdit && !isWrite) return;
-
-    const fileName = filePath.split(/[/\\]/).pop() || filePath;
-    const oldString = input.old_string ?? "";
-    const newString = input.new_string ?? "";
-    const content = input.content ?? "";
-
-    let additions = 0;
-    let deletions = 0;
-
-    if (isEdit) {
-      const diff = computeLineDiff(oldString, newString);
-      additions = diff.additions;
-      deletions = diff.deletions;
-    } else if (isWrite) {
-      additions = content ? content.split(/\r?\n/).length : 0;
-      deletions = 0;
-    }
-
-    records.push({
-      id: `change-${env.sessionId}-${env.seq}-${idx}`,
-      filePath,
-      fileName,
-      tool: isEdit ? "Edit" : "Write",
-      terminalId: env.tag || "unknown",
-      ts: env.ts || Date.now(),
-      oldString: isEdit ? oldString : undefined,
-      newString: isEdit ? newString : undefined,
-      content: isWrite ? content : undefined,
-      additions,
-      deletions,
-    });
-  });
-
+  for (const { env, idx } of pairToolCalls(events)) {
+    const record = fileChangeFrom(env, idx);
+    if (record) records.push(record);
+  }
   return records;
 }
