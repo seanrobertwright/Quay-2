@@ -85,6 +85,7 @@ const keys = (queue: AttentionQueue, terminals: readonly QueuedTerminal[] = [], 
   listed(queue, terminals, rooms).map((item) => {
     if (item.kind === "permission") return `permission:${item.requestId}`;
     if (item.kind === "room") return `room:${item.roomId}`;
+    if (item.kind === "spend") return `spend:${item.day}`;
     if (item.kind === "surface") return `surface:${item.terminalId}/${item.surfaceId}`;
     return `${item.kind}:${item.terminalId}`;
   });
@@ -469,4 +470,15 @@ test("a room item stays through the queue's own events, and goes only when its r
   const queue = run(requested("req-1", "term-a", 200), { type: "terminalEnded", terminalId: "term-a" }, asking(300));
   assert.deepEqual(keys(queue, [], rooms), ["room:room-1"]);
   assert.deepEqual(keys(queue, [], [room("room-1", null)]), []);
+});
+
+test("the day's spend alert is one blocked item, oldest first among the blocked, keyed by its day", () => {
+  const queue = run(requested("req-1", "term-a", 200));
+  const terminals = [agent("term-r", "idle", 10)];
+  const spend = { kind: "spend" as const, day: "2026-12-05", spentUsd: 12, limitUsd: 10, waitingSince: 100 };
+  const items = attentionItems(queue, terminals, [], spend);
+  assert.deepEqual(items.map(attentionItemKey), ["spend:2026-12-05", "permission:req-1", "ready:term-r"]);
+  assert.equal(attentionLevel(items[0]), "blocked");
+  assert.deepEqual(items[0], spend);
+  assert.deepEqual(attentionItems(queue, terminals, [], null).map(attentionItemKey), ["permission:req-1", "ready:term-r"]);
 });

@@ -18,6 +18,8 @@ export interface ShellPrefs {
   soundChime: boolean;
   /** Master volume for turn completion and attention chimes, 0 to 1. */
   chimeVolume: number;
+  /** Today's Claude spend that turns the status bar red and raises the day's spend alert, in USD; null is no limit. */
+  dailySpendLimitUsd: number | null;
 }
 
 export type ShellPrefKey = keyof ShellPrefs;
@@ -57,8 +59,20 @@ export interface RangeShellSetting<K extends ShellPrefKey = ShellPrefKey> extend
   step: number;
 }
 
+/**
+ * An optional amount of money, typed in by the operator: a positive number of dollars up to `max`
+ * with at most two decimals, or no amount at all (null), which is its default.
+ */
+export interface AmountShellSetting<K extends ShellPrefKey = ShellPrefKey> extends ShellSettingBase<K> {
+  kind: "amount";
+  max: number;
+}
+
 /** One shell setting: its name, where it is stored, the values it takes and its default. */
-export type ShellSetting<K extends ShellPrefKey = ShellPrefKey> = DiscreteShellSetting<K> | RangeShellSetting<K>;
+export type ShellSetting<K extends ShellPrefKey = ShellPrefKey> =
+  | DiscreteShellSetting<K>
+  | RangeShellSetting<K>
+  | AmountShellSetting<K>;
 
 type SettingTable = {
   piePalette: DiscreteShellSetting<"piePalette">;
@@ -69,6 +83,7 @@ type SettingTable = {
   statusBar: DiscreteShellSetting<"statusBar">;
   soundChime: DiscreteShellSetting<"soundChime">;
   chimeVolume: RangeShellSetting<"chimeVolume">;
+  dailySpendLimitUsd: AmountShellSetting<"dailySpendLimitUsd">;
 };
 
 const SPECTRUM_SWATCH = "linear-gradient(90deg,hsl(170,100%,62%),hsl(260,100%,62%),hsl(350,100%,62%),hsl(80,100%,62%))";
@@ -170,6 +185,14 @@ const SETTINGS: SettingTable = {
     step: 0.05,
     defaultValue: 0.3,
   },
+  dailySpendLimitUsd: {
+    key: "dailySpendLimitUsd",
+    label: "Daily spend limit",
+    storageKey: "quay_daily_spend_limit_usd",
+    kind: "amount",
+    max: 1_000_000,
+    defaultValue: null,
+  },
 };
 
 /** The shell settings, in the order the command palette lists them. */
@@ -187,8 +210,39 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+/** What the operator typed for an amount, read: its value (null for none), or why it can't be one. */
+export type AmountEntry = { ok: true; value: number | null } | { ok: false; error: string };
+
+// Dollars with at most two decimals and an optional leading "$": no signs, exponents or separators.
+const DOLLARS = /^\$?\s*(\d+(?:\.\d{1,2})?|\.\d{1,2})$/;
+
+/** Reads `text` as an amount for `setting`: empty is no amount; anything else must be dollars in (0, max]. */
+function parseAmount(setting: AmountShellSetting, text: string): AmountEntry {
+  const trimmed = text.trim();
+  if (trimmed === "") return { ok: true, value: null };
+  const match = DOLLARS.exec(trimmed);
+  if (!match) return { ok: false, error: "Enter an amount in dollars, such as 25 or 12.50" };
+  const value = Number(match[1]);
+  if (!(value > 0)) return { ok: false, error: "Enter an amount above $0, or leave it empty for no limit" };
+  if (value > setting.max) return { ok: false, error: `Enter at most $${setting.max.toLocaleString("en-US")}` };
+  return { ok: true, value };
+}
+
+/** Whether `value` is an amount `setting` takes: null, or a finite number in (0, max]. */
+const takesAmount = (setting: AmountShellSetting, value: unknown): value is number | null =>
+  value === null || (typeof value === "number" && Number.isFinite(value) && value > 0 && value <= setting.max);
+
+/** Reads what the operator typed for the daily spend limit; empty is no limit. */
+export function parseSpendLimit(text: string): AmountEntry {
+  return parseAmount(SETTINGS.dailySpendLimitUsd, text);
+}
+
 function readSetting<K extends ShellPrefKey>(storage: PrefsStorage, setting: ShellSetting<K>): ShellPrefs[K] {
   const raw = storage.getItem(setting.storageKey);
+  if (setting.kind === "amount") {
+    const entry = raw === null ? null : parseAmount(setting, raw);
+    return (entry?.ok ? entry.value : setting.defaultValue) as ShellPrefs[K];
+  }
   if (setting.kind === "range") {
     if (raw === null || raw.trim() === "") return setting.defaultValue;
     const parsed = Number(raw);
@@ -208,6 +262,11 @@ export function readShellPrefs(storage: PrefsStorage): ShellPrefs {
 /** Stores `value` for the setting `key`. A value the setting does not take is not stored. */
 export function writeShellPref<K extends ShellPrefKey>(storage: PrefsStorage, key: K, value: ShellPrefs[K]): void {
   const setting = shellSetting(key);
+  if (setting.kind === "amount") {
+    // No amount is stored as an empty text, which reads back as none.
+    if (takesAmount(setting, value)) storage.setItem(setting.storageKey, value === null ? "" : stored(value));
+    return;
+  }
   if (setting.kind === "range") {
     if (typeof value !== "number" || !Number.isFinite(value)) return;
     storage.setItem(setting.storageKey, stored(clamp(value, setting.min, setting.max)));
@@ -229,11 +288,11 @@ export interface PreferenceCommand {
 
 /**
  * The `Preferences: …` palette commands for `prefs`: one per value of a choice, so each change is
- * one pick, and one per toggle that flips it. Range settings are adjusted in the Settings dialog.
+ * one pick, and one per toggle that flips it. Range and amount settings are set in the Settings dialog.
  */
 export function preferenceCommands(prefs: ShellPrefs): PreferenceCommand[] {
   return SHELL_SETTINGS.flatMap((setting): PreferenceCommand[] => {
-    if (setting.kind === "range") return [];
+    if (setting.kind === "range" || setting.kind === "amount") return [];
     const now = prefs[setting.key];
     if (setting.kind === "toggle") {
       return [

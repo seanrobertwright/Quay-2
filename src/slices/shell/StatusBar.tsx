@@ -25,7 +25,7 @@ export interface StatusBarProps {
   spendTodayUsd: number | null;
   /** All-time Claude spend in USD for the spend button's tooltip, or null before the first read. */
   spendAllTimeUsd?: number | null;
-  /** Optional daily spend limit in USD (P5 hook); colors spend amber at 80% and red at 100%+. */
+  /** The daily spend limit in USD from Settings, or null for none; colors spend amber at 80% and red at 100%+. */
   dailyLimitUsd?: number | null;
   /** Archon server health state. Hidden while unknown or not installed. */
   archon: ArchonHealthState;
