@@ -532,13 +532,15 @@ async function main() {
     setState(STATE.runTo, plan[0].step.marker);
 
     // Only this process's child gets the debugging port; nothing is set in config or builds.
+    // WebView2 158 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so Quay's own switch opens it.
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       LOCALAPPDATA: localAppData,
       CLAUDE_CONFIG_DIR: claudeConfig,
       WEBVIEW2_USER_DATA_FOLDER: join(work, 'WebView2'),
     };
-    if (!args.byHand) env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${args.port}`;
+    if (args.byHand) delete env.QUAY_WEBVIEW_DEBUG_PORT;
+    else env.QUAY_WEBVIEW_DEBUG_PORT = String(args.port);
     quay = spawn(args.exe, [], { env, stdio: 'ignore' });
     const capturedOn = formatDateStamp(Date.now());
     let version: string;
