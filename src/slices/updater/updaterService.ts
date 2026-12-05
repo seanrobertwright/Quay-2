@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { fetchReleaseNotes, GITHUB_REPO } from "./releaseNotes.ts";
 import type { UpdateInfo, UpdateProgress } from "./types.ts";
 
-export const APP_CURRENT_VERSION = "0.10.1";
+export const APP_CURRENT_VERSION = "0.10.2";
 
 /**
  * Robust semver comparison (handles v0.1.0 vs 0.1.0, pre-releases, etc.)
