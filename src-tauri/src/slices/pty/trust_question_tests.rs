@@ -3,12 +3,14 @@
 //! reads the screen. The fixtures are what each CLI printed in a new folder, captured once by
 //! hand without answering; each names the CLI version it came from.
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
 use serde_json::Value;
 
 use super::manager::PtyManager;
+use super::osc7501::TurnReport;
 use super::models::{test_terminal, ClaudeStatus, PermissionMode, RunKind, TerminalInfo};
 use super::plugin_watch::LaunchRef;
 use super::screen::ScreenRecorder;
@@ -45,6 +47,8 @@ struct Pane {
     hook: Option<TrustQuestionHook>,
     /// The statuses sent as `terminal-status`.
     sent: Arc<Mutex<Vec<String>>>,
+    /// How many times the hook has read the screen.
+    reads: Cell<usize>,
 }
 
 impl Pane {
@@ -64,7 +68,7 @@ impl Pane {
             }
         });
         let hook = manager.trust_question_hook(run_kind, &launch, events);
-        Self { launch, screen: ScreenRecorder::new(rows, cols), hook, sent }
+        Self { launch, screen: ScreenRecorder::new(rows, cols), hook, sent, reads: Cell::new(0) }
     }
 
     fn resize(&mut self, rows: u16, cols: u16) {
@@ -74,8 +78,12 @@ impl Pane {
     fn print(&mut self, text: &str) {
         self.screen.feed(text);
         let screen = &self.screen;
+        let reads = &self.reads;
         if let Some(hook) = self.hook.as_mut() {
-            hook(text, &|| screen.visible_text());
+            hook(&|| {
+                reads.set(reads.get() + 1);
+                screen.visible_text()
+            });
         }
     }
 }
@@ -167,7 +175,7 @@ fn a_question_shown_before_the_terminal_is_listed_shows_once_it_is() {
     let mut screen = ScreenRecorder::new(30, 110);
     let question = output_of(CLAUDE);
     screen.feed(&question);
-    hook(&question, &|| screen.visible_text());
+    hook(&|| screen.visible_text());
 
     let listed = manager.insert_launched(&launch, terminal("term-trust-early", RunKind::Claude));
     assert_eq!(listed.claude_status, ClaudeStatus::Waiting);
@@ -240,4 +248,104 @@ fn a_claude_pane_resized_shorter_stays_waiting_when_the_dialog_redraws() {
 
     pane.print(CLAUDE_SESSION);
     assert_eq!(status_of(&manager, "term-trust-claude-resized"), ClaudeStatus::Starting);
+}
+
+/// `output`, split into chunks so that every `Trust` or `trust` in it crosses a chunk boundary
+/// (`Tru` | `st`), as ConPTY may split a redraw across reads.
+fn split_through_every_trust(output: &str) -> Vec<String> {
+    let lower = output.to_ascii_lowercase();
+    let mut cuts: Vec<usize> = lower.match_indices("trust").map(|(at, _)| at + 3).collect();
+    assert!(!cuts.is_empty(), "the fixture shows no Trust to split");
+    cuts.push(output.len());
+    let mut from = 0;
+    cuts.into_iter()
+        .map(|to| {
+            let chunk = output[from..to].to_string();
+            from = to;
+            chunk
+        })
+        .collect()
+}
+
+fn print_split(pane: &mut Pane, output: &str) {
+    let chunks = split_through_every_trust(output);
+    assert!(chunks.iter().all(|chunk| !chunk.to_ascii_lowercase().contains("trust")));
+    for chunk in chunks {
+        pane.print(&chunk);
+    }
+}
+
+#[test]
+fn a_codex_terminal_waits_when_every_trust_of_its_question_is_split_across_chunks() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-codex-split", RunKind::Codex);
+    manager.note_first_output(&pane.launch, std::time::Instant::now());
+    manager.apply_first_output_status(&pane.launch);
+
+    print_split(&mut pane, &output_of(CODEX));
+    assert_eq!(status_of(&manager, "term-trust-codex-split"), ClaudeStatus::Waiting);
+}
+
+#[test]
+fn a_claude_terminal_waits_when_every_trust_of_its_question_is_split_across_chunks() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-claude-split", RunKind::Claude);
+
+    print_split(&mut pane, &output_of(CLAUDE));
+    assert_eq!(status_of(&manager, "term-trust-claude-split"), ClaudeStatus::Waiting);
+}
+
+#[test]
+fn a_pig_terminal_waits_when_every_trust_of_its_question_is_split_across_chunks() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-pig-split", RunKind::Pig);
+
+    print_split(&mut pane, &output_of(PIG));
+    assert_eq!(status_of(&manager, "term-trust-pig-split"), ClaudeStatus::Waiting);
+}
+
+#[test]
+fn a_claude_terminal_stops_reading_its_screen_once_a_turn_starts() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-claude-turned", RunKind::Claude);
+    pane.print(&output_of(CLAUDE));
+    pane.print(CLAUDE_SESSION);
+    assert!(pane.reads.get() > 0);
+
+    manager.apply_plugin_event("term-trust-claude-turned", "turn.started");
+    let reads = pane.reads.get();
+    pane.print("Reading the folder\r\n");
+    pane.print(&output_of(CLAUDE));
+
+    assert_eq!(pane.reads.get(), reads);
+    assert_eq!(status_of(&manager, "term-trust-claude-turned"), ClaudeStatus::Working);
+}
+
+#[test]
+fn a_codex_terminal_stops_reading_its_screen_once_its_output_reports_a_turn() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-codex-turned", RunKind::Codex);
+    pane.print(&output_of(CODEX));
+    pane.print("\x1b[2J\x1b[H\u{203a} Ask Codex to do anything\r\n");
+
+    let turn = TurnReport { status: Some(ClaudeStatus::Working), starts_turn: true, ..TurnReport::default() };
+    manager.apply_turn_report(&pane.launch, &turn);
+    let reads = pane.reads.get();
+    pane.print("Reading the folder\r\n");
+
+    assert_eq!(pane.reads.get(), reads);
+}
+
+#[test]
+fn a_terminal_keeps_reading_its_screen_while_no_turn_has_started() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-unturned", RunKind::Claude);
+    // The plugin can be heard while the question shows; that is no turn
+    manager.apply_plugin_event("term-trust-unturned", "session.started");
+    pane.print(CLAUDE_SESSION);
+    let reads = pane.reads.get();
+
+    pane.print(&output_of(CLAUDE));
+    assert_eq!(pane.reads.get(), reads + 1);
+    assert_eq!(status_of(&manager, "term-trust-unturned"), ClaudeStatus::Waiting);
 }

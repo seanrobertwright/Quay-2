@@ -1239,7 +1239,12 @@ impl PtyManager {
             return Some(status_payload(info));
         }
         let heard = watch.hear(&info.status_without_trust_question());
-        info.set_claude_status(status_for(heard, watch.reports_own_turns()));
+        let status = status_for(heard.clone(), watch.reports_own_turns());
+        // Working kept from a delivered message is no turn the CLI reported
+        if status == ClaudeStatus::Working && heard != ClaudeStatus::Working {
+            watch.start_turn();
+        }
+        info.set_claude_status(status);
         Some(status_payload(info))
     }
 
@@ -1264,10 +1269,12 @@ impl PtyManager {
     }
 
     /// What a launch's PTY reader runs with each chunk, for a CLI whose folder-trust question
-    /// Quay reads (`TrustQuestion::of`): it reads the screen when the chunk may have drawn the
-    /// question or the question is up, and shows the terminal Waiting while the question shows
-    /// (see `show_trust_question`), sending `terminal-status` when that moved it. `None` for any
-    /// other CLI. It types nothing into the terminal.
+    /// Quay reads (`TrustQuestion::of`): it reads the screen after every chunk, since ConPTY may
+    /// split any word of the question across chunks or redraw only the cells that changed, and
+    /// shows the terminal Waiting while the question shows (see `show_trust_question`), sending
+    /// `terminal-status` when that moved it. It stops reading once the CLI reports a turn of its
+    /// own starting with the question gone (see `PluginWatch::has_turned`), and no chunk comes
+    /// after the process exits. `None` for any other CLI. It types nothing into the terminal.
     pub fn trust_question_hook(
         &self,
         run_kind: RunKind,
@@ -1278,8 +1285,8 @@ impl PtyManager {
         let manager = self.clone();
         let launch = launch.clone();
         let mut shown_last = false;
-        Some(Box::new(move |chunk, screen| {
-            if !shown_last && !question.may_draw(chunk) {
+        Some(Box::new(move |screen| {
+            if !shown_last && manager.has_turned(&launch) {
                 return;
             }
             let shown = question.shown_on(&screen());
@@ -1291,6 +1298,11 @@ impl PtyManager {
                 manager.send_status(&launch.terminal_id, |status| webview.emit("terminal-status", status));
             }
         }))
+    }
+
+    /// Whether `launch`, while it is current, has had its CLI report a turn of its own starting.
+    fn has_turned(&self, launch: &LaunchRef) -> bool {
+        launch.current_in(&mut self.plugin_watches.lock()).is_some_and(|watch| watch.has_turned())
     }
 
     /// Shows whether `launch`, while it is current, shows its CLI's folder-trust question (see
@@ -1343,6 +1355,7 @@ impl PtyManager {
             // A sign-in or a folder's trust question, which it asks as it starts, is no prompt of the operator's
             if report.status == Some(ClaudeStatus::Working) {
                 prompted = watch.works();
+                watch.start_turn();
             }
             let mut info_map = self.terminals_info.lock();
             let info = info_map.get_mut(&launch.terminal_id)?;

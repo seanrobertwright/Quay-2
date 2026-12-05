@@ -38,9 +38,6 @@ impl Line {
 #[derive(Debug)]
 pub struct TrustQuestion {
     lines: &'static [Line],
-    /// A word every chunk that draws the question prints whole, so a chunk without it is read
-    /// without looking at the screen.
-    word: &'static str,
 }
 
 /// Claude Code 2.1.335, in a folder no parent of which is trusted. Matched on the bottom of the
@@ -51,21 +48,18 @@ const CLAUDE: TrustQuestion = TrustQuestion {
         Line::Choice("Yes, I trust this folder"),
         Line::Exact("Enter to confirm \u{00b7} Esc to cancel"),
     ],
-    word: "trust",
 };
 
 /// Codex 0.172.0, in a Git repository it hasn't trusted, launched without
 /// `--dangerously-bypass-approvals-and-sandbox` (Quay's Skip).
 const CODEX: TrustQuestion = TrustQuestion {
     lines: &[Line::Exact("Folder access"), Line::Choice("1. Trust and continue")],
-    word: "Trust",
 };
 
 /// PiG 0.5.1, in a folder with project files (`.pig/settings.json` and the like) and no saved
 /// trust decision.
 const PIG: TrustQuestion = TrustQuestion {
     lines: &[Line::Exact("Trust project folder?"), Line::Choice("Do not trust")],
-    word: "Trust",
 };
 
 impl TrustQuestion {
@@ -79,11 +73,6 @@ impl TrustQuestion {
             RunKind::Pig => Some(&PIG),
             _ => None,
         }
-    }
-
-    /// Whether `chunk` of output may draw the question, so the screen is worth reading.
-    pub fn may_draw(&self, chunk: &str) -> bool {
-        chunk.contains(self.word)
     }
 
     /// Whether `screen`, the text a terminal's screen shows, shows the question.
