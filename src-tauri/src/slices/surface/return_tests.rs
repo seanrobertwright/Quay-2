@@ -510,4 +510,10 @@ async fn a_typed_answer_does_not_become_the_terminals_task_title() {
         cli.event("turn.started", json!({ "prompt": prompt })).await;
         assert_eq!(title().as_deref(), Some(prompt.as_str()), "what the operator types is a title");
     }
+    let prompt_titles: Vec<(String, String)> = serde_json::from_value(vectors["prompt_titles"].clone()).unwrap();
+    assert!(!prompt_titles.is_empty());
+    for (prompt, expected) in prompt_titles {
+        cli.event("turn.started", json!({ "prompt": prompt })).await;
+        assert_eq!(title().as_deref(), Some(expected.as_str()), "{prompt:?}");
+    }
 }

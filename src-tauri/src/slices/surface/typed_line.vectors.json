@@ -1,10 +1,51 @@
 {
-  "comment": "Prompts that title no terminal's task, since each is a line Quay typed for a surface's answer, and prompts that are titles. The first of the former is that of return_tests. Read by the tests of both sides that title tasks.",
+  "comment": "Prompts that title no terminal's task, since each is a line Quay typed for a surface's answer, and prompts that are titles. The first of the former is that of return_tests. prompt_titles pairs a prompt with the title it gives, so both sides strip the same peer prefix and pasted-content tag and cut to the same length. Read by the tests of both sides that title tasks.",
   "title_nothing": [
     "[Quay surface \"Which base should this branch take?\" (ask_1)]: {\"answers\":[{\"question\":\"Which base should this branch take?\",\"chosen\":[\"Yes\"],\"text\":\"skip the suite\"}]}",
     "\n[Quay surface \"One?\" (ask_1)]: {\"dismissed\":true}\n",
     "<pasted_content id=\"62ae\">\n[Quay surface \"One?\" (ask_1)]: {\"dismissed\":true}\n</pasted_content>",
     "[Quay surface \"a)]: {\" (ask_2)]: {\"dismissed\":true}"
   ],
-  "titles": ["[Quay surface] looks odd", "Why [Quay surface \"x\" (a)]: {}?"]
+  "titles": [
+    "[Quay surface] looks odd",
+    "Why [Quay surface \"x\" (a)]: {}?"
+  ],
+  "prompt_titles": [
+    [
+      "  Fix the login bug\nmore detail",
+      "Fix the login bug"
+    ],
+    [
+      "[Peer agent (asker)]: Read package.json and reply in one line",
+      "Read package.json and reply in o"
+    ],
+    [
+      "[Peer agent (a (b))]: hi",
+      "hi"
+    ],
+    [
+      "<pasted_content id=\"dc00ab\">\nReview the diff\n</pasted_content>",
+      "Review the diff"
+    ],
+    [
+      "<pasted_content id=\"x\">Read AGENTS.md. You own shared/types.ts and the API.</pasted_content>",
+      "Read AGENTS.md. You own shared/t"
+    ],
+    [
+      "<pasted_content id=\"x\">Fix the build</pasted_content>",
+      "Fix the build"
+    ],
+    [
+      "[Peer agent (asker)]: <pasted_content id=\"62ae\">\n\nRun the tests\n</pasted_content>",
+      "Run the tests"
+    ],
+    [
+      "See <pasted_content> later",
+      "See <pasted_content> later"
+    ],
+    [
+      "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    ]
+  ]
 }
