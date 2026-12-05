@@ -34,6 +34,7 @@ import { areWorktreesEqual, findProjectsNeedingWorktreeRefresh } from "./worktre
 import {
   ProjectView,
   StoredProjectView,
+  closeTerminal,
   dropMissingTerminals,
   findStoredView,
   restoreProjectView,
@@ -1314,38 +1315,26 @@ export function useWorkspace() {
       await invoke("kill_terminal", { terminalId: id });
       setTerminals((prev) => prev.filter((t) => t.id !== id));
 
-      const remainingVisible = visibleTerminals.filter((t) => t.id !== id);
-
-      if (primaryTerminalId === id) {
-        if (secondaryTerminalId && secondaryTerminalId !== id) {
-          setPrimaryTerminalId(secondaryTerminalId);
-          setActiveTerminalId(secondaryTerminalId);
-          setSecondaryTerminalId(null);
-          setLayout("single");
-        } else {
-          const next = remainingVisible[0]?.id || null;
-          setPrimaryTerminalId(next);
-          setActiveTerminalId(next);
-          setLayout("single");
-        }
-      } else if (secondaryTerminalId === id) {
-        setSecondaryTerminalId(null);
-        setLayout("single");
-      }
-
-      if (gridTerminalIds.includes(id)) {
-        setGridTerminalIds((prev) =>
-          prev.map((gid) => (gid === id ? null : gid)) as [
-            string | null,
-            string | null,
-            string | null,
-            string | null
-          ]
-        );
-        if (remainingVisible.length < 2) {
-          setLayout("single");
-        }
-      }
+      const next = closeTerminal(
+        {
+          layout,
+          primaryTerminalId,
+          secondaryTerminalId,
+          gridTerminalIds,
+          focusedPane,
+          splitRatio,
+          zoomedFromLayout,
+          activeTerminalId,
+        },
+        id,
+        visibleTerminals.filter((t) => t.id !== id).map((t) => t.id)
+      );
+      setLayout(next.layout);
+      setPrimaryTerminalId(next.primaryTerminalId);
+      setSecondaryTerminalId(next.secondaryTerminalId);
+      setGridTerminalIds(next.gridTerminalIds);
+      setFocusedPane(next.focusedPane);
+      setActiveTerminalId(next.activeTerminalId);
     } catch (err) {
       console.error("Failed to kill terminal:", err);
     }

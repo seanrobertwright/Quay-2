@@ -118,6 +118,40 @@ export function showTerminal(view: ProjectView, terminalId: string): ProjectView
 }
 
 /**
+ * The view after the user closes `closedId`; `remainingIds` are the project's terminals left
+ * open. A terminal that isn't shown in the layout's panes leaves the layout, the panes and the
+ * focus as they were, and is only cleared from any hidden slot it held.
+ */
+export function closeTerminal(
+  view: ProjectView,
+  closedId: string,
+  remainingIds: readonly string[]
+): ProjectView {
+  const cleared: ProjectView = {
+    ...view,
+    primaryTerminalId: view.primaryTerminalId === closedId ? null : view.primaryTerminalId,
+    secondaryTerminalId: view.secondaryTerminalId === closedId ? null : view.secondaryTerminalId,
+    gridTerminalIds: view.gridTerminalIds.map((id) => (id === closedId ? null : id)) as GridSlots,
+  };
+  if (view.activeTerminalId === closedId) {
+    cleared.activeTerminalId = paneTerminal(cleared, cleared.focusedPane);
+  }
+  if (view.layout === "grid") {
+    const onGrid = view.gridTerminalIds.includes(closedId);
+    return onGrid && remainingIds.length < 2 ? showAlone(cleared, remainingIds[0] ?? null) : cleared;
+  }
+  if (view.primaryTerminalId === closedId) {
+    const secondary = cleared.secondaryTerminalId;
+    const next = secondary !== null && remainingIds.includes(secondary) ? secondary : (remainingIds[0] ?? null);
+    return showAlone(cleared, next);
+  }
+  if (isSplit(view.layout) && view.secondaryTerminalId === closedId) {
+    return showAlone(cleared, cleared.primaryTerminalId);
+  }
+  return cleared;
+}
+
+/**
  * Switches to `layout` at the user's request. Going into a split with no usable second pane
  * fills it with the first other terminal; with no other terminal the layout stays as it was.
  * (Restoring a saved split instead leaves a missing second terminal's pane empty.)
@@ -157,6 +191,19 @@ function parseStoredView(stored: Record<string, unknown>): ProjectView {
     splitRatio: asSplitRatio(stored.split_ratio),
     zoomedFromLayout: asLayout(stored.zoomed_from_layout),
     activeTerminalId: asId(stored.active_terminal_id),
+  };
+}
+
+/** `view` collapsed to a single pane showing `terminalId`, which is also selected. */
+function showAlone(view: ProjectView, terminalId: string | null): ProjectView {
+  const secondaryTerminalId = view.secondaryTerminalId === terminalId ? null : view.secondaryTerminalId;
+  return {
+    ...view,
+    layout: "single",
+    primaryTerminalId: terminalId,
+    secondaryTerminalId,
+    focusedPane: "primary",
+    activeTerminalId: terminalId,
   };
 }
 
