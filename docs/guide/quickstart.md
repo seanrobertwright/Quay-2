@@ -57,8 +57,8 @@ All workspace management in Quay 2 is driven by the `Ctrl+Shift+B` prefix key ch
 
 Instead of configuring multiple splits manually, Quay 2 provides **Swarm Presets**:
 
-1. Press `Ctrl+Shift+B S` to open the Swarm Launcher.
-2. Select a preset. The launcher selects the first built-in preset when it opens. [Swarm Presets & Splits](/features/swarm-presets) lists every built-in preset with its agents, and shows how to save your own swarms.
+1. Press `Ctrl+Shift+B S` to open the Swarm builder in a tab on the stage.
+2. Select a preset. The builder selects the first built-in preset when it opens. [Swarm Presets & Splits](/features/swarm-presets) lists every built-in preset with its agents, and shows how to save your own swarms.
 3. Click **Launch Swarm Now**. Quay automatically splits the stage and launches the coordinated processes.
 
 ---
