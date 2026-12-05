@@ -371,11 +371,14 @@ Also seen: the debugging port listens on `127.0.0.1` only.
 The two clip questions issue #101 left open, answered by Swarm 1's capture against Quay 0.3.0 at
 200% scaling:
 
-- **The screencast's frames come at device scale.** Swarm 1's clip, `02-swarm-launched.mp4`, is
+- **The screencast's frames come at device scale.** Swarm 1's clip, `02-swarm-launched.mp4`, was
   2560 × 1600, the same size as its poster still, so a clip needs no resizing.
-- **The port badge stays masked in every frame.** Each of the clip's 220 frames shows the
-  badge as an empty box, including the frames where the Swarm Launcher's backdrop dims the
+- **The port badge stays masked in every frame.** Each of the clip's 220 frames showed the
+  badge as an empty box, including the frames where the Swarm Launcher's backdrop dimmed the
   window.
+
+That clip was later removed (#1079), once Quay's UI had moved past what it showed, so Swarm 1's
+step 5 now shows only its still.
 
 ## Limits
 
