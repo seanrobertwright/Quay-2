@@ -75,7 +75,7 @@ impl Pane {
         self.screen.feed(text);
         let screen = &self.screen;
         if let Some(hook) = self.hook.as_mut() {
-            hook(text, &|| screen.visible_text());
+            hook(&|| screen.visible_text());
         }
     }
 }
@@ -167,7 +167,7 @@ fn a_question_shown_before_the_terminal_is_listed_shows_once_it_is() {
     let mut screen = ScreenRecorder::new(30, 110);
     let question = output_of(CLAUDE);
     screen.feed(&question);
-    hook(&question, &|| screen.visible_text());
+    hook(&|| screen.visible_text());
 
     let listed = manager.insert_launched(&launch, terminal("term-trust-early", RunKind::Claude));
     assert_eq!(listed.claude_status, ClaudeStatus::Waiting);

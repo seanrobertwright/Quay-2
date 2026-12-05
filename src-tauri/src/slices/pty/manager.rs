@@ -1279,7 +1279,7 @@ impl PtyManager {
         let manager = self.clone();
         let launch = launch.clone();
         let mut shown_last = false;
-        Some(Box::new(move |_chunk, screen| {
+        Some(Box::new(move |screen| {
             let shown = question.shown_on(&screen());
             if shown == shown_last {
                 return;
