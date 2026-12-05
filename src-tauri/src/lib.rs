@@ -86,7 +86,6 @@ use slices::workspace::{
     update_project_settings, validate_path, WorkspaceManager,
 };
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// Opens the main window's WebView2 debug port when `QUAY_WEBVIEW_DEBUG_PORT` asks for one, by
 /// giving the `main` window's config the arguments before the app is built. The webview
 /// recovery builds a lost main window from the same config, so a rebuilt window opens the port
@@ -111,6 +110,7 @@ fn with_webview_debug_port(mut context: tauri::Context) -> tauri::Context {
     context
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Held until the app exits so the background log writer keeps draining.
     let _log_guard = slices::logging::init(&slices::logging::logs_dir());

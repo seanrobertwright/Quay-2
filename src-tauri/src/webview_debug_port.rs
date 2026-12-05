@@ -28,7 +28,8 @@ pub fn main_window_browser_args(port: Option<u16>) -> Option<String> {
 
 fn invalid(value: &str) -> String {
     format!(
-        "{} is set to {:?}, which is not 0 or a port number from 1 to 65535;          unset it or leave it empty to open no debug port",
+        "{} is set to {:?}, which is not 0 or a port number from 1 to 65535; \
+         unset it or leave it empty to open no debug port",
         WEBVIEW_DEBUG_PORT_VAR, value
     )
 }
@@ -65,6 +66,12 @@ mod tests {
             assert!(err.contains("QUAY_WEBVIEW_DEBUG_PORT"), "{raw:?}: {err}");
             assert!(err.contains(&format!("{raw:?}")), "{raw:?}: {err}");
         }
+    }
+
+    #[test]
+    fn the_error_reads_as_one_line_with_single_spaces() {
+        let err = parse_webview_debug_port(Some("abc")).unwrap_err();
+        assert!(!err.contains("  ") && !err.contains('\n'), "{err:?}");
     }
 
     #[test]
