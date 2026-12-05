@@ -57,6 +57,36 @@ beside its still, then its section of the release's
 of them are written, whether or not any shot changed, 1 when the capture fails, and 2 on a bad
 argument. A failed capture keeps its fixture folder and prints where it is.
 
+## Driving a built Quay
+
+Since WebView2 runtime 158, WebView2 ignores `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, so that
+variable no longer opens a debugging port. Quay has its own switch instead, honoured in every
+build, a release included: `QUAY_WEBVIEW_DEBUG_PORT`. An agent that drives a Quay over CDP, by
+the capture script or by hand, launches the built or installed Quay with it. There is no need
+to build Quay with a debugging port in its config.
+
+- Unset or empty, it opens no port.
+- `0` opens the port on a random free port. WebView2 writes that port on the first line of
+  `DevToolsActivePort`, under `EBWebView\` in the WebView2 user data folder. Read the port from
+  there and attach to `http://127.0.0.1:<port>`.
+- A port number from 1 to 65535 opens that port. The capture script passes its `--port`.
+- Any other value stops Quay at startup with a message naming the variable.
+
+Give that Quay a fresh `WEBVIEW2_USER_DATA_FOLDER` too, so it doesn't share a browser process
+with the Quay you work in (see [Established](#established)), and so `DevToolsActivePort` is
+the one this Quay wrote:
+
+```powershell
+$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:TEMP "quay-cdp-$(New-Guid)"
+$env:QUAY_WEBVIEW_DEBUG_PORT = '0'
+$quay = Start-Process <Quay exe> -PassThru
+# Once Quay is up:
+Get-Content (Join-Path $env:WEBVIEW2_USER_DATA_FOLDER 'EBWebView\DevToolsActivePort') -TotalCount 1
+```
+
+Stop that Quay by its process id, `$quay.Id`, never by its name: the Quay you work in has the
+same name.
+
 ## The capture machine
 
 The script checks these before the first shot and stops with a list of what is off:
@@ -79,7 +109,7 @@ build, and nothing ships in the product:
 
 | Variable | Value |
 | --- | --- |
-| `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` | `--remote-debugging-port=<port>`, only in this child's environment. |
+| `QUAY_WEBVIEW_DEBUG_PORT` | `<port>`, only in this child's environment. See [Driving a built Quay](#driving-a-built-quay). |
 | `WEBVIEW2_USER_DATA_FOLDER` | A fresh folder, so this Quay starts its own browser process. See [Established](#established). |
 | `LOCALAPPDATA` | A fixture folder holding `Quay2\workspaces.json`. |
 | `CLAUDE_CONFIG_DIR` | A copy of `claude-config\` from the tutorial's recordings folder, or an empty folder. Its scrubbed transcripts give the spend figure; see [The fixture Claude config](#the-fixture-claude-config). |

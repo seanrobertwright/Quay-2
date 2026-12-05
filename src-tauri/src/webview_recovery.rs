@@ -582,6 +582,14 @@ mod tests {
     }
 
     #[test]
+    fn a_rebuilt_window_keeps_the_debug_port_arguments() {
+        let args = crate::webview_debug_port::main_window_browser_args(Some(9222));
+        let config = WindowConfig { additional_browser_args: args.clone(), ..WindowConfig::default() };
+        assert_eq!(rebuilt_window(config.clone(), true).additional_browser_args, args);
+        assert_eq!(rebuilt_window(config, false).additional_browser_args, args);
+    }
+
+    #[test]
     fn a_rebuild_keeps_quay_running_until_it_ends() {
         let recovery = WebviewRecovery::default();
         assert!(!recovery.rebuilding());
