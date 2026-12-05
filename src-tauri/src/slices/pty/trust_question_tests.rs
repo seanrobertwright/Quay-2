@@ -241,3 +241,57 @@ fn a_claude_pane_resized_shorter_stays_waiting_when_the_dialog_redraws() {
     pane.print(CLAUDE_SESSION);
     assert_eq!(status_of(&manager, "term-trust-claude-resized"), ClaudeStatus::Starting);
 }
+
+/// `output`, split into chunks so that every `Trust` or `trust` in it crosses a chunk boundary
+/// (`Tru` | `st`), as ConPTY may split a redraw across reads.
+fn split_through_every_trust(output: &str) -> Vec<String> {
+    let lower = output.to_ascii_lowercase();
+    let mut cuts: Vec<usize> = lower.match_indices("trust").map(|(at, _)| at + 3).collect();
+    assert!(!cuts.is_empty(), "the fixture shows no Trust to split");
+    cuts.push(output.len());
+    let mut from = 0;
+    cuts.into_iter()
+        .map(|to| {
+            let chunk = output[from..to].to_string();
+            from = to;
+            chunk
+        })
+        .collect()
+}
+
+fn print_split(pane: &mut Pane, output: &str) {
+    let chunks = split_through_every_trust(output);
+    assert!(chunks.iter().all(|chunk| !chunk.to_ascii_lowercase().contains("trust")));
+    for chunk in chunks {
+        pane.print(&chunk);
+    }
+}
+
+#[test]
+fn a_codex_terminal_waits_when_every_trust_of_its_question_is_split_across_chunks() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-codex-split", RunKind::Codex);
+    manager.note_first_output(&pane.launch, std::time::Instant::now());
+    manager.apply_first_output_status(&pane.launch);
+
+    print_split(&mut pane, &output_of(CODEX));
+    assert_eq!(status_of(&manager, "term-trust-codex-split"), ClaudeStatus::Waiting);
+}
+
+#[test]
+fn a_claude_terminal_waits_when_every_trust_of_its_question_is_split_across_chunks() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-claude-split", RunKind::Claude);
+
+    print_split(&mut pane, &output_of(CLAUDE));
+    assert_eq!(status_of(&manager, "term-trust-claude-split"), ClaudeStatus::Waiting);
+}
+
+#[test]
+fn a_pig_terminal_waits_when_every_trust_of_its_question_is_split_across_chunks() {
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, "term-trust-pig-split", RunKind::Pig);
+
+    print_split(&mut pane, &output_of(PIG));
+    assert_eq!(status_of(&manager, "term-trust-pig-split"), ClaudeStatus::Waiting);
+}

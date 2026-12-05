@@ -1264,10 +1264,11 @@ impl PtyManager {
     }
 
     /// What a launch's PTY reader runs with each chunk, for a CLI whose folder-trust question
-    /// Quay reads (`TrustQuestion::of`): it reads the screen when the chunk may have drawn the
-    /// question or the question is up, and shows the terminal Waiting while the question shows
-    /// (see `show_trust_question`), sending `terminal-status` when that moved it. `None` for any
-    /// other CLI. It types nothing into the terminal.
+    /// Quay reads (`TrustQuestion::of`): it reads the screen after every chunk, since ConPTY may
+    /// split any word of the question across chunks or redraw only the cells that changed, and
+    /// shows the terminal Waiting while the question shows (see `show_trust_question`), sending
+    /// `terminal-status` when that moved it. `None` for any other CLI. It types nothing into the
+    /// terminal.
     pub fn trust_question_hook(
         &self,
         run_kind: RunKind,
@@ -1278,10 +1279,7 @@ impl PtyManager {
         let manager = self.clone();
         let launch = launch.clone();
         let mut shown_last = false;
-        Some(Box::new(move |chunk, screen| {
-            if !shown_last && !question.may_draw(chunk) {
-                return;
-            }
+        Some(Box::new(move |_chunk, screen| {
             let shown = question.shown_on(&screen());
             if shown == shown_last {
                 return;
