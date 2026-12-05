@@ -122,7 +122,7 @@ export function showTerminal(view: ProjectView, terminalId: string): ProjectView
  * open. A terminal that isn't shown in the layout's panes leaves the layout, the panes and the
  * focus as they were, and is only cleared from any hidden slot it held.
  */
-export function closeTerminal(
+export function closeTerminalView(
   view: ProjectView,
   closedId: string,
   remainingIds: readonly string[]

@@ -34,7 +34,7 @@ import { areWorktreesEqual, findProjectsNeedingWorktreeRefresh } from "./worktre
 import {
   ProjectView,
   StoredProjectView,
-  closeTerminal,
+  closeTerminalView,
   dropMissingTerminals,
   findStoredView,
   launchSwarmView,
@@ -1249,7 +1249,7 @@ export function useWorkspace() {
       setTerminals((prev) => prev.filter((t) => t.id !== id));
 
       const remainingIds = visibleTerminals.filter((t) => t.id !== id).map((t) => t.id);
-      applyView(closeTerminal(currentView, id, remainingIds));
+      applyView(closeTerminalView(currentView, id, remainingIds));
     } catch (err) {
       console.error("Failed to kill terminal:", err);
     }

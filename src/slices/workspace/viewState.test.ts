@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  closeTerminal,
+  closeTerminalView,
   launchSwarmView,
   dropMissingTerminals,
   findStoredView,
@@ -230,7 +230,7 @@ const swarmGrid: ProjectView = {
 };
 
 test("closing a terminal that isn't on the grid keeps the grid and its panes", () => {
-  const next = closeTerminal(swarmGrid, "pwsh", ["a", "b", "c", "d"]);
+  const next = closeTerminalView(swarmGrid, "pwsh", ["a", "b", "c", "d"]);
 
   assert.equal(next.layout, "grid");
   assert.deepEqual(next.gridTerminalIds, ["a", "b", "c", "d"]);
@@ -251,7 +251,7 @@ const singleView: ProjectView = {
 };
 
 test("closing the terminal in a single pane shows the project's first remaining terminal", () => {
-  const next = closeTerminal(singleView, "a", ["b", "c"]);
+  const next = closeTerminalView(singleView, "a", ["b", "c"]);
 
   assert.equal(next.layout, "single");
   assert.equal(next.primaryTerminalId, "b");
@@ -260,7 +260,7 @@ test("closing the terminal in a single pane shows the project's first remaining 
 });
 
 test("closing the last terminal leaves an empty single pane", () => {
-  const next = closeTerminal(singleView, "a", []);
+  const next = closeTerminalView(singleView, "a", []);
 
   assert.equal(next.layout, "single");
   assert.equal(next.primaryTerminalId, null);
@@ -276,7 +276,7 @@ const splitView: ProjectView = {
 };
 
 test("closing the primary pane's terminal in a split shows the other pane's terminal alone", () => {
-  const next = closeTerminal(splitView, "a", ["b", "c"]);
+  const next = closeTerminalView(splitView, "a", ["b", "c"]);
 
   assert.equal(next.layout, "single");
   assert.equal(next.primaryTerminalId, "b");
@@ -286,7 +286,7 @@ test("closing the primary pane's terminal in a split shows the other pane's term
 });
 
 test("closing the second pane's terminal in a split shows the primary terminal alone", () => {
-  const next = closeTerminal(splitView, "b", ["a", "c"]);
+  const next = closeTerminalView(splitView, "b", ["a", "c"]);
 
   assert.equal(next.layout, "single");
   assert.equal(next.primaryTerminalId, "a");
@@ -296,13 +296,13 @@ test("closing the second pane's terminal in a split shows the primary terminal a
 });
 
 test("closing a terminal outside a split keeps the split as it was", () => {
-  const next = closeTerminal(splitView, "c", ["a", "b"]);
+  const next = closeTerminalView(splitView, "c", ["a", "b"]);
 
   assert.deepEqual(next, splitView);
 });
 
 test("closing a grid pane's terminal empties that cell and keeps the rest of the grid", () => {
-  const next = closeTerminal(swarmGrid, "b", ["pwsh", "a", "c", "d"]);
+  const next = closeTerminalView(swarmGrid, "b", ["pwsh", "a", "c", "d"]);
 
   assert.equal(next.layout, "grid");
   assert.deepEqual(next.gridTerminalIds, ["a", null, "c", "d"]);
@@ -313,7 +313,7 @@ test("closing a grid pane's terminal empties that cell and keeps the rest of the
 test("closing a grid pane's terminal with fewer than two terminals left shows the one left alone", () => {
   const twoLeft: ProjectView = { ...swarmGrid, gridTerminalIds: ["a", "b", null, null], focusedPane: "grid-0", activeTerminalId: "a" };
 
-  const next = closeTerminal(twoLeft, "a", ["b"]);
+  const next = closeTerminalView(twoLeft, "a", ["b"]);
 
   assert.equal(next.layout, "single");
   assert.equal(next.primaryTerminalId, "b");
@@ -334,7 +334,7 @@ test("a grid swarm launch puts the first swarm terminal in the primary and focus
 test("after a grid swarm launch, closing the terminal that was on the stage keeps the grid", () => {
   const launched = launchSwarmView(singleView, "grid", ["s1", "s2", "s3", "s4"]);
 
-  const next = closeTerminal(launched, "a", ["s1", "s2", "s3", "s4"]);
+  const next = closeTerminalView(launched, "a", ["s1", "s2", "s3", "s4"]);
 
   assert.equal(next.layout, "grid");
   assert.deepEqual(next.gridTerminalIds, ["s1", "s2", "s3", "s4"]);
