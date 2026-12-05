@@ -54,7 +54,6 @@ git init -b main; git add -A; git commit -m Starter; npm install
 ::: may
 - The commit id, and the package counts and timings `npm install` prints.
 - An `npm notice` about a newer version of npm after `found 0 vulnerabilities`.
-- A `fatal: not a git repository` line and a `quay:` line about the reference-transaction hook before `Initialized empty Git repository`. Quay prints them while the folder has no repository yet.
 :::
 
 ::: ifnot node or npm is not recognised

@@ -59,7 +59,6 @@ git init -b main; git add -A; git commit -m Starter; npm install
 ::: may
 - The commit id, and the package counts and timings `npm install` prints.
 - Whether `npm install` ends with an `npm notice` block about a new version of npm.
-- A line from Quay before git's output that starts `quay: could not find the repo's hooks dir`. The commit still succeeds.
 :::
 
 ::: ifnot node or npm is not recognised
