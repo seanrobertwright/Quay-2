@@ -68,7 +68,7 @@ const HOOKS_FOLDER: &str = "quay-agent-hooks";
 
 /// Bump when the forwarder script changes, so a running agent terminal keeps the
 /// version its env points at.
-const HOOKS_VERSION: &str = "v1";
+const HOOKS_VERSION: &str = "v2";
 
 /// Every client-side hook in githooks(5). `push-to-checkout` is left out: the receiving
 /// repo runs it, not the one pushing.
@@ -127,6 +127,9 @@ if [ "$hook" = prepare-commit-msg ] && [ -n "${QUAY_AGENT_KIND:-}" ]; then
 	fi
 fi
 
+# No repository yet, as while `git init` creates HEAD: it has no hooks of its own to forward to
+git rev-parse --git-dir </dev/null >/dev/null 2>&1 || exit 0
+
 # Ask git for the repo's own hooks dir with every Quay core.hooksPath entry disabled.
 # The index is only ever digits, so eval sees no input it did not build.
 real_dir=$(
@@ -144,7 +147,7 @@ real_dir=$(
 		esac
 		i=$((i + 1))
 	done
-	git rev-parse --git-path hooks </dev/null
+	git rev-parse --git-path hooks </dev/null 2>/dev/null
 ) || {
 	quay_warn "could not find the repo's hooks dir; skipping its $hook hook"
 	exit 0
@@ -536,6 +539,26 @@ mod tests {
 
         out.assert_ok();
         assert!(out.stderr().contains("quay: could not add the Quay-Agent trailer"), "{}", out.stderr());
+    }
+
+    /// `git init` runs the `reference-transaction` forwarder before there is a repo to find.
+    #[test]
+    fn git_init_in_an_agent_terminal_prints_no_quay_or_git_warning() {
+        let sandbox = Sandbox::new();
+        let fresh = sandbox.dir.join("fresh");
+        std::fs::create_dir_all(&fresh).unwrap();
+        let mut cmd = sandbox.plain_git();
+        cmd.current_dir(&fresh);
+        for (k, v) in stamping_env(None, &sandbox.hooks, RunKind::Claude).unwrap() {
+            cmd.env(k, v);
+        }
+
+        let out = Out(cmd.args(["init", "-b", "main"]).output().unwrap());
+
+        out.assert_ok();
+        assert!(fresh.join(".git").is_dir());
+        assert!(!out.stderr().contains("quay:"), "{}", out.stderr());
+        assert!(!out.stderr().contains("fatal:"), "{}", out.stderr());
     }
 
     #[test]
