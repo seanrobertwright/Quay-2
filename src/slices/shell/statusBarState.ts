@@ -1,6 +1,6 @@
 // Pure domain and display helpers for the full-width status bar along the bottom edge of Quay's
 // window: active project and branch resolution, Archon server health state, waiting count wording,
-// and today's spend formatting (including a hook for P5's daily spend limit thresholds).
+// and today's spend formatting against the daily spend limit (P5).
 import { isSamePath } from "../../utils/paths.ts";
 import type { ArchonHealth } from "../archon/types.ts";
 import type { GitWorktree } from "../git/types.ts";

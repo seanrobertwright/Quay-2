@@ -139,7 +139,7 @@ Beyond the three strategic features above, several tactical enhancements have em
 
 ### 6. Status bar at the bottom of the window (like Orca's) [COMPLETED ✅]
 * **Implementation**: Built as a 26 px full-width bar along the bottom edge of Quay's window (`src/slices/shell/StatusBar.tsx`, `src/slices/shell/statusBarState.ts`, `src/slices/shell/useArchonHealth.ts`). Shows the selected **Project** (opens Projects panel) and checked-out **Branch** (opens Topos, or Source control when no terminal is selected) on the left, and **Archon** server health (lightweight `archon_check_health` TCP/binary probe without spawning `archon --version`, hidden when not installed, opens Workflows engine strip), **Waiting on you** count (muted at 0, amber glowing dot when `> 0`, opens Agents panel), and **Today's spend** (opens Token Spend, with daily-limit warning/over tones ready for P5) on the right. On by default, toggled from **Settings → General**, the Command Palette (`Preferences: Status bar`), or right-clicking the bar (**Hide status bar**). While shown, the module bar hides its duplicate spend ticker; hiding the status bar brings the module bar's ticker back.
-* **Still open**: Agent usage and rate-limit meters (per-provider quota integration for Claude, Codex, Antigravity, etc.), wiring P5's daily spend limit into the spend item's color thresholds, and plugin-contributed status bar items.
+* **Still open**: Agent usage and rate-limit meters (per-provider quota integration for Claude, Codex, Antigravity, etc.), and plugin-contributed status bar items.
 
 ### 7. A dedicated Settings dialog, opened from the module bar [COMPLETED ✅]
 * **Implementation**: Built as a two-column instant-apply modal (`src/slices/shell/SettingsDialog.tsx`) using Quay's overlay stack (`useOverlay` + `useDialogFocus`), opened from a **Settings** gear button in the module bar's bottom cluster, `Ctrl+,`, or **Open Settings** in the command palette. Moves all app-wide preferences (including chime volume and test chimes from `TokenSpendModal`), the live pie preview, the Antigravity Connect row, Token spend, Logs folder, and Check for updates into four sections (**General**, **Pie menu**, **Connections**, **Quay**), leaving the **Project** panel (`FolderCog` icon) with only the selected project's **Workspace settings** and **Open in VS Code**. Ready for the app-wide settings P5, P8, P11 and P12 will add.
@@ -242,10 +242,10 @@ open-project double-click were done. P1 came first because it was critical
 and small; it was done the same day in #845, P2 after it in #848, P3 in #852, and P4 next. P6
 was done out of turn in #853. All five keep their rows so the other numbers stay
 the same. P7 was closed without being built: the panel's divider and fold button
-were judged not needed once the companion could fold (#861). P5 is next. The next
-items are the quickest to build: each is a small first step on code that
-already exists. The rest are ranked by value against effort. Effort is S, M
-or L.
+were judged not needed once the companion could fold (#861). P5 was done after
+that. The next items are the quickest to build: each is a small first step on
+code that already exists. The rest are ranked by value against effort. Effort is
+S, M or L.
 
 | Priority | Feature | Effort | Why this rank |
 | :--- | :--- | :--- | :--- |
@@ -253,7 +253,7 @@ or L.
 | **P2** ✅ | **Start the app maximized** (enhancement 5) | S | **Done in #848.** A one-line window setting in `src-tauri/tauri.conf.json`. Remembering the last size and position comes later. |
 | **P3** ✅ | **Wider panel minimum** (first step of enhancement 8) | S | **Done.** Raised `PANEL_WIDTH` in `src/slices/shell/ModulePanel.tsx` from 280 px to 340 px, matching `MIN_COMPANION_WIDTH`, so the Projects panel header fits **Add**. |
 | **P4** ✅ | **Refresh button on every GitHub view** (part of enhancement 11) | S | **Done.** Shared `RefreshButton` on Source control (and the open PR count badge), companion **Pull request** and **Ticket** views (with **Retry** on initial load failure), **Diff lens**, and each project's **Projects** panel ticket pipeline. |
-| **P5** | **Daily spend alert** (first step of spend budget caps, enhancement 4) | S | The spend meter already totals cost per day. Add one limit setting and raise an attention queue item and a chime when the day's total crosses it. Per-session caps and pausing come later. |
+| **P5** ✅ | **Daily spend alert** (first step of spend budget caps, enhancement 4) | S | **Done.** **Daily spend limit** in Settings → General colours the status bar's spend, and once per UTC day raises a **Waiting on you** item and the attention chime when today's spend reaches it; a stored marker stops a restart repeating it. Per-session caps and pausing come later. |
 | **P6** ✅ | **Reorder projects by drag** (first step of drag and drop, idea 10) | S | **Done in #853.** Drag a project's header row, or use **Move up**, **Move down**, `Alt+Up` and `Alt+Down`; the backend's project list is the saved order. Dragging terminals comes later. |
 | **P7** ✅ | **Resizable, collapsible panel** (rest of enhancement 8) | S–M | **Closed, not built.** Judged not needed: the companion folds instead (#861, enhancement 13), which gives the stage its width. The panel stays fixed at 340 px. |
 | **P8** | **Configurable chord prefix** (first step of the shortcut manager, enhancement 3) | S–M | The prefix lives in one module, `src/slices/workspace/ctrlBPrefix.ts`. Make the key a setting with a small picker; per-key re-mapping comes later. |

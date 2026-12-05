@@ -91,15 +91,30 @@ export interface RoomItem {
   waitingSince: number;
 }
 
-/** One thing waiting on the user. A tagged union on `kind`, so more kinds can join later. */
-export type AttentionItem = PermissionItem | SurfaceItem | BlockedItem | ReadyItem | RoomItem;
+/**
+ * The day's spend alert: today's Claude spend (UTC) reached the daily spend limit, and the user
+ * hasn't looked at it yet. It belongs to no terminal or folder; at most one is waiting, for today.
+ */
+export interface SpendItem {
+  kind: "spend";
+  /** The UTC day the spend is for, `YYYY-MM-DD`. */
+  day: string;
+  spentUsd: number;
+  limitUsd: number;
+  /** When the spend reached the limit, in epoch milliseconds. */
+  waitingSince: number;
+}
 
-/** An item that belongs to a terminal: every kind but a room. */
-export type TerminalAttentionItem = Exclude<AttentionItem, RoomItem>;
+/** One thing waiting on the user. A tagged union on `kind`, so more kinds can join later. */
+export type AttentionItem = PermissionItem | SurfaceItem | BlockedItem | ReadyItem | RoomItem | SpendItem;
+
+/** An item that belongs to a terminal: every kind but a room and the spend alert. */
+export type TerminalAttentionItem = Exclude<AttentionItem, RoomItem | SpendItem>;
 
 /**
  * How an item waits: `blocked` on a decision (a permission request, an asking surface, a
- * Waiting terminal or a waiting room), or `ready` for the next prompt. Blocked items come first.
+ * Waiting terminal, a waiting room or the spend alert), or `ready` for the next prompt. Blocked
+ * items come first.
  */
 export type AttentionLevel = "blocked" | "ready";
 
@@ -342,18 +357,21 @@ export function pendingPermissionIds(queue: AttentionQueue): string[] {
  *
  * Each room in `rooms` that waits has one room item, at the blocked level, waiting from when the
  * room entered the state it waits in. A room that doesn't wait has none.
+ *
+ * The day's spend alert, `spend`, is one more item at the blocked level when it is given.
  */
 export function attentionItems(
   queue: AttentionQueue,
   terminals: readonly QueuedTerminal[],
-  rooms: readonly QueuedRoom[] = []
+  rooms: readonly QueuedRoom[] = [],
+  spend: SpendItem | null = null
 ): AttentionItem[] {
   const surfaces = [...queue.surfaces.values()].sort((a, b) => a.order - b.order);
   const held = [...queue.permissions.values(), ...surfaces];
   const holding = new Set(held.map((item) => item.terminalId));
   const fromStatus = terminals.flatMap((t) => (holding.has(t.id) ? [] : statusItem(t)));
   const fromRooms = rooms.flatMap(roomItem);
-  const all = [...held, ...fromStatus, ...fromRooms].sort((a, b) => a.waitingSince - b.waitingSince);
+  const all = [...held, ...fromStatus, ...fromRooms, ...(spend ? [spend] : [])].sort((a, b) => a.waitingSince - b.waitingSince);
   return [...all.filter((item) => attentionLevel(item) === "blocked"), ...all.filter((item) => attentionLevel(item) === "ready")];
 }
 
@@ -379,7 +397,8 @@ function roomItem({ id, folder, waiting }: QueuedRoom): RoomItem[] {
 /**
  * A key for `item` that names the thing waiting, never its place in the list: the request id
  * for a permission, the terminal for a ready or blocked item (a terminal has at most one), and
- * the terminal, id and order of a surface, and the room for a room item (a room has at most one).
+ * the terminal, id and order of a surface, the room for a room item (a room has at most one),
+ * and the day for the spend alert (a day has at most one).
  */
 export function attentionItemKey(item: AttentionItem): string {
   switch (item.kind) {
@@ -393,6 +412,8 @@ export function attentionItemKey(item: AttentionItem): string {
       return `surface:${surfaceKey(item)}`;
     case "room":
       return `room:${item.roomId}`;
+    case "spend":
+      return `spend:${item.day}`;
   }
 }
 

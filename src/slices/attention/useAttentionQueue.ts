@@ -12,6 +12,7 @@ import {
   type AttentionItem,
   type PendingPermission,
   type QueuedRoom,
+  type SpendItem,
   type UndeliveredAnswer,
   undeliveredAnswer,
 } from "./attentionQueue.ts";
@@ -82,7 +83,7 @@ export interface AttentionQueueView {
  * the surface items.
  *
  * Each Group chat room in `rooms` that waits is a room item, from the room's status as the room
- * manager reports it, in the same way.
+ * manager reports it, in the same way. The day's spend alert, `spend`, is one more item when given.
  *
  * A terminal's permission and surface items all go when it ends: its process exits
  * (`terminal-exited`), it leaves the terminal list (closed), or the user relaunches it.
@@ -91,7 +92,11 @@ export interface AttentionQueueView {
  * page loaded are among them, the latest answer that reached no agent, each terminal's count of requests its cap
  * dropped, and the user's actions on them.
  */
-export function useAttentionQueue(terminals: TerminalInfo[], rooms: readonly QueuedRoom[] = []): AttentionQueueView {
+export function useAttentionQueue(
+  terminals: TerminalInfo[],
+  rooms: readonly QueuedRoom[] = [],
+  spend: SpendItem | null = null
+): AttentionQueueView {
   const [queue, dispatch] = useReducer(applyAttentionEvent, emptyAttentionQueue);
 
   // Listeners read the project of the terminal an event names at the time it arrives
@@ -192,7 +197,7 @@ export function useAttentionQueue(terminals: TerminalInfo[], rooms: readonly Que
     []
   );
 
-  const items = useMemo(() => attentionItems(queue, terminals, rooms), [queue, terminals, rooms]);
+  const items = useMemo(() => attentionItems(queue, terminals, rooms, spend), [queue, terminals, rooms, spend]);
   const pending = useMemo(() => pendingPermissionIds(queue), [queue]);
   const dropped = useCallback((terminalId: string | null) => droppedPermissionCount(queue, terminalId), [queue]);
   return {

@@ -103,6 +103,8 @@ import { PrePrAuditModal } from "./slices/audit/PrePrAuditModal";
 import { AuditViolation } from "./slices/audit/types";
 import { TokenSpendModal } from "./slices/metrics/TokenSpendModal";
 import { playAttentionChime, playTurnCompletedChime } from "./slices/metrics/audioChime";
+import { todaysSpend } from "./slices/metrics/spendAlert";
+import { useSpendAlert } from "./slices/metrics/useSpendAlert";
 import { ArchonGraphModal, type ArchonTab } from "./slices/archon/ArchonGraphModal";
 import { ArchonWorkflow, type SpecTask } from "./slices/archon/types";
 import { workflowTerminalName } from "./slices/archon/workflowName";
@@ -241,9 +243,14 @@ export function App() {
 
   const { events, activeTools, getTerminalEvents } = useBridgeEvents();
   useEffect(startSurfaces, []);
+  // The Settings dialog's app-wide preferences, kept per machine in the WebView's storage.
+  const { prefs: shellPrefs, setPref: setShellPref } = useShellPrefs(window.localStorage);
   // Group chat rooms that wait on the operator: each is a room item in the attention queue
   const waitingRooms = useWaitingRooms();
-  const attentionQueue = useAttentionQueue(terminals, waitingRooms);
+  // The day's spend alert (P5): an attention item and a chime, once a day, at the daily spend limit
+  const todaysClaudeSpend = useMemo(() => todaysSpend(claudeStats), [claudeStats]);
+  const spendAlert = useSpendAlert(window.localStorage, todaysClaudeSpend, shellPrefs.dailySpendLimitUsd);
+  const attentionQueue = useAttentionQueue(terminals, waitingRooms, spendAlert.item);
   const { items: waitingItems } = attentionQueue;
   // The A2A trail, newest first: the Activity view's messages and the Agents panel's reply previews.
   const trailMessages = useTrailMessages();
@@ -720,8 +727,6 @@ export function App() {
     }),
     [companionFolded, activeTerminalId, askingInCompanion, waitingItems, toggleCompanion]
   );
-  // The Settings dialog's app-wide preferences, kept per machine in the same storage.
-  const { prefs: shellPrefs, setPref: setShellPref } = useShellPrefs(window.localStorage);
   // The pie palette sets the shell accent; before paint, so the first frame is already lit right.
   useLayoutEffect(() => applyShellAccent(document.documentElement, shellPrefs.piePalette), [shellPrefs.piePalette]);
   const { linking, recordLaunch } = useTerminalLinks(terminals, projects, projectWorktrees);
@@ -1052,8 +1057,14 @@ export function App() {
   useEffect(() => onSurfaceRequest((key) => openSurfaceRef.current({ ...key, moved: true })), []);
   // A Waiting on you row selects its terminal; a permission request opens in Activity to answer, and
   // an asking surface in the Surface view or its stage tab. A room item selects the room's folder and
-  // brings the room's tab in front on its gate or pause; it selects no terminal of its own.
+  // brings the room's tab in front on its gate or pause; it selects no terminal of its own. The
+  // spend alert opens Token Spend and is marked seen.
   const openWaiting = (item: AttentionItem) => {
+    if (item.kind === "spend") {
+      spendAlert.acknowledge();
+      setIsTokenSpendOpen(true);
+      return;
+    }
     if (item.kind === "room") {
       const room = waitingRooms.find((r) => r.id === item.roomId);
       if (!room) return;
@@ -1684,6 +1695,7 @@ export function App() {
           projectBranch={statusBarProjectBranch}
           waitingCount={waitingItems.length}
           spendTodayUsd={spendTodayUsd}
+          dailyLimitUsd={shellPrefs.dailySpendLimitUsd}
           spendAllTimeUsd={claudeStats?.total_cost_usd ?? null}
           archon={archonHealth}
           onOpenProjects={() => setOpenModule("projects")}

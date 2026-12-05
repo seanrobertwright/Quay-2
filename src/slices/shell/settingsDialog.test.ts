@@ -21,6 +21,7 @@ const DEFAULTS: ShellPrefs = {
   statusBar: true,
   soundChime: true,
   chimeVolume: 0.3,
+  dailySpendLimitUsd: null,
 };
 
 let mounted: { root: Root; container: HTMLElement } | null = null;
@@ -346,4 +347,63 @@ test("every control in every section has a programmatic label", async () => {
       assert.ok(name || hasForLabel, `${section}: ${control.outerHTML}`);
     }
   }
+});
+
+const spendLimitField = (scope: HTMLElement): HTMLInputElement => {
+  const found = [...scope.querySelectorAll<HTMLInputElement>("input")].find((input) =>
+    input.labels?.[0]?.textContent?.includes("Daily spend limit")
+  );
+  assert.ok(found, "Daily spend limit field");
+  return found;
+};
+
+const typeAmount = (field: HTMLInputElement, value: string) => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
+test("General shows the daily spend limit, empty when there is none", async () => {
+  const { container, rerender } = await render();
+  const field = spendLimitField(dialog(container));
+  assert.equal(field.value, "");
+  assert.equal(field.getAttribute("aria-invalid"), "false");
+  await rerender({ prefs: { ...DEFAULTS, dailySpendLimitUsd: 12.5 } });
+  assert.equal(spendLimitField(dialog(container)).value, "12.50");
+});
+
+test("a daily spend limit typed in is stored when the field loses focus or on Enter", async () => {
+  const { container, set } = await render();
+  const field = spendLimitField(dialog(container));
+  await act(async () => typeAmount(field, "25"));
+  assert.deepEqual(set, [], "nothing is stored while typing");
+  await act(async () => field.dispatchEvent(new Event("focusout", { bubbles: true })));
+  assert.deepEqual(set, [["dailySpendLimitUsd", 25]]);
+  await act(async () => typeAmount(field, "$7.50"));
+  await act(async () => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  assert.deepEqual(set[set.length - 1], ["dailySpendLimitUsd", 7.5]);
+});
+
+test("clearing the daily spend limit stores no limit", async () => {
+  const { container, set } = await render({ prefs: { ...DEFAULTS, dailySpendLimitUsd: 20 } });
+  const field = spendLimitField(dialog(container));
+  await act(async () => typeAmount(field, ""));
+  await act(async () => field.dispatchEvent(new Event("focusout", { bubbles: true })));
+  assert.deepEqual(set, [["dailySpendLimitUsd", null]]);
+});
+
+test("an amount the daily spend limit can't take is not stored and says why", async () => {
+  const { container, set } = await render({ prefs: { ...DEFAULTS, dailySpendLimitUsd: 20 } });
+  const field = spendLimitField(dialog(container));
+  for (const bad of ["0", "-5", "abc", "NaN"]) {
+    await act(async () => typeAmount(field, bad));
+    await act(async () => field.dispatchEvent(new Event("focusout", { bubbles: true })));
+    assert.equal(field.getAttribute("aria-invalid"), "true", bad);
+    const errorId = field.getAttribute("aria-errormessage");
+    assert.ok(errorId && document.getElementById(errorId)?.textContent?.trim(), `error shown for ${bad}`);
+  }
+  assert.deepEqual(set, []);
+  await act(async () => typeAmount(field, "30"));
+  await act(async () => field.dispatchEvent(new Event("focusout", { bubbles: true })));
+  assert.equal(field.getAttribute("aria-invalid"), "false");
+  assert.deepEqual(set, [["dailySpendLimitUsd", 30]]);
 });

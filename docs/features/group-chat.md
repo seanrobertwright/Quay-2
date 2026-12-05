@@ -273,4 +273,4 @@ A room's status is one of **Running**, **Paused**, **At the gate**, **Handed off
 - JSON export, copying to the clipboard, and posting the plan to a GitHub issue.
 - A desktop notification or a taskbar flash.
 - A startup sweep for stray processes.
-- A line in the New Group chat dialog about Quay's daily spend limit, which waits for that limit to exist.
+- A line in the New Group chat dialog about Quay's daily spend limit.

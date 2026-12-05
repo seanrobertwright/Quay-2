@@ -9,6 +9,7 @@ import { attentionItemKey, attentionLevel, waitedLabel, type AttentionItem } fro
 import { roomItemTitle, waitingWords } from "../group-chat/roomAttention.ts";
 import { GroupChatsSection, type GroupChatsSectionProps } from "../group-chat/GroupChatsSection.tsx";
 import { lookOf } from "../surface/looks/index.ts";
+import { spendText } from "../shell/barBadges.ts";
 import { waitingTerminals, DOT_STATUS_LABELS } from "../shell/terminalStatus.ts";
 import { formatRelative } from "../../lib/dates.ts";
 import { agentRows, SESSIONS_SHOWN, sessionMatches, shownSavedSwarms, WAITING_ROWS_SHOWN } from "./agentRows.ts";
@@ -187,7 +188,16 @@ function whatWaits(item: AttentionItem): string {
       return `${lookOf(item.tool).kind.toLowerCase()} for you`;
     case "room":
       return waitingWords(item.reason);
+    case "spend":
+      return `${spendText(item.spentUsd)} of ${spendText(item.limitUsd)} daily limit`;
   }
+}
+
+/** Who a waiting item is for: its room, the day's spend, or its terminal's name. */
+function whoWaits(item: AttentionItem, nameOf: (terminalId: string | null) => string): string {
+  if (item.kind === "room") return roomItemTitle(item.folder);
+  if (item.kind === "spend") return "Today's spend reached your limit";
+  return nameOf(item.terminalId);
 }
 
 /**
@@ -211,7 +221,7 @@ const WaitingRows = ({
       className="px-2 pb-2"
     >
       {waiting.map((item) => {
-        const name = item.kind === "room" ? roomItemTitle(item.folder) : nameOf(item.terminalId);
+        const name = whoWaits(item, nameOf);
         const what = whatWaits(item);
         let dropped = 0;
         if (item.kind === "permission" && !counted.has(item.terminalId)) {
