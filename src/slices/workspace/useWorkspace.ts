@@ -27,7 +27,7 @@ import { projectFolders, removeProjectSafely } from "./projectRemoval";
 import { isUsable, launchProject } from "./projectFolder";
 import { createCtrlBKeyHandler, type CtrlBActions } from "./ctrlBPrefix";
 import { useCtrlBPrefix } from "./useCtrlBPrefix";
-import { messageTitle, promptTitle } from "./taskTitle";
+import { taskTitle } from "./taskTitle";
 import { opensCommandPalette, opensSettingsDialog } from "./paletteKey";
 import { chooseGridSlots } from "./gridSlots";
 import { areWorktreesEqual, findProjectsNeedingWorktreeRefresh } from "./worktreeSync";
@@ -321,7 +321,7 @@ export function useWorkspace() {
                 envelope.data?.query ||
                 envelope.data?.user_input;
               if (rawPrompt && typeof rawPrompt === "string") {
-                const clean = promptTitle(rawPrompt);
+                const clean = taskTitle(rawPrompt);
                 if (clean) {
                   updated.task_title = clean;
                   // Auto-update session display name if it hasn't been custom-named
@@ -458,7 +458,7 @@ export function useWorkspace() {
       content: string;
     }>("a2a-message-dispatched", (event) => {
       const { to_terminal, content } = event.payload;
-      const cleanTitle = messageTitle(content);
+      const cleanTitle = taskTitle(content);
 
       setTerminals((prev) =>
         prev.map((t) => {
