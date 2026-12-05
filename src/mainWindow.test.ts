@@ -18,6 +18,6 @@ test("the main window opens maximized, and restores down to 1280 × 800", () => 
 // never opens one.
 test("the shipped config gives no window browser arguments", () => {
   for (const window of app.windows) {
-    assert.equal(Object.hasOwn(window, "additionalBrowserArgs"), false, window.label);
+    assert.equal(window.additionalBrowserArgs, undefined, window.label);
   }
 });
