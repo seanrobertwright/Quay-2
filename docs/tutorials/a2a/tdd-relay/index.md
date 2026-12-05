@@ -55,7 +55,6 @@ git init -b main; git add -A; git commit -m Starter; npm install
 ::: may
 - The commit id, and the package counts and timings `npm install` prints.
 - `npm notice` lines after `found 0 vulnerabilities`, such as one saying a newer npm is available.
-- A `quay: could not find the repo's hooks dir; skipping its reference-transaction hook` line before `git init`'s output.
 :::
 
 ::: ifnot node or npm is not recognised

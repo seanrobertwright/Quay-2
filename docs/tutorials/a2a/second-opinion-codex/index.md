@@ -59,7 +59,6 @@ git init -b main; git add -A; git commit -m Starter; npm install; npm test
 ::: may
 - The commit id, and the package counts and timings `npm install` and `npm test` print.
 - `npm notice` lines, such as one saying a newer npm is available.
-- A `quay: could not find the repo's hooks dir` line before Git's own output.
 :::
 
 ::: ifnot node or npm is not recognised

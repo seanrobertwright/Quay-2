@@ -57,7 +57,6 @@ git init -b main; git add -A; git commit -m Starter; npm install
 ::: may
 - The commit id, and the package counts and timings `npm install` prints.
 - Whether the commit's first line, with `Starter`, has scrolled above the pane.
-- A `quay: could not find the repo's hooks dir` line before git's own output.
 :::
 
 ::: ifnot node or npm is not recognised
