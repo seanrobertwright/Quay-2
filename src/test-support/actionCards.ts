@@ -79,6 +79,6 @@ export const reviewCard = (number: number, over: Partial<ReviewCard> = {}): Revi
     ticket: { repo: null, number: 573 },
     pullRequest: { repo: null, number },
   },
-  noTarget: null,
+  target: { kind: "lane_terminal" },
   ...over,
 });

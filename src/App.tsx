@@ -912,12 +912,13 @@ export function App() {
     setCompanionTicket(null);
     inFront(setActiveTerminalId)(id);
   };
-  // An action card's send creates its worktree and links its terminal through the app's own
-  // worktree creation and launch link, reads a terminal's link as the app holds it, and records a
-  // sent review in the card store; these change on every render, so the ports call the latest.
+  // An action card's send creates its worktree or its new terminal and links its terminal through
+  // the app's own worktree creation, terminal spawn and launch link, reads a terminal's link as the
+  // app holds it, and records a sent review in the card store; these change on every render, so
+  // the ports call the latest.
   const cardStore = useCardStore(window.localStorage);
-  const cardMoves = useRef({ createWorktree, recordLaunch, linking, markReviewed: cardStore.markReviewed });
-  cardMoves.current = { createWorktree, recordLaunch, linking, markReviewed: cardStore.markReviewed };
+  const cardMoves = useRef({ createWorktree, spawnTerminal, recordLaunch, linking, markReviewed: cardStore.markReviewed });
+  cardMoves.current = { createWorktree, spawnTerminal, recordLaunch, linking, markReviewed: cardStore.markReviewed };
   const cardPorts = useMemo(
     () =>
       appCardPorts({
@@ -927,7 +928,9 @@ export function App() {
           const created = await cardMoves.current.createWorktree(repoPath, branch, newBranch, startPoint, launchClaude, { terminalName, prompt });
           return created.terminal;
         },
-        recordLaunch: (terminal, ticket) => cardMoves.current.recordLaunch(terminal, ticket),
+        createTerminal: (folder, { name, prompt }) =>
+          cardMoves.current.spawnTerminal({ project_path: folder, run_kind: "claude", name, initial_prompt: prompt }),
+        recordLaunch: (terminal, ticket, pullRequest) => cardMoves.current.recordLaunch(terminal, ticket, pullRequest),
         linkOf: (terminal) => cardMoves.current.linking.linkOf(terminal),
         markReviewed: (pr) => cardMoves.current.markReviewed(pr),
       }),

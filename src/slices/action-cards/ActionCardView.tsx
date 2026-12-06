@@ -3,7 +3,7 @@ import { GithubLink } from "../companion/TicketCellDetail.tsx";
 import { asOfText, drawnFrom, type ImplementCard, type ReviewCard } from "./actionCards.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 import { onOrigin } from "./newBranch.ts";
-import { sendCard, type CardPorts, type CardTarget, type TicketTarget } from "./sendCard.ts";
+import { sendCard, type CardPorts, type CardTarget, type ReviewTarget, type TicketTarget } from "./sendCard.ts";
 
 /** How often the card's age is drawn again, in ms. */
 const AGE_TICK_MS = 30_000;
@@ -385,24 +385,29 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
 
 /**
  * A Review changes action card, drawn directly under its lane: its type and number with its age,
- * why it appeared with a link to the pull request, the Send to list with the lane's own terminal,
- * a two-line prompt preview, Run in the terminal, which opens the confirm row with Send and Back,
- * and Edit prompt, which opens an editor in place of the preview. When the lane's terminal can't
- * take the review the list has no terminal, the card says why, and Run is disabled. The edits live
- * only in this view: a refused send keeps them, and a redraw of the card, such as at a new head, or
- * its going away drops them. A refused send shows one alert line and moves focus to the Send to
- * list; a sent one is reported through `onSent`, since the card goes once the review is recorded.
+ * why it appeared with a link to the pull request, the Send to list with the card's one target, a
+ * two-line prompt preview, Run in the lane's terminal or Start in new terminal, which opens the
+ * confirm row with Send and Back, and Edit prompt, which opens an editor in place of the preview.
+ * The target is the lane's own terminal, or, when that terminal can't take the review, a new Claude
+ * Code terminal in its folder, with a line that says why. A target that changes while the confirm
+ * row is open closes the row and moves focus to the Send to list, so Send never goes to a target the
+ * operator did not confirm. The edits live only in this view: a refused send keeps them, and a
+ * redraw of the card, such as at a new head, or its going away drops them. A refused send shows one
+ * alert line and moves focus to the Send to list; a sent one is reported through `onSent`, since the
+ * card goes once the review is recorded.
  */
 export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; ports: CardPorts; onSent: (text: string) => void }) {
   const ids = useId();
   const headingId = `${ids}-heading`;
   const targetId = `${ids}-target`;
-  const noTargetId = `${ids}-no-target`;
+  const becauseId = `${ids}-because`;
   const promptId = `${ids}-prompt`;
   const now = useNow();
   const { lane } = card;
+  const inFolder = card.target.kind === "new_terminal_in_folder";
   const { prompt, editing, setEditing, setEdited } = useEditablePrompt(cardPrompt(card), drawnFrom(card));
-  const [confirming, setConfirming] = useState(false);
+  /** The target the confirm row was opened for, or null while it is closed. */
+  const [confirming, setConfirming] = useState<ReviewTarget["kind"] | null>(null);
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const runRef = useRef<HTMLButtonElement>(null);
@@ -411,18 +416,24 @@ export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; port
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const mounted = useMounted();
   const moveFocus = useFocusMove({ send: sendRef, run: runRef, target: targetRef, editor: editorRef });
-  // A card whose terminal can no longer take the review has nothing to confirm.
-  if (confirming && card.noTarget !== null) setConfirming(false);
+  // The confirm row was opened for the target the card had then; a send in flight settles the row itself.
+  if (confirming !== null && confirming !== card.target.kind && !sending) {
+    setConfirming(null);
+    moveFocus("target");
+  }
 
   const send = async (text: string) => {
     setSending(true);
-    const outcome = await sendCard(card, { kind: "lane_terminal", terminalId: lane.id, name: lane.name, folder: lane.folder }, text, ports);
+    const target: ReviewTarget = inFolder
+      ? { kind: "new_terminal_in_folder", folder: lane.folder }
+      : { kind: "lane_terminal", terminalId: lane.id, name: lane.name, folder: lane.folder };
+    const outcome = await sendCard(card, target, text, ports);
     if (!mounted.current) {
       if (outcome.kind === "sent") onSent(`Sent to ${outcome.target}`);
       return;
     }
     setSending(false);
-    setConfirming(false);
+    setConfirming(null);
     if (outcome.kind === "sent") {
       setRefusal(null);
       onSent(`Sent to ${outcome.target}`);
@@ -458,59 +469,64 @@ export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; port
         <select
           id={targetId}
           ref={targetRef}
-          disabled={card.noTarget !== null}
-          aria-describedby={card.noTarget === null ? undefined : noTargetId}
-          value={card.noTarget === null ? lane.id : ""}
-          onChange={() => setConfirming(false)}
-          className="min-w-0 flex-1 h-6 rounded border border-[#30363d] bg-[#0d1117] text-[11px] text-[#c9d1d9] disabled:opacity-50"
+          aria-describedby={inFolder ? becauseId : undefined}
+          value={card.target.kind}
+          onChange={() => setConfirming(null)}
+          className="min-w-0 flex-1 h-6 rounded border border-[#30363d] bg-[#0d1117] text-[11px] text-[#c9d1d9]"
         >
-          {card.noTarget === null ? (
-            <option value={lane.id}>
+          {inFolder ? (
+            <option value="new_terminal_in_folder">New Claude Code terminal in {lane.folder}</option>
+          ) : (
+            <option value="lane_terminal">
               {lane.name} in {lane.folder}
             </option>
-          ) : (
-            <option value="">No terminal yet</option>
           )}
         </select>
       </div>
-      {card.noTarget !== null && (
-        <p id={noTargetId} data-card-no-target className="text-[10px] text-[#8b949e]">
-          {card.noTarget}
+      {card.target.kind === "new_terminal_in_folder" && (
+        <p id={becauseId} data-card-because className="text-[10px] text-[#8b949e]">
+          {card.target.because}
         </p>
       )}
       <PromptField id={promptId} prompt={prompt} editing={editing} editorRef={editorRef} onEdit={setEdited} />
       <p role="alert" data-card-alert className="text-[#f85149]">
         {refusal}
       </p>
-      {confirming ? (
+      {confirming !== null ? (
         <ConfirmRow
           sendRef={sendRef}
           sending={sending}
           onSend={() => void send(prompt)}
           onBack={() => {
-            setConfirming(false);
+            setConfirming(null);
             moveFocus("run");
           }}
         >
-          <p>
-            Checks that {lane.name} is still idle in {lane.folder} and holds #{lane.ticket.number} and PR #{lane.pullRequest.number}, types{" "}
-            <code>/clear</code> then the prompt, and records PR #{card.number} at its head as reviewed.
-          </p>
+          {confirming === "new_terminal_in_folder" ? (
+            <p>
+              Checks that {lane.folder} is still there, starts Claude Code in it with the prompt, links it to #{lane.ticket.number} and PR #
+              {lane.pullRequest.number}, and records PR #{card.number} at its head as reviewed.
+            </p>
+          ) : (
+            <p>
+              Checks that {lane.name} is still idle in {lane.folder} and holds #{lane.ticket.number} and PR #{lane.pullRequest.number}, types{" "}
+              <code>/clear</code> then the prompt, and records PR #{card.number} at its head as reviewed.
+            </p>
+          )}
         </ConfirmRow>
       ) : (
         <div className="mt-1 flex gap-1">
           <button
             type="button"
             ref={runRef}
-            disabled={card.noTarget !== null}
-            aria-describedby={card.noTarget === null ? promptId : noTargetId}
+            aria-describedby={promptId}
             onClick={() => {
-              setConfirming(true);
+              setConfirming(card.target.kind);
               moveFocus("send");
             }}
             className={PRIMARY}
           >
-            Run in {lane.name}
+            {inFolder ? "Start in new terminal" : `Run in ${lane.name}`}
           </button>
           <EditPromptButton
             controls={promptId}

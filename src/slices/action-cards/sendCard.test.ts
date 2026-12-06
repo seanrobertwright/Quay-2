@@ -2,9 +2,17 @@
 // port, so the order of its steps and what it leaves undone after a refusal are visible.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
+import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import { implementCard, reviewCard } from "../../test-support/actionCards.ts";
-import { sendCard, type BranchUse, type IdleTerminalTarget, type LaneTerminalTarget, type NewWorktreeTarget, type SendPorts } from "./sendCard.ts";
+import {
+  sendCard,
+  type BranchUse,
+  type IdleTerminalTarget,
+  type LaneTerminalTarget,
+  type NewTerminalInFolderTarget,
+  type NewWorktreeTarget,
+  type SendPorts,
+} from "./sendCard.ts";
 
 const CARD = implementCard(1109, { title: "Tracer", branch: "feat/1109-tracer" });
 
@@ -20,12 +28,17 @@ interface Fakes {
   branch?: BranchUse | Error;
   fetch?: Error;
   create?: Error;
+  /** The error starting a new terminal in a folder meets. */
+  spawn?: Error;
   /** The terminal the terminal read finds, null when it finds none, or the read's error. */
   terminal?: TerminalInfo | null | Error;
   submit?: Error;
   /** The error typing `/clear` meets; `submit` is the error any other prompt meets. */
   clear?: Error;
 }
+
+/** A ticket or pull request as a call records it: `#N`, or `owner/name#N` in another repository. */
+const refText = (ref: number | LinkRef) => (typeof ref === "number" ? `#${ref}` : `${ref.repo ?? ""}#${ref.number}`);
 
 /** Ports that record each call, in order, and answer as `fakes` says. */
 function ports(fakes: Fakes = {}): { ports: SendPorts; calls: string[] } {
@@ -42,7 +55,11 @@ function ports(fakes: Fakes = {}): { ports: SendPorts; calls: string[] } {
         calls.push(`create ${repoPath} ${request.branch} ${request.startPoint} ${request.terminalName} ${request.prompt}`),
         answer(fakes.create, { ...TERMINAL, name: request.terminalName })
       ),
-      linkTicket: (terminal, ticket) => void calls.push(`link ${terminal.id} #${ticket}`),
+      createTerminal: (folder, request) => (
+        calls.push(`spawn ${folder} ${request.name} ${request.prompt}`),
+        answer(fakes.spawn, { ...TERMINAL, id: "t8", project_path: folder, name: request.name })
+      ),
+      linkTicket: (terminal, ticket, pr) => void calls.push(`link ${terminal.id} ${refText(ticket)}${pr ? ` PR ${refText(pr)}` : ""}`),
       readTerminal: (id) => (calls.push(`read ${id}`), answer(fakes.terminal, IDLE)),
       submitPrompt: (terminalId, prompt) => (
         calls.push(`type ${terminalId} ${prompt}`),
@@ -302,4 +319,55 @@ test("a refused Review send never tries another target: no folder check, fetch, 
   const { ports: p, calls } = ports({ terminal: { ...LANE, claude_status: "working" } });
   await sendCard(REVIEW, LANE_TARGET, "/code-review 574", p);
   assert.deepEqual(calls, ["read t3"]);
+});
+
+const IN_FOLDER: NewTerminalInFolderTarget = { kind: "new_terminal_in_folder", folder: "E:/alpha/.worktrees/feat-574" };
+
+test("a Review send to a new terminal checks the folder, starts Claude Code there with the prompt as one line, links it to the ticket and the pull request, then records the review", async () => {
+  const { ports: p, calls } = ports();
+  const outcome = await sendCard(REVIEW, IN_FOLDER, "/code-review\n\n574", p);
+  assert.deepEqual(outcome, { kind: "sent", target: "review-574" });
+  assert.deepEqual(calls, [
+    "folder E:/alpha/.worktrees/feat-574",
+    "spawn E:/alpha/.worktrees/feat-574 review-574 /code-review 574",
+    "link t8 #573 PR #574",
+    "reviewed owner/repo#574 aaaaaaa",
+  ]);
+});
+
+test("a new terminal's folder that is gone refuses before anything starts: no terminal, link or review", async () => {
+  for (const folder of [false, new Error("no such folder")]) {
+    const { ports: p, calls } = ports({ folder });
+    assert.deepEqual(await sendCard(REVIEW, IN_FOLDER, "/code-review 574", p), {
+      kind: "refused",
+      reason: "target_gone",
+      message: "The folder E:/alpha/.worktrees/feat-574 is gone, so nothing was sent",
+      focus: "target",
+    });
+    assert.deepEqual(calls, ["folder E:/alpha/.worktrees/feat-574"]);
+  }
+});
+
+test("a new terminal that fails to start links nothing, records no review and says why", async () => {
+  const { ports: p, calls } = ports({ spawn: new Error("claude not found") });
+  assert.deepEqual(await sendCard(REVIEW, IN_FOLDER, "/code-review 574", p), {
+    kind: "refused",
+    reason: "spawn_failed",
+    message: "Couldn't start Claude Code in E:/alpha/.worktrees/feat-574 (claude not found), so nothing was sent",
+    focus: "target",
+  });
+  assert.deepEqual(calls, ["folder E:/alpha/.worktrees/feat-574", "spawn E:/alpha/.worktrees/feat-574 review-574 /code-review 574"]);
+});
+
+test("a new terminal keeps the repository of a ticket or pull request in another repository when it links them", async () => {
+  const card = reviewCard(574, { lane: { ...REVIEW.lane, ticket: { repo: "owner/tickets", number: 12 } } });
+  const { ports: p, calls } = ports();
+  await sendCard(card, IN_FOLDER, "/code-review 574", p);
+  assert.equal(calls[2], "link t8 owner/tickets#12 PR #574");
+});
+
+test("only a Review card sends to a new terminal in a folder", async () => {
+  const { ports: p, calls } = ports();
+  await assert.rejects(sendCard(CARD as never, IN_FOLDER as never, "the prompt", p));
+  assert.deepEqual(calls, []);
 });

@@ -1,4 +1,4 @@
-// The action card send flow (#1109, #1112, #1113): one function from Send to sent or refused, with every step
+// The action card send flow (#1109, #1112, #1113, #1114): one function from Send to sent or refused, with every step
 // that leaves the process behind a port, so its order and its refusals are tested with fakes.
 
 import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";
@@ -50,11 +50,32 @@ export interface LaneTerminalTarget {
   folder: string;
 }
 
-/** Where a card sends: a new worktree or an existing idle terminal for an Implement card, the lane's own terminal for a Review card. */
-export type CardTarget = TicketTarget | LaneTerminalTarget;
+/** A new Claude Code terminal in a Review card's lane terminal's folder, when that terminal can't take the review. */
+export interface NewTerminalInFolderTarget {
+  kind: "new_terminal_in_folder";
+  /** The lane terminal's project path when the card was drawn: the folder the card named. */
+  folder: string;
+}
+
+/** Where a Review card sends: the lane's own terminal, or a new Claude Code terminal in its folder. */
+export type ReviewTarget = LaneTerminalTarget | NewTerminalInFolderTarget;
+
+/**
+ * Where a card sends: a new worktree or an existing idle terminal for an Implement card, the lane's
+ * own terminal or a new terminal in its folder for a Review card.
+ */
+export type CardTarget = TicketTarget | ReviewTarget;
 
 /** Where an Implement card sends: a new worktree, or an existing idle terminal. */
 export type TicketTarget = NewWorktreeTarget | IdleTerminalTarget;
+
+/** A Claude Code terminal to start in a folder. */
+export interface TerminalRequest {
+  /** The terminal's name. */
+  name: string;
+  /** The terminal's initial prompt. */
+  prompt: string;
+}
 
 /** How a branch name stands in a repository: free, used by a local branch or a worktree, or not a valid branch name. */
 export type BranchUse = "free" | "taken" | "invalid";
@@ -69,8 +90,13 @@ export interface SendPorts {
   fetchBranch: (repoPath: string, branch: string) => Promise<void>;
   /** Creates the worktree `request` names in the repository at `repoPath`, with its Claude Code terminal. Resolves to that terminal. */
   createWorktree: (repoPath: string, request: WorktreeRequest) => Promise<TerminalInfo>;
-  /** Fills `terminal`'s ticket slot with `ticket` from a launch signal. */
-  linkTicket: (terminal: TerminalInfo, ticket: number) => void;
+  /** Starts the Claude Code terminal `request` names in `folder`, with its initial prompt. Resolves to that terminal. */
+  createTerminal: (folder: string, request: TerminalRequest) => Promise<TerminalInfo>;
+  /**
+   * Fills `terminal`'s ticket slot with `ticket`, a number in its own repository or a ref, from a
+   * launch signal, and its pull request slot with `pullRequest` in the same step when given.
+   */
+  linkTicket: (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef) => void;
   /** The terminal `terminalId` as it stands now, with its link as Quay holds it; null when there is no such terminal. */
   readTerminal: (terminalId: string) => Promise<TerminalInfo | null>;
   /** Types `prompt` into the terminal `terminalId` and presses Enter, through the app's prompt-submit path. */
@@ -118,11 +144,14 @@ function oneLine(prompt: string): string {
  * Sends `card`'s `prompt`, possibly edited, to `target` as one line: each run of line breaks
  * becomes one space.
  *
- * **Review changes** goes to the lane's own terminal. The send reads the terminal again and checks,
- * with no settle wait, that it is still there, still runs Claude Code, is still idle, is still in
- * the folder the card named, and still holds the card's ticket and pull request; then it types
- * `/clear`, then the prompt, through the prompt-submit path, and records the pull request at the
- * card's head as reviewed.
+ * **Review changes** goes to the lane's own terminal or to a new terminal in its folder. For the
+ * lane's own terminal the send reads the terminal again and checks, with no settle wait, that it is
+ * still there, still runs Claude Code, is still idle, is still in the folder the card named, and
+ * still holds the card's ticket and pull request; then it types `/clear`, then the prompt, through
+ * the prompt-submit path. For a new terminal it checks that the folder the card named still holds
+ * its repository, starts a Claude Code terminal named `review-<PR>` there with the prompt as its
+ * initial prompt, and links that terminal to the card's ticket and pull request. Either way it then
+ * records the pull request at the card's head as reviewed.
  *
  * **Implement ticket:** for a new worktree it checks that the project folder holds its repository and
  * that the branch is free, fetches `origin <base>`, creates the worktree from `origin/<base>` with a
@@ -133,12 +162,14 @@ function oneLine(prompt: string): string {
  * path and links the terminal to the ticket, fetching and creating nothing. A failed check or fetch
  * creates and sends nothing and never picks another target.
  */
-export function sendCard(card: ReviewCard, target: LaneTerminalTarget, prompt: string, ports: SendPorts): Promise<SendOutcome>;
+export function sendCard(card: ReviewCard, target: ReviewTarget, prompt: string, ports: SendPorts): Promise<SendOutcome>;
 export function sendCard(card: ImplementCard, target: TicketTarget, prompt: string, ports: SendPorts): Promise<SendOutcome>;
 export async function sendCard(card: ActionCard, target: CardTarget, prompt: string, ports: SendPorts): Promise<SendOutcome> {
-  if (card.type === "review" || target.kind === "lane_terminal") {
-    if (card.type !== "review" || target.kind !== "lane_terminal") throw new Error("Only a Review card sends to a lane terminal, and only there");
-    return sendToLaneTerminal(card, target, prompt, ports);
+  if (card.type === "review" || target.kind === "lane_terminal" || target.kind === "new_terminal_in_folder") {
+    if (card.type !== "review" || (target.kind !== "lane_terminal" && target.kind !== "new_terminal_in_folder")) {
+      throw new Error("Only a Review card sends to its lane terminal or a new terminal in its folder, and only there");
+    }
+    return target.kind === "lane_terminal" ? sendToLaneTerminal(card, target, prompt, ports) : sendToNewTerminal(card, target, prompt, ports);
   }
   if (target.kind === "idle_terminal") return sendToIdleTerminal(card, target, prompt, ports);
   const { projectPath, branch, base } = target;
@@ -230,6 +261,21 @@ async function sendToLaneTerminal(card: ReviewCard, target: LaneTerminalTarget, 
   } catch (err) {
     return refused("spawn_failed", `Couldn't type the prompt into ${name} after /clear (${errorText(err)})`);
   }
+  ports.markReviewed({ repo: card.repo, number: card.number, headSha: card.headSha });
+  return { kind: "sent", target: terminal.name };
+}
+
+/** The Review send to a new terminal in the lane's folder: the folder checked, Claude Code started there with the prompt and linked to the lane, and the review recorded. */
+async function sendToNewTerminal(card: ReviewCard, target: NewTerminalInFolderTarget, prompt: string, ports: SendPorts): Promise<SendOutcome> {
+  const { folder } = target;
+  if (!(await ports.repoExists(folder).catch(() => false))) return refused("target_gone", `The folder ${folder} is gone`);
+  let terminal: TerminalInfo;
+  try {
+    terminal = await ports.createTerminal(folder, { name: `review-${card.number}`, prompt: oneLine(prompt) });
+  } catch (err) {
+    return refused("spawn_failed", `Couldn't start Claude Code in ${folder} (${errorText(err)})`);
+  }
+  ports.linkTicket(terminal, card.lane.ticket, card.lane.pullRequest);
   ports.markReviewed({ repo: card.repo, number: card.number, headSha: card.headSha });
   return { kind: "sent", target: terminal.name };
 }
