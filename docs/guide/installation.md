@@ -20,6 +20,12 @@ Download the Windows installer from the latest release on the [Releases page](ht
 
 Then install the [agent CLIs](#agent-clis) you plan to run and, for Claude Code, the [event-bridge plugin](#event-bridge-plugin). Quay's PowerShell panes need [PowerShell 7](#powershell-7), and the tutorials also need [Node.js](#node-js-and-npm) and [Git](#git).
 
+### A pinned Quay shows a blank icon after an upgrade
+
+The MSI of Quay 0.10.2 and earlier gave its Start menu shortcut the icon that Windows Installer keeps for that one install. A taskbar pin made from that shortcut keeps the icon's path, and the next MSI upgrade deletes it, so the pin shows a white or blank square. Quay still runs from it.
+
+Releases after 0.10.2 give the Start menu shortcut the icon inside `tauri-app.exe`, which stays in place across upgrades. Once one is installed, repair the pin once: right-click it, choose **Unpin from taskbar**, then find **Quay** in the Start menu, right-click it and choose **Pin to taskbar**. A pin made this way keeps its icon through later upgrades. The `setup.exe` installer was never affected.
+
 ---
 
 ## Building from Source
