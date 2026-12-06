@@ -5,6 +5,7 @@ import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import { isAgentRunKind, type LinkRef, type TerminalInfo } from "../terminal/types.ts";
 import { formatLargestUnit, formatTimeAgo } from "../../lib/dates.ts";
 import { checksText } from "../github/checks.ts";
+import { repoKey } from "../github/repos.ts";
 import { EMPTY_CARD_STORE, REPO, SHA, isReviewed, pruneCardStore, type CardStore, type ReadPullRequest } from "./cardStore.ts";
 
 /** What the model reads about one project. */
@@ -266,7 +267,7 @@ function noTargetText(terminal: CardTerminal): string | null {
 }
 
 /** A pull request's key: its repository, without case as GitHub matches it, and its number. */
-const pullRequestKey = (repo: string, number: number) => `${repo.toLowerCase()}#${number}`;
+const pullRequestKey = (repo: string, number: number) => `${repoKey(repo)}#${number}`;
 
 /** The lane of `terminal`: its ticket slot, its pull request slot and that pull request as read; null when any is missing. */
 function laneOf(terminal: CardTerminal) {
@@ -293,10 +294,12 @@ function newestHolders(projects: readonly ProjectSnapshot[]): Map<string, CardTe
   return holders;
 }
 
+/** What a lane's Review card rules give: the card, or the time a lane that qualifies but for its 60 seconds reaches them. */
+type LaneReview = { kind: "card"; card: ReviewCard } | { kind: "wait"; wakeAt: number };
+
 /**
- * The Review card for the lane of `terminal` in `project`, or null when it gets none. Only the
- * pull request's newest holder in `holders` gets it. A lane that qualifies but for its 60 seconds
- * adds the time it reaches them to `wakes`.
+ * The Review card for the lane of `terminal` in `project`, the time its lane reaches its 60
+ * seconds, or null when it gets no card. Only the pull request's newest holder in `holders` gets one.
  */
 function reviewCard(
   project: ProjectSnapshot,
@@ -304,8 +307,7 @@ function reviewCard(
   holders: ReadonlyMap<string, CardTerminal>,
   store: CardStore,
   now: number,
-  wakes: number[],
-): ReviewCard | null {
+): LaneReview | null {
   const lane = laneOf(terminal);
   if (!lane) return null;
   const { ticket, prSlot, pr } = lane;
@@ -318,11 +320,8 @@ function reviewCard(
   if (isReviewed(store, { repo: read.repo, number: read.number, headSha: read.headRefOid })) return null;
   const since = terminal.status_since;
   if (since === undefined || !STOPPED.has(terminal.claude_status)) return null;
-  if (now - since < REVIEW_SETTLE_MS) {
-    wakes.push(since + REVIEW_SETTLE_MS);
-    return null;
-  }
-  return {
+  if (now - since < REVIEW_SETTLE_MS) return { kind: "wait", wakeAt: since + REVIEW_SETTLE_MS };
+  const card: ReviewCard = {
     type: "review",
     projectPath: project.projectPath,
     repo: read.repo,
@@ -340,6 +339,7 @@ function reviewCard(
     },
     noTarget: noTargetText(terminal),
   };
+  return { kind: "card", card };
 }
 
 /**
@@ -368,7 +368,11 @@ export function actionCards(snapshot: CardSnapshot): ActionCards {
   const wakes: number[] = [];
   const cards = snapshot.projects.flatMap((project): ActionCard[] => {
     const card = implementCard(project);
-    const reviews = (project.terminals ?? []).flatMap((terminal) => reviewCard(project, terminal, holders, store, snapshot.now, wakes) ?? []);
+    const reviews = (project.terminals ?? []).flatMap((terminal): ReviewCard[] => {
+      const review = reviewCard(project, terminal, holders, store, snapshot.now);
+      if (review?.kind === "wait") wakes.push(review.wakeAt);
+      return review?.kind === "card" ? [review.card] : [];
+    });
     return [...(card ? [card] : []), ...reviews];
   });
   const reads: ReadPullRequest[] = snapshot.projects.flatMap((p) =>

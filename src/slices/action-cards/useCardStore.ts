@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { PrefsStorage } from "../companion/companionPrefs.ts";
-import { markReviewed as withReviewed, readCardStore, writeCardStore, type CardStore } from "./cardStore.ts";
-import type { ReviewedPullRequest } from "./sendCard.ts";
+import { markReviewed as withReviewed, readCardStore, writeCardStore, type CardStore, type ReviewedPullRequest } from "./cardStore.ts";
 
 /** The card store as the app holds it, and the two ways it changes. */
 export interface CardStoreState {

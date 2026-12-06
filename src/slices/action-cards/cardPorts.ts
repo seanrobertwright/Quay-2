@@ -6,7 +6,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { submitPromptToTerminal } from "../terminal/submitPrompt.ts";
 import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
-import type { BranchUse, CardPorts, ReviewedPullRequest, WorktreeRequest } from "./sendCard.ts";
+import type { ReviewedPullRequest } from "./cardStore.ts";
+import type { BranchUse, CardPorts, WorktreeRequest } from "./sendCard.ts";
 
 const BRANCH_USES: readonly BranchUse[] = ["free", "taken", "invalid"];
 

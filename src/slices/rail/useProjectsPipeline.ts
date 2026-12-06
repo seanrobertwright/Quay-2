@@ -91,7 +91,7 @@ export function useProjectsPipeline(
   );
   // Bumped when the cards should be worked out again with no new read: see the effect below.
   const [cardTick, setCardTick] = useState(0);
-  const worked = useMemo(() => {
+  const cardModel = useMemo(() => {
     // The lane's pull request as read, with when that read started.
     const pullRequestOf = (terminal: TerminalInfo) => {
       const at = laneLocations.find((l) => l.terminalId === terminal.id);
@@ -117,7 +117,7 @@ export function useProjectsPipeline(
     // `cardTick` asks for the cards again with a later `now`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects, tickets, linkedIn, terminals, linking, rootOf, laneLocations, readiness, readinessReadAt, cardStore.store, cardTick]);
-  const { cards, wakeAt } = worked;
+  const { cards, wakeAt } = cardModel;
   const showsReview = cards.some((card) => card.type === "review");
 
   // Work the cards out again when a lane reaches its 60 seconds, and each minute while a Review
@@ -132,8 +132,8 @@ export function useProjectsPipeline(
   // The store `actionCards` pruned replaces the stored one; an unchanged store is the same object.
   const { replace: replaceCardStore, store: heldCardStore } = cardStore;
   useEffect(() => {
-    if (worked.store !== heldCardStore) replaceCardStore(worked.store);
-  }, [worked.store, heldCardStore, replaceCardStore]);
+    if (cardModel.store !== heldCardStore) replaceCardStore(cardModel.store);
+  }, [cardModel.store, heldCardStore, replaceCardStore]);
 
   const pipeline = useMemo<ProjectsPipeline>(() => {
     const locationOf = (terminal: TerminalInfo) => laneLocations.find((l) => l.terminalId === terminal.id) ?? null;

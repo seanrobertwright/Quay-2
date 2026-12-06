@@ -3,6 +3,7 @@
 // over a storage interface, and a hook holds them.
 
 import type { PrefsStorage } from "../companion/companionPrefs.ts";
+import { sameRepo } from "../github/repos.ts";
 
 /** Where the card store is kept. */
 export const CARD_STORE_KEY = "quay_action_cards";
@@ -10,13 +11,17 @@ export const CARD_STORE_KEY = "quay_action_cards";
 /** The entry's version. An entry of any other version is discarded, so raise it when the shape changes. */
 export const CARD_STORE_VERSION = 1;
 
-/** A Review card's pull request at the head a review was sent for, with when it was sent in epoch ms. */
-export interface ReviewedRecord {
+/** A Review card's pull request at the head a review was sent for. */
+export interface ReviewedPullRequest {
   /** `owner/name` of the pull request's repository. */
   repo: string;
   number: number;
   /** The head commit's SHA the review was sent at. */
   headSha: string;
+}
+
+/** A reviewed pull request as the store keeps it, with when the review was sent in epoch ms. */
+export interface ReviewedRecord extends ReviewedPullRequest {
   at: number;
 }
 
@@ -29,12 +34,11 @@ export interface CardStore {
 /** The empty store: what Quay starts with, and what replaces a corrupt entry. */
 export const EMPTY_CARD_STORE: CardStore = { reviewed: [] };
 
-/** Whether `a` and `b` name the same pull request at the same head; repositories match without case, as GitHub's do. */
-const sameReview = (a: Omit<ReviewedRecord, "at">, b: Omit<ReviewedRecord, "at">) =>
-  a.repo.toLowerCase() === b.repo.toLowerCase() && a.number === b.number && a.headSha === b.headSha;
+/** Whether `a` and `b` name the same pull request at the same head. */
+const sameReview = (a: ReviewedPullRequest, b: ReviewedPullRequest) => sameRepo(a.repo, b.repo) && a.number === b.number && a.headSha === b.headSha;
 
 /** Whether `store` records a review sent for `pr` at its head `pr.headSha`. */
-export function isReviewed(store: CardStore, pr: Omit<ReviewedRecord, "at">): boolean {
+export function isReviewed(store: CardStore, pr: ReviewedPullRequest): boolean {
   return store.reviewed.some((r) => sameReview(r, pr));
 }
 
@@ -59,7 +63,7 @@ export interface ReadPullRequest {
  * dropped first. Returns `store` itself when nothing goes.
  */
 export function pruneCardStore(store: CardStore, reads: readonly ReadPullRequest[], now: number): CardStore {
-  const readOf = (r: ReviewedRecord) => reads.find((pr) => pr.repo.toLowerCase() === r.repo.toLowerCase() && pr.number === r.number);
+  const readOf = (r: ReviewedRecord) => reads.find((pr) => sameRepo(pr.repo, r.repo) && pr.number === r.number);
   const unread = store.reviewed.filter((r) => !readOf(r) && now - r.at <= UNREAD_RECORD_MS);
   const newestUnread = new Set([...unread].sort((a, b) => b.at - a.at).slice(0, UNREAD_RECORD_CAP));
   const reviewed = store.reviewed.filter((r) => {
@@ -70,7 +74,7 @@ export function pruneCardStore(store: CardStore, reads: readonly ReadPullRequest
 }
 
 /** `store` with a review of `pr` at its head recorded as sent at `at`, replacing any earlier record of the same head. */
-export function markReviewed(store: CardStore, pr: Omit<ReviewedRecord, "at">, at: number): CardStore {
+export function markReviewed(store: CardStore, pr: ReviewedPullRequest, at: number): CardStore {
   const record: ReviewedRecord = { repo: pr.repo, number: pr.number, headSha: pr.headSha, at };
   return { ...store, reviewed: [...store.reviewed.filter((r) => !sameReview(r, pr)), record] };
 }

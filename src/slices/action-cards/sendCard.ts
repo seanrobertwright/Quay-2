@@ -3,7 +3,9 @@
 
 import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import { isSamePath } from "../../utils/paths.ts";
+import { sameRepo } from "../github/repos.ts";
 import { reviewBlocker, ticketBlocker, type ActionCard, type ImplementCard, type LaneTerminal, type ReviewCard } from "./actionCards.ts";
+import type { ReviewedPullRequest } from "./cardStore.ts";
 import { ORIGIN, onOrigin, type NewBranch } from "./newBranch.ts";
 
 /** A new worktree on a new branch made from `origin/<base>`, with a new Claude Code terminal. */
@@ -53,14 +55,6 @@ export type CardTarget = TicketTarget | LaneTerminalTarget;
 
 /** Where an Implement card sends: a new worktree, or an existing idle terminal. */
 export type TicketTarget = NewWorktreeTarget | IdleTerminalTarget;
-
-/** A pull request at the head a review was sent for. */
-export interface ReviewedPullRequest {
-  /** `owner/name` of the pull request's repository. */
-  repo: string;
-  number: number;
-  headSha: string;
-}
 
 /** How a branch name stands in a repository: free, used by a local branch or a worktree, or not a valid branch name. */
 export type BranchUse = "free" | "taken" | "invalid";
@@ -204,9 +198,9 @@ async function sendToIdleTerminal(card: ImplementCard, target: IdleTerminalTarge
   return { kind: "sent", target: terminal.name };
 }
 
-/** Whether `held` names the same ticket or pull request as `ref`; repositories match without case, as GitHub's do. */
+/** Whether `held` names the same ticket or pull request as `ref`. */
 function sameRef(held: LinkRef | null | undefined, ref: LinkRef): boolean {
-  return !!held && held.number === ref.number && (held.repo ?? "").toLowerCase() === (ref.repo ?? "").toLowerCase();
+  return !!held && held.number === ref.number && sameRepo(held.repo, ref.repo);
 }
 
 /** Whether `link` still holds the ticket and the pull request the card's `lane` held when it was drawn. */
