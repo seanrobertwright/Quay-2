@@ -176,7 +176,7 @@ test("a terminal whose link is no longer empty refuses, for a ticket slot or a p
 });
 
 test("a terminal that no longer runs an agent refuses, as the Send to list would no longer offer it", async () => {
-  const { ports: p, calls } = ports({ terminal: { ...IDLE, run_kind: "shell" } });
+  const { ports: p, calls } = ports({ terminal: { ...IDLE, run_kind: "powershell" } });
   assert.deepEqual(await sendCard(CARD, AT_IDLE, "the prompt", p), {
     kind: "refused",
     reason: "target_gone",
