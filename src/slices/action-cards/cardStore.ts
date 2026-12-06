@@ -14,12 +14,12 @@ export const CARD_STORE_KEY = "quay_action_cards";
  */
 export const CARD_STORE_VERSION = 2;
 
-/** A Review card's pull request at the head a review was sent for. */
+/** A Review card's pull request at a head: the one a review was sent for, or the card was dismissed at. */
 export interface ReviewedPullRequest {
   /** `owner/name` of the pull request's repository. */
   repo: string;
   number: number;
-  /** The head commit's SHA the review was sent at. */
+  /** The head commit's SHA it names. */
   headSha: string;
 }
 
@@ -32,7 +32,14 @@ export interface ReviewedRecord extends ReviewedPullRequest {
  * What names an action card in the store: its repository and ticket number for Implement ticket,
  * and its repository, pull request number and head commit for Review changes.
  */
-export type CardKey = { type: "implement"; repo: string; number: number } | { type: "review"; repo: string; number: number; headSha: string };
+export type CardKey = { type: "implement"; repo: string; number: number } | ({ type: "review" } & ReviewedPullRequest);
+
+/** Only what names the card `key` belongs to, without any other field `key` carries, such as a whole card's. */
+export function cardKeyOf(key: CardKey): CardKey {
+  return key.type === "implement"
+    ? { type: "implement", repo: key.repo, number: key.number }
+    : { type: "review", repo: key.repo, number: key.number, headSha: key.headSha };
+}
 
 /** A dismissed card as the store keeps it, with when it was dismissed in epoch ms. */
 export type DismissedRecord = CardKey & { at: number };
@@ -72,8 +79,7 @@ export function isDismissed(store: CardStore, key: CardKey): boolean {
  * A dismissal is not a review: dismissing a Review card leaves `reviewed` as it is.
  */
 export function markDismissed(store: CardStore, key: CardKey, at: number): CardStore {
-  const record: DismissedRecord = key.type === "implement" ? { type: "implement", repo: key.repo, number: key.number, at } : { type: "review", repo: key.repo, number: key.number, headSha: key.headSha, at };
-  return { ...store, dismissed: [...store.dismissed.filter((r) => !sameCardKey(r, key)), record] };
+  return { ...store, dismissed: [...store.dismissed.filter((r) => !sameCardKey(r, key)), { ...cardKeyOf(key), at }] };
 }
 
 /** `store` without the dismissal of the card `key` names, as Undo and Restore leave it; `store` itself when it holds none. */
@@ -130,7 +136,7 @@ function pruneRecords<R extends { at: number }>(records: readonly R[], stands: (
  * dropped first. Returns `store` itself when nothing goes.
  */
 export function pruneCardStore(store: CardStore, reads: CardReads, now: number): CardStore {
-  const pullRequestStands = (r: { repo: string; number: number; headSha: string }) => {
+  const pullRequestStands = (r: ReviewedPullRequest) => {
     const read = reads.pullRequests.find((pr) => sameRepo(pr.repo, r.repo) && pr.number === r.number);
     return read ? read.open && read.headSha === r.headSha : null;
   };

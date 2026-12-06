@@ -7,7 +7,7 @@ import { isAgentRunKind, type LinkRef, type TerminalInfo } from "../terminal/typ
 import { formatLargestUnit, formatTimeAgo } from "../../lib/dates.ts";
 import { checksText } from "../github/checks.ts";
 import { repoKey } from "../github/repos.ts";
-import { EMPTY_CARD_STORE, REPO, SHA, isDismissed, isReviewed, pruneCardStore, type CardKey, type CardStore, type ReadPullRequest, type ReadReadyToStart } from "./cardStore.ts";
+import { EMPTY_CARD_STORE, REPO, SHA, cardKeyOf, isDismissed, isReviewed, pruneCardStore, type CardKey, type CardStore, type ReadPullRequest, type ReadReadyToStart } from "./cardStore.ts";
 
 /** What the model reads about one project. */
 export interface ProjectSnapshot {
@@ -140,9 +140,7 @@ export function drawnFrom(card: ActionCard): string {
 
 /** The key the card store keeps `card` under: see `CardKey`. */
 export function cardKey(card: ActionCard): CardKey {
-  return card.type === "implement"
-    ? { type: "implement", repo: card.repo, number: card.number }
-    : { type: "review", repo: card.repo, number: card.number, headSha: card.headSha };
+  return cardKeyOf(card);
 }
 
 /** A card the operator dismissed, which would be drawn but for its dismissal. */

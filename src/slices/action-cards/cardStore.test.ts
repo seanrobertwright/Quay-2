@@ -96,6 +96,16 @@ test("a dismissal is kept by repository and ticket for Implement and by reposito
   assert.equal(isDismissed(read, { type: "review", repo: "owner/repo", number: 1097, headSha: SHA }), false);
 });
 
+test("a dismissal keeps only what names the card, whatever else the key it was given carries", () => {
+  const implement = { type: "implement", repo: "owner/repo", number: 1097, title: "Dismiss a card", prompt: "/lril 1097" } as const;
+  const review = { type: "review", repo: "owner/repo", number: 574, headSha: SHA, terminalId: "t1" } as const;
+  const store = markDismissed(markDismissed(EMPTY_CARD_STORE, implement, 1000), review, 2000);
+  assert.deepEqual(store.dismissed, [
+    { type: "implement", repo: "owner/repo", number: 1097, at: 1000 },
+    { type: "review", repo: "owner/repo", number: 574, headSha: SHA, at: 2000 },
+  ]);
+});
+
 test("clearing a dismissal deletes its record and nothing else, and dismissing a Review card does not mark it reviewed", () => {
   const review = { type: "review", repo: "owner/repo", number: 574, headSha: SHA } as const;
   let store = markDismissed(EMPTY_CARD_STORE, review, 1000);
