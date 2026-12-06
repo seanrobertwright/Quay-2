@@ -17,7 +17,6 @@ import { actionCards, cardKey, repoOf, type ActionCard, type DismissedCard, type
 import type { CardStoreState } from "../action-cards/useCardStore.ts";
 import type { AppCardPorts } from "../action-cards/cardPorts.ts";
 import type { CardReread } from "../action-cards/sendCard.ts";
-import { eventKey, type CardEvent } from "../action-cards/cardRecord.ts";
 import { sameRepo } from "../github/repos.ts";
 
 /** The moves the app makes for the pipeline, beyond what it reads. */
@@ -61,8 +60,7 @@ function laneTicket(issue: GithubIssue | undefined): LaneInput["ticket"] {
  * reaches its 60 seconds, when a card's data turns stale, and each minute while a Review card
  * shows its terminal's idle time; the
  * store `actionCards` gives back replaces the stored one, and the card record lines it gives,
- * `shown` and `gone`, are written once each through the card ports. A send that succeeds marks its
- * card sent in `cardStore` as its `sent` line is written, so its end is the send. Only once
+ * `shown` and `gone`, are written once each through the card ports. Only once
  * `terminalsListed`, when Quay has listed its terminals, can a Review card end because its terminal
  * closed. Dismiss and Restore change `cardStore`, so the
  * cards are worked out again at once. GitHub is read again whenever `panelOpen`
@@ -156,7 +154,7 @@ export function useProjectsPipeline(
 
   // The store `actionCards` gave back replaces the stored one; an unchanged store is the same object.
   // Each model's card record lines are written once, though the effect may run again for it.
-  const { replace: replaceCardStore, store: heldCardStore, markSent } = cardStore;
+  const { replace: replaceCardStore, store: heldCardStore } = cardStore;
   const recordEvent = moves.cardPorts?.recordCardEvent;
   const recorded = useRef<typeof cardModel | null>(null);
   useEffect(() => {
@@ -196,15 +194,7 @@ export function useProjectsPipeline(
     },
     [rereadRepo],
   );
-  const cardPorts = useMemo(() => {
-    const app = moves.cardPorts;
-    if (!app) return undefined;
-    const recordCardEvent = (event: CardEvent) => {
-      if (event.event === "sent") markSent(eventKey(event));
-      app.recordCardEvent(event);
-    };
-    return { ...app, rereadRepo: rereadCard, recordCardEvent };
-  }, [moves.cardPorts, rereadCard, markSent]);
+  const cardPorts = useMemo(() => (moves.cardPorts ? { ...moves.cardPorts, rereadRepo: rereadCard } : undefined), [moves.cardPorts, rereadCard]);
   const { dismiss: dismissKey, restore: restoreKey } = cardStore;
   const onDismiss = useCallback((card: ActionCard) => dismissKey(cardKey(card)), [dismissKey]);
   const onRestore = useCallback((card: DismissedCard) => restoreKey(card.key), [restoreKey]);

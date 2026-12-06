@@ -96,6 +96,7 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
     submitPrompt: async (id, prompt) => void (calls.push(`type ${id}`), prompts.push(prompt)),
     markReviewed: (pr) => void calls.push(`reviewed #${pr.number}`),
     recordCardEvent: (event) => void events.push(eventText(event)),
+    markSent: () => {},
   };
   // The panel's dismissed cards and the cards it draws, which Dismiss and Restore change as the pipeline would.
   let dismissed: readonly DismissedCard[] = fakes.dismissed ?? [];

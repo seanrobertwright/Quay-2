@@ -1,15 +1,15 @@
 // The action cards' ports in the running app (#1109, #1112, #1113, #1114, #1119): the git steps, the
 // terminal read and the card record through their Tauri commands, the prompt through the app's
 // prompt-submit path, the worktree, a new terminal and the link through the app's own worktree
-// creation, terminal spawn and launch link, which says a card's send made it, and a sent review
-// through the app's card store. The re-read of a card's repository is the pipeline's own (#1115), so
+// creation, terminal spawn and launch link, which says a card's send made it, and a sent card and a
+// sent review through the app's card store. The re-read of a card's repository is the pipeline's own (#1115), so
 // the pipeline adds it.
 
 import { invoke } from "@tauri-apps/api/core";
 import { submitPromptToTerminal } from "../terminal/submitPrompt.ts";
 import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import type { LinkMadeBy } from "../companion/useTerminalLinks.ts";
-import type { ReviewedPullRequest } from "./cardStore.ts";
+import type { CardKey, ReviewedPullRequest } from "./cardStore.ts";
 import type { BranchUse, CardPorts, TerminalRequest, WorktreeRequest } from "./sendCard.ts";
 
 const BRANCH_USES: readonly BranchUse[] = ["free", "taken", "invalid"];
@@ -29,6 +29,8 @@ export interface AppCardMoves {
   linkOf: (terminal: TerminalInfo) => TerminalLink | null;
   /** Records in the app's card store that a review of `pr` was sent at its head. */
   markReviewed: (pr: ReviewedPullRequest) => void;
+  /** Records in the app's card store that a send from the card `key` names succeeded. */
+  markSent: (key: CardKey) => void;
 }
 
 /** Whether `value` has the fields of a terminal the send reads: its id, name, project path and status. */
@@ -79,6 +81,7 @@ export function appCardPorts(moves: AppCardMoves): AppCardPorts {
     },
     submitPrompt: (terminalId, prompt) => submitPromptToTerminal(terminalId, prompt),
     markReviewed: moves.markReviewed,
+    markSent: moves.markSent,
     // The backend parses the event and stamps its time; a refusal names the field, never its value.
     recordCardEvent: (event) => {
       invoke("record_card_event", { cardEvent: event }).catch((err: unknown) => console.warn("Quay refused a card record event:", err));

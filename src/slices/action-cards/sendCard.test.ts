@@ -48,16 +48,20 @@ interface Fakes {
  * Ports that record each call, in order, and answer as `fakes` says. Each card record event goes in
  * `events`, each with the call it came after, so the steps in `calls` read as before.
  */
-function ports(fakes: Fakes = {}): { ports: SendPorts; calls: string[]; events: { event: CardEvent; after: string | undefined }[] } {
+function ports(fakes: Fakes = {}): { ports: SendPorts; calls: string[]; events: { event: CardEvent; after: string | undefined }[]; marked: string[] } {
   const calls: string[] = [];
   const events: { event: CardEvent; after: string | undefined }[] = [];
+  /** Each card the send marked sent in the card store, as `<type> #<number>`. */
+  const marked: string[] = [];
   const answer = <T>(value: T | Error | undefined, fallback: T): Promise<T> =>
     value instanceof Error ? Promise.reject(value) : Promise.resolve(value === undefined ? fallback : value);
   return {
     calls,
     events,
+    marked,
     ports: {
       recordCardEvent: (event) => void events.push({ event, after: calls[calls.length - 1] }),
+      markSent: (key) => void marked.push(`${key.type} #${key.number}`),
       rereadRepo: (card) => (
         calls.push(`reread ${card.type} #${card.number}`),
         answer<CardReread>(
@@ -554,6 +558,22 @@ test("a send to an idle terminal, the lane's terminal or a new terminal in its f
   await sendCard(review, IN_FOLDER, cardPrompt(review), folder.ports);
   assert.deepEqual(written(folder.events), [{ ...REVIEW_SUBJECT, event: "sent", target_kind: "new_terminal_in_folder", prompt_edited: false, edit_distance: 0 }]);
   assert.equal(folder.events[0].after?.startsWith("spawn "), true);
+});
+
+test("a send that succeeds marks its card sent in the card store, for every target; a refused one marks nothing", async () => {
+  const card = { ...CARD, cardId: ID };
+  const review = { ...REVIEW, cardId: ID };
+  const markedBy = async (send: (p: SendPorts) => Promise<unknown>, fakes: Fakes = {}) => {
+    const { ports: p, marked } = ports(fakes);
+    await send(p);
+    return marked;
+  };
+  assert.deepEqual(await markedBy((p) => sendCard(card, TARGET, "the prompt", p)), ["implement #1109"]);
+  assert.deepEqual(await markedBy((p) => sendCard(card, AT_IDLE, "the prompt", p)), ["implement #1109"]);
+  assert.deepEqual(await markedBy((p) => sendCard(review, LANE_TARGET, "/code-review 574", p), { terminal: LANE }), ["review #574"]);
+  assert.deepEqual(await markedBy((p) => sendCard(review, IN_FOLDER, "/code-review 574", p)), ["review #574"]);
+  assert.deepEqual(await markedBy((p) => sendCard(card, TARGET, "the prompt", p), { branch: "taken" }), []);
+  assert.deepEqual(await markedBy((p) => sendCard(review, IN_FOLDER, "/code-review 574", p), { spawn: new Error("no pty") }), []);
 });
 
 test("a refused send records refused with its reason, and a card whose data changed records refused as changed", async () => {

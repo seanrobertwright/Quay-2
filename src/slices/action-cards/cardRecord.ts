@@ -46,13 +46,6 @@ export function cardEvent(key: CardKey, cardId: string, happening: CardHappening
   return { ...cardSubject(key, cardId), ...happening };
 }
 
-/** The key of the card `event` names. */
-export function eventKey(event: CardSubject): CardKey {
-  return event.card_type === "implement"
-    ? { type: "implement", repo: event.repo, number: event.ticket }
-    : { type: "review", repo: event.repo, number: event.pull_request, headSha: event.head_sha };
-}
-
 /** The most characters a sent prompt's edit distance counts, as the record caps it. */
 export const EDIT_DISTANCE_CAP = 2000;
 

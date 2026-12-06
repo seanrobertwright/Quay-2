@@ -121,6 +121,7 @@ async function render(fakes: Fakes = {}) {
     submitPrompt: async (id, prompt) => void calls.push(`type ${id} ${prompt}`),
     ...recordingLinkPorts(calls),
     recordCardEvent: (event) => void events.push(eventText(event)),
+    markSent: () => {},
   };
   let laneCard: ReviewCard | null = fakes.card === undefined ? card() : fakes.card;
   // The project's dismissed cards, which Dismiss and Restore change as the pipeline would.

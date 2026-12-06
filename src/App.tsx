@@ -915,11 +915,11 @@ export function App() {
   };
   // An action card's send creates its worktree or its new terminal and links its terminal through
   // the app's own worktree creation, terminal spawn and launch link, reads a terminal's link as the
-  // app holds it, and records a sent review in the card store; these change on every render, so
+  // app holds it, and records a sent card and a sent review in the card store; these change on every render, so
   // the ports call the latest.
   const cardStore = useCardStore(window.localStorage);
-  const cardMoves = useRef({ createWorktree, spawnTerminal, recordLaunch, linking, markReviewed: cardStore.markReviewed });
-  cardMoves.current = { createWorktree, spawnTerminal, recordLaunch, linking, markReviewed: cardStore.markReviewed };
+  const cardMoves = useRef({ createWorktree, spawnTerminal, recordLaunch, linking, markReviewed: cardStore.markReviewed, markSent: cardStore.markSent });
+  cardMoves.current = { createWorktree, spawnTerminal, recordLaunch, linking, markReviewed: cardStore.markReviewed, markSent: cardStore.markSent };
   const cardPorts = useMemo(
     () =>
       appCardPorts({
@@ -934,6 +934,7 @@ export function App() {
         recordLaunch: (terminal, ticket, pullRequest, by) => cardMoves.current.recordLaunch(terminal, ticket, pullRequest, by),
         linkOf: (terminal) => cardMoves.current.linking.linkOf(terminal),
         markReviewed: (pr) => cardMoves.current.markReviewed(pr),
+        markSent: (key) => cardMoves.current.markSent(key),
       }),
     []
   );
