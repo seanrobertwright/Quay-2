@@ -177,10 +177,15 @@ From top to bottom:
    and the checks in the same words the lane uses. **Open PR #N** opens the pull request in your
    browser.
 3. A **Send to** list holding the lane's own terminal, by name and folder.
-4. The prompt: `/code-review` and the pull request's number, or the pull request's URL when it is
-   in another repository than the terminal's own. Nothing else is added, since any other word
-   would reach `/code-review` as an argument.
-5. **Run in `<terminal>`**.
+4. A two-line preview of the prompt: `/code-review` and the pull request's number, or the pull
+   request's URL when it is in another repository than the terminal's own. Nothing else is added,
+   since any other word would reach `/code-review` as an argument.
+5. **Run in `<terminal>`**, then **Edit prompt**.
+
+**Edit prompt** works as it does on an Implement ticket card (see
+[Editing the prompt](#editing-the-prompt)): whatever you add, such as an argument for
+`/code-review`, is sent after `/clear` as one line. Your edits are dropped when the card is drawn
+again at a new head commit, or goes away. Its why line counting up the idle time is not a redraw.
 
 The card can send only to the lane's own terminal, and only when that is an idle Claude Code
 terminal, since `/code-review` is Claude Code's. When the terminal is waiting on you, has exited,

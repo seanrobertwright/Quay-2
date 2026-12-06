@@ -1,9 +1,10 @@
 /// <reference types="node" />
 // Component tests for the Review changes action card (#1113) in the real `ProjectsPanel`: where it
-// is drawn, what it says, the confirm row and its focus moves, and what a send or a refusal shows.
+// is drawn, what it says, the confirm row and its focus moves, Edit prompt, and what a send or a
+// refusal shows.
 // The card's ports are in-memory fakes, so the real `sendCard` runs and nothing out of process is
 // reached.
-import { fakeInvoke } from "../../test-support/dom.ts";
+import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -214,4 +215,62 @@ test("a lane whose terminal can't take the review shows the card with no termina
   const run = buttonNamed(section, "Run in claude-3")!;
   assert.equal(run.disabled, true);
   assert.equal(document.getElementById(run.getAttribute("aria-describedby")!)?.textContent, noTarget);
+});
+
+/** The card's Edit prompt toggle. */
+const editToggle = (section: HTMLElement) => buttonNamed(section, "Edit prompt")!;
+
+/** Opens the card's prompt editor, types `text` into it and closes it again. */
+function editPrompt(section: HTMLElement, text: string) {
+  act(() => editToggle(section).click());
+  act(() => typeInto(section.querySelector("textarea")!, text));
+  act(() => editToggle(section).click());
+}
+
+const EDITED = "/code-review 574\n\n--comment";
+
+test("Edit prompt is a toggle that opens a labelled, resizable editor in place, with the prompt in it and \"Sent as one line.\" under it", async () => {
+  const { container } = await render();
+  const section = cardIn(container);
+  const toggle = editToggle(section);
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(section.querySelector("textarea") === null, true);
+  act(() => toggle.click());
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  const editor = section.querySelector("textarea")!;
+  assert.equal(toggle.getAttribute("aria-controls"), editor.id);
+  assert.equal(section.querySelector(`label[for="${editor.id}"]`)?.textContent, "Prompt");
+  assert.equal(editor.value, "/code-review 574");
+  assert.equal(editor.classList.contains("resize-y"), true);
+  assert.equal(document.getElementById(editor.getAttribute("aria-describedby")!)?.textContent, "Sent as one line.");
+  assert.equal(document.activeElement === editor, true, "focus moves into the editor");
+  act(() => toggle.click());
+  assert.equal(section.querySelector("textarea") === null, true);
+  assert.equal(document.getElementById(toggle.getAttribute("aria-controls")!)?.hasAttribute("data-card-prompt"), true);
+});
+
+test("Send types /clear, then the edited prompt with each run of line breaks as one space", async () => {
+  const { container, calls } = await render();
+  editPrompt(cardIn(container), EDITED);
+  assert.equal(cardIn(container).querySelector("[data-card-prompt]")?.textContent, EDITED);
+  act(() => buttonNamed(cardIn(container), "Run in claude-3")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, ["read t3", "type t3 /clear", "type t3 /code-review 574 --comment", "reviewed owner/repo#574 aaaaaaa"]);
+});
+
+test("a later read of the same card keeps the edits, and a card drawn at a new head drops them", async () => {
+  const { container, redraw } = await render();
+  editPrompt(cardIn(container), EDITED);
+  await redraw(card({ why: "PR #574 ready for review · claude-3 idle 4m · +120 −30 in 6 files · checks passing" }));
+  assert.equal(cardIn(container).querySelector("[data-card-prompt]")?.textContent, EDITED);
+  await redraw(card({ headSha: "b".repeat(40) }));
+  assert.equal(cardIn(container).querySelector("[data-card-prompt]")?.textContent, "/code-review 574");
+});
+
+test("a card with no terminal yet can still have its prompt edited, but can't run", async () => {
+  const { container } = await render({ card: card({ noTarget: "claude-3 has exited, so the review has no terminal to run in yet" }) });
+  const section = cardIn(container);
+  assert.equal(editToggle(section).disabled, false);
+  assert.equal(buttonNamed(section, "Run in claude-3")?.disabled, true);
 });

@@ -68,17 +68,6 @@ export interface ImplementCard {
   idleTerminals: readonly IdleTerminal[];
 }
 
-/**
- * What `card` was drawn from: every field but `readAt` and `idleTerminals`, so a field added to
- * `ImplementCard` counts without anyone listing it. Two draws that give the same value say the same
- * thing; a draw that gives another value is a redraw, which drops prompt edits. The terminals on
- * offer come and go as they work, which changes the Send to list but is not a redraw.
- */
-export function drawnFrom(card: ImplementCard): string {
-  const { readAt: _readAt, idleTerminals: _idleTerminals, ...drawn } = card;
-  return JSON.stringify(drawn);
-}
-
 /** The lane terminal a Review card was drawn for, as the card names it to the send. */
 export interface LaneTerminal {
   id: string;
@@ -116,6 +105,23 @@ export interface ReviewCard {
 
 /** An action card: Implement ticket or Review changes. */
 export type ActionCard = ImplementCard | ReviewCard;
+
+/**
+ * What `card` was drawn from: every field but `readAt` and those that change while the same card
+ * stands, so a field added to a card counts without anyone listing it. Two draws that give the same
+ * value say the same thing; a draw that gives another value is a redraw, which drops prompt edits.
+ * An Implement card's terminals on offer come and go as they work, which changes its Send to list
+ * but is not a redraw; a Review card's why line counts its terminal's idle time, and its target line
+ * follows its terminal's state, so neither is a redraw either.
+ */
+export function drawnFrom(card: ActionCard): string {
+  if (card.type === "review") {
+    const { readAt: _readAt, why: _why, noTarget: _noTarget, ...drawn } = card;
+    return JSON.stringify(drawn);
+  }
+  const { readAt: _readAt, idleTerminals: _idleTerminals, ...drawn } = card;
+  return JSON.stringify(drawn);
+}
 
 /** What `actionCards` works out. */
 export interface ActionCards {

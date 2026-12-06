@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { GithubIssue } from "../github/types.ts";
-import { pullRequest, ticket } from "../../test-support/actionCards.ts";
+import { pullRequest, reviewCard as reviewCardFixture, ticket } from "../../test-support/actionCards.ts";
 import { actionCards, asOfText, drawnFrom, type CardSnapshot, type CardTerminal, type ImplementCard, type ProjectSnapshot } from "./actionCards.ts";
 import type { CardStore, ReviewedRecord } from "./cardStore.ts";
 
@@ -88,6 +88,15 @@ test("a card's drawn data is every field but when it was read, so a field added 
   const [card] = implementCards({ projects: [project([issue(7, ["ready-for-agent"])])], now: NOW }).cards;
   assert.equal(drawnFrom({ ...card, readAt: card.readAt + 5 * MIN }), drawnFrom(card));
   for (const changed of [{ projectPath: "E:/beta" }, { repo: "owner/other" }, { number: 8 }, { title: "Ticket 7, renamed" }, { url: "https://github.com/owner/repo/issues/8" }, { why: "another reason" }, { branch: "feat/7-other" }, { unknown: "a field added later" }]) {
+    assert.notEqual(drawnFrom({ ...card, ...changed }), drawnFrom(card), JSON.stringify(changed));
+  }
+});
+
+test("a Review card's drawn data leaves out when it was read, its why line and its target line, which change as its terminal waits", () => {
+  const card = reviewCardFixture(40);
+  const later = { readAt: card.readAt + 5 * MIN, why: "PR #40 ready for review · claude-3 idle 9m", noTarget: "claude-3 is waiting on you" };
+  assert.equal(drawnFrom({ ...card, ...later }), drawnFrom(card));
+  for (const changed of [{ number: 41 }, { headSha: "b".repeat(40) }, { url: "https://github.com/owner/other/pull/40" }, { lane: { ...card.lane, id: "t9" } }, { unknown: "a field added later" }]) {
     assert.notEqual(drawnFrom({ ...card, ...changed }), drawnFrom(card), JSON.stringify(changed));
   }
 });
