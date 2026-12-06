@@ -73,11 +73,12 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 ## 2. Open lead and bench-runner
 
 ::: do
-1. Press `Ctrl+Shift+B N`. Under **Autonomous AI Agents**, click **Claude**. Leave **Permission Mode** on **Skip Permissions (Default)**. Type `lead` in **Terminal Label (Optional)** and click **Start Terminal (Enter)**. `lead` takes the stage, and `shell` keeps running behind it.
-2. Press `Ctrl+Shift+B`, let go, then type a percent sign, `%`, which on most keyboards is `Shift+5`. The stage splits in two: `lead` stays on the left, and `shell` comes back on the right.
-3. Press `Ctrl+Shift+B O` to move focus to the right pane. Its border lights up.
-4. Press `Ctrl+Shift+B N` again. The dialog keeps your last choices, so **Claude** is still chosen. Replace `lead` with `bench-runner` and click **Start Terminal (Enter)**. `bench-runner` takes the right pane, and `shell` keeps running behind it.
-5. Wait until both pane headers show a green dot and `Ready`.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Press `Ctrl+Shift+B N`. Under **Autonomous AI Agents**, click **Claude**. Leave **Permission Mode** on **Skip Permissions (Default)**. Type `lead` in **Terminal Label (Optional)** and click **Start Terminal (Enter)**. `lead` takes the stage, and `shell` keeps running behind it.
+3. Press `Ctrl+Shift+B`, let go, then type a percent sign, `%`, which on most keyboards is `Shift+5`. The stage splits in two: `lead` stays on the left, and `shell` comes back on the right.
+4. Press `Ctrl+Shift+B O` to move focus to the right pane. Its border lights up.
+5. Press `Ctrl+Shift+B N` again. The dialog keeps your last choices, so **Claude** is still chosen. Replace `lead` with `bench-runner` and click **Start Terminal (Enter)**. `bench-runner` takes the right pane, and `shell` keeps running behind it.
+6. Wait until both pane headers show a green dot and `Ready`.
 :::
 
 ::: see
@@ -129,12 +130,12 @@ Use quay_send_message to send bench-runner the job below, with wait_for_reply se
 A reply waits at most 60 seconds, and this job takes about three minutes, so `lead` sends it without waiting and gets its prompt back at once. The answer goes into the file mailbox instead: `bench-runner` writes `bench.md`, and its last line, `WINNER:` and a name, says the job is done.
 
 ::: see
-![lead on the left shows Called quay, reports that it returned Successfully dispatched task to bench-runner. and is Ready; bench-runner on the right shows the end of the job and is running npm run bench in the foreground, its header showing Bash and the rail showing the command under its name.](./03-job-fired.webp)
+![lead on the left shows Called quay, reports that quay_send_message returned Successfully dispatched task to bench-runner. and is Ready; bench-runner on the right shows the job, prefixed [Peer agent (lead)]:, and is running npm run bench in the foreground, its header showing Working and PowerShell and the rail showing the command under its name.](./03-job-fired.webp)
 :::
 
 ::: must
 - `lead` reports `Successfully dispatched task to bench-runner.` and its pane header goes back to a green dot and `Ready`.
-- The job arrives in `bench-runner` prefixed `[Peer agent (lead)]:`, and `bench-runner` starts `npm run bench`: its pane header shows a spinner and the tool running it while it works.
+- The job arrives in `bench-runner` prefixed `[Peer agent (lead)]:`, and `bench-runner` starts `npm run bench`: its pane header shows `Working` and the tool running it while it works.
 :::
 
 ::: may
@@ -155,7 +156,7 @@ It sent the job with the default, which waits for a reply. The job still runs, s
 ## 4. Look in on it
 
 ::: do
-1. With `lead` still selected, press `Ctrl+Shift+B M`, or pick **Activity** in the companion's view switch. The companion shows `lead`'s Activity view.
+1. With `lead` still selected, press `Ctrl+Shift+B M`. The companion unfolds and shows `lead`'s Activity view.
 2. Find the entry `To bench-runner`. The view lists `lead`'s tool calls and messages oldest first, so newer entries sit below it.
 :::
 
@@ -179,6 +180,10 @@ It sent the job with the default, which waits for a reply. The job still runs, s
 
 ## 5. Poll once
 
+::: do
+1. Fold the companion again with `Ctrl+Shift+B B`.
+:::
+
 ::: paste `lead`
 ```text
 Check bench-runner with quay_get_agent_status and tell me its status and current tool in one line.
@@ -186,7 +191,7 @@ Check bench-runner with quay_get_agent_status and tell me its status and current
 :::
 
 ::: see
-![The lead pane: after Check bench-runner with quay_get_agent_status, it shows Called quay, then reports that bench-runner's status is working, its current tool none, and its task the job's first words, cut short.](./05-first-poll.webp)
+![The lead pane: after Check bench-runner with quay_get_agent_status, it shows Called quay, then reports that bench-runner is working and its current tool is PowerShell.](./05-first-poll.webp)
 :::
 
 ::: must
@@ -218,7 +223,7 @@ Poll bench-runner with quay_get_agent_status about every 15 seconds until its st
 Idle only means `bench-runner`'s turn ended, not that the job is done. A file mailbox job is done when the agent is idle **and** the agreed last line is in the file, which is why `lead` reads `bench.md` instead of trusting the status.
 
 ::: see
-![lead on the left says bench-runner was already idle on the first check, quotes WINNER: map as bench.md's last line and recommends keeping map; bench-runner on the right says it ran the benchmark in the foreground for about 182 seconds, wrote bench.md and that the file ends with WINNER: map.](./06-lead-reports.webp)
+![lead on the left says bench-runner was still working at one check, then that it went idle, quotes WINNER: map as bench.md's last line and recommends keeping map; bench-runner on the right ends with the bottom of its results table and says bench.md has the full table, two sentences recommending map and the last line WINNER: map.](./06-lead-reports.webp)
 :::
 
 ::: must
@@ -251,7 +256,7 @@ Poll by hand instead: paste step 5's line into `lead` every half minute until it
 ## 7. Read the reply in Activity
 
 ::: do
-1. Look at `lead`'s Activity view in the companion again. If it shows another terminal, click into the `lead` pane, then press `Ctrl+Shift+B M`.
+1. Click into the `lead` pane, then press `Ctrl+Shift+B M`. The companion unfolds on `lead`'s Activity view.
 2. Find the same `To bench-runner` entry. `lead`'s polls and its read of `bench.md` are listed below it.
 :::
 
@@ -277,8 +282,9 @@ Quay records `bench-runner`'s last message as the entry's reply, even though nob
 ## 8. Check it worked
 
 ::: do
-1. Click into `bench-runner`, the right pane.
-2. Press `Ctrl+Shift+B 1`. `shell` takes the right pane. `bench-runner` keeps running, and the rail still lists it.
+1. Fold the companion again with `Ctrl+Shift+B B`.
+2. Click into `bench-runner`, the right pane.
+3. Press `Ctrl+Shift+B 1`. `shell` takes the right pane. `bench-runner` keeps running, and the rail still lists it.
 :::
 
 ::: paste `shell`

@@ -45,8 +45,8 @@ const MESSAGE_EXIT_CODE: i32 = 1;
 pub type Osc7501Hook = Box<dyn FnMut(Osc7501) + Send>;
 
 /// What a PTY reader runs with each chunk the process prints, after the chunk is on the
-/// screen: the chunk, and what reads the screen's text (see `PtyManager::trust_question_hook`).
-pub type TrustQuestionHook = Box<dyn FnMut(&str, &dyn Fn() -> String) + Send>;
+/// screen, with what reads the screen's text (see `PtyManager::trust_question_hook`).
+pub type TrustQuestionHook = Box<dyn FnMut(&dyn Fn() -> String) + Send>;
 
 /// A cursor position query (DSR 6).
 pub(super) const CURSOR_QUERY: &str = "\x1b[6n";
@@ -317,6 +317,13 @@ pub fn mcp_config_arg(mcp_url: &str) -> String {
 /// The program name of Quay's Codex turn-end helper, as `bundle.externalBin` in
 /// `tauri.conf.json` names it.
 const CODEX_NOTIFY_NAME: &str = "quay-codex-notify";
+
+/// The `-c` override that turns off Codex's startup update check. The check stops Codex at
+/// an "Update available" question while Quay shows the terminal as Ready, and A2A could
+/// deliver a held message into it. Checked on Codex 0.172.0: with this override the
+/// question never appears. It goes before the custom flags, so an operator's own
+/// `-c check_for_update_on_startup=true` turns the check back on.
+const CODEX_UPDATE_CHECK_OFF: [&str; 2] = ["-c", "check_for_update_on_startup=false"];
 
 /// The program name of Quay's PiG extension, as `bundle.externalBin` in `tauri.conf.json`
 /// names it. PiG loads an extension only under the name it registers, which is this one.
@@ -891,6 +898,7 @@ pub(crate) fn build_command(
             if perm == PermissionMode::Skip {
                 c.arg("--dangerously-bypass-approvals-and-sandbox");
             }
+            c.args(CODEX_UPDATE_CHECK_OFF);
             c
         }
         RunKind::Pi => through_cmd("pi"),
@@ -1127,8 +1135,8 @@ impl PtySession {
     /// connected to it in the PTY.
     /// `on_first_output` runs once, on the reader thread, when the process first writes output.
     /// `on_osc7501`, when given, runs there with each OSC 7501 sequence the output carries,
-    /// after `on_first_output`. `on_trust_question`, when given, runs there last with each chunk
-    /// and what reads the screen's text. `on_exit` runs once, on the exit watcher thread, with the exit
+    /// after `on_first_output`. `on_trust_question`, when given, runs there last after each chunk,
+    /// with what reads the screen's text. `on_exit` runs once, on the exit watcher thread, with the exit
     /// code when the process ends, before `terminal-exited` is sent.
     ///
     /// When the CLI can't start, because an OpenCode 2.x server can't be had or PiG isn't
@@ -1288,7 +1296,7 @@ impl PtySession {
                             }
                         }
                         if let Some(hook) = on_trust_question.as_mut() {
-                            hook(text, &|| shown.visible_text());
+                            hook(&|| shown.visible_text());
                         }
                     })
                 };
@@ -1701,9 +1709,17 @@ mod tests {
         argv(&build_command(&request, "term-forms", 1234, "tok", Some(4567)))[1..].to_vec()
     }
 
-    /// Codex's arguments in Skip mode: its permission flag, then `rest`.
+    /// Codex's arguments in Skip mode: its permission flag, its update check turned off, then
+    /// `rest`.
     fn codex_args(rest: &[String]) -> Vec<String> {
-        let mut args = vec!["--dangerously-bypass-approvals-and-sandbox".to_string()];
+        let mut args: Vec<String> = [
+            "--dangerously-bypass-approvals-and-sandbox",
+            "-c",
+            "check_for_update_on_startup=false",
+        ]
+        .iter()
+        .map(|a| a.to_string())
+        .collect();
         args.extend_from_slice(rest);
         args
     }
@@ -1805,6 +1821,27 @@ mod tests {
     }
 
     #[test]
+    fn codex_starts_with_its_update_check_off_in_both_modes_before_any_prompt() {
+        let off = ["-c", "check_for_update_on_startup=false"];
+        for mode in [PermissionMode::Normal, PermissionMode::Skip] {
+            for prompt in [None, Some(MULTI_LINE_PROMPT)] {
+                let mut request = spawn_request(RunKind::Codex);
+                request.permission_mode = Some(mode);
+                request.initial_prompt = prompt.map(str::to_string);
+                let args = argv(&build_command(&request, "term-codex-update", 1234, "tok-1", Some(4567)));
+                let at = args
+                    .windows(2)
+                    .position(|w| w == off)
+                    .unwrap_or_else(|| panic!("{:?} {:?}: {:?}", mode, prompt, args));
+                if let Some(p) = prompt {
+                    let prompt_at = args.iter().position(|a| a == p).unwrap();
+                    assert!(at + 1 < prompt_at, "{:?}: {:?}", mode, args);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_quote_in_the_helper_path_stays_inside_the_toml_string() {
         assert_eq!(toml_string(r#"C:\a "b"\c"#), r#""C:\\a \"b\"\\c""#);
     }
@@ -1818,12 +1855,19 @@ mod tests {
 
         let args = argv(&build_command(&request, "term-codex-order", 1234, "tok-1", Some(4567)));
 
-        let expected: Vec<String> = ["--model", "gpt-5", "-c", "notify=[]"]
-            .iter()
-            .map(|a| a.to_string())
-            .chain(bus_args())
-            .chain([MULTI_LINE_PROMPT.to_string()])
-            .collect();
+        let expected: Vec<String> = [
+            "-c",
+            "check_for_update_on_startup=false",
+            "--model",
+            "gpt-5",
+            "-c",
+            "notify=[]",
+        ]
+        .iter()
+        .map(|a| a.to_string())
+        .chain(bus_args())
+        .chain([MULTI_LINE_PROMPT.to_string()])
+        .collect();
         assert_eq!(args[1..], expected);
     }
 

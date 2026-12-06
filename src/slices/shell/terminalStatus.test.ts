@@ -244,3 +244,11 @@ test("a waiting Group chat room has no dot in the status list, and Next Waiting 
   assert.deepEqual(rows.map((r) => r.status), ["ready", "working"]);
   assert.equal(nextWaitingTerminal(rows, null), "done");
 });
+
+test("the day's spend alert gives no terminal a dot", () => {
+  const items: AttentionItem[] = [
+    { kind: "spend", day: "2026-12-05", spentUsd: 12, limitUsd: 10, waitingSince: 0 },
+    ready("done"),
+  ];
+  assert.deepEqual([...waitingTerminals(items)], [["done", "ready"]]);
+});

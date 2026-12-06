@@ -2,7 +2,7 @@
 // machine, validated on load, and discrete settings exposed as `Preferences: …` palette commands.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readShellPrefs, writeShellPref, preferenceCommands } from "./shellPrefs.ts";
+import { readShellPrefs, writeShellPref, preferenceCommands, parseSpendLimit } from "./shellPrefs.ts";
 import { memoryStorage } from "../companion/fixtures/companionFixtures.ts";
 
 test("with nothing stored every setting reads its default", () => {
@@ -15,6 +15,7 @@ test("with nothing stored every setting reads its default", () => {
     statusBar: true,
     soundChime: true,
     chimeVolume: 0.3,
+    dailySpendLimitUsd: null,
   });
 });
 
@@ -28,6 +29,7 @@ test("a value set is read back by a later read of the same storage, as after a r
   writeShellPref(storage, "statusBar", false);
   writeShellPref(storage, "soundChime", false);
   writeShellPref(storage, "chimeVolume", 0.75);
+  writeShellPref(storage, "dailySpendLimitUsd", 25.5);
   assert.deepEqual(readShellPrefs(storage), {
     piePalette: "sunset",
     pieLabelOutline: false,
@@ -37,6 +39,7 @@ test("a value set is read back by a later read of the same storage, as after a r
     statusBar: false,
     soundChime: false,
     chimeVolume: 0.75,
+    dailySpendLimitUsd: 25.5,
   });
 });
 
@@ -51,6 +54,7 @@ test("a bad stored value reads as that setting's default and leaves the others a
       quay_status_bar: "1",
       quay_chime_enabled: "",
       quay_chime_volume: "loud",
+      quay_daily_spend_limit_usd: "NaN",
     })
   );
   assert.deepEqual(prefs, {
@@ -62,6 +66,7 @@ test("a bad stored value reads as that setting's default and leaves the others a
     statusBar: true,
     soundChime: true,
     chimeVolume: 0.3,
+    dailySpendLimitUsd: null,
   });
   assert.equal(readShellPrefs(memoryStorage({ quay_merge_undo_seconds: "10", quay_pie_display_delay_ms: " 300" })).mergeUndoSeconds, 10);
   assert.equal(readShellPrefs(memoryStorage({ quay_pie_display_delay_ms: " 300" })).pieDisplayDelayMs, 150);
@@ -80,6 +85,39 @@ test("chimeVolume rejects non-finite writes and clamps out-of-range values", () 
   assert.equal(readShellPrefs(storage).chimeVolume, 1);
   writeShellPref(storage, "chimeVolume", -1);
   assert.equal(readShellPrefs(storage).chimeVolume, 0.05);
+});
+
+test("the daily spend limit reads as no limit unless a positive amount within range is stored", () => {
+  const limit = (stored: string) => readShellPrefs(memoryStorage({ quay_daily_spend_limit_usd: stored })).dailySpendLimitUsd;
+  assert.equal(limit("20"), 20);
+  assert.equal(limit("12.5"), 12.5);
+  for (const bad of ["", "  ", "0", "-5", "NaN", "Infinity", "1e3", "0x10", "12abc", "1000001"]) {
+    assert.equal(limit(bad), null, `stored ${JSON.stringify(bad)}`);
+  }
+});
+
+test("the daily spend limit is cleared by null and ignores a value it does not take", () => {
+  const storage = memoryStorage();
+  writeShellPref(storage, "dailySpendLimitUsd", 30);
+  for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 2_000_000]) {
+    writeShellPref(storage, "dailySpendLimitUsd", bad);
+    assert.equal(readShellPrefs(storage).dailySpendLimitUsd, 30, `wrote ${bad}`);
+  }
+  writeShellPref(storage, "dailySpendLimitUsd", null);
+  assert.equal(readShellPrefs(storage).dailySpendLimitUsd, null);
+});
+
+test("parseSpendLimit takes an empty entry as no limit and a dollar amount as the limit", () => {
+  assert.deepEqual(parseSpendLimit(""), { ok: true, value: null });
+  assert.deepEqual(parseSpendLimit("   "), { ok: true, value: null });
+  assert.deepEqual(parseSpendLimit("25"), { ok: true, value: 25 });
+  assert.deepEqual(parseSpendLimit(" $7.50 "), { ok: true, value: 7.5 });
+  assert.deepEqual(parseSpendLimit(".5"), { ok: true, value: 0.5 });
+  for (const bad of ["0", "0.00", "-3", "abc", "NaN", "1e3", "12.345", "$", "1,000", "1000001"]) {
+    const result = parseSpendLimit(bad);
+    assert.equal(result.ok, false, `entry ${JSON.stringify(bad)}`);
+    if (!result.ok) assert.ok(result.error.length > 0);
+  }
 });
 
 test("the companion and the chime read the values the Settings dialog stores", async () => {

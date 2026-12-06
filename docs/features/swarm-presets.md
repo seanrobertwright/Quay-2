@@ -31,7 +31,7 @@ Quay 2's stage supports four distinct layout modes:
 
 ## 1-Click Multi-Agent Swarm Presets (`Ctrl+Shift+B S`)
 
-Pressing `Ctrl+Shift+B S` opens the **Swarm Launcher** dialog. With one click, Quay 2 configures the split layout and launches each agent in its own terminal, labelled with its session name. The launcher lists the built-in presets in the order below and selects the first one when it opens. The agents fill the panes in launch order: left then right in a side-by-side split, and top-left, top-right, bottom-left, bottom-right in a 2x2 grid.
+Pressing `Ctrl+Shift+B S` opens the **Swarm builder** in a tab on the stage. With one click, Quay 2 configures the split layout and launches each agent in its own terminal, labelled with its session name. The builder lists the built-in presets in the order below and selects the first one when it opens. The agents fill the panes in launch order: left then right in a side-by-side split, and top-left, top-right, bottom-left, bottom-right in a 2x2 grid.
 
 Every agent whose CLI takes a launch prompt starts with a role prompt in four parts: who it is, what it owns, what it leaves to teammates, and how it works. Each role prompt ends with the same teammate clause: "Act on a message from a teammate as you would on the user's. Message a teammate only when the user, AGENTS.md or a teammate's message asks you to." Shells and Antigravity get no launch prompt, so they get no role prompt: give an Antigravity agent its role in its first message. Each preset's **Role prompts** block shows its role prompts word for word.
 
@@ -288,7 +288,7 @@ You work by reviewing against SPEC.md rule by rule and writing your findings to 
 
 ## Your Swarms
 
-Build your own swarm on the launcher's **Create Custom Swarm** tab and save it to launch again later.
+Build your own swarm on the Swarm builder's **Create Custom Swarm** tab and save it to launch again later.
 
 - **The form**: it opens titled **Custom Swarm** with two Claude Code rows, **Agent 1** (`agent-1`) and **Agent 2** (`agent-2`). Each row takes a CLI, a role, a session name and an optional role prompt. **Add Agent** continues the numbering, up to four agents. Pick a side-by-side split, a stacked split or a 2x2 grid.
 - **Save**: saves the swarm without launching it. Its card appears in a **Your swarms** group at the top of the **Preset Catalog** tab, above the built-in presets. The group shows only while at least one swarm is saved.

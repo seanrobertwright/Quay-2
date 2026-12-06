@@ -121,10 +121,11 @@ Press `Esc` until the plugin screen closes. Press `Ctrl+Shift+B 1` and paste `cl
 ## 3. Open answerer beside it
 
 ::: do
-1. Press `Ctrl+Shift+B`, let go, then type a percent sign, `%`, which on most keyboards is `Shift+5`. The page writes this as `Ctrl+Shift+B %`. It must be the percent sign: a plain `5` doesn't split the stage. The stage splits in two: `asker` stays on the left, and the PowerShell terminal from step 1 comes back on the right.
-2. Press `Ctrl+Shift+B O` to move focus to the right pane. Its border lights up.
-3. Press `Ctrl+Shift+B N`. The dialog keeps your last choices, so **Claude** is still chosen and **Terminal Label (Optional)** still holds `asker`. Replace `asker` with `answerer` and click **Start Terminal (Enter)**. `answerer` takes the right pane, and the PowerShell terminal keeps running behind it. A new terminal always opens in the pane that has focus, which is why the split comes first.
-4. Wait until `answerer`'s pane header shows a green dot and `Ready`. Claude Code doesn't ask about this folder again, because you trusted it in step 2.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room. The companion's column on the window's right edge closes, and the stage runs to the edge.
+2. Press `Ctrl+Shift+B`, let go, then type a percent sign, `%`, which on most keyboards is `Shift+5`. The page writes this as `Ctrl+Shift+B %`. It must be the percent sign: a plain `5` doesn't split the stage. The stage splits in two: `asker` stays on the left, and the PowerShell terminal from step 1 comes back on the right.
+3. Press `Ctrl+Shift+B O` to move focus to the right pane. Its border lights up.
+4. Press `Ctrl+Shift+B N`. The dialog keeps your last choices, so **Claude** is still chosen and **Terminal Label (Optional)** still holds `asker`. Replace `asker` with `answerer` and click **Start Terminal (Enter)**. `answerer` takes the right pane, and the PowerShell terminal keeps running behind it. A new terminal always opens in the pane that has focus, which is why the split comes first.
+5. Wait until `answerer`'s pane header shows a green dot and `Ready`. Claude Code doesn't ask about this folder again, because you trusted it in step 2.
 :::
 
 ::: see
@@ -156,7 +157,7 @@ Do step 2's fix for the plugin hint, but in `answerer`: `/reload-plugins` goes i
 ## 4. Send answerer a message yourself
 
 ::: do
-1. Click into `answerer`'s pane on the right, so it is the selected terminal, then press `Ctrl+Shift+B M`. The companion on the window's right edge opens its **Activity** view for `answerer`. You can also pick **Activity** in the companion's view switch.
+1. Click into `answerer`'s pane on the right, so it is the selected terminal, then press `Ctrl+Shift+B M`. The companion unfolds on the window's right edge and opens its **Activity** view for `answerer`.
 2. Check that the message strip at the foot of the view reads `Send answerer a task`.
 3. Paste the line below into the message strip, then press Enter or click **Send**. Quay always sends it as you, so it reaches `answerer` exactly as if you had typed it into its pane. A message from another agent arrives with a `[Peer agent (<name>)]:` prefix instead, as step 6 shows.
 4. Watch the new entry in the Activity view, **From You**, until its status reads `completed` and `answerer`'s reply shows under it.
@@ -200,7 +201,8 @@ Look at `answerer`'s pane. If it shows the plugin hint, do step 2's fix for it i
 ## 5. asker finds its peers
 
 ::: do
-1. Click into the `asker` pane on the left. The companion follows it, so it now shows `asker`.
+1. Click into the `asker` pane on the left.
+2. Fold the companion again with `Ctrl+Shift+B B`, so both panes have room for the replies.
 :::
 
 ::: paste `asker`
@@ -241,7 +243,7 @@ Use quay_send_message to send answerer this message, and wait for the reply: Rea
 :::
 
 ::: see
-![Both panes: answerer on the right received the message with the Peer agent (asker) prefix, read package.json and replied hello-a2a v0.3.0, with three scripts: greet, test, typecheck; asker on the left shows Called quay, then answerer replied: and quotes that line.](./06-reply-quoted.webp)
+![Both panes: answerer on the right received the message with the Peer agent (asker) prefix, read package.json and replied that the package is hello-a2a, version 0.3.0, with the scripts greet, test and typecheck; asker on the left shows Called quay, then says answerer replied and quotes that line.](./06-reply-quoted.webp)
 :::
 
 ::: must
@@ -331,7 +333,7 @@ Call quay_broadcast with the text: Hello, A2A is working. Then tell me it was se
 ## 9. Check it worked
 
 ::: do
-1. Click into `asker`'s pane and press `Ctrl+Shift+B M`. The Activity view lists `asker`'s tool calls and the messages it sent, oldest first, so the newest is at the bottom. Scroll the view to read them all.
+1. Click into `asker`'s pane and press `Ctrl+Shift+B M`. The companion unfolds again. Its Activity view lists `asker`'s tool calls and the messages it sent, oldest first, so the newest is at the bottom. Scroll the view to read them all.
 2. Click into `answerer`'s pane and press `Ctrl+Shift+B M` again. Its Activity view lists the messages it got.
 3. With focus on the right pane, press `Ctrl+Shift+B 1` to show the PowerShell terminal there. `answerer` keeps running behind it.
 :::

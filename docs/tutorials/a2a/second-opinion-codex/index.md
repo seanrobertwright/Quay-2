@@ -13,7 +13,7 @@
 
 This tutorial builds on [A2A 1: Hello, A2A](/tutorials/a2a/hello-a2a/), which introduces the `quay_*` tools and the Activity view, and on [A2A 6: Long jobs: fire, then poll](/tutorials/a2a/fire-then-poll/), whose moves it reuses for a job too long to wait for: send it without waiting, poll until the peer is idle, then read the file it wrote. You don't need to have done either.
 
-Quay's window has two parts: the **rail**, the panel down the left that lists your projects and their terminals, and the **stage** to its right, where the terminal panes open. Along the bottom of the stage, the **status strip** shows the status of the terminal that has focus. When the stage is split, each pane also has a **header** along its top with the terminal's name and, for an agent, its status. Every `Ctrl+Shift+B` shortcut is two key presses: press `Ctrl+Shift+B`, let go, then press the next key within a second and a half. The page writes a letter key as a capital, but it is the plain key: `Ctrl+Shift+B N` is `Ctrl+Shift+B`, then `n`, and `Ctrl+Shift+B O` is the letter o, never the digit zero. `Ctrl+Shift+B` and a number moves focus to the terminal at that place in the rail's list for your project, so `Ctrl+Shift+B 1` is the first one listed. Each Paste box names the pane its line goes into: copy the line with the box's copy button, click into that pane, press `Ctrl+V` to paste it, then press Enter to run it or send it to the agent.
+Quay's window has two parts: the **rail**, the panel down the left that lists your projects and their terminals, and the **stage** to its right, where the terminal panes open. Each pane has a **header** along its top with the terminal's name and, for an agent, its status. Every `Ctrl+Shift+B` shortcut is two key presses: press `Ctrl+Shift+B`, let go, then press the next key within a second and a half. The page writes a letter key as a capital, but it is the plain key: `Ctrl+Shift+B N` is `Ctrl+Shift+B`, then `n`, and `Ctrl+Shift+B O` is the letter o, never the digit zero. `Ctrl+Shift+B` and a number moves focus to the terminal at that place in the rail's list for your project, so `Ctrl+Shift+B 1` is the first one listed. Each Paste box names the pane its line goes into: copy the line with the box's copy button, click into that pane, press `Ctrl+V` to paste it, then press Enter to run it or send it to the agent.
 
 A **peer** is an agent terminal on Quay's A2A bus. A **full peer** can send messages with the `quay_*` tools and answer a sender who waits for it. Codex is a full peer, just like Claude Code: Quay delivers messages to it, sees when its turn ends, and shows its status. A PowerShell terminal is not a peer.
 
@@ -48,7 +48,7 @@ git init -b main; git add -A; git commit -m Starter; npm install; npm test
 :::
 
 ::: see
-![The PowerShell pane in the project folder, the only terminal in the rail: the end of the Starter commit's file list, npm install ending with found 0 vulnerabilities, then Vitest ticking the four tests in test/retry.test.ts with Tests 4 passed (4).](./01-starter-installed.webp)
+![The PowerShell pane in the project folder, the only terminal in the rail: npm install ending with found 0 vulnerabilities and npm's notices, then Vitest ticking the four tests in test/retry.test.ts with Tests 4 passed (4). The Starter commit's lines are above, scrolled out of view.](./01-starter-installed.webp)
 :::
 
 ::: must
@@ -77,16 +77,16 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 
 ::: do
 1. Press `Ctrl+Shift+B N`. Under **Autonomous AI Agents**, click **Claude**. Leave **Permission Mode** on **Skip Permissions (Default)** and **Model** on **Default (your Claude Code /model setting)**. Type `author` in **Terminal Label (Optional)** and click **Start Terminal (Enter)**. `author` takes the stage, and the PowerShell terminal keeps running behind it.
-2. Wait until the status strip at the bottom of the stage shows a green tick and `Ready for next prompt`. Claude Code may ask first whether you trust this folder, and to accept Bypass Permissions mode; the If nots below show how to answer.
+2. Wait until `author`'s pane header shows a green dot and `Ready`. Claude Code may ask first whether you trust this folder, and to accept Bypass Permissions mode; the If nots below show how to answer.
 :::
 
 ::: see
-![author at Claude Code's prompt under the red Dangerously Skipping Permissions banner, the rail listing pwsh and author with author Ready, and the status strip beginning Ready.](./02-author-ready.webp)
+![author at Claude Code's prompt under the red Dangerously Skipping Permissions banner, its pane header reading Ready, and the rail listing pwsh and author with author Ready.](./02-author-ready.webp)
 :::
 
 ::: must
 - The rail lists `pwsh` and `author` under the project, in that order, and `author` shows `Ready`.
-- The status strip shows a green tick and begins `Ready`, and `author`'s pane shows no plugin hint.
+- `author`'s pane header shows a green dot and `Ready`, and its pane shows no plugin hint.
 :::
 
 ::: may
@@ -114,17 +114,18 @@ The hint is one line at the top of the pane that begins `No events from the even
 ## 3. Open codex beside it
 
 ::: do
-1. Press `Ctrl+Shift+B`, let go, then type a percent sign, `%`, which on most keyboards is `Shift+5`. The stage splits in two: `author` stays on the left, and the PowerShell terminal from step 1 comes back on the right.
-2. Press `Ctrl+Shift+B O` to move focus to the right pane. Its border lights up.
-3. Press `Ctrl+Shift+B N`. Under **Autonomous AI Agents**, click **Codex**. Leave **Permission Mode** on **Skip Permissions (Default)** and **Model** on its default. Replace `author` in **Terminal Label (Optional)** with `codex` and click **Start Terminal (Enter)**. `codex` takes the right pane. A new terminal always opens in the pane that has focus, which is why the split comes first.
-4. Codex may ask whether you trust this folder, and about hooks; the If nots below show how to answer.
-5. Wait until Codex shows its prompt and `codex`'s pane header shows a green dot and `Ready`.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Press `Ctrl+Shift+B`, let go, then type a percent sign, `%`, which on most keyboards is `Shift+5`. The stage splits in two: `author` stays on the left, and the PowerShell terminal from step 1 comes back on the right.
+3. Press `Ctrl+Shift+B O` to move focus to the right pane. Its border lights up.
+4. Press `Ctrl+Shift+B N`. Under **Autonomous AI Agents**, click **Codex**. Leave **Permission Mode** on **Skip Permissions (Default)** and **Model** on its default. Type `codex` in **Terminal Label (Optional)**, replacing anything already there, and click **Start Terminal (Enter)**. `codex` takes the right pane. A new terminal always opens in the pane that has focus, which is why the split comes first.
+5. Codex may ask whether you trust this folder, and about hooks; the If nots below show how to answer.
+6. Wait until Codex shows its prompt and `codex`'s pane header shows a green dot and `Ready`.
 
-Quay started Codex with `--dangerously-bypass-approvals-and-sandbox`, Codex's Skip mode, so its header carries the same red **SKIP** tag as `author`'s, and while `codex` has focus the red banner across the top of the stage reads `[Codex CLI] Codex runs with approval prompts and sandbox constraints bypassed.` Quay also wired Codex to the A2A bus for this terminal only, with nothing written to your Codex config, which is what makes it a full peer.
+Quay started Codex with `--dangerously-bypass-approvals-and-sandbox`, Codex's Skip mode, so its rail row carries the same red **SKIP** tag as `author`'s, and `codex`'s pane has its own red banner: `Dangerously Skipping Permissions: [Codex CLI] Codex runs with approval prompts and sandbox constraints bypassed.` A narrow pane cuts the banner short. Quay also wired Codex to the A2A bus for this terminal only, with nothing written to your Codex config, which is what makes it a full peer.
 :::
 
 ::: see
-![The stage split in two: author on the left at Claude Code's prompt and codex on the right at Codex's prompt, permissions YOLO mode. Both pane headers read Ready with a red SKIP tag, the banner names Codex CLI, and the rail lists pwsh, author and codex.](./03-two-agents.webp)
+![The stage split in two: author on the left at Claude Code's prompt and codex on the right at Codex's prompt, permissions YOLO mode. Both pane headers read Ready, each pane has its own red banner, and the rail lists pwsh, author and codex, the two agents with a red SKIP tag.](./03-two-agents.webp)
 :::
 
 ::: must
@@ -137,6 +138,10 @@ Quay started Codex with `--dangerously-bypass-approvals-and-sandbox`, Codex's Sk
 - The port number in the rail header.
 :::
 
+::: ifnot Codex says Update available
+A newer Codex came out since you updated it. Click into `codex`, press the Down arrow to move to **2. Skip**, and press Enter; this tutorial works on the version you have. Update it later with `npm install -g @openai/codex@latest`.
+:::
+
 ::: ifnot Codex asks Trust this folder?
 Codex asks once for each new folder, under **Folder access**, with **1. Trust and continue** already selected. Click into `codex` and press Enter.
 :::
@@ -146,11 +151,11 @@ Codex asks before it runs hooks that are new or changed since you last trusted t
 :::
 
 ::: ifnot the codex pane printed Updating Codex CLI and then exited
-Codex tried to update itself and the download failed. Press `Ctrl+Shift+B 1` to bring back the PowerShell pane, paste `npm install -g @openai/codex@latest` and wait for it to finish. Then point at `codex` in the rail, click the **×** at the right end of its row (**Close terminal**). Click into the right pane, and repeat this step from item 3.
+Codex tried to update itself and the download failed. Press `Ctrl+Shift+B 1` to bring back the PowerShell pane, paste `npm install -g @openai/codex@latest` and wait for it to finish. Then point at `codex` in the rail, click the **×** at the right end of its row (**Close terminal**). Click into the right pane, and repeat this step from item 4.
 :::
 
 ::: ifnot Codex asks you to sign in
-Codex isn't signed in on this account. Close the `codex` terminal from the rail, sign in as [Codex CLI](/guide/installation#codex-cli) shows, then click into the right pane and repeat this step from item 3.
+Codex isn't signed in on this account. Close the `codex` terminal from the rail, sign in as [Codex CLI](/guide/installation#codex-cli) shows, then click into the right pane and repeat this step from item 4.
 :::
 
 ::: ifnot codex opened on the left, over author
@@ -177,7 +182,7 @@ Use quay_send_message to send codex the job below, with wait_for_reply set to fa
 :::
 
 ::: see
-![author, its header Ready, reports that quay_send_message returned Successfully dispatched task to codex. On the right, codex's header says Working, and the job sits in Codex's input box after the Peer agent (author) prefix, still waiting for Enter.](./04-request-fired.webp)
+![author, its header Ready, reports that quay_send_message returned Successfully dispatched task to codex. On the right, codex's header says Working: Quay has submitted the job, which heads codex's pane after the Peer agent (author) prefix, and Codex has started running commands under it.](./04-request-fired.webp)
 :::
 
 ::: must
@@ -189,6 +194,8 @@ Use quay_send_message to send codex the job below, with wait_for_reply set to fa
 ::: may
 - `author`'s wording, and whether it calls `quay_list_agents` first to find `codex`.
 - What Codex prints while it works, and how long it takes: about a minute.
+- Lines Codex prints about your own Codex setup, such as `Hook failed` or a count of warnings.
+- A hand-off card over the top of the stage, naming `author` and `codex`, for a few seconds.
 :::
 
 ::: ifnot author sat for about a minute, then said codex received the task but is still working
@@ -206,13 +213,13 @@ A peer has one of three levels on the A2A bus: a full peer, a responder or a lis
 ::: do
 1. Click the **Agents** icon, the robot icon on the module bar down the window's left edge. The Agents panel opens in place of the rail.
 2. Read **Agents in the project**. It lists `author` with `claude · full peer` and `codex` with `codex · full peer`, each with its status. Codex is a full peer, the same as Claude Code.
-3. Click `codex`'s row to select it, then pick **Activity** in the companion's view switch, or press `Ctrl+Shift+B M`. The companion, on the window's right, opens its Activity view for `codex`.
+3. Click `codex`'s row to select it, then press `Ctrl+Shift+B M`. The companion unfolds on the window's right with its Activity view for `codex`.
 4. The view lists one `From author` entry, with the job as its message.
-5. Click the **Projects** icon at the top of the module bar to bring the rail back.
+5. Click the **Projects** icon at the top of the module bar to bring the rail back, and fold the companion again with `Ctrl+Shift+B B`.
 :::
 
 ::: see
-![The Agents panel beside the module bar lists author, claude · full peer, and codex, codex · full peer. On the right, the companion's Activity view for codex shows one From author entry, completed, with the job and, under it, Codex's answer saying it wrote review.md with VERDICT: CHANGES REQUESTED and three findings.](./05-trail.webp)
+![The Agents panel beside the module bar lists author, claude · full peer, and codex, codex · full peer. On the right, the companion's Activity view for codex shows one From author entry, completed, with the job and, under it, Codex's answer saying it wrote review.md with VERDICT: CHANGES REQUESTED and four findings.](./05-trail.webp)
 :::
 
 ::: must
@@ -245,7 +252,7 @@ Poll codex with quay_get_agent_status about every 15 seconds until its status is
 :::
 
 ::: see
-![author says the first line is VERDICT: CHANGES REQUESTED and the review lists 3 findings, and that codex was already idle on its first status check. On the right, codex, its header Ready, has summed up three violations and says it wrote review.md.](./06-review-collected.webp)
+![author says the first line reads VERDICT: CHANGES REQUESTED and the review lists 4 findings, and that codex was already idle at the first check. On the right, codex, its header Ready, says it wrote review.md with VERDICT: CHANGES REQUESTED and four findings.](./06-review-collected.webp)
 :::
 
 ::: must
@@ -283,7 +290,7 @@ Read review.md. For every finding, fix src/retry.ts so it follows SPEC.md, and a
 :::
 
 ::: see
-![author says it fixed all three findings in src/retry.ts, added one test per finding, and that npm test passes 7 of 7 and npm run typecheck is clean. codex is unchanged on the right.](./07-fixes-applied.webp)
+![author says it fixed all 4 findings in src/retry.ts, added one test per finding, and that npm test passes 8 of 8, npm run typecheck is clean and the 4 new tests fail on the original code. codex is unchanged on the right.](./07-fixes-applied.webp)
 :::
 
 ::: must
@@ -319,7 +326,7 @@ npm test; npm run typecheck; npx vitest run --config check/vitest.config.ts; Get
 :::
 
 ::: see
-![The PowerShell pane zoomed to the whole stage: npm test ends with 7 passed, the type check prints no error, the check suite's three tests, for rule 1, rule 2, and rules 3 and 4, all pass with Tests 3 passed (3), then VERDICT: CHANGES REQUESTED, then git status lists src/retry.ts and test/retry.test.ts as modified and check and review.md as new.](./08-check.webp)
+![The PowerShell pane zoomed to the whole stage: npm test ends with 8 passed, the type check prints no error, the check suite's three tests, for rule 1, rule 2, and rules 3 and 4, all pass with Tests 3 passed (3), then VERDICT: CHANGES REQUESTED, then git status lists src/retry.ts and test/retry.test.ts as modified and check and review.md as new.](./08-check.webp)
 :::
 
 ::: must

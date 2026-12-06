@@ -2,6 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  closeTerminalView,
+  launchSwarmView,
   dropMissingTerminals,
   findStoredView,
   restoreProjectView,
@@ -214,4 +216,139 @@ test("findStoredView matches a project path the way isSamePath does", () => {
 
   assert.equal(findStoredView(views, "c:/Repos/Quay/"), stored);
   assert.equal(findStoredView(views, "C:\\Repos\\Quay-2"), undefined);
+});
+
+const swarmGrid: ProjectView = {
+  layout: "grid",
+  primaryTerminalId: "pwsh",
+  secondaryTerminalId: null,
+  gridTerminalIds: ["a", "b", "c", "d"],
+  focusedPane: "grid-2",
+  splitRatio: 50,
+  zoomedFromLayout: null,
+  activeTerminalId: "c",
+};
+
+test("closing a terminal that isn't on the grid keeps the grid and its panes", () => {
+  const next = closeTerminalView(swarmGrid, "pwsh", ["a", "b", "c", "d"]);
+
+  assert.equal(next.layout, "grid");
+  assert.deepEqual(next.gridTerminalIds, ["a", "b", "c", "d"]);
+  assert.equal(next.focusedPane, "grid-2");
+  assert.equal(next.activeTerminalId, "c");
+  assert.equal(next.primaryTerminalId, null);
+});
+
+const singleView: ProjectView = {
+  layout: "single",
+  primaryTerminalId: "a",
+  secondaryTerminalId: null,
+  gridTerminalIds: [null, null, null, null],
+  focusedPane: "primary",
+  splitRatio: 50,
+  zoomedFromLayout: null,
+  activeTerminalId: "a",
+};
+
+test("closing the terminal in a single pane shows the project's first remaining terminal", () => {
+  const next = closeTerminalView(singleView, "a", ["b", "c"]);
+
+  assert.equal(next.layout, "single");
+  assert.equal(next.primaryTerminalId, "b");
+  assert.equal(next.activeTerminalId, "b");
+  assert.equal(next.focusedPane, "primary");
+});
+
+test("closing the last terminal leaves an empty single pane", () => {
+  const next = closeTerminalView(singleView, "a", []);
+
+  assert.equal(next.layout, "single");
+  assert.equal(next.primaryTerminalId, null);
+  assert.equal(next.activeTerminalId, null);
+});
+
+const splitView: ProjectView = {
+  ...singleView,
+  layout: "split-vertical",
+  secondaryTerminalId: "b",
+  focusedPane: "secondary",
+  activeTerminalId: "b",
+};
+
+test("closing the primary pane's terminal in a split shows the other pane's terminal alone", () => {
+  const next = closeTerminalView(splitView, "a", ["b", "c"]);
+
+  assert.equal(next.layout, "single");
+  assert.equal(next.primaryTerminalId, "b");
+  assert.equal(next.secondaryTerminalId, null);
+  assert.equal(next.activeTerminalId, "b");
+  assert.equal(next.focusedPane, "primary");
+});
+
+test("closing the second pane's terminal in a split shows the primary terminal alone", () => {
+  const next = closeTerminalView(splitView, "b", ["a", "c"]);
+
+  assert.equal(next.layout, "single");
+  assert.equal(next.primaryTerminalId, "a");
+  assert.equal(next.secondaryTerminalId, null);
+  assert.equal(next.activeTerminalId, "a");
+  assert.equal(next.focusedPane, "primary");
+});
+
+test("closing a terminal outside a split keeps the split as it was", () => {
+  const next = closeTerminalView(splitView, "c", ["a", "b"]);
+
+  assert.deepEqual(next, splitView);
+});
+
+test("closing a grid pane's terminal empties that cell and keeps the rest of the grid", () => {
+  const next = closeTerminalView(swarmGrid, "b", ["pwsh", "a", "c", "d"]);
+
+  assert.equal(next.layout, "grid");
+  assert.deepEqual(next.gridTerminalIds, ["a", null, "c", "d"]);
+  assert.equal(next.focusedPane, "grid-2");
+  assert.equal(next.activeTerminalId, "c");
+});
+
+test("closing a grid pane's terminal with fewer than two terminals left shows the one left alone", () => {
+  const twoLeft: ProjectView = { ...swarmGrid, gridTerminalIds: ["a", "b", null, null], focusedPane: "grid-0", activeTerminalId: "a" };
+
+  const next = closeTerminalView(twoLeft, "a", ["b"]);
+
+  assert.equal(next.layout, "single");
+  assert.equal(next.primaryTerminalId, "b");
+  assert.equal(next.activeTerminalId, "b");
+  assert.equal(next.focusedPane, "primary");
+});
+
+test("a grid swarm launch puts the first swarm terminal in the primary and focuses the first cell", () => {
+  const next = launchSwarmView(singleView, "grid", ["s1", "s2", "s3", "s4"]);
+
+  assert.equal(next.layout, "grid");
+  assert.deepEqual(next.gridTerminalIds, ["s1", "s2", "s3", "s4"]);
+  assert.equal(next.primaryTerminalId, "s1");
+  assert.equal(next.focusedPane, "grid-0");
+  assert.equal(next.activeTerminalId, "s1");
+});
+
+test("after a grid swarm launch, closing the terminal that was on the stage keeps the grid", () => {
+  const launched = launchSwarmView(singleView, "grid", ["s1", "s2", "s3", "s4"]);
+
+  const next = closeTerminalView(launched, "a", ["s1", "s2", "s3", "s4"]);
+
+  assert.equal(next.layout, "grid");
+  assert.deepEqual(next.gridTerminalIds, ["s1", "s2", "s3", "s4"]);
+});
+
+test("a single or split swarm launch leaves the focused pane as it was", () => {
+  const focusedOnSecondary: ProjectView = { ...singleView, focusedPane: "secondary" };
+
+  for (const layout of ["single", "split-horizontal", "split-vertical"] as const) {
+    const next = launchSwarmView(focusedOnSecondary, layout, ["s1", "s2"]);
+
+    assert.equal(next.layout, layout);
+    assert.equal(next.primaryTerminalId, "s1");
+    assert.equal(next.activeTerminalId, "s1");
+    assert.equal(next.focusedPane, "secondary");
+  }
 });

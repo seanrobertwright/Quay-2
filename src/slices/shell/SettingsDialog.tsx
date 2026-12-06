@@ -15,7 +15,9 @@ import { PieWire } from "../pie/PieWire.tsx";
 import { pieRing } from "../pie/pieRing.ts";
 import { useDialogFocus, useOverlay } from "../overlay/useOverlay.ts";
 import {
+  parseSpendLimit,
   shellSetting,
+  type AmountEntry,
   type DiscreteShellSetting,
   type SetShellPref,
   type ShellPrefKey,
@@ -162,6 +164,89 @@ const ToggleSetting = ({ label, detail, on, onSet }: { label: string; detail?: s
   );
 };
 
+/** A limit as the field shows it: "12.50", or empty for none. */
+const amountText = (value: number | null): string => (value === null ? "" : value.toFixed(2));
+
+/**
+ * A text field for an optional dollar amount. What is typed is stored when the field loses focus
+ * or on Enter, read by `parse`; an entry `parse` refuses is not stored, and the field says why.
+ */
+const AmountSetting = ({
+  label,
+  detail,
+  value,
+  parse,
+  onSet,
+}: {
+  label: string;
+  detail: string;
+  value: number | null;
+  parse: (text: string) => AmountEntry;
+  onSet: (value: number | null) => void;
+}) => {
+  const fieldId = useId();
+  const detailId = useId();
+  const errorId = useId();
+  const [draft, setDraft] = useState(() => amountText(value));
+  const [error, setError] = useState<string | null>(null);
+  // A value stored from elsewhere replaces what the field shows.
+  const [shownValue, setShownValue] = useState(value);
+  if (value !== shownValue) {
+    setShownValue(value);
+    setDraft(amountText(value));
+    setError(null);
+  }
+  const commit = () => {
+    const entry = parse(draft);
+    if (!entry.ok) {
+      setError(entry.error);
+      return;
+    }
+    setError(null);
+    if (entry.value !== value) onSet(entry.value);
+    else setDraft(amountText(value));
+  };
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={fieldId} className="block text-xs font-medium text-[#c9d1d9]">
+        {label}
+      </label>
+      <p id={detailId} className="text-[11px] text-[#8b949e]">
+        {detail}
+      </p>
+      <div className="flex items-center gap-1.5">
+        <span aria-hidden="true" className="text-xs text-[#8b949e]">
+          $
+        </span>
+        <input
+          id={fieldId}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder="No limit"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit();
+          }}
+          aria-describedby={detailId}
+          aria-invalid={error !== null}
+          aria-errormessage={error !== null ? errorId : undefined}
+          className={`w-28 px-2 py-1 rounded-md bg-[#0d1117] border text-xs font-mono text-[#c9d1d9] focus:outline-hidden focus:border-[#58a6ff] ${
+            error !== null ? "border-[#f85149]" : "border-[#30363d]"
+          }`}
+        />
+      </div>
+      {error !== null && (
+        <p id={errorId} className="text-[11px] text-[#f85149]">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+};
+
 interface ActionRowProps {
   label: string;
   detail?: string;
@@ -206,6 +291,7 @@ const MERGE_UNDO = shellSetting("mergeUndoSeconds");
 const PIE_PALETTE = shellSetting("piePalette");
 const PIE_DELAY = shellSetting("pieDisplayDelayMs");
 const CHIME_VOLUME = shellSetting("chimeVolume");
+const DAILY_SPEND_LIMIT = shellSetting("dailySpendLimitUsd");
 
 /**
  * The Settings dialog: Quay's app-wide preferences, connections, logs, token spend, and updates.
@@ -346,6 +432,16 @@ export const SettingsDialog = ({
                     detail="Shows the selected project, branch, waiting count, Archon health, and today's spend at the bottom of the window"
                     on={prefs.statusBar}
                     onSet={(on) => onSetPref("statusBar", on)}
+                  />
+                </div>
+
+                <div className="pt-4 border-t border-[#30363d]">
+                  <AmountSetting
+                    label={DAILY_SPEND_LIMIT.label}
+                    detail="Today's Claude spend (UTC) turns amber at 80% of it and red at it, and the first time each day it reaches the limit an alert joins Waiting on you with a chime. Leave it empty for no limit."
+                    value={prefs.dailySpendLimitUsd}
+                    parse={parseSpendLimit}
+                    onSet={(value) => onSetPref("dailySpendLimitUsd", value)}
                   />
                 </div>
 

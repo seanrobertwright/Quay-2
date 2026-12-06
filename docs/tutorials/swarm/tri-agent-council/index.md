@@ -71,13 +71,14 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 
 ::: do
 1. In the rail, point at the `pwsh` terminal under your project and click the **×** at the right end of its row (**Close terminal**). The terminal closes at once. The Council brings its own PowerShell pane, so this one isn't needed.
-2. Press `Ctrl+Shift+B S`. The Swarm Launcher opens with **Dev & Watcher** selected.
-3. Click the **Tri-Agent Council** card.
-4. Click **Launch Swarm Now**.
+2. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+3. Press `Ctrl+Shift+B S`. The Swarm builder opens in a tab on the stage, on its **Preset Catalog**.
+4. Click the **Tri-Agent Council** card.
+5. Click **Launch Swarm Now**.
 :::
 
 ::: see
-![The launcher closes and a 2x2 grid opens: planner-agent top-left, builder-agent top-right and verifier-agent bottom-left each confirm their role in one line and wait, and terminal-shell bottom-right sits at a PowerShell prompt.](./02-council-launched.webp)
+![The Swarm builder's tab closes and a 2x2 grid opens: planner-agent top-left, builder-agent top-right and verifier-agent bottom-left each confirm their role in one line and wait, and terminal-shell bottom-right sits at a PowerShell prompt.](./02-council-launched.webp)
 :::
 
 ::: must
@@ -159,7 +160,7 @@ Read PLAN.md, SPEC.md and AGENTS.md, then build the plan: replace every it.todo 
 :::
 
 ::: see
-![builder-agent ends its summary with npm test passing: it wrote the tests and the checker, and both npm test and the typecheck pass.](./04-builder-done.webp)
+![builder-agent ends its summary with npm test passing, while planner-agent still ends with PLAN.md written and verifier-agent still waits.](./04-builder-done.webp)
 :::
 
 ::: must
@@ -171,7 +172,7 @@ Read PLAN.md, SPEC.md and AGENTS.md, then build the plan: replace every it.todo 
 ::: may
 - How long it takes, which can be several minutes.
 - How many tests it wrote, and whether it split the checker into more files under `src/`.
-- The tools `builder-agent`'s pane header names while it works, beside a spinner.
+- The tools `builder-agent`'s pane header names while it reads `Working`.
 :::
 
 ::: ifnot builder-agent says a test still fails after several attempts
@@ -200,7 +201,7 @@ Run node src/cli.ts docs-sample and compare its stdout and exit code with the ex
 :::
 
 ::: see
-![verifier-agent fills the stage: its report shows the three broken-link lines and the summary line, exit code 1, the test and typecheck results, and VERIFIED as its last line.](./05-verified.webp)
+![verifier-agent fills the stage: the end of its report shows the summary line Checked 18 links in 5 files: 3 broken., npm test and the typecheck passing, Differences: none, and VERIFIED as its last line.](./05-verified.webp)
 :::
 
 ::: must
@@ -239,7 +240,7 @@ node src/cli.ts docs-sample; "exit $LASTEXITCODE"; npx vitest run check; git sta
 :::
 
 ::: see
-![terminal-shell: the checker prints the three broken-link lines and the summary line, then exit 1, Vitest passes all three check tests, and git status lists PLAN.md, the changes under src and test, and check.](./06-check-passed.webp)
+![terminal-shell, at the end of its output: Vitest passes all three check tests, and git status lists the changes under src and test, PLAN.md and check. The checker's lines and exit 1 are above them, scrolled out of the pane.](./06-check-passed.webp)
 :::
 
 ::: must

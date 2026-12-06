@@ -197,3 +197,13 @@ test("a waiting Group chat room is one Waiting on you row with the folder, the r
   await act(async () => row.click());
   assert.deepEqual(calls.waiting.map((item) => (item.kind === "room" ? item.roomId : null)), ["room-1"]);
 });
+
+test("the day's spend alert is one Waiting on you row with the spend and the limit; picking it opens it", async () => {
+  const spend: AttentionItem = { kind: "spend", day: "2026-12-05", spentUsd: 12.4, limitUsd: 10, waitingSince: 0 };
+  const { calls } = await render({ waiting: [spend] });
+  const list = section("Waiting on you").querySelector("ul") as HTMLElement;
+  const row = list.querySelector("li button") as HTMLButtonElement;
+  assert.equal(row.getAttribute("aria-label"), "Today's spend reached your limit: $12.40 of $10.00 daily limit");
+  await act(async () => row.click());
+  assert.deepEqual(calls.waiting.map((item) => item.kind), ["spend"]);
+});

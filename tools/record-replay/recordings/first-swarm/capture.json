@@ -21,9 +21,7 @@
         { "press": "s", "in": ".xterm:visible >> nth=0 >> .xterm-helper-textarea" },
         { "click": "text=Launch Swarm Now" }
       ],
-      "realTime": true,
-      "waitFor": [".xterm:visible >> nth=1"],
-      "shots": [{ "clip": true }]
+      "waitFor": [".xterm:visible >> nth=1"]
     },
     {
       "marker": "03-watcher-red",

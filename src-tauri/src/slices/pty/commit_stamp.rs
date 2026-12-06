@@ -68,7 +68,7 @@ const HOOKS_FOLDER: &str = "quay-agent-hooks";
 
 /// Bump when the forwarder script changes, so a running agent terminal keeps the
 /// version its env points at.
-const HOOKS_VERSION: &str = "v1";
+const HOOKS_VERSION: &str = "v2";
 
 /// Every client-side hook in githooks(5). `push-to-checkout` is left out: the receiving
 /// repo runs it, not the one pushing.
@@ -127,6 +127,9 @@ if [ "$hook" = prepare-commit-msg ] && [ -n "${QUAY_AGENT_KIND:-}" ]; then
 	fi
 fi
 
+# No repository yet, as while `git init` creates HEAD: it has no hooks of its own to forward to
+git rev-parse --git-dir </dev/null >/dev/null 2>&1 || exit 0
+
 # Ask git for the repo's own hooks dir with every Quay core.hooksPath entry disabled.
 # The index is only ever digits, so eval sees no input it did not build.
 real_dir=$(
@@ -144,11 +147,13 @@ real_dir=$(
 		esac
 		i=$((i + 1))
 	done
-	git rev-parse --git-path hooks </dev/null
-) || {
-	quay_warn "could not find the repo's hooks dir; skipping its $hook hook"
-	exit 0
-}
+	# The path goes out through fd 3 to real_dir; git's stderr is kept as the warning's reason
+	exec 3>&1
+	if ! reason=$(git rev-parse --git-path hooks </dev/null 2>&1 >&3 3>&-); then
+		quay_warn "could not find the repo's hooks dir ($reason); skipping its $hook hook"
+		exit 1
+	fi
+) || exit 0
 
 case $real_dir in
 */quay-agent-hooks/*) exit 0 ;;
@@ -259,6 +264,11 @@ mod tests {
 
         /// `git` as an agent terminal of `kind` runs it, after `preset` env entries.
         fn agent_git(&self, kind: RunKind, preset: &[(&str, &str)], args: &[&str]) -> Out {
+            Out(self.agent_command(kind, preset).args(args).output().unwrap())
+        }
+
+        /// `plain_git` with the stamping env applied after `preset`, as an agent terminal sets it.
+        fn agent_command(&self, kind: RunKind, preset: &[(&str, &str)]) -> Command {
             let mut cmd = self.plain_git();
             let mut count = None;
             for (k, v) in preset {
@@ -270,7 +280,7 @@ mod tests {
             for (k, v) in stamping_env(count.as_deref(), &self.hooks, kind).unwrap() {
                 cmd.env(k, v);
             }
-            Out(cmd.args(args).output().unwrap())
+            cmd
         }
 
         fn commit_file(&self, kind: RunKind, name: &str) -> Out {
@@ -536,6 +546,38 @@ mod tests {
 
         out.assert_ok();
         assert!(out.stderr().contains("quay: could not add the Quay-Agent trailer"), "{}", out.stderr());
+    }
+
+    /// `git init` runs the `reference-transaction` forwarder before there is a repo to find.
+    #[test]
+    fn git_init_in_an_agent_terminal_prints_no_quay_or_git_warning() {
+        let sandbox = Sandbox::new();
+        let fresh = sandbox.dir.join("fresh");
+        std::fs::create_dir_all(&fresh).unwrap();
+        let mut cmd = sandbox.agent_command(RunKind::Claude, &[]);
+        cmd.current_dir(&fresh);
+
+        let out = Out(cmd.args(["init", "-b", "main"]).output().unwrap());
+
+        out.assert_ok();
+        assert!(fresh.join(".git").is_dir());
+        assert!(!out.stderr().contains("quay:"), "{}", out.stderr());
+        assert!(!out.stderr().contains("fatal:"), "{}", out.stderr());
+    }
+
+    /// A repo `core.hooksPath` git can't expand: `--git-dir` succeeds, the hooks lookup fails.
+    #[test]
+    fn a_hooks_dir_git_cannot_find_warns_with_gits_reason() {
+        let sandbox = Sandbox::new();
+        sandbox.git(&["config", "core.hooksPath", "~no-such-quay-user/hooks"]).assert_ok();
+
+        let out = sandbox.agent_git(RunKind::Claude, &[], &["hook", "run", "pre-commit"]);
+
+        out.assert_ok();
+        let stderr = out.stderr();
+        let warning = stderr.lines().find(|l| l.starts_with("quay: could not find the repo's hooks dir"));
+        assert!(warning.is_some_and(|l| l.contains("~no-such-quay-user/hooks")), "{}", stderr);
+        assert!(!stderr.lines().any(|l| l.starts_with("fatal:")), "{}", stderr);
     }
 
     #[test]

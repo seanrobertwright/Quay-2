@@ -44,3 +44,14 @@ The spend ticker at the bottom of the module bar shows today's spend. Clicking i
 - Total input, output, and cached token counts.
 - Cost breakdown by model.
 - The chime's volume and test sounds. The chime itself is switched on or off with **Sound chime** in the Project panel.
+
+## Daily Spend Limit
+
+Set **Daily spend limit** in **Settings** → **General** to a dollar amount, or leave it empty for no limit. The limit counts today's Claude spend over the UTC day, the same figure the spend ticker shows.
+
+- The spend item in the status bar turns amber at 80% of the limit and red at the limit.
+- The first time each day that today's spend reaches the limit, Quay plays the attention chime and adds one item to **Waiting on you**. Click the item to open the token spend window, which also clears it.
+- Quay keeps a record of the day's alert, so restarting Quay doesn't chime again, and an alert you haven't opened stays in **Waiting on you**. The next UTC day starts clear.
+- Setting or lowering the limit below what you have already spent today raises the day's alert at once, if it hasn't been raised yet.
+
+The limit only alerts. It doesn't pause or stop any agent.

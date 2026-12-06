@@ -48,7 +48,7 @@ git init -b main; git add -A; git commit -m Starter; npm install
 :::
 
 ::: see
-![The setup pane, the only terminal in the rail: git makes the Starter commit with a create mode line for each starter file, then npm install ends with found 0 vulnerabilities.](./01-starter-installed.webp)
+![The setup pane, the only terminal in the rail: the last create mode lines of the Starter commit, one for each starter file, then npm install ends with found 0 vulnerabilities and an npm notice block.](./01-starter-installed.webp)
 :::
 
 ::: must
@@ -79,12 +79,13 @@ The crew's fourth row is a PowerShell pane called `shell`, so the 2x2 grid holds
 
 ::: do
 1. Click into the `setup` pane, type `exit` and press Enter.
-2. Press `Ctrl+Shift+B S` to open the Swarm Launcher, then click **Create Custom Swarm** in the bar under its title.
-3. In **Swarm Name**, replace `Custom Swarm` with `Release Crew`. Under **Layout Arrangement**, click **2x2 Quad Grid**.
-4. Click **Add Agent** twice, so the **Agents Roster** has four rows. New rows start on **Claude Code**.
-5. Fill the rows as the table below shows. Each row has three controls on one line: the CLI drop-down, the role box and the narrower session-name box, which becomes the pane's name. Select all the text in a box and type over it. Set row 4's CLI drop-down to **PowerShell**.
-6. Under that line, each row has a box labelled **Role prompt (optional)**. Copy each Claude Code row's role prompt from under the table with its block's copy button and paste it into that row's box. Leave row 4's box empty: a shell isn't an agent, so it says **No launch prompt**.
-7. Check that the launcher's footer reads `Spawns 4 terminals`.
+2. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+3. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a tab on the stage. Click **Create Custom Swarm** in the bar under its title.
+4. In **Swarm Name**, replace `Custom Swarm` with `Release Crew`. Under **Layout Arrangement**, click **2x2 Quad Grid**.
+5. Click **Add Agent** twice, so the **Agents Roster** has four rows. New rows start on **Claude Code**.
+6. Fill the rows as the table below shows. Each row has three controls on one line: the CLI drop-down, the role box and the narrower session-name box, which becomes the pane's name. Select all the text in a box and type over it. Set row 4's CLI drop-down to **PowerShell**.
+7. Under that line, each row has a box labelled **Role prompt (optional)**. Copy each Claude Code row's role prompt from under the table with its block's copy button and paste it into that row's box. Leave row 4's box empty: a shell isn't an agent, so it says **No launch prompt**.
+8. Check that the builder's footer reads `Spawns 4 terminals`.
 :::
 
 | Row | CLI | Role | Session name |
@@ -113,7 +114,7 @@ You are the Docs Writer. You own README.md. You leave src/, test/, package.json,
 ```
 
 ::: see
-![The Swarm Launcher's Create Custom Swarm tab scrolled to the bottom of the roster: the end of feature-dev's role prompt, the Claude Code row Docs Writer as docs-writer with its role prompt, and the PowerShell row Shell as shell marked No launch prompt, with Spawns 4 terminals in broadcast in the footer.](./02-crew-builder.webp)
+![The Swarm builder's Create Custom Swarm tab scrolled to the bottom of the roster: the end of feature-dev's role prompt, the Claude Code row Docs Writer as docs-writer with its role prompt, and the PowerShell row Shell as shell marked No launch prompt, with Spawns 4 terminals in broadcast in the footer.](./02-crew-builder.webp)
 :::
 
 ::: must
@@ -124,7 +125,7 @@ You are the Docs Writer. You own README.md. You leave src/, test/, package.json,
 
 ::: may
 - How the role prompts wrap in their boxes. Drag a box's corner to make it taller if you want to read it all.
-- The project name in the launcher's title and footer, which is your folder's name.
+- The project name in the builder's title and footer, which is your folder's name.
 :::
 
 ::: ifnot a row's CLI isn't Claude Code
@@ -138,7 +139,7 @@ Change it to **Claude Code**. This page's steps, and its screenshots, assume all
 ## 3. Launch the crew
 
 ::: do
-1. Click **Launch Swarm Now**, the green button at the right of the launcher's footer. Don't click **Save**: this swarm isn't kept.
+1. Click **Launch Swarm Now**, the green button at the right of the builder's footer. Don't click **Save**: this swarm isn't kept. The builder's tab closes and the crew opens in its place.
 :::
 
 ::: see
@@ -253,7 +254,7 @@ The captain ran the steps without `quay_broadcast`. Look in its pane for `Called
 Every broadcast toast looks the same, a pass or a failure. `CRITICAL` means something only because the Release protocol says so: it is the keyword the receivers are told to look for.
 
 ::: see
-![After the verdict: release-captain says it broadcast FAIL CRITICAL, put back package.json, package-lock.json and CHANGELOG.md, made no commit or tag and didn't fix the test; feature-dev answers CAUSE: commit Tweak price rounding removed padStart from formatPrice in src/price.ts, so 5 cents prints $0.5 instead of $0.05; docs-writer ends with STILL FROZEN.](./06-critical-fail.webp)
+![After the verdict, each pane showing the end of its reply: release-captain says the failing test covers src/ and test/, which feature-dev owns, so feature-dev should find the cause; feature-dev's CAUSE: line ends that the commit removed padStart from formatPrice in src/price.ts, so 5 cents formats as $0.5 and the test expects $0.05; docs-writer says it is not looking for the cause and ends with STILL FROZEN.](./06-critical-fail.webp)
 :::
 
 ::: must
@@ -289,7 +290,7 @@ Add one line to README.md saying prices always show two decimal places.
 :::
 
 ::: see
-![docs-writer, bottom left, declines the README edit: prices don't always show two decimal places right now, so it will add the line once the freeze lifts and that test passes, and it ends with FROZEN.](./07-freeze-holds.webp)
+![docs-writer, bottom left, ends its refusal of the README edit: it wants to confirm that prices really do show two decimal places before the README says so, then FROZEN. release-captain and feature-dev each show a recap paragraph.](./07-freeze-holds.webp)
 :::
 
 ::: must
@@ -299,6 +300,7 @@ Add one line to README.md saying prices always show two decimal places.
 
 ::: may
 - How `docs-writer` words its refusal.
+- A `recap:` paragraph in the other agents' panes, which Claude Code adds after a quiet minute.
 :::
 
 ::: ifnot it edited README.md
@@ -315,13 +317,13 @@ One broadcast becomes one entry in the sender's Activity view for each agent it 
 
 ::: do
 1. Click into the `release-captain` pane, top left, so the companion follows it.
-2. Press `Ctrl+Shift+B M`, or pick **Activity** in the companion's view switch. The view lists the captain's tool calls and its messages, oldest first, so the newest is at the bottom. Scroll the list to read every entry.
+2. Press `Ctrl+Shift+B M`. The companion unfolds on its **Activity** view. The view lists the captain's tool calls and its messages, oldest first, so the newest is at the bottom. Scroll the list to read every entry.
 :::
 
 An entry that someone waited on shows the peer's reply under it. Nobody waits on a broadcast, so each broadcast entry shows the agent's next response there instead.
 
 ::: see
-![The companion's Activity view for release-captain, scrolled to the RELEASE FAIL CRITICAL broadcast: an entry To feature-dev reading completed, with feature-dev's CAUSE: line under it, and the To docs-writer entry for the same notice beside it, among the captain's tool calls.](./08-trail.webp)
+![The companion's Activity view for release-captain, scrolled to the end: below the captain's tool calls, the RELEASE FAIL CRITICAL broadcast's To docs-writer entry reads completed with docs-writer's STILL FROZEN answer under it, and its To feature-dev entry reads completed with feature-dev's CAUSE: line under it.](./08-trail.webp)
 :::
 
 ::: must
@@ -343,7 +345,8 @@ An entry that someone waited on shows the peer's reply under it. Nobody waits on
 ## 9. Revert the late change
 
 ::: do
-1. Click into the `shell` pane, bottom right.
+1. Fold the companion again with `Ctrl+Shift+B B`.
+2. Click into the `shell` pane, bottom right.
 :::
 
 ::: paste `shell`
@@ -381,7 +384,7 @@ The late change is reverted. Run the release for v1.3.0 again from the FREEZE st
 :::
 
 ::: see
-![After the second release: release-captain's recap says all 8 tests passed and the release is committed and tagged v1.3.0, feature-dev says the freeze is lifted and ends with THAWED, and docs-writer says README.md is the only file it changed and ends with THAWED.](./10-release-pass.webp)
+![After the second release, each pane showing the end of its reply: release-captain says the Release v1.3.0 commit holds only its three files and nothing was pushed, feature-dev says it can edit src/ and test/ again and ends with THAWED, and docs-writer says its README change is not committed, because the release commit and tag are the captain's, and ends with THAWED.](./10-release-pass.webp)
 :::
 
 ::: must

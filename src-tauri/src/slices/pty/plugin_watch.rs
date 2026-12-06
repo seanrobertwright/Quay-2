@@ -83,6 +83,9 @@ pub struct PluginWatch {
     exit_code: Option<i32>,
     /// Whether its CLI shows its folder-trust question (see `trust_question`).
     trust_question: bool,
+    /// Whether its CLI has reported a turn of its own starting, so its folder-trust question
+    /// has been answered.
+    turned: bool,
 }
 
 impl PluginWatch {
@@ -106,6 +109,7 @@ impl PluginWatch {
             exited: false,
             exit_code: None,
             trust_question: false,
+            turned: false,
         }
     }
 
@@ -121,6 +125,17 @@ impl PluginWatch {
     /// Whether the launch's CLI shows its folder-trust question, as last recorded.
     pub fn shows_trust_question(&self) -> bool {
         self.trust_question
+    }
+
+    /// Records that the launch's CLI reported a turn of its own starting.
+    pub fn start_turn(&mut self) {
+        self.turned = true;
+    }
+
+    /// Whether the launch's CLI has reported a turn of its own starting. A CLI asks its
+    /// folder-trust question before its first turn, never after.
+    pub fn has_turned(&self) -> bool {
+        self.turned
     }
 
     /// Records the launch's first output at `now`. Returns true when that starts the
