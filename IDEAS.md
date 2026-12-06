@@ -182,6 +182,11 @@ Beyond the three strategic features above, several tactical enhancements have em
   * **Saved**: your own choice is kept in `localStorage` beside the width (`src/slices/companion/companionPrefs.ts`); the builder's unfold is not.
 * **Still open**: dragging the divider past its minimum to fold, and a floor for the stage's width when the window is narrow.
 
+### 14. Edit a swarm, for example add an agent to it
+* **Current Behavior**: There is no way to edit a swarm once it exists. A launched swarm is only the terminals it opened: Quay keeps no record of which terminals belong to it, so you cannot add an agent to a running swarm, remove one, or change its layout. In the Swarm builder, a saved custom swarm opens in the form and can be changed and saved with **Update**, but a built-in preset cannot be changed at all.
+* **Proposed Enhancement**: Let the operator add an agent to a swarm that is already running, and later remove one or change the layout. The new agent should get a role prompt like its teammates, and the existing agents should learn it has joined, since each role prompt names its teammates. Built-in presets could open in the form as a copy, so adding an agent to one saves a new custom swarm.
+* **Open questions**: Quay first needs a record of a launched swarm (its name, members and layout) that survives a restart. How an existing agent hears about a new teammate (a message over the A2A bus, or nothing) needs a decision. A 2x2 grid has four panes, so a fifth agent needs another layout or a rule for where it goes.
+
 ---
 
 ## 4. Notebook Ideas (added 2026-11-07)
@@ -269,6 +274,7 @@ or L.
 | **P17** ✅ | **Agentic group chat** (idea 2) | L | **Built as Group chat** from spec #882: a read-only deliberation in a stage tab with fixed phases, a round cap, a room budget and a gate the operator decides at. See [the Group chat feature page](docs/features/group-chat.md). |
 | **P18** | **Observability** (idea 5) | L | Cross-repo with AI-WS-SDK; the error logs it builds on are done. |
 | **P19** | **Praxis server** (idea 1) and **Android app** (idea 3) | L | Largest scope; the server comes first. |
+| **P20** | **Edit a swarm** (enhancement 14) | M–L | Added after the ranking above, so it sits last rather than by value. Quay first needs a saved record of a launched swarm; adding an agent to it then builds on the swarm builder's form and the A2A bus. |
 
 Done and removed from the ranking: the Archon & SDD Graph Inspector, session
 scrollback persistence, GitKraken-like functionality and the dual-pane diff
