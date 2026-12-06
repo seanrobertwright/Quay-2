@@ -8,6 +8,8 @@ Quay 2 keeps its state in your user profile. Each project can carry its own envi
 
 On Windows, Quay keeps its state under `%LOCALAPPDATA%\Quay2`. Without `LOCALAPPDATA` (on macOS and Linux), it uses `~/.quay2` instead.
 
+On Windows, one Quay runs per data folder. Starting Quay again while it runs brings the running window to the front, and the new launch exits without restoring any terminal. A Quay started with a different `LOCALAPPDATA` has a data folder of its own and runs beside it.
+
 | Path | Purpose |
 | :--- | :--- |
 | `%LOCALAPPDATA%\Quay2\workspaces.json` | Registered projects: each one's terminals, last viewed terminal, environment variables and default CLI flags |

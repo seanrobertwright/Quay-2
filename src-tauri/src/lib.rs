@@ -1,6 +1,7 @@
 pub mod atomic_file;
 pub mod dates;
 pub mod day_record;
+pub mod single_instance;
 pub mod slices;
 pub mod spawn;
 #[cfg(test)]
@@ -113,10 +114,56 @@ fn with_webview_debug_port(mut context: tauri::Context) -> tauri::Context {
     context
 }
 
+/// How long a launch keeps trying for a data folder whose Quay holds it without answering, as one
+/// does while it exits for an update's relaunch, before the launch gives up.
+const RELAUNCH_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Brings the main window to the front for a later launch: unminimized, shown and focused. The
+/// window is looked up by label each time, as the webview recovery can build a new one.
+fn show_main_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window(webview_recovery::MAIN_WINDOW) else {
+        tracing::warn!("A later launch asked for the main window, and there is none");
+        return;
+    };
+    for (step, result) in [
+        ("unminimize", window.unminimize()),
+        ("show", window.show()),
+        ("focus", window.set_focus()),
+    ] {
+        if let Err(e) = result {
+            tracing::warn!("A later launch asked for the main window, and it could not {step}: {e}");
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Held until the app exits so the background log writer keeps draining.
     let _log_guard = slices::logging::init(&slices::logging::logs_dir());
+
+    // One Quay per data folder (#1136), decided before anything that restores, starts or binds.
+    // A later launch asks the running Quay to show its window and exits with success.
+    let shown_app = std::sync::Arc::new(std::sync::OnceLock::<tauri::AppHandle>::new());
+    let mut instance = {
+        let shown_app = shown_app.clone();
+        let on_show = move || {
+            if let Some(app) = shown_app.get() {
+                show_main_window(app);
+            }
+        };
+        match single_instance::claim(&slices::workspace::manager::storage_dir(), RELAUNCH_WAIT, on_show) {
+            Ok(single_instance::Claim::First(guard)) => Some(guard),
+            Ok(single_instance::Claim::AnotherInstance) => {
+                tracing::info!("Another Quay uses this data folder; it was asked to show its window, and this launch exits");
+                return;
+            }
+            Err(e) => {
+                tracing::error!("The single-instance check failed, so Quay starts without it: {e}");
+                None
+            }
+        }
+    };
+
     let context = with_webview_debug_port(tauri::generate_context!());
     // After logging starts, so its one line reaches the daily log (#629)
     let redirection_guard = RedirectionGuardState::check_at_startup();
@@ -194,6 +241,8 @@ pub fn run() {
         .manage(slices::group_chat::presets::PresetStore::new())
         .setup(move |app| {
             let app_handle = app.handle().clone();
+            // A later launch's request from here on shows the main window
+            let _ = shown_app.set(app_handle.clone());
             surfaces_clone.set_webview(AppWebview(app_handle.clone()));
             if let Some(window) = app.get_webview_window(webview_recovery::MAIN_WINDOW) {
                 webview_recovery::watch(&window);
@@ -570,6 +619,8 @@ pub fn run() {
                 if let Err(e) = topos_settings.flush() {
                     tracing::warn!("{}", e);
                 }
+                // Last, once everything is saved, and before Tauri starts a relaunch's new Quay
+                drop(instance.take());
             }
         });
 }
