@@ -5,6 +5,7 @@ import { attentionLevel, type AttentionItem, type AttentionLevel } from "../atte
 import { WAITING_ON_YOU } from "../../lib/waiting.ts";
 import { isSamePath, isSubpathOf } from "../../utils/paths.ts";
 import { inHiddenProject, visibleProjects } from "../workspace/projectVisibility.ts";
+import { secondaryWorktrees } from "../workspace/projectFolder.ts";
 
 /**
  * The five dots of the module bar's terminal status list. `waiting` and `ready` are the two levels
@@ -83,15 +84,6 @@ export function terminalDot(
   }
 }
 
-/**
- * The worktrees of the project at `projectPath` that are listed under it as worktrees: not the main
- * one, and not the project's own folder. A project registered from a linked worktree lists that
- * folder in its own worktree list, and its terminals already belong to the project itself.
- */
-export function secondaryWorktrees(projectPath: string, worktrees: readonly GitWorktree[]): GitWorktree[] {
-  return worktrees.filter((wt) => !wt.is_main && !isSamePath(wt.path, projectPath));
-}
-
 /** One terminal's row: the terminal, its dot and the project group it sits in. */
 export interface StatusRow {
   terminal: TerminalInfo;
@@ -156,9 +148,8 @@ export function statusRows(
     }
     for (const t of mine) if (owner.get(t.id)?.nested) rows.push(row(t, project.name, project.path));
   }
-  const foldersOf = (p: Project) => [p.path, ...secondaryWorktrees(p.path, projectWorktrees[p.path] ?? []).map((wt) => wt.path)];
   for (const t of terminals) {
-    if (!owner.has(t.id) && !inHiddenProject(t.project_path, projects, foldersOf)) rows.push(row(t, OTHER_TERMINALS, ""));
+    if (!owner.has(t.id) && !inHiddenProject(t.project_path, projects, projectWorktrees)) rows.push(row(t, OTHER_TERMINALS, ""));
   }
   return rows;
 }

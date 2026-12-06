@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useRef, useState, useId, type MouseEvent, type KeyboardEvent } from "react";
 import type { PermissionMode, TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
-import { confirmProjectRemoval, projectFolders, projectRemovalFailure } from "../workspace/projectRemoval.ts";
+import { confirmProjectRemoval, projectRemovalFailure } from "../workspace/projectRemoval.ts";
 import {
   anchoredOrder,
   hiddenProjects,
@@ -38,7 +38,7 @@ import {
 import { VsCodeIcon } from "../workspace/VsCodeIcon.tsx";
 import type { ClaudeTokenStats } from "../sessions/types.ts";
 import { isSamePath, isSubpathOf, normalizePath } from "../../utils/paths.ts";
-import { secondaryWorktrees } from "../shell/terminalStatus.ts";
+import { projectFolders, secondaryWorktrees } from "../workspace/projectFolder.ts";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
 import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";

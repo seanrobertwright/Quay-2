@@ -6,7 +6,8 @@ import type { TerminalInfo, ClaudeStatus } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { AttentionItem } from "../attention/attentionQueue.ts";
-import { waitingTerminals, capStatusRows, dotStatus, fitStatusRows, nextWaitingTerminal, prevWaitingTerminal, secondaryWorktrees, statusListHeight, statusRows, type StatusRow } from "./terminalStatus.ts";
+import { waitingTerminals, capStatusRows, dotStatus, fitStatusRows, nextWaitingTerminal, prevWaitingTerminal, statusListHeight, statusRows, type StatusRow } from "./terminalStatus.ts";
+import { secondaryWorktrees } from "../workspace/projectFolder.ts";
 
 const term = (id: string, project_path: string, claude_status: ClaudeStatus = "idle"): TerminalInfo => ({
   id,
