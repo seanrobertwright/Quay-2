@@ -37,9 +37,6 @@ function useDefaultBranch(projectPath: string, read: CardPorts["defaultBranch"])
   return state && state.projectPath === projectPath ? state.branch : { state: "reading" };
 }
 
-/** The Send to list's value for the new worktree, its default target. */
-const NEW_WORKTREE = "new_worktree";
-
 /**
  * The line under the Branch field: the base the branch is made from, and who fetches it, Quay for a
  * new worktree or the agent in an existing terminal; or why there is no base yet.
@@ -91,10 +88,10 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
   const defaultBranch = useDefaultBranch(card.projectPath, ports.defaultBranch);
   const base = defaultBranch.state === "read" ? defaultBranch.base : null;
   const [branchText, setBranchText] = useState(card.branch);
-  /** The Send to list's choice: `NEW_WORKTREE` or an offered terminal's id. */
-  const [chosen, setChosen] = useState(NEW_WORKTREE);
+  /** The Send to list's choice: an offered terminal's id, or null for the new worktree. */
+  const [chosen, setChosen] = useState<string | null>(null);
   const offered = card.idleTerminals.find((t) => t.id === chosen) ?? null;
-  if (chosen !== NEW_WORKTREE && !offered) setChosen(NEW_WORKTREE);
+  if (chosen !== null && !offered) setChosen(null);
   const targetKind: CardTarget["kind"] = offered ? "idle_terminal" : "new_worktree";
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
@@ -155,7 +152,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
       return;
     }
     setRefusal(outcome.message);
-    setChosen(NEW_WORKTREE);
+    setChosen(null);
     setFocus(outcome.focus);
   };
 
@@ -183,14 +180,15 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
         <select
           id={targetId}
           ref={targetRef}
-          value={offered ? offered.id : NEW_WORKTREE}
+          value={offered?.id ?? ""}
           onChange={(e) => {
-            setChosen(e.target.value);
+            setChosen(e.target.value || null);
             setConfirming(false);
           }}
           className="min-w-0 flex-1 h-6 rounded border border-[#30363d] bg-[#0d1117] text-[11px] text-[#c9d1d9]"
         >
-          <option value={NEW_WORKTREE}>New worktree with Claude Code</option>
+          {/* Terminal ids are never empty, so the empty value can only mean the new worktree. */}
+          <option value="">New worktree with Claude Code</option>
           {card.idleTerminals.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name} in {t.folder}

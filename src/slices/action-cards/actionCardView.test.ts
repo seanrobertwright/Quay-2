@@ -349,7 +349,7 @@ test("a terminal that went busy refuses with one alert, works out the default ta
   assert.deepEqual(calls, ["read t4"]);
   const section = cardIn(container);
   assert.deepEqual([...section.querySelectorAll("[role='alert']")].map((a) => a.textContent), ["claude-4 is no longer idle, so nothing was sent"]);
-  assert.equal(section.querySelector("select")?.value, "new_worktree");
+  assert.equal(section.querySelector("select")?.selectedIndex, 0);
   assert.notEqual(buttonNamed(section, "Start in new worktree"), undefined);
   assert.equal(document.activeElement === section.querySelector("select"), true);
 });
@@ -364,7 +364,7 @@ test("a taken branch for an existing terminal moves focus to the Branch field an
   assert.deepEqual(calls, ["read t4"]);
   const section = cardIn(container);
   assert.equal(section.querySelector("[role='alert']")?.textContent, "The branch feat/2-ticket-2 is already used by a branch or a worktree, so nothing was sent");
-  assert.equal(section.querySelector("select")?.value, "new_worktree");
+  assert.equal(section.querySelector("select")?.selectedIndex, 0);
   assert.equal(document.activeElement === section.querySelector("input"), true);
   assert.equal(section.querySelector("[data-card-prompt]")?.textContent, EDITED);
 });
@@ -373,8 +373,8 @@ test("a chosen terminal that leaves the offer falls back to the new worktree, an
   const { container, redraw } = await render(2, { card: card(2, { idleTerminals: [OFFERED] }) });
   chooseTarget(cardIn(container), "t4");
   await redraw([card(2)]);
-  assert.equal(cardIn(container).querySelector("select")?.value, "new_worktree");
+  assert.equal(cardIn(container).querySelector("select")?.selectedIndex, 0);
   assert.notEqual(buttonNamed(cardIn(container), "Start in new worktree"), undefined);
   await redraw([card(2, { idleTerminals: [OFFERED] })]);
-  assert.equal(cardIn(container).querySelector("select")?.value, "new_worktree");
+  assert.equal(cardIn(container).querySelector("select")?.selectedIndex, 0);
 });
