@@ -4,7 +4,7 @@ import type { GitWorktree } from "../git/types.ts";
 import { attentionLevel, type AttentionItem, type AttentionLevel } from "../attention/attentionQueue.ts";
 import { WAITING_ON_YOU } from "../../lib/waiting.ts";
 import { isSamePath, isSubpathOf } from "../../utils/paths.ts";
-import { visibleProjects } from "../workspace/projectVisibility.ts";
+import { inHiddenProject, visibleProjects } from "../workspace/projectVisibility.ts";
 
 /**
  * The five dots of the module bar's terminal status list. `waiting` and `ready` are the two levels
@@ -156,7 +156,10 @@ export function statusRows(
     }
     for (const t of mine) if (owner.get(t.id)?.nested) rows.push(row(t, project.name, project.path));
   }
-  for (const t of terminals) if (!owner.has(t.id)) rows.push(row(t, OTHER_TERMINALS, ""));
+  const foldersOf = (p: Project) => [p.path, ...secondaryWorktrees(p.path, projectWorktrees[p.path] ?? []).map((wt) => wt.path)];
+  for (const t of terminals) {
+    if (!owner.has(t.id) && !inHiddenProject(t.project_path, projects, foldersOf)) rows.push(row(t, OTHER_TERMINALS, ""));
+  }
   return rows;
 }
 

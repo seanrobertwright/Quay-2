@@ -262,9 +262,10 @@ test("a hidden project's terminals, its worktrees' and those inside it leave the
     term("b1", "C:/beta", "exited"),
     term("bwt", "D:/wt/beta-one", "exited"),
     term("bsub", "C:/beta/sub", "exited"),
+    term("bwtsub", "D:/wt/beta-one/sub", "exited"),
     term("orphan", "E:/elsewhere"),
   ];
   const ids = (projects: Project[]) => statusRows(terminals, projects, worktrees).map((r) => r.terminal.id);
   assert.deepEqual(ids([visible, hidden]), ["a1", "orphan"], "not listed, and not under Other Terminals either");
-  assert.deepEqual(ids([visible, { ...hidden, hidden: false }]), ["a1", "b1", "bwt", "bsub", "orphan"]);
+  assert.deepEqual(ids([visible, { ...hidden, hidden: false }]), ["a1", "b1", "bwt", "bsub", "bwtsub", "orphan"]);
 });

@@ -53,6 +53,25 @@ export function anchoredOrder(projects: readonly ListedProject[], visibleOrder: 
   return [...top, ...visibleOrder.flatMap((path) => [path, ...(following.get(path) ?? [])])];
 }
 
+/**
+ * Whether `folder` belongs to a hidden project. `foldersOf` gives a project's folders, its own and
+ * its worktrees' (see `projectFolders`). Of every project's folders, the deepest that is `folder`
+ * or holds it decides, so a visible project registered inside a hidden one keeps its own folder.
+ */
+export function inHiddenProject<P extends ListedProject>(
+  folder: string,
+  projects: readonly P[],
+  foldersOf: (project: P) => readonly string[],
+): boolean {
+  let owner: { project: P; depth: number } | null = null;
+  for (const project of projects) {
+    for (const f of foldersOf(project)) {
+      if (isSubpathOf(folder, f) && (owner === null || f.length > owner.depth)) owner = { project, depth: f.length };
+    }
+  }
+  return owner !== null && isHidden(owner.project);
+}
+
 /** Whether the project at `path` is first, and last, among the visible projects. */
 export function visibleEnds(projects: readonly ListedProject[], path: string): { first: boolean; last: boolean } {
   const visible = visibleProjects(projects);
