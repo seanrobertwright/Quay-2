@@ -1,0 +1,267 @@
+{
+  "case": "permission-answered-by-host",
+  "description": "4a. A real permission request in the middle of a long turn, answered by the host after 15 s, as an operator answering Quay's permission card.",
+  "recordedWith": "Claude Code 2.1.337, event-bridge plugin 0.1.0, CLAUDE_EVENTS_TOOLS=full, CLAUDE_EVENTS_PERMISSIONS=host",
+  "claudeArgs": [
+    "--model",
+    "sonnet",
+    "--permission-mode",
+    "default",
+    "--allowedTools",
+    "Bash(python -c *)"
+  ],
+  "prompt": "Do these two steps in order with the Bash tool. Step 1: run exactly: python -c \"import time; time.sleep(30)\"  Step 2: run exactly: mkdir p24-permission-check  Then reply with the single word DONE.",
+  "hostPermissionHoldSeconds": 15,
+  "note": "atMs counts from the moment the prompt was submitted. Records are in the order the host received them. kind 'event' is one /v1/events envelope; 'permission.asked' and 'permission.answered' are a /v1/permission request and the host's answer.",
+  "keys": [
+    {
+      "atMs": -14005,
+      "why": "move to 'Yes, I trust this folder'"
+    },
+    {
+      "atMs": -12505,
+      "why": "move to 'Yes, I trust this folder'"
+    },
+    {
+      "atMs": -11005,
+      "why": "accept folder trust"
+    },
+    {
+      "atMs": 0,
+      "why": "submit prompt"
+    },
+    {
+      "atMs": 133589,
+      "why": "exit"
+    }
+  ],
+  "records": [
+    {
+      "atMs": -6143,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "39b28916-d2d7-44c4-9f77-bc50af134484",
+        "seq": 1,
+        "ts": 1796582430084,
+        "sessionId": "d08bab64-f2d9-4ac7-a8ca-cb74c02acedf",
+        "tag": "term-p24-recording",
+        "type": "session.started",
+        "data": {
+          "source": "startup",
+          "cwd": "<workdir>",
+          "transcriptPath": "<home>\\.claude\\projects\\C--Users-user-AppData-Local-Temp-claude-s-992667010145-scratchpad-p24-out-work-permission-answered-by-host\\d08bab64-f2d9-4ac7-a8ca-cb74c02acedf.jsonl",
+          "model": "claude-sonnet-5-5"
+        }
+      }
+    },
+    {
+      "atMs": 990,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "39b28916-d2d7-44c4-9f77-bc50af134484",
+        "seq": 2,
+        "ts": 1796582438851,
+        "sessionId": "d08bab64-f2d9-4ac7-a8ca-cb74c02acedf",
+        "tag": "term-p24-recording",
+        "type": "turn.started",
+        "data": {
+          "turnId": "cc735833-498d-41cb-bec2-0d56a00bba57",
+          "prompt": "Do these two steps in order with the Bash tool. Step 1: run exactly: python -c \"import time; time.sleep(30)\"  Step 2: run exactly: mkdir p24-permission-check  Then reply with the single word DONE."
+        }
+      }
+    },
+    {
+      "atMs": 3346,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "39b28916-d2d7-44c4-9f77-bc50af134484",
+        "seq": 3,
+        "ts": 1796582441170,
+        "sessionId": "d08bab64-f2d9-4ac7-a8ca-cb74c02acedf",
+        "tag": "term-p24-recording",
+        "type": "tool.started",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_01Vr78DAa9cHtsVubvyPvDt2",
+          "input": {
+            "command": "python -c \"import time; time.sleep(30)\"",
+            "description": "Wait 30 seconds"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 3601,
+      "kind": "permission.asked",
+      "request": {
+        "requestId": "toolu_01Vr78DAa9cHtsVubvyPvDt2",
+        "sessionId": "d08bab64-f2d9-4ac7-a8ca-cb74c02acedf",
+        "tag": "term-p24-recording",
+        "tool": "Bash",
+        "input": {
+          "command": "python -c \"import time; time.sleep(30)\"",
+          "description": "Wait 30 seconds"
+        },
+        "agentId": null,
+        "reason": "This command requires approval"
+      }
+    },
+    {
+      "atMs": 18625,
+      "kind": "permission.answered",
+      "requestId": "toolu_01Vr78DAa9cHtsVubvyPvDt2",
+      "decision": "allow",
+      "heldSeconds": 15
+    },
+    {
+      "atMs": 50166,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "39b28916-d2d7-44c4-9f77-bc50af134484",
+        "seq": 4,
+        "ts": 1796582488040,
+        "sessionId": "d08bab64-f2d9-4ac7-a8ca-cb74c02acedf",
+        "tag": "term-p24-recording",
+        "type": "tool.finished",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_01Vr78DAa9cHtsVubvyPvDt2",
+          "status": "ok",
+          "durationMs": 46870,
+          "text": "(Bash completed with no output)"
+        }
+      }
+    },
+    {
+      "atMs": 51878,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "39b28916-d2d7-44c4-9f77-bc50af134484",
+        "seq": 5,
+        "ts": 1796582489742,
+        "sessionId": "d08bab64-f2d9-4ac7-a8ca-cb74c02acedf",
+        "tag": "term-p24-recording",
+        "type": "tool.started",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_01AMtNoHeFQMVkJopj7WZagT",
+          "input": {
+            "command": "mkdir p24-permission-check",
+            "description": "Create directory"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 52178,
+      "kind": "permission.asked",
+      "request": {
+        "requestId": "toolu_01AMtNoHeFQMVkJopj7WZagT",
+        "sessionId": "d08bab64-f2d9-4ac7-a8ca-cb74c02acedf",
+        "tag": "term-p24-recording",
+        "tool": "Bash",
+        "input": {
+          "command": "mkdir p24-permission-check",
+          "description": "Create directory"
+        },
+        "agentId": null,
+        "reason": "mkdir in '<workdir>\\p24-permission-check' needs approval. The path is inside the working directories for this session ('<workdir>', '<home>\\.archon'), and Claude Code asks before a shell command creates, changes or removes files there."
+      }
+    },
+    {
+      "atMs": 67201,
+      "kind": "permission.answered",
+      "requestId": "toolu_01AMtNoHeFQMVkJopj7WZagT",
+      "decision": "allow",
+      "heldSeconds": 15
+    },
+    {
+      "atMs": 67669,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "39b28916-d2d7-44c4-9f77-bc50af134484",
+        "seq": 6,
+        "ts": 1796582505541,
+        "sessionId": "d08bab64-f2d9-4ac7-a8ca-cb74c02acedf",
+        "tag": "term-p24-recording",
+        "type": "tool.finished",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_01AMtNoHeFQMVkJopj7WZagT",
+          "status": "ok",
+          "durationMs": 15799,
+          "text": "(Bash completed with no output)"
+        }
+      }
+    },
+    {
+      "atMs": 69029,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "39b28916-d2d7-44c4-9f77-bc50af134484",
+        "seq": 7,
+        "ts": 1796582506894,
+        "sessionId": "d08bab64-f2d9-4ac7-a8ca-cb74c02acedf",
+        "tag": "term-p24-recording",
+        "type": "turn.completed",
+        "data": {
+          "turnId": "cc735833-498d-41cb-bec2-0d56a00bba57",
+          "reason": "answer",
+          "isAborted": false,
+          "durationMs": 68893,
+          "answer": "DONE",
+          "usage": {
+            "input_tokens": 6,
+            "output_tokens": 177,
+            "cache_read_input_tokens": 159882,
+            "cache_creation_input_tokens": 39572,
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 39572,
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 129013,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "39b28916-d2d7-44c4-9f77-bc50af134484",
+        "seq": 8,
+        "ts": 1796582566889,
+        "sessionId": "d08bab64-f2d9-4ac7-a8ca-cb74c02acedf",
+        "tag": "term-p24-recording",
+        "type": "attention.notification",
+        "data": {
+          "notificationType": "idle_prompt",
+          "message": "Claude is waiting for your input"
+        }
+      }
+    },
+    {
+      "atMs": 134528,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "39b28916-d2d7-44c4-9f77-bc50af134484",
+        "seq": 9,
+        "ts": 1796582572505,
+        "sessionId": "d08bab64-f2d9-4ac7-a8ca-cb74c02acedf",
+        "tag": "term-p24-recording",
+        "type": "session.ended",
+        "data": {
+          "reason": "prompt_input_exit",
+          "resumeId": "d08bab64-f2d9-4ac7-a8ca-cb74c02acedf"
+        }
+      }
+    }
+  ]
+}

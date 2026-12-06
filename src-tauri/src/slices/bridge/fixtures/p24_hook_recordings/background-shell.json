@@ -1,0 +1,256 @@
+{
+  "case": "background-shell",
+  "description": "2. A background shell command (run_in_background) still running after the turn ends (90 s).",
+  "recordedWith": "Claude Code 2.1.337, event-bridge plugin 0.1.0, CLAUDE_EVENTS_TOOLS=full, CLAUDE_EVENTS_PERMISSIONS=host",
+  "claudeArgs": [
+    "--model",
+    "sonnet",
+    "--permission-mode",
+    "default",
+    "--allowedTools",
+    "Bash(python -c *),Agent,Task,AskUserQuestion"
+  ],
+  "prompt": "Use the Bash tool with run_in_background set to true to run exactly: python -c \"import time; time.sleep(90); print('bg-finished')\"  Do not wait for it and do not check on it. Right after starting it, end your turn by replying with the single word STARTED.",
+  "hostPermissionHoldSeconds": 0,
+  "note": "atMs counts from the moment the prompt was submitted. Records are in the order the host received them. kind 'event' is one /v1/events envelope; 'permission.asked' and 'permission.answered' are a /v1/permission request and the host's answer.",
+  "keys": [
+    {
+      "atMs": 0,
+      "why": "submit prompt"
+    },
+    {
+      "atMs": 234656,
+      "why": "exit"
+    }
+  ],
+  "records": [
+    {
+      "atMs": -6113,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "98e60ec5-6929-4096-ad37-11b358dd5a7c",
+        "seq": 1,
+        "ts": 1796582663716,
+        "sessionId": "858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c",
+        "tag": "term-p24-recording",
+        "type": "session.started",
+        "data": {
+          "source": "startup",
+          "cwd": "<workdir>",
+          "transcriptPath": "<home>\\.claude\\projects\\C--Users-user-AppData-Local-Temp-claude-s-992667010145-scratchpad-p24-out-work-background-shell\\858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c.jsonl",
+          "model": "claude-sonnet-5-5"
+        }
+      }
+    },
+    {
+      "atMs": 679,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "98e60ec5-6929-4096-ad37-11b358dd5a7c",
+        "seq": 2,
+        "ts": 1796582671344,
+        "sessionId": "858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c",
+        "tag": "term-p24-recording",
+        "type": "turn.started",
+        "data": {
+          "turnId": "2b945e7c-9243-41da-9e8d-481e44a35d17",
+          "prompt": "Use the Bash tool with run_in_background set to true to run exactly: python -c \"import time; time.sleep(90); print('bg-finished')\"  Do not wait for it and do not check on it. Right after starting it, end your turn by replying with the single word STARTED."
+        }
+      }
+    },
+    {
+      "atMs": 3554,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "98e60ec5-6929-4096-ad37-11b358dd5a7c",
+        "seq": 3,
+        "ts": 1796582674249,
+        "sessionId": "858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c",
+        "tag": "term-p24-recording",
+        "type": "tool.started",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_01SMkdJun2rdWoHmWknFUfQS",
+          "input": {
+            "command": "python -c \"import time; time.sleep(90); print('bg-finished')\"",
+            "description": "Run 90-second background sleep script",
+            "run_in_background": true
+          }
+        }
+      }
+    },
+    {
+      "atMs": 3655,
+      "kind": "permission.asked",
+      "request": {
+        "requestId": "toolu_01SMkdJun2rdWoHmWknFUfQS",
+        "sessionId": "858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c",
+        "tag": "term-p24-recording",
+        "tool": "Bash",
+        "input": {
+          "command": "python -c \"import time; time.sleep(90); print('bg-finished')\"",
+          "description": "Run 90-second background sleep script",
+          "run_in_background": true
+        },
+        "agentId": null,
+        "reason": "This command requires approval"
+      }
+    },
+    {
+      "atMs": 3656,
+      "kind": "permission.answered",
+      "requestId": "toolu_01SMkdJun2rdWoHmWknFUfQS",
+      "decision": "allow",
+      "heldSeconds": 0
+    },
+    {
+      "atMs": 5253,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "98e60ec5-6929-4096-ad37-11b358dd5a7c",
+        "seq": 4,
+        "ts": 1796582675937,
+        "sessionId": "858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c",
+        "tag": "term-p24-recording",
+        "type": "tool.finished",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_01SMkdJun2rdWoHmWknFUfQS",
+          "status": "ok",
+          "durationMs": 1688,
+          "text": "Command running in background with ID: bq8zcfqub. Output is being written to: <home>\\AppData\\Local\\Temp\\claude\\f69d5af1fd7fd065\\858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c\\tasks\\bq8zcfqub.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port."
+        }
+      }
+    },
+    {
+      "atMs": 6779,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "98e60ec5-6929-4096-ad37-11b358dd5a7c",
+        "seq": 5,
+        "ts": 1796582677462,
+        "sessionId": "858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c",
+        "tag": "term-p24-recording",
+        "type": "turn.completed",
+        "data": {
+          "turnId": "2b945e7c-9243-41da-9e8d-481e44a35d17",
+          "reason": "answer",
+          "isAborted": false,
+          "durationMs": 6643,
+          "answer": "STARTED",
+          "usage": {
+            "input_tokens": 4,
+            "output_tokens": 132,
+            "cache_read_input_tokens": 95545,
+            "cache_creation_input_tokens": 37515,
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 37515,
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 66760,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "98e60ec5-6929-4096-ad37-11b358dd5a7c",
+        "seq": 6,
+        "ts": 1796582737455,
+        "sessionId": "858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c",
+        "tag": "term-p24-recording",
+        "type": "attention.notification",
+        "data": {
+          "notificationType": "idle_prompt",
+          "message": "Claude is waiting for your input"
+        }
+      }
+    },
+    {
+      "atMs": 95409,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "98e60ec5-6929-4096-ad37-11b358dd5a7c",
+        "seq": 7,
+        "ts": 1796582766101,
+        "sessionId": "858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c",
+        "tag": "term-p24-recording",
+        "type": "turn.started",
+        "data": {
+          "turnId": "b38e6428-6dd7-4bb9-937b-7e1a0baeb6d8",
+          "prompt": "<task-notification>\n<task-id>bq8zcfqub</task-id>\n<tool-use-id>toolu_01SMkdJun2rdWoHmWknFUfQS</tool-use-id>\n<output-file><home>\\AppData\\Local\\Temp\\claude\\f69d5af1fd7fd065\\858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c\\tasks\\bq8zcfqub.output</output-file>\n<status>completed</status>\n<summary>Background command \"Run 90-second background sleep script\" completed (exit code 0)</summary>\n</task-notification>"
+        }
+      }
+    },
+    {
+      "atMs": 97449,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "98e60ec5-6929-4096-ad37-11b358dd5a7c",
+        "seq": 8,
+        "ts": 1796582768116,
+        "sessionId": "858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c",
+        "tag": "term-p24-recording",
+        "type": "turn.completed",
+        "data": {
+          "turnId": "b38e6428-6dd7-4bb9-937b-7e1a0baeb6d8",
+          "reason": "answer",
+          "isAborted": false,
+          "durationMs": 2233,
+          "answer": "The background command finished with exit code 0. It was the 90-second sleep script, and it should have printed `bg-finished`. I didn't open the output file to check.",
+          "usage": {
+            "input_tokens": 4,
+            "output_tokens": 51,
+            "cache_read_input_tokens": 66688,
+            "cache_creation_input_tokens": 381,
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 381,
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 157417,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "98e60ec5-6929-4096-ad37-11b358dd5a7c",
+        "seq": 9,
+        "ts": 1796582828112,
+        "sessionId": "858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c",
+        "tag": "term-p24-recording",
+        "type": "attention.notification",
+        "data": {
+          "notificationType": "idle_prompt",
+          "message": "Claude is waiting for your input"
+        }
+      }
+    },
+    {
+      "atMs": 235614,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "98e60ec5-6929-4096-ad37-11b358dd5a7c",
+        "seq": 10,
+        "ts": 1796582906411,
+        "sessionId": "858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c",
+        "tag": "term-p24-recording",
+        "type": "session.ended",
+        "data": {
+          "reason": "prompt_input_exit",
+          "resumeId": "858ea5f7-57ea-4efa-b1a1-7bb56ff1a46c"
+        }
+      }
+    }
+  ]
+}
