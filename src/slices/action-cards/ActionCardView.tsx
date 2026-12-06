@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { GithubLink } from "../companion/TicketCellDetail.tsx";
+import { repoKey } from "../github/repos.ts";
 import { asOfText, drawnFrom, type ActionCard, type ImplementCard, type ReviewCard, type ReviewCardTarget } from "./actionCards.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 import { onOrigin } from "./newBranch.ts";
@@ -238,6 +239,71 @@ function ConfirmRow({
   );
 }
 
+/** The card a chip stands for: its type, repository and number, so the same card read again, or redrawn at a new head, keeps its chip open. */
+const chipKey = (card: ActionCard) => `${card.type} ${repoKey(card.repo)}#${card.number}`;
+
+/** Whether a card is drawn in full, and how its chip opens it. */
+export interface CardOpening {
+  /** Whether the card is drawn in full: the card model opened it, or the operator opened its chip. */
+  open: boolean;
+  /** Whether the operator opened the card's chip, so the card takes focus as it is drawn. */
+  openedFromChip: boolean;
+  /** Opens the card's chip. */
+  openChip: () => void;
+}
+
+/**
+ * Whether `card` is drawn in full: when the card model opened it, or once the operator opens its
+ * chip, which then holds while the card stands, however the card model ranks it later. A card that
+ * goes, or another card on the same row, starts as the card model ranks it again.
+ */
+export function useCardOpening(card: ActionCard | null | undefined): CardOpening {
+  const key = card ? chipKey(card) : null;
+  /** The key of the card whose chip the operator opened, or null while none is. */
+  const [openedKey, setOpenedKey] = useState<string | null>(null);
+  if (openedKey !== null && openedKey !== key) setOpenedKey(null);
+  const openedFromChip = key !== null && openedKey === key;
+  const openChip = useCallback(() => setOpenedKey(key), [key]);
+  return { open: !!card && (card.open || openedFromChip), openedFromChip, openChip };
+}
+
+/** What a card's chip says, by its type. */
+const CHIP_TEXT: Record<ActionCard["type"], string> = { review: "Review ready", implement: "Ready to run" };
+
+/** What a card's heading names it, by its type. */
+const CARD_NAME: Record<ActionCard["type"], string> = { review: "Review changes", implement: "Implement ticket" };
+
+const CHIP_TONE: Record<ActionCard["type"], string> = {
+  review: "border-[#58a6ff88] bg-[#1f6feb22] text-[#58a6ff] hover:bg-[#1f6feb44]",
+  implement: "border-[#3fb95088] bg-[#2386361f] text-[#3fb950] hover:bg-[#23863644]",
+};
+
+/**
+ * The one-line chip a card that does not start open leaves on its row: "Review ready" or "Ready to
+ * run", a button that opens the card. It has no Dismiss.
+ */
+export function CardChip({ card, onOpen }: { card: ActionCard; onOpen: () => void }) {
+  const text = CHIP_TEXT[card.type];
+  return (
+    <button
+      type="button"
+      data-card-chip={card.number}
+      aria-label={`${text}: open ${CARD_NAME[card.type]} #${card.number}`}
+      onClick={onOpen}
+      className={`shrink-0 px-1 rounded border text-[10px] whitespace-nowrap ${CHIP_TONE[card.type]}`}
+    >
+      {text}
+    </button>
+  );
+}
+
+/** Moves focus to `ref` once it is drawn, when `take` is true then, as for a card the operator opened from its chip. */
+function useTakeFocus(ref: RefObject<HTMLElement | null>, take: boolean | undefined) {
+  useEffect(() => {
+    if (take) ref.current?.focus();
+  }, [ref, take]);
+}
+
 /**
  * An Implement ticket action card, drawn directly under its Ready to start row: its type and number
  * with its age, why it appeared, the Send to list, the Branch field, a two-line prompt preview,
@@ -252,10 +318,13 @@ function ConfirmRow({
  * sent one is reported through `onSent`, since the card goes once the link takes hold. A card that
  * no longer qualifies at the send's re-read is reported through `onGone`, since it goes with the
  * new read; one whose data changed shows what changed in the alert line and moves focus back to the
- * button that opens the confirm row, so the operator confirms the redrawn card again.
+ * button that opens the confirm row, so the operator confirms the redrawn card again. With
+ * `takeFocus`, as when the operator opens its chip, the card takes focus as it is drawn.
  */
-export function ImplementCardView({ card, ports, ...reports }: { card: ImplementCard; ports: CardPorts } & SendReports) {
+export function ImplementCardView({ card, ports, takeFocus, ...reports }: { card: ImplementCard; ports: CardPorts; takeFocus?: boolean } & SendReports) {
   const ids = useId();
+  const sectionRef = useRef<HTMLElement>(null);
+  useTakeFocus(sectionRef, takeFocus);
   const headingId = `${ids}-heading`;
   const targetId = `${ids}-target`;
   const branchId = `${ids}-branch`;
@@ -315,6 +384,8 @@ export function ImplementCardView({ card, ports, ...reports }: { card: Implement
 
   return (
     <section
+      ref={sectionRef}
+      tabIndex={takeFocus ? -1 : undefined}
       aria-labelledby={headingId}
       data-action-card={card.number}
       className="mt-0.5 mb-1 px-1.5 py-1 rounded border border-[#30363d] bg-[#161b22] text-[11px] text-[#c9d1d9]"
@@ -463,10 +534,13 @@ const REVIEW_TARGET_VIEW: Record<ReviewCardTarget["kind"], { option: (card: Revi
  * card goes once the review is recorded. A card that no longer qualifies at the send's re-read is
  * reported through `onGone`, since it goes with the new read; one whose pull request has a new head
  * shows that in the alert line and moves focus back to the button that opens the confirm row, so the
- * operator confirms the redrawn card again.
+ * operator confirms the redrawn card again. With `takeFocus`, as when the operator opens its chip,
+ * the card takes focus as it is drawn.
  */
-export function ReviewCardView({ card, ports, ...reports }: { card: ReviewCard; ports: CardPorts } & SendReports) {
+export function ReviewCardView({ card, ports, takeFocus, ...reports }: { card: ReviewCard; ports: CardPorts; takeFocus?: boolean } & SendReports) {
   const ids = useId();
+  const sectionRef = useRef<HTMLElement>(null);
+  useTakeFocus(sectionRef, takeFocus);
   const headingId = `${ids}-heading`;
   const targetId = `${ids}-target`;
   const becauseId = `${ids}-because`;
@@ -504,6 +578,8 @@ export function ReviewCardView({ card, ports, ...reports }: { card: ReviewCard; 
 
   return (
     <section
+      ref={sectionRef}
+      tabIndex={takeFocus ? -1 : undefined}
       aria-labelledby={headingId}
       data-action-card={card.number}
       data-card-type="review"

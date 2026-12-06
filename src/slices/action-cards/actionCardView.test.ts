@@ -452,3 +452,31 @@ test("a card whose ticket was renamed by Send redraws from the new read, says wh
   assert.equal(section.querySelector("[data-card-confirm]") === null, true);
   assert.equal(document.activeElement?.textContent, "Start in new worktree");
 });
+
+test("a card past the cap is a Ready to run chip on its row, a button that opens the card in full and moves focus to it", async () => {
+  const { container, redraw } = await render(2, { card: card(2, { open: false }) });
+  const row = container.querySelector<HTMLElement>("[data-ticket='2']")!;
+  assert.equal(container.querySelector("[data-action-card]") === null, true);
+  const chip = buttonNamed(row, "Ready to run")!;
+  assert.equal(chip !== undefined, true);
+  assert.equal(chip.getAttribute("aria-label"), "Ready to run: open Implement ticket #2");
+  assert.equal(buttonNamed(row, "Implement") !== undefined, true, "the row keeps its own Implement button");
+  assert.equal(buttonNamed(container.querySelector<HTMLElement>("[data-ticket='1']")!, "Ready to run") === undefined, true);
+  act(() => chip.click());
+  await settle();
+  const section = cardIn(container);
+  assert.equal(row.contains(section), true);
+  assert.equal(buttonNamed(row, "Ready to run") === undefined, true);
+  assert.equal(document.activeElement === section, true);
+  assert.equal(buttonNamed(section, "Start in new worktree") !== undefined, true);
+  // The ranking decides only which cards start open: a later read that still ranks it closed keeps it open.
+  await redraw([card(2, { open: false, readAt: Date.now() - 60_000 })]);
+  assert.equal(row.contains(cardIn(container)), true);
+  assert.equal(buttonNamed(row, "Ready to run") === undefined, true);
+});
+
+test("a card that starts open shows no chip and does not take focus", async () => {
+  const { container } = await render(2);
+  assert.equal(buttonNamed(container, "Ready to run") === undefined, true);
+  assert.equal(document.activeElement === cardIn(container), false);
+});
