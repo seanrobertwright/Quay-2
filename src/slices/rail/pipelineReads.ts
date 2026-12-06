@@ -50,7 +50,7 @@ async function readPaged(repoPath: string, state: "open" | "closed", cap: number
 /**
  * One repository's tickets for the pipeline: its open tickets, paged up to `OPEN_TICKETS_READ_CAP`;
  * those closed since this machine's local midnight, paged up to `CLOSED_TICKETS_READ_CAP`; and the
- * signed-in login. Rejects when a list cannot be read.
+ * signed-in login, stamped with `now` as when it was read. Rejects when a list cannot be read.
  */
 export async function readRepoTickets(repoPath: string, now: number): Promise<RepoTickets> {
   const since = formatUtcTimestamp(startOfLocalDay(now));

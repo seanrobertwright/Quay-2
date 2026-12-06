@@ -117,6 +117,13 @@ The ticket's four-step bar (Ticket, Terminal, Pull request, Merged) and state on
 the Projects panel.
 _Avoid_: pipeline row, card
 
+**Action card**:
+A suggested next step drawn directly under its row in the Projects panel, such as an Implement
+ticket card under a Ready to start row. It says why it appeared and what it will send, and sends
+nothing until the operator confirms. Not a project card, a Quay card, the readiness card or the
+status card.
+_Avoid_: card (alone), suggestion, recommendation
+
 **Pie menu**:
 The two-ring neon wireframe menu that opens at the pointer.
 _Avoid_: radial menu, marking menu, context menu
