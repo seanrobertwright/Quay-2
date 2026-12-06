@@ -197,7 +197,7 @@ export function useTerminalLinks(
   const pin = useCallback(
     (terminalId: string, slot: LinkSlotName, ref: LinkRef) => {
       const terminal = byId.get(terminalId);
-      if (terminal) update(terminal, (link) => pinLink(link, slot, ref, Date.now()));
+      if (terminal) update(terminal, (link) => pinLink(link, slot, ref, Date.now(), latest.current.contextOf(terminal)));
     },
     [byId, update],
   );
