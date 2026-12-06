@@ -1,9 +1,9 @@
 // The full-width status bar along the bottom edge of Quay's window: selected project and branch on
-// the left, Archon server health, Waiting on you count, and today's spend on the right. Each item
-// opens its panel or modal when pressed, and right-clicking offers "Hide status bar" via Quay's
-// shared context menu.
+// the left, Archon server health, Waiting on you count, today's spend, and the chime mute button on
+// the right. Each other item opens its panel or modal when pressed, and right-clicking offers "Hide
+// status bar" via Quay's shared context menu.
 import { useMemo, type CSSProperties } from "react";
-import { Bell, Coins, Folder, GitBranch } from "lucide-react";
+import { Bell, Coins, Folder, GitBranch, Volume2, VolumeX } from "lucide-react";
 import { neonPart } from "../../lib/neon.ts";
 import { ContextMenu, type ContextMenuItem } from "../overlay/ContextMenu.tsx";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
@@ -29,6 +29,10 @@ export interface StatusBarProps {
   dailyLimitUsd?: number | null;
   /** Archon server health state. Hidden while unknown or not installed. */
   archon: ArchonHealthState;
+  /** The saved Sound chime setting: false while Quay is muted. */
+  soundChime: boolean;
+  /** Saves the Sound chime setting; the mute button passes the opposite of `soundChime`. */
+  onSetSoundChime: (on: boolean) => void;
   onOpenProjects: () => void;
   onOpenBranch: () => void;
   onOpenAgents: () => void;
@@ -55,6 +59,8 @@ export const StatusBar = ({
   spendAllTimeUsd = null,
   dailyLimitUsd = null,
   archon,
+  soundChime,
+  onSetSoundChime,
   onOpenProjects,
   onOpenBranch,
   onOpenAgents,
@@ -135,7 +141,7 @@ export const StatusBar = ({
           )}
         </div>
 
-        {/* Right: Archon health, Waiting on you, Today's spend */}
+        {/* Right: Archon health, Waiting on you, Today's spend, chime mute */}
         <div className="flex items-center h-full shrink-0 gap-0.5">
           {(archon.kind === "online" || archon.kind === "offline") && (
             <button
@@ -196,6 +202,22 @@ export const StatusBar = ({
           >
             <Coins className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{spend.text}</span>
+          </button>
+
+          {/* The label stays put and aria-pressed says whether Quay is muted. Grey either way: muting is a choice, not a warning. */}
+          <button
+            type="button"
+            onClick={() => onSetSoundChime(!soundChime)}
+            aria-label="Mute chimes"
+            aria-pressed={!soundChime}
+            title={soundChime ? "Chimes on — click to mute" : "Chimes muted — click to unmute"}
+            className={`${ITEM_BASE} shrink-0 text-[#8b949e]`}
+          >
+            {soundChime ? (
+              <Volume2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
           </button>
         </div>
       </footer>

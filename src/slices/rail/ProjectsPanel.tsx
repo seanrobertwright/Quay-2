@@ -721,7 +721,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             <button
               type="button"
               onClick={onOpenTokenSpend}
-              aria-label="Token Spend & Chimes"
+              aria-label="Token spend"
               title={`All-time API-equivalent Claude spend · today (UTC) $${(
                 claudeStats?.windows?.find((w) => w.key === "today")?.cost_usd ?? 0
               ).toFixed(2)} (Ctrl+Shift+B t)`}
