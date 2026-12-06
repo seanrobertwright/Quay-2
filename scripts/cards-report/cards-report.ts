@@ -4,7 +4,7 @@
 import { parseArgs } from 'node:util';
 import { formatDuration, isDateStamp, isoWeekOf, parseDateStamp, parseUtcTimestamp } from '../../src/lib/dates.ts';
 
-export const USAGE = 'usage: pnpm cards:report [--since YYYY-MM-DD] [--until YYYY-MM-DD]';
+const USAGE = 'usage: pnpm cards:report [--since YYYY-MM-DD] [--until YYYY-MM-DD]';
 
 /** The days asked for, each a UTC calendar date, or null where the command line left it out. */
 export interface ReportArgs {
@@ -12,7 +12,10 @@ export interface ReportArgs {
   until: string | null;
 }
 
-/** The window the command line asks for. Throws, with the usage, on anything it doesn't take. */
+/**
+ * The window the command line asks for. Throws a message that says what is wrong with anything else:
+ * with the usage for an unknown option or a missing value.
+ */
 export function parseReportArgs(argv: string[]): ReportArgs {
   let values;
   try {
@@ -158,10 +161,10 @@ interface LinkedLine {
   archon: boolean;
 }
 
-export const CARD_EVENTS = ['shown', 'opened', 'edited', 'confirmed', 'sent', 'refused', 'dismissed', 'undone', 'restored', 'gone'] as const;
+const CARD_EVENTS = ['shown', 'opened', 'edited', 'confirmed', 'sent', 'refused', 'dismissed', 'undone', 'restored', 'gone'] as const;
 export type CardEvent = (typeof CARD_EVENTS)[number];
 
-export const CARD_TYPES = ['implement', 'review'] as const;
+const CARD_TYPES = ['implement', 'review'] as const;
 export type CardType = (typeof CARD_TYPES)[number];
 
 /** A line of one action card's life. */
@@ -180,10 +183,10 @@ interface CardEventLine {
 }
 
 /** Why a send stopped, as Quay records it. */
-export const REFUSE_REASONS = ['no_longer_qualifies', 'changed', 'target_busy', 'target_gone', 'branch_taken', 'fetch_failed', 'spawn_failed'] as const;
+const REFUSE_REASONS = ['no_longer_qualifies', 'changed', 'target_busy', 'target_gone', 'branch_taken', 'fetch_failed', 'spawn_failed'] as const;
 
 /** Why a card stopped qualifying with no action of the operator's, as Quay records it. */
-export const GONE_REASONS = ['linked_elsewhere', 'pr_closed_or_merged', 'pr_draft', 'head_moved', 'review_decided', 'terminal_working', 'terminal_closed'] as const;
+const GONE_REASONS = ['linked_elsewhere', 'pr_closed_or_merged', 'pr_draft', 'head_moved', 'review_decided', 'terminal_working', 'terminal_closed'] as const;
 
 type RecordLine = LinkedLine | CardEventLine;
 
@@ -405,7 +408,7 @@ const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
 
 /** How many weeks before the window's own `/ask-sean` is counted in, for a before and after. */
-export const WEEKS_BEFORE = 8;
+const WEEKS_BEFORE = 8;
 
 /** `uses` counted in each ISO week of the window from `start` to before `end`, and the weeks before it. */
 function askSeanWeeks(uses: number[], start: number, end: number): AskSeanWeek[] {
