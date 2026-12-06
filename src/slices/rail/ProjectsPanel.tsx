@@ -777,8 +777,8 @@ const LaneFor = ({
   pipeline: ProjectsPipeline;
 }) => {
   const lane = pipeline.laneOf(terminal);
-  const card = laneCardOf(terminal, pipeline);
-  const opening = useCardOpening(card);
+  const drawn = laneCardOf(terminal, pipeline);
+  const opening = useCardOpening(drawn?.card);
   return lane ? (
     <>
       <LaneView
@@ -787,9 +787,9 @@ const LaneFor = ({
         isActive={isActive}
         onSelect={onSelect}
         pipeline={pipeline}
-        cardChip={card && !opening.open ? <CardChip card={card} onOpen={opening.openChip} /> : undefined}
+        cardChip={drawn && !opening.open ? <CardChip card={drawn.card} onOpen={opening.openChip} /> : undefined}
       />
-      <LaneCard terminal={terminal} pipeline={pipeline} opening={opening} />
+      <LaneCard drawn={drawn} opening={opening} />
     </>
   ) : null;
 };
