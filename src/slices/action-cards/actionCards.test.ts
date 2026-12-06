@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { GithubIssue } from "../github/types.ts";
 import { ticket } from "../../test-support/actionCards.ts";
-import { actionCards, asOfText, type ProjectSnapshot } from "./actionCards.ts";
+import { actionCards, asOfText, drawnFrom, type ProjectSnapshot } from "./actionCards.ts";
 
 const MIN = 60_000;
 const NOW = Date.UTC(2026, 11, 5, 12, 0, 0);
@@ -77,4 +77,12 @@ test("a card's age reads as of how long ago its data was read", () => {
   assert.equal(asOfText(NOW - 3 * MIN, NOW), "as of 3 min ago");
   assert.equal(asOfText(NOW - 20_000, NOW), "as of just now");
   assert.equal(asOfText(NOW - 99 * MIN, NOW), "as of 1 h 39 min ago");
+});
+
+test("a card's drawn data is every field but when it was read, so a field added later counts too", () => {
+  const [card] = actionCards({ projects: [project([issue(7, ["ready-for-agent"])])], now: NOW }).cards;
+  assert.equal(drawnFrom({ ...card, readAt: card.readAt + 5 * MIN }), drawnFrom(card));
+  for (const changed of [{ projectPath: "E:/beta" }, { repo: "owner/other" }, { number: 8 }, { title: "Ticket 7, renamed" }, { url: "https://github.com/owner/repo/issues/8" }, { why: "another reason" }, { branch: "feat/7-other" }, { unknown: "a field added later" }]) {
+    assert.notEqual(drawnFrom({ ...card, ...changed }), drawnFrom(card), JSON.stringify(changed));
+  }
 });

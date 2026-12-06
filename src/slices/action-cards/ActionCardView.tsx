@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { asOfText, type ImplementCard } from "./actionCards.ts";
+import { asOfText, drawnFrom, type ImplementCard } from "./actionCards.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 import { onOrigin } from "./newBranch.ts";
 import { sendCard, type CardPorts } from "./sendCard.ts";
@@ -51,14 +51,6 @@ function BaseLine({ branch }: { branch: DefaultBranch }) {
       {branch.state === "failed" ? "Couldn't read the default branch, so the card can't start" : "Reading the default branch"}
     </p>
   );
-}
-
-/**
- * What `card` was drawn from, apart from when it was read. Two draws of the card that give the same
- * value say the same thing; a draw that gives another value is a redraw, which drops prompt edits.
- */
-function drawnFrom(card: ImplementCard): string {
-  return JSON.stringify([card.projectPath, card.repo, card.number, card.title, card.url, card.why, card.branch]);
 }
 
 /** The time now, drawn again every `AGE_TICK_MS`. */

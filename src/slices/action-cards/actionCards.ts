@@ -38,6 +38,16 @@ export interface ImplementCard {
   branch: string;
 }
 
+/**
+ * What `card` was drawn from: every field but `readAt`, so a field added to `ImplementCard` counts
+ * without anyone listing it. Two draws that give the same value say the same thing; a draw that
+ * gives another value is a redraw, which drops prompt edits.
+ */
+export function drawnFrom(card: ImplementCard): string {
+  const { readAt: _readAt, ...drawn } = card;
+  return JSON.stringify(drawn);
+}
+
 /** An action card. Only the Implement ticket card exists so far. */
 export type ActionCard = ImplementCard;
 
