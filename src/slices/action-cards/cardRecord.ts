@@ -46,6 +46,14 @@ export function cardEvent(key: CardKey, cardId: string, happening: CardHappening
   return { ...cardSubject(key, cardId), ...happening };
 }
 
+/**
+ * Writes `event` for the card `key` names, whose id is `cardId`, to the card record through `ports`;
+ * nothing without ports, as in a panel that sends no cards, or for a card with no id.
+ */
+export function recordPlain(ports: { recordCardEvent: (event: CardEvent) => void } | undefined, key: CardKey, cardId: string | null, event: PlainCardEvent): void {
+  if (ports && cardId !== null) ports.recordCardEvent(cardEvent(key, cardId, { event }));
+}
+
 /** The most characters a sent prompt's edit distance counts, as the record caps it. */
 export const EDIT_DISTANCE_CAP = 2000;
 

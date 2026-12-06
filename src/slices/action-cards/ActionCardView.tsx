@@ -6,12 +6,7 @@ import type { CardKey } from "./cardStore.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 import { onOrigin } from "./newBranch.ts";
 import { confirmSend, reviewSendTarget, sendCard, type CardPorts, type CardTarget, type SendOutcome, type TicketTarget } from "./sendCard.ts";
-import { cardEvent, type PlainCardEvent } from "./cardRecord.ts";
-
-/** Writes `event` for the card `key` names, whose id is `cardId`, to the card record through `ports`; nothing for a card with no id. */
-export function recordPlain(ports: Pick<CardPorts, "recordCardEvent">, key: CardKey, cardId: string | null, event: PlainCardEvent): void {
-  if (cardId !== null) ports.recordCardEvent(cardEvent(key, cardId, { event }));
-}
+import { recordPlain } from "./cardRecord.ts";
 
 /** How often the card's age is drawn again, in ms. */
 const AGE_TICK_MS = 30_000;

@@ -8,6 +8,7 @@ import { CLOSE_REASONS, CLOSE_REASON_TEXT, type CloseReason } from "../companion
 import { cardKey, dismissedCard, type ActionCard, type DismissedCard, type ImplementCard, type ReviewCard } from "../action-cards/actionCards.ts";
 import type { CardPorts } from "../action-cards/sendCard.ts";
 import { sameCardKey } from "../action-cards/cardStore.ts";
+import { recordPlain } from "../action-cards/cardRecord.ts";
 import {
   CardChip,
   DismissedLine,
@@ -15,7 +16,6 @@ import {
   ImplementCardView,
   ReviewCardView,
   cardName,
-  recordPlain,
   useCardOpening,
   type CardOpening,
   type SendReports,
@@ -79,7 +79,7 @@ export function useRowDismissal(pipeline: ProjectsPipeline): RowDismissal {
   const dismiss = useCallback(
     (card: ActionCard) => {
       onDismiss?.(card);
-      if (cardPorts) recordPlain(cardPorts, cardKey(card), card.cardId, "dismissed");
+      recordPlain(cardPorts, cardKey(card), card.cardId, "dismissed");
       setDismissed(dismissedCard(card));
     },
     [onDismiss, cardPorts],
@@ -87,7 +87,7 @@ export function useRowDismissal(pipeline: ProjectsPipeline): RowDismissal {
   const undo = useCallback(() => {
     if (dismissed) {
       onRestore?.(dismissed);
-      if (cardPorts) recordPlain(cardPorts, dismissed.key, dismissed.cardId, "undone");
+      recordPlain(cardPorts, dismissed.key, dismissed.cardId, "undone");
     }
     setDismissed(null);
   }, [dismissed, onRestore, cardPorts]);
@@ -637,7 +637,7 @@ export const PipelineSection = ({
           dismissed={pipeline.dismissedOf?.(projectPath) ?? []}
           onRestore={(card) => {
             onRestore(card);
-            if (pipeline.cardPorts) recordPlain(pipeline.cardPorts, card.key, card.cardId, "restored");
+            recordPlain(pipeline.cardPorts, card.key, card.cardId, "restored");
             status.show(`${cardName(card.key)} restored`);
           }}
           onEmptied={() => statusRef.current?.focus()}
