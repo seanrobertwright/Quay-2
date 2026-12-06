@@ -32,18 +32,23 @@ This document captures the strategic features, architectural proposals, and futu
 * **Settings Dialog**: A dedicated two-column, instant-apply **Settings dialog** (`src/slices/shell/SettingsDialog.tsx`) opened from its own gear button on the module bar, `Ctrl+,`, or **Open Settings** in the command palette. Groups Quay's app-wide settings into **General** (companion default view, merge undo window, status bar toggle, sound chime toggle, chime volume and test chimes moved out of `TokenSpendModal`), **Pie menu** (live preview, palette, label outline, display delay), **Connections** (Antigravity `Connect` row), and **Quay** (Token spend, Logs folder, Check for updates), leaving the **Project** panel (`FolderCog` icon) scoped strictly to the selected project. This covers enhancement 7 and priority P10 below.
 * **Status Bar**: A 26 px full-width bar along the bottom edge of Quay's window (`src/slices/shell/StatusBar.tsx`) showing the selected project and checked-out git branch on the left, and Archon server health (via a lightweight `archon_check_health` probe that hides itself when Archon is not installed), the Waiting on you count, and today's spend on the right. Each item opens its panel or modal when pressed, right-clicking offers **Hide status bar**, and the **Status bar** toggle lives in Settings → General and the Command Palette (on by default; while visible, the module bar hides its duplicate spend ticker). This covers enhancement 6 and priority P12 below (agent usage & rate-limit meters and plugin items remain follow-ups).
 * **Group chat**: A team of 2 to 9 agent seats plus a Synthesizer deliberates on one problem in a stage tab, read-only, through fixed phases (Proposals, then rounds of Synthesis and Review) up to a gate where the operator approves, edits, saves or discards the plan. Approving hands it to one terminal or to Machina as work orders. Spec #882; see [the Group chat feature page](docs/features/group-chat.md). This covers notebook idea 2 and priority P17 below.
+* **Action Cards ("What's Next?" v1)**: Two kinds of action card in the Projects panel, each drawn under the row it is about and sent only when the operator confirms. **Implement ticket** starts the next `ready-for-agent` ticket on **Ready to start** in a new worktree with a new Claude Code terminal, or in an idle agent terminal. **Review changes** runs `/code-review` on a pull request an agent opened for its ticket. Cards show their age, re-read the repository on Send, can have their prompt edited, and can be dismissed with **Undo** and **Restore**; at most 10 are open at once. Every card event goes to a local card record, and `pnpm cards:report` summarizes it. Spec #1108, PRs #1122 to #1135, shipped in v0.11.0; see [the Action cards feature page](docs/features/action-cards.md). This covers strategic Feature 1 and priority P14 below. Judging v1 from the card record is #1121, due on or after 2026-12-20.
 
 ---
 
 ## 2. Leftover Proposed Features (Strategic Roadmap)
 
-During the analysis of your local Claude Code session logs across `AI-WS-SDK`, `claude-mods`, `AIC-reader`, and `fpv`, **3 major strategic features** were recommended. Because priorities shifted to resolving terminal engine bugs and multi-agent CLI support, these features remain on the roadmap:
+During the analysis of your local Claude Code session logs across `AI-WS-SDK`, `claude-mods`, `AIC-reader`, and `fpv`, **3 major strategic features** were recommended. Feature 2 is done, and Feature 1's first version is done as action cards. Feature 3 remains on the roadmap.
 
 ---
 
-### Feature 1: Visual "What's Next?" Pipeline Runner & 1-Click Action Board
+### Feature 1: Visual "What's Next?" Pipeline Runner & 1-Click Action Board [V1 COMPLETED ✅]
 
-#### Overview
+#### Outcome
+Built as **action cards** in v0.11.0 (spec #1108, PRs #1122 to #1135; map #1092). The operator narrowed the scope: no separate pipeline stage or side drawer, only two cards (**Implement ticket** and **Review changes**) in the existing Projects panel, each sent only on the operator's click. See [the Action cards feature page](docs/features/action-cards.md).
+* **Still open**: Judging v1 from the card record (#1121, report due on or after 2026-12-20). Cards for the other pipeline steps (grill, to-spec, to-tickets) were not built, nor was the separate pipeline board described below.
+
+#### Overview (as first proposed)
 A dedicated workflow stage and side-drawer in Quay 2 that visualizes a project's end-to-end SDLC pipeline:
 
 $$\text{Grill / Wayfinder} \longrightarrow \text{to-spec} \longrightarrow \text{to-tickets} \longrightarrow \text{implement (TDD)} \longrightarrow \text{code-review} \longrightarrow \text{PR}$$
@@ -202,6 +207,18 @@ Beyond the three strategic features above, several tactical enhancements have em
 * **Proposed Enhancement**: Left and right scroll arrows at the ends of the tab strip that show only while tabs overflow, each disabled at its end of the strip. Clicking one scrolls the strip by about one tab width, and holding it keeps scrolling. A fade at the clipped edge shows that more tabs are hidden there, and the mouse wheel over the strip scrolls it sideways.
 * **Open questions**: Whether to also add a list button that shows every tab in a menu, as browsers do, for when there are many more tabs than fit.
 
+### 18. Expand all and Collapse all in the Projects panel header
+* **Source**: Idea log, 2026-12-06.
+* **Current Behavior**: Each project card in the Projects panel folds and unfolds on its own chevron (`collapsedProjects` in `src/slices/rail/ProjectsPanel.tsx`). There is no way to fold or unfold every project at once. The folded state lives in component state only, so it is not saved between launches.
+* **Proposed Enhancement**: An **Expand all** / **Collapse all** button in the panel header beside **Workspaces**, which folds or unfolds every project card in one click. It shows **Collapse all** while any project is expanded, and **Expand all** once every project is folded. Matching **Expand all projects** and **Collapse all projects** commands could go in the command palette.
+* **Open questions**: Whether worktree lists, which start folded on their own (`collapsedWorktrees`), follow the same button. Whether the folded state should be saved between launches, which would make the button more useful.
+
+### 19. Group chat: the handoff defaults to Skip (YOLO) mode
+* **Source**: Idea log, 2026-12-06.
+* **Current Behavior**: When the operator approves a Group chat plan and picks **Run in one terminal**, the handoff picker (`src/slices/group-chat/HandoffPicker.tsx`) defaults the terminal's permission mode to **Interactive Approvals**, never to Skip. That default was chosen on purpose in spec #882 and is documented in [the Group chat feature page](docs/features/group-chat.md). Skip can still be picked by hand.
+* **Proposed Enhancement**: Default the handoff's permission mode to **Skip** (YOLO), since the operator has already read and approved the plan at the gate. Interactive Approvals stays one click away.
+* **Open questions**: This reverses a safety default from spec #882, so it needs a decision before it is built: always Skip, or a remembered choice that keeps the operator's last pick. The **Submit as Machina work orders** handoff and CLIs that have no Skip mode (PiG) need their own rule. The feature page must change with it.
+
 ---
 
 ## 4. Notebook Ideas (added 2026-11-07)
@@ -255,7 +272,53 @@ Two notebook pages, kept in `.ideas/`. The numbers are the notebook's own.
 
 ---
 
-## 5. Priority Recommendation
+## 5. Idea Log (added 2026-12-06)
+
+From `.ideas/2026-12-06 - Idea log.md`. Its two enhancements are enhancements 18
+(Expand all / Collapse all) and 19 (Group chat handoff defaults to Skip) above.
+Its two bugs follow. The log listed no new features.
+
+### Bug 1. Group chat seats don't debate each other
+* **Report**: Agents in a Group chat don't really talk to each other. Each one
+  answers the prompt and sends it back to the Synthesizer, which merges the
+  answers. There should be much more interaction among the agents themselves,
+  so they can debate the ideas they share.
+* **Current design**: This is how spec #882 was built, not a defect in it.
+  Proposals are written in parallel and no seat sees another's answer. The
+  Synthesizer merges them into a draft, and every seat then reviews only the
+  draft, with an `AGREE` or `OBJECT` verdict. Seats never answer one another
+  directly. See [the Group chat feature page](docs/features/group-chat.md).
+* **Proposed change**: Add a debate phase between Proposals and Synthesis in
+  which each seat reads the other seats' proposals and replies to named seats:
+  rebuttals, questions and points it concedes. Run one or more rounds of it
+  before the Synthesizer merges. It could be a room option, so a quick room
+  keeps today's flow.
+* **Open questions**: Debate rounds multiply turns and spend, so they need
+  their own cap within the room budget. Whether seats reply to every other
+  seat or only to the ones they disagree with. How the stream shows replies
+  between seats, for example threads or quoted replies on each tile.
+
+### Bug 2. The attention queue shows Waiting while an agent is still working
+* **Report**: The attention queue and the agent status still show the wrong
+  state. For example, while a shell command or subagents are running, a
+  terminal shows as waiting on the user when it should show **Working**. This
+  needs a thorough investigation.
+* **Where to look**: Status comes from the agent's hook events
+  (`apply_event` in `src-tauri/src/slices/bridge/routes.rs`). Two leads, not
+  yet confirmed:
+  * `apply_notification` in `src-tauri/src/slices/pty/manager.rs` sets
+    **Waiting** for every notification type except `idle_prompt` and
+    `auth_success`, so any other notification Claude Code sends during a long
+    tool call reads as a question for the user.
+  * A turn can end while a background shell or a background subagent is still
+    running, so Quay may treat the terminal as waiting on you while work goes on.
+* **Next step**: Reproduce it with a long-running shell command and with a
+  background subagent, record the hook events Quay receives in each case, and
+  write a failing test before fixing.
+
+---
+
+## 6. Priority Recommendation
 
 Re-prioritized 2026-11-28, after the attention queue, context menus and
 open-project double-click were done. P1 came first because it was critical
@@ -263,7 +326,10 @@ and small; it was done the same day in #845, P2 after it in #848, P3 in #852, an
 was done out of turn in #853. All five keep their rows so the other numbers stay
 the same. P7 was closed without being built: the panel's divider and fold button
 were judged not needed once the companion could fold (#861). P5 was completed in
-#1091 on 2026-12-05. P8 is the next unfinished priority. The next
+#1091 on 2026-12-05. P14 was done out of turn as action cards and shipped in
+v0.11.0 on 2026-12-06. P8 is the next unfinished priority. P24, the attention
+queue bug, is worth fixing before it, because a wrong **Waiting** status makes the
+attention queue untrustworthy. The next
 items are the quickest to build: each is a small first step on code that
 already exists. The rest are ranked by value against effort. Effort is S, M
 or L.
@@ -283,7 +349,7 @@ or L.
 | **P11** | **GitHub views update themselves** (rest of enhancement 11) | M–L | Polling first: a direct HTTP client with conditional requests, 15 s in front and 60 s in the background, fetch on push, and the **Live** or **Polling** marker. Then the `gh webhook forward` supervisor for repositories you administer. Builds on P1 and P4. |
 | **P12** ✅ | **Status bar** (enhancement 6) | M | **Done.** Full-width 26 px status bar along the bottom edge of the window (`src/slices/shell/StatusBar.tsx`) with selected project & branch, Archon health (`archon_check_health`), Waiting on you count, and today's spend; toggled in Settings → General, Command Palette, or right-click **Hide status bar**, hiding the module bar's duplicate spend ticker while shown. P5 daily limit colours are wired (#1091); agent usage/rate-limit meters and plugin items remain follow-ups. |
 | **P13** | **File explorer** (enhancement 9) | M | A backend command that lists one folder at a time, honoring `.gitignore`, and a tree in the panel. Benefits from the wider panel (P3); the panel does not resize, since P7 was closed. |
-| **P14** | **Visual "What's Next?" Pipeline Runner** | M | Removes prompt copy-pasting from the `/ask-sean` workflow. The Projects panel's ticket pipeline lanes (#651) and the attention queue already cover part of it; what is left is the action cards that send a prompt to a terminal. |
+| **P14** ✅ | **Visual "What's Next?" Pipeline Runner** | M | **Done as action cards** in v0.11.0 (spec #1108, PRs #1122 to #1135): **Implement ticket** and **Review changes** cards in the Projects panel, sent on the operator's click, with a card record and `pnpm cards:report`. Judging v1 is #1121, due on or after 2026-12-20. See [the Action cards feature page](docs/features/action-cards.md). |
 | **P15** | **"System One" Laya Process Supervisor** | M | Self-contained in the backend, but no current work depends on it. |
 | **P16** | **Administrator PowerShell** (idea 9) | M–L | Needed for admin tasks such as the kill audit, but a security boundary; design first. |
 | **P17** ✅ | **Agentic group chat** (idea 2) | L | **Built as Group chat** from spec #882: a read-only deliberation in a stage tab with fixed phases, a round cap, a room budget and a gate the operator decides at. See [the Group chat feature page](docs/features/group-chat.md). |
@@ -293,6 +359,10 @@ or L.
 | **P21** | **Hide and show projects** (enhancement 15) | S | Added after the ranking above, so it sits last rather than by value. A saved hidden flag on each project, a **Hide project** menu item, and a way to show hidden projects; the backend's saved project list, which already keeps the order from #853, can carry the flag. |
 | **P22** | **Mute button in the status bar** (enhancement 16) | S | Added after the ranking above, so it sits last rather than by value. One button on the status bar (P12) that flips the existing `soundChime` setting. |
 | **P23** | **Scroll arrows on the session tabs** (enhancement 17) | S | Added after the ranking above, so it sits last rather than by value. The tab strip already scrolls sideways and brings the current tab into view; the arrows, overflow check and edge fade go around it. |
+| **P24** | **Attention queue shows Waiting while an agent works** (Bug 2) | S–M | Added 2026-12-06. A correctness bug in a shipped feature, so fix it before P8. Reproduce it with a long shell command and a background subagent first; the fix is likely small once the hook events are known. |
+| **P25** | **Group chat seats debate each other** (Bug 1) | M–L | Added 2026-12-06. A new phase in the Group chat room's phase machine, with its own prompts, cap and stream view; it changes spec #882's design, so decide the shape before building. |
+| **P26** | **Expand all / Collapse all projects** (enhancement 18) | S | Added 2026-12-06. One header button over the existing per-project fold state in `ProjectsPanel.tsx`. |
+| **P27** | **Group chat handoff defaults to Skip** (enhancement 19) | S | Added 2026-12-06. A one-line default change, but it reverses a safety default from spec #882; decide the rule first, then update the feature page with it. |
 
 Done and removed from the ranking: the Archon & SDD Graph Inspector, session
 scrollback persistence, GitKraken-like functionality and the dual-pane diff
