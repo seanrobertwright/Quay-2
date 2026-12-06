@@ -243,12 +243,6 @@ test("the preview shows the edited prompt, and Send sends it with each run of li
   assert.deepEqual(prompts, ["Implement #2. Keep the diff small. Do not merge."]);
 });
 
-test("a blank prompt can't be started", async () => {
-  const { container } = await render(2);
-  editPrompt(cardIn(container), " \n ");
-  assert.equal(buttonNamed(cardIn(container), "Start in new worktree")?.disabled, true);
-});
-
 test("a failed check keeps the edits, and the next Send sends them without retyping", async () => {
   const fakes: Fakes = { fetchFails: true };
   const { container, prompts } = await render(2, fakes);

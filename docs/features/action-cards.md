@@ -58,12 +58,10 @@ data, so a title can't act as an instruction.
 "Sent as one line." under it, and moves focus into it. Drag its corner to make it taller. Click
 **Edit prompt** again to close it; the preview then shows the prompt as you edited it. The button
 carries `aria-expanded` and `aria-controls`, so a screen reader can tell whether the editor is
-open and what the button controls. Typing in the editor closes an open confirm row, so you confirm
-the prompt you will send.
+open and what the button controls.
 
 Whatever is in the editor when you click **Send** is what the terminal gets. You can type line
 breaks, but each run of them is sent as one space, so a line break never submits half a prompt.
-Start in new worktree stays disabled while the prompt is blank.
 
 Once you edit the prompt, it no longer follows the **Branch** field: if you change the branch
 afterwards, change the branch named in the prompt too.

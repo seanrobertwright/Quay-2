@@ -203,10 +203,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
               spellCheck={false}
               value={prompt}
               aria-describedby={promptNoteId}
-              onChange={(e) => {
-                setEdited(e.target.value);
-                setConfirming(false);
-              }}
+              onChange={(e) => setEdited(e.target.value)}
               className="block w-full min-h-[110px] resize-y px-1 py-0.5 rounded border border-[#30363d] bg-[#0d1117] text-[11px] leading-snug text-[#c9d1d9]"
             />
             <p id={promptNoteId} className="text-[10px] text-[#8b949e]">
@@ -249,7 +246,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
           <button
             type="button"
             ref={runRef}
-            disabled={prompt === null || prompt.trim() === "" || branch === ""}
+            disabled={prompt === null || branch === ""}
             aria-describedby={prompt === null ? undefined : promptId}
             onClick={() => {
               setConfirming(true);
