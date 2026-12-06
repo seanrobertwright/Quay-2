@@ -1,6 +1,6 @@
-// The action card model (#1109, #1113, #1115): which action cards the Projects panel shows, and
-// whether each one's data is stale, worked out from one snapshot of what the panel has read, so
-// every rule is in one pure function.
+// The action card model (#1109, #1113, #1115, #1116): which action cards the Projects panel shows,
+// whether each one starts open, and whether each one's data is stale, worked out from one snapshot
+// of what the panel has read, so every rule is in one pure function.
 
 import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import { isAgentRunKind, type LinkRef, type TerminalInfo } from "../terminal/types.ts";
@@ -60,6 +60,8 @@ export interface ImplementCard {
   readAt: number;
   /** Whether that data is more than `CARD_STALE_MS` old, so the card's age is drawn in the warning colour. */
   stale: boolean;
+  /** Whether the card starts open, as one of the `CARD_CAP` it ranks into, or as a chip on its row: see `actionCards`. */
+  open: boolean;
   /** Why the card appeared, in one line. */
   why: string;
   /** The branch the work goes on unless the operator edits it: `feat/<N>-<slug>`. */
@@ -98,6 +100,8 @@ export interface ReviewCard {
   readAt: number;
   /** Whether that read is more than `CARD_STALE_MS` old, so the card's age is drawn in the warning colour. */
   stale: boolean;
+  /** Whether the card starts open, as one of the `CARD_CAP` it ranks into, or as a chip on its row: see `actionCards`. */
+  open: boolean;
   /** Why the card appeared, in one line. */
   why: string;
   lane: LaneTerminal;
@@ -115,7 +119,7 @@ export type ReviewCardTarget = { kind: "lane_terminal" } | { kind: "new_terminal
 export type ActionCard = ImplementCard | ReviewCard;
 
 /**
- * What `card` was drawn from: every field but `readAt`, `stale` and those that change while the same card
+ * What `card` was drawn from: every field but `readAt`, `stale`, `open` and those that change while the same card
  * stands, so a field added to a card counts without anyone listing it. Two draws that give the same
  * value say the same thing; a draw that gives another value is a redraw, which drops prompt edits.
  * An Implement card's terminals on offer come and go as they work, which changes its Send to list
@@ -124,16 +128,16 @@ export type ActionCard = ImplementCard | ReviewCard;
  */
 export function drawnFrom(card: ActionCard): string {
   if (card.type === "review") {
-    const { readAt: _readAt, stale: _stale, why: _why, target: _target, ...drawn } = card;
+    const { readAt: _readAt, stale: _stale, open: _open, why: _why, target: _target, ...drawn } = card;
     return JSON.stringify(drawn);
   }
-  const { readAt: _readAt, stale: _stale, idleTerminals: _idleTerminals, ...drawn } = card;
+  const { readAt: _readAt, stale: _stale, open: _open, idleTerminals: _idleTerminals, ...drawn } = card;
   return JSON.stringify(drawn);
 }
 
 /** What `actionCards` works out. */
 export interface ActionCards {
-  /** Each project's cards, in project order. */
+  /** Each project's cards, in project order, each saying whether it starts open. */
   cards: ActionCard[];
   /** The card store with the records whose subject went pruned: the snapshot's own store when nothing changed. */
   store: CardStore;
@@ -244,6 +248,7 @@ function implementCard(project: ProjectSnapshot, now: number): ImplementCard | n
       url: issue.url,
       readAt: read.readAt,
       stale: isStale(read.readAt, now),
+      open: false,
       why: `#${issue.number} is next on Ready to start for an agent`,
       branch: branchFor(issue.number, issue.title),
       idleTerminals: [],
@@ -329,8 +334,11 @@ function newestHolders(projects: readonly ProjectSnapshot[]): Map<string, CardTe
   return holders;
 }
 
-/** What a lane's Review card rules give: the card, or the time a lane that qualifies but for its 60 seconds reaches them. */
-type LaneReview = { kind: "card"; card: ReviewCard } | { kind: "wait"; wakeAt: number };
+/**
+ * What a lane's Review card rules give: the card with when its terminal stopped working, or the
+ * time a lane that qualifies but for its 60 seconds reaches them.
+ */
+type LaneReview = { kind: "card"; card: ReviewCard; since: number } | { kind: "wait"; wakeAt: number };
 
 /**
  * The Review card for the lane of `terminal` in `project`, the time its lane reaches its 60
@@ -365,6 +373,7 @@ function reviewCard(
     headSha: read.headRefOid,
     readAt: pr.readAt,
     stale: isStale(pr.readAt, now),
+    open: false,
     why: reviewWhy(read, terminal, since, now),
     lane: {
       id: terminal.id,
@@ -375,7 +384,20 @@ function reviewCard(
     },
     target: reviewTarget(terminal),
   };
-  return { kind: "card", card };
+  return { kind: "card", card, since };
+}
+
+/** The most action cards that start open across all projects; every other card starts as a chip on its row. */
+export const CARD_CAP = 10;
+
+/**
+ * Opens the first `CARD_CAP` of `cards` as ranked: Review cards before Implement cards, Reviews by
+ * when their terminal stopped working in `sinceOf`, the earliest first, and otherwise in the order given.
+ */
+function openRanked(cards: readonly ActionCard[], sinceOf: ReadonlyMap<ActionCard, number>): void {
+  const reviews = cards.filter((card) => card.type === "review").sort((a, b) => (sinceOf.get(a) ?? 0) - (sinceOf.get(b) ?? 0));
+  const tickets = cards.filter((card) => card.type === "implement");
+  for (const card of [...reviews, ...tickets].slice(0, CARD_CAP)) card.open = true;
 }
 
 /**
@@ -395,6 +417,12 @@ function reviewCard(
  * qualify. The card's one target is its lane's terminal when that is an idle Claude Code terminal,
  * and otherwise a new Claude Code terminal in the lane terminal's folder, with the line that says why.
  *
+ * **The cap:** at most `CARD_CAP` cards start open across all projects. Review cards take the slots
+ * first, the one whose terminal stopped working earliest by `status_since` first, then Implement
+ * cards in project order; cards that tie keep the order they come in. Every other card starts
+ * closed, as a chip on its row. The ranking decides only which cards start open: each card stays in
+ * its project's list, under its own row.
+ *
  * A card whose data was read more than `CARD_STALE_MS` before `now` is stale. Its age counts from
  * the last read of its data that landed, so a failed read only lets it grow.
  *
@@ -405,15 +433,19 @@ export function actionCards(snapshot: CardSnapshot): ActionCards {
   const holders = newestHolders(snapshot.projects);
   const store = snapshot.store ?? EMPTY_CARD_STORE;
   const wakes: number[] = [];
+  const sinceOf = new Map<ActionCard, number>();
   const cards = snapshot.projects.flatMap((project): ActionCard[] => {
     const card = implementCard(project, snapshot.now);
     const reviews = (project.terminals ?? []).flatMap((terminal): ReviewCard[] => {
       const review = reviewCard(project, terminal, holders, store, snapshot.now);
       if (review?.kind === "wait") wakes.push(review.wakeAt);
-      return review?.kind === "card" ? [review.card] : [];
+      if (review?.kind !== "card") return [];
+      sinceOf.set(review.card, review.since);
+      return [review.card];
     });
     return [...(card ? [card] : []), ...reviews];
   });
+  openRanked(cards, sinceOf);
   const reads: ReadPullRequest[] = snapshot.projects.flatMap((p) =>
     (p.terminals ?? []).flatMap(({ pullRequest: pr }) =>
       pr ? [{ repo: pr.read.repo, number: pr.read.number, open: pr.read.state === "OPEN", headSha: pr.read.headRefOid }] : [],

@@ -7,7 +7,7 @@ import type { TicketActions, TicketToStart } from "../companion/TicketView.tsx";
 import { CLOSE_REASONS, CLOSE_REASON_TEXT, type CloseReason } from "../companion/ticketStatus.ts";
 import type { ActionCard, ImplementCard, ReviewCard } from "../action-cards/actionCards.ts";
 import type { CardPorts } from "../action-cards/sendCard.ts";
-import { ImplementCardView, ReviewCardView } from "../action-cards/ActionCardView.tsx";
+import { CardChip, ImplementCardView, ReviewCardView, useCardOpening, type CardOpening, type SendReports } from "../action-cards/ActionCardView.tsx";
 import { blockerRef, moreLabel, type LaneStepTone, type NeedsYou, type PipelineList, type PipelineLists, type TicketLane } from "./ticketLane.ts";
 
 /** What the Projects panel's ticket pipeline reads and does. */
@@ -101,7 +101,8 @@ const BlockerButton = ({ blocker, onOpen }: { blocker: LinkRef; onOpen: () => vo
 
 /**
  * A terminal row's lane: ticket number and title with the assignee and the age in the current
- * step; the four-step bar with its labels; then the state line, the needs-you chip and the moves.
+ * step; the four-step bar with its labels; then the state line, the Review ready chip of a Review
+ * changes card that does not start open, the needs-you chip and the moves.
  */
 export const LaneView = ({
   terminal,
@@ -109,12 +110,15 @@ export const LaneView = ({
   isActive,
   onSelect,
   pipeline,
+  cardChip,
 }: {
   terminal: TerminalInfo;
   lane: TicketLane;
   isActive: boolean;
   onSelect: () => void;
   pipeline: ProjectsPipeline;
+  /** The lane's Review ready chip, when its card does not start open. */
+  cardChip?: ReactNode;
 }) => {
   const repoPath = terminal.project_path;
   return (
@@ -155,6 +159,7 @@ export const LaneView = ({
         <span className="min-w-0 flex-1 truncate text-[#8b949e]" title={lane.stateLine}>
           {lane.stateLine}
         </span>
+        {cardChip}
         {lane.needsYou && (
           <span data-needs-you className={`shrink-0 px-1 rounded border text-[10px] ${CHIP_TONE[lane.needsYou]}`}>
             {lane.needsYou}
@@ -182,7 +187,8 @@ const START_ITEMS = [
 
 /**
  * One ticket in Ready to start or Blocked: its number and title, then Implement or its blocker, and
- * Close; and under it, the ticket's action card when it has one.
+ * Close; and under it, the ticket's action card when it has one. A card that does not start open is
+ * a Ready to run chip on the row instead, which opens it.
  */
 const ListedTicket = ({
   repoPath,
@@ -190,15 +196,21 @@ const ListedTicket = ({
   ready,
   pipeline,
   card,
+  reports,
 }: {
   repoPath: string;
   issue: Pick<GithubIssue, "number" | "title" | "blockedBy">;
   ready: boolean;
   pipeline: ProjectsPipeline;
-  card?: ReactNode;
+  card?: ImplementCard;
+  reports?: SendReports;
 }) => {
   const ticket: TicketToStart = { repoPath, repo: null, number: issue.number, title: issue.title };
   const blocker = issue.blockedBy[0] ? blockerRef(issue.blockedBy[0]) : null;
+  const ports = pipeline.cardPorts;
+  // No card is drawn, open or as a chip, without the ports it sends through.
+  const drawn = card && ports && reports ? { card, ports, reports } : null;
+  const opening = useCardOpening(drawn?.card);
   return (
     <li data-ticket={issue.number} className="min-w-0">
       <div className="flex items-center gap-1 min-w-0 py-0.5">
@@ -211,6 +223,7 @@ const ListedTicket = ({
       >
         <span className="font-mono text-[#8b949e]">#{issue.number}</span> {issue.title}
       </button>
+      {drawn && !opening.open && <CardChip card={drawn.card} onOpen={opening.openChip} />}
       {ready && (
         <SplitButton
           label="Implement"
@@ -227,7 +240,7 @@ const ListedTicket = ({
       )}
       <CloseSelect number={issue.number} onClose={(reason) => pipeline.onClose(repoPath, { repo: null, number: issue.number }, reason)} />
       </div>
-      {card}
+      {drawn && opening.open && <ImplementCardView card={drawn.card} ports={drawn.ports} takeFocus={opening.openedFromChip} {...drawn.reports} />}
     </li>
   );
 };
@@ -262,10 +275,7 @@ const ListSection = ({
   // Only an Implement ticket card sits under a ticket row; a Review changes card sits under its lane.
   const ticketCards = cards.filter((card): card is ImplementCard => card.type === "implement");
   const cardOf = (number: number) => ticketCards.find((card) => card.number === number);
-  const cardView = (number: number) => {
-    const card = cardOf(number);
-    return card && ports && onSent && onGone ? <ImplementCardView card={card} ports={ports} onSent={onSent} onGone={onGone} /> : undefined;
-  };
+  const reports = onSent && onGone ? { onSent, onGone } : undefined;
   // A card's ticket past the rows shown gets its row after them, so the card always sits under its row.
   const unshown = ports ? ticketCards.filter((card) => !list.shown.some((issue) => issue.number === card.number)) : [];
   return (
@@ -279,7 +289,7 @@ const ListSection = ({
       ) : (
         <ul className="px-1">
           {list.shown.map((issue) => (
-            <ListedTicket key={issue.number} repoPath={repoPath} issue={issue} ready={ready} pipeline={pipeline} card={cardView(issue.number)} />
+            <ListedTicket key={issue.number} repoPath={repoPath} issue={issue} ready={ready} pipeline={pipeline} card={cardOf(issue.number)} reports={reports} />
           ))}
           {unshown.map((card) => (
             <ListedTicket
@@ -288,7 +298,8 @@ const ListSection = ({
               issue={{ number: card.number, title: card.title, blockedBy: [] }}
               ready={ready}
               pipeline={pipeline}
-              card={cardView(card.number)}
+              card={card}
+              reports={reports}
             />
           ))}
         </ul>
@@ -396,19 +407,33 @@ const GoneLine = ({ line }: { line: ReturnType<typeof useGoneLine> }) => (
   </p>
 );
 
+/** A lane's Review changes card with the ports it sends through. */
+export interface LaneCardToDraw {
+  card: ReviewCard;
+  ports: CardPorts;
+}
+
+/** The terminal's Review changes card, or null when it has none or no card can be drawn without the ports it sends through. */
+export const laneCardOf = (terminal: TerminalInfo, pipeline: ProjectsPipeline): LaneCardToDraw | null => {
+  const ports = pipeline.cardPorts;
+  const card = ports ? pipeline.laneCardOf?.(terminal) : null;
+  return ports && card ? { card, ports } : null;
+};
+
 /**
- * Under a terminal's lane: its Review changes card when it has one, the line a card that no longer
- * qualifies at Send leaves in its place, and the polite line that says where the card sent; both
- * lines outlive the card.
+ * Under a terminal's lane: its Review changes card, `drawn`, when it is open, the line a card that
+ * no longer qualifies at Send leaves in its place, and the polite line that says where the card
+ * sent; both lines outlive the card. A card that does not start open is a chip on the lane instead,
+ * and `opening` says whether the operator opened it.
  */
-export const LaneCard = ({ terminal, pipeline }: { terminal: TerminalInfo; pipeline: ProjectsPipeline }) => {
+export const LaneCard = ({ drawn, opening }: { drawn: LaneCardToDraw | null; opening: CardOpening }) => {
   const sent = useSentLine();
   const gone = useGoneLine();
-  const card = pipeline.laneCardOf?.(terminal) ?? null;
-  const ports = pipeline.cardPorts;
   return (
     <div className="ml-5 mr-1">
-      {card && ports && <ReviewCardView card={card} ports={ports} onSent={sent.show} onGone={gone.show} />}
+      {drawn && opening.open && (
+        <ReviewCardView card={drawn.card} ports={drawn.ports} takeFocus={opening.openedFromChip} onSent={sent.show} onGone={gone.show} />
+      )}
       <GoneLine line={gone} />
       <p role="status" aria-live="polite" className="px-1 text-[11px] text-[#3fb950]">
         {sent.text}

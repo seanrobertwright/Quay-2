@@ -1,7 +1,8 @@
 /// <reference types="node" />
-// Component tests for the Review changes action card (#1113, #1114, #1115) in the real
-// `ProjectsPanel`: where it is drawn, what it says, the confirm row and its focus moves, Edit prompt,
-// and what a send, a refusal, or a card that changed or no longer qualifies at Send shows.
+// Component tests for the Review changes action card (#1113, #1114, #1115, #1116) in the real
+// `ProjectsPanel`: where it is drawn, its Review ready chip when it does not start open, what it
+// says, the confirm row and its focus moves, Edit prompt, and what a send, a refusal, or a card
+// that changed or no longer qualifies at Send shows.
 // The card's ports are in-memory fakes, so the real `sendCard` runs and nothing out of process is
 // reached.
 import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
@@ -361,4 +362,31 @@ test("a Review card whose pull request has new commits by Send redraws at the ne
   assert.match(section.querySelector("[data-card-why]")?.textContent ?? "", /\+130 −30 in 7 files · checks running$/);
   assert.equal(section.querySelector("[data-card-confirm]") === null, true);
   assert.equal(document.activeElement?.textContent, "Run in claude-3");
+});
+
+test("a Review card past the cap is a Review ready chip on its lane, a button that opens the card in full under the lane and moves focus to it", async () => {
+  const { container, redraw } = await render({ card: card({ open: false }) });
+  const lane = container.querySelector<HTMLElement>("[data-lane='t3']")!;
+  assert.equal(cardIn(container) === null, true);
+  const chip = buttonNamed(lane, "Review ready");
+  assert.equal(chip !== undefined, true);
+  assert.equal(chip!.getAttribute("aria-label"), "Review ready: open Review changes #574");
+  act(() => chip!.click());
+  await settle();
+  const section = cardIn(container);
+  assert.equal(section !== null, true);
+  assert.equal(lane.nextElementSibling?.contains(section), true);
+  assert.equal(buttonNamed(lane, "Review ready") === undefined, true);
+  assert.equal(document.activeElement === section, true);
+  assert.equal(buttonNamed(section, "Run in claude-3") !== undefined, true);
+  // The ranking decides only which cards start open: a later read that still ranks it closed keeps it open.
+  await redraw(card({ open: false, readAt: Date.now() - 60_000 }));
+  assert.equal(cardIn(container) !== null, true);
+  assert.equal(buttonNamed(lane, "Review ready") === undefined, true);
+});
+
+test("a Review card that starts open shows no chip on its lane and does not take focus", async () => {
+  const { container } = await render();
+  assert.equal(buttonNamed(container, "Review ready") === undefined, true);
+  assert.equal(document.activeElement === cardIn(container), false);
 });
