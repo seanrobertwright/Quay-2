@@ -276,6 +276,15 @@ export function useWorkspace() {
     refreshClaudeStats();
   }, [refreshProjects, refreshTerminals, refreshClaudeStats]);
 
+  // The backend changed the project list itself, as when work starting in a hidden project shows
+  // it. Reading the list again leaves the selection where it is.
+  useEffect(() => {
+    const unlistenPromise = listen("project-list-changed", () => void refreshProjects());
+    return () => {
+      unlistenPromise.then((unlisten) => unlisten());
+    };
+  }, [refreshProjects]);
+
   // Keep the spend figure current; rescans only re-read transcripts that changed
   useEffect(() => {
     const timer = setInterval(refreshClaudeStats, 120_000);

@@ -1,9 +1,10 @@
 /// <reference types="node" />
-// Hiding and showing a project (P21, #1184): the real `useWorkspace` hook, rendered into happy-dom
-// with a fake backend that hides and shows as `set_project_hidden` does. They check where the
-// selection goes, and what the stage says when nothing is left to open.
+// Hiding and showing a project (P21, #1184, #1185): the real `useWorkspace` hook, rendered into
+// happy-dom with a fake backend that hides and shows as `set_project_hidden` does, and shows a
+// project when work starts in it. They check where the selection goes, what the stage says when
+// nothing is left to open, and that the list is read again when the backend says it changed.
 import "../../test-support/bundlerImports.ts";
-import { fakeInvoke, mount, unmount } from "../../test-support/dom.ts";
+import { emitEvent, fakeInvoke, mount, unmount } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -31,6 +32,8 @@ interface Backend {
   calls: string[];
   /** Makes the next hide or show fail with `message`. */
   refuseNext: (message: string) => void;
+  /** Shows the project at `path` as the backend does when work starts in it, without telling the hook. */
+  showForWork: (path: string) => void;
 }
 
 /** A backend holding `projects`, with `active` saved as the active project. */
@@ -66,7 +69,11 @@ function fakeBackend(projects: Project[], active: string | null): Backend {
         return null;
     }
   });
-  return { calls, refuseNext: (message) => void (refusal = message) };
+  return {
+    calls,
+    refuseNext: (message) => void (refusal = message),
+    showForWork: (path) => void (held = held.map((p) => (p.path === path ? { ...p, hidden: false } : p))),
+  };
 }
 
 /** Renders `useWorkspace` and waits for it to load; read the hook's latest state from `.current`. */
@@ -148,4 +155,17 @@ test("at launch, a hidden saved project is never opened", async () => {
   const workspace = await renderWorkspace();
 
   assert.equal(workspace.current.activeProject, ALPHA.path);
+});
+
+test("when work starts in a hidden project, the backend's project-list-changed shows it without moving the selection", async () => {
+  const backend = fakeBackend([ALPHA, project("beta", { hidden: true }), GAMMA], GAMMA.path);
+  const workspace = await renderWorkspace();
+  assert.equal(workspace.current.projects.find((p) => p.path === BETA.path)?.hidden, true);
+
+  backend.showForWork(BETA.path);
+  await act(async () => emitEvent("project-list-changed", null));
+  await settle();
+
+  assert.deepEqual(workspace.current.projects.map((p) => p.hidden ?? false), [false, false, false]);
+  assert.equal(workspace.current.activeProject, GAMMA.path);
 });
