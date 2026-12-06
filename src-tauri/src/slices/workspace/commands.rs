@@ -1,4 +1,4 @@
-use tauri::State;
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::slices::group_chat::RoomManager;
 use crate::slices::pty::manager::PtyManager;
@@ -92,6 +92,42 @@ async fn worktree_folders(path: &str) -> Result<Vec<String>, String> {
         format!("Couldn't list the worktrees of {path} to check them for running work: {e}")
     })?;
     Ok(worktrees.into_iter().map(|wt| wt.path).collect())
+}
+
+/// The event that tells the frontend the project list changed in the backend, so the Projects
+/// panel reads it again.
+pub const PROJECT_LIST_CHANGED_EVENT: &str = "project-list-changed";
+
+/// Shows the hidden project that owns `folder`, where work has just started, and tells the
+/// frontend when it did. Every path that starts a terminal or opens a room calls it once the work
+/// is registered, so a hide running at the same time either sees the work or is undone here. The
+/// work has already started, so a failure goes to the log and the start still succeeds.
+pub async fn show_project_for_work(app: &AppHandle, folder: String) {
+    let manager = app.state::<WorkspaceManager>().inner().clone();
+    let shown = tokio::task::spawn_blocking(move || {
+        manager
+            .show_for_work(&folder, |project| {
+                // Off the async workers, so waiting on git here blocks no other command
+                match tauri::async_runtime::block_on(crate::slices::git::list_git_worktrees(project.to_string())) {
+                    Ok(worktrees) => worktrees.into_iter().map(|wt| wt.path).collect(),
+                    Err(e) => {
+                        tracing::warn!("Couldn't list the worktrees of the hidden project {project}: {e}");
+                        Vec::new()
+                    }
+                }
+            })
+            .map_err(|e| format!("Couldn't show the hidden project that owns {folder}: {e}"))
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))
+    .and_then(|shown| shown);
+    match shown {
+        Ok(true) => {
+            let _ = app.emit(PROJECT_LIST_CHANGED_EVENT, ());
+        }
+        Ok(false) => {}
+        Err(e) => tracing::error!("{e}"),
+    }
 }
 
 /// Makes the folder `path` the active project, or refuses with `parse_project_folder`'s message
