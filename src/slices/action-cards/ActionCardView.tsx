@@ -86,7 +86,7 @@ function CardAge({ card, now }: { card: ActionCard; now: number }) {
 }
 
 /** What a card view reports once a send settles: where it sent, or why its card no longer qualifies. */
-interface SendReports {
+export interface SendReports {
   /** Reports a sent card's "Sent to <target>", since the card goes once the link takes hold. */
   onSent: (text: string) => void;
   /** Reports the line a card that no longer qualifies leaves in its place, since the card goes with the new read. */
@@ -274,7 +274,8 @@ const CHIP_TEXT: Record<ActionCard["type"], string> = { review: "Review ready", 
 /** What a card's heading names it, by its type. */
 const CARD_NAME: Record<ActionCard["type"], string> = { review: "Review changes", implement: "Implement ticket" };
 
-const CHIP_TONE: Record<ActionCard["type"], string> = {
+/** A card chip's colours, by its card's type; not the lane's needs-you chip. */
+const CARD_CHIP_TONE: Record<ActionCard["type"], string> = {
   review: "border-[#58a6ff88] bg-[#1f6feb22] text-[#58a6ff] hover:bg-[#1f6feb44]",
   implement: "border-[#3fb95088] bg-[#2386361f] text-[#3fb950] hover:bg-[#23863644]",
 };
@@ -291,7 +292,7 @@ export function CardChip({ card, onOpen }: { card: ActionCard; onOpen: () => voi
       data-card-chip={card.number}
       aria-label={`${text}: open ${CARD_NAME[card.type]} #${card.number}`}
       onClick={onOpen}
-      className={`shrink-0 px-1 rounded border text-[10px] whitespace-nowrap ${CHIP_TONE[card.type]}`}
+      className={`shrink-0 px-1 rounded border text-[10px] whitespace-nowrap ${CARD_CHIP_TONE[card.type]}`}
     >
       {text}
     </button>
