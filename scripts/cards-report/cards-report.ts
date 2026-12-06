@@ -1,5 +1,6 @@
-// The counting behind `pnpm cards:report`: the card record's lines, and when `/ask-sean` was typed,
-// turned into the numbers that judge action cards v1. Nothing here reads a file.
+// The counting and the Markdown behind `pnpm cards:report`: the card record's lines, and when
+// `/ask-sean` was typed, turned into the numbers that judge action cards v1 and printed as a report.
+// It also parses the command line. Nothing here reads a file.
 
 import { parseArgs } from 'node:util';
 import { DAY_MS, formatDuration, isDateStamp, isoWeekOf, parseDateStamp, parseUtcTimestamp } from '../../src/lib/dates.ts';
