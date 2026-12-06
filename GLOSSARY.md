@@ -118,10 +118,10 @@ the Projects panel.
 _Avoid_: pipeline row, card
 
 **Action card**:
-A suggested next step drawn directly under its row in the Projects panel, such as an Implement
-ticket card under a Ready to start row. It says why it appeared and what it will send, and sends
-nothing until the operator confirms. Not a project card, a Quay card, the readiness card or the
-status card.
+A suggested next step drawn directly under its row in the Projects panel: an Implement ticket card
+under a Ready to start row, or a Review changes card under a lane. It says why it appeared and what
+it will send, and sends nothing until the operator confirms. Not a project card, a Quay card, the
+readiness card or the status card.
 _Avoid_: card (alone), suggestion, recommendation
 
 **Pie menu**:

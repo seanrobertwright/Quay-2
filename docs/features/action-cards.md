@@ -4,8 +4,13 @@ An **action card** is a suggested next step that Quay draws in the Projects pane
 the row it is about. It says why it appeared and what it will send, and nothing is sent until you
 confirm.
 
-Quay has one kind of action card so far: **Implement ticket**. It starts a ticket in a new
-worktree with a new Claude Code terminal, or in an idle agent terminal you already have open.
+Quay has two kinds of action card:
+
+- **Implement ticket** starts a ticket in a new worktree with a new Claude Code terminal, or in an
+  idle agent terminal you already have open.
+- **Review changes** runs Claude Code's built-in `/code-review` on a pull request an agent opened
+  for its ticket, in the terminal that did the work. See
+  [Review changes](#review-changes).
 
 ## When an Implement ticket card appears
 
@@ -135,3 +140,86 @@ the Branch field; otherwise it moves to the Send to list. Your prompt edits stay
 
 After a send, the project's pipeline says "Sent to" and the terminal's name, announced politely to
 screen readers, and the card goes once the link takes hold.
+
+## Review changes
+
+A **Review changes** card appears under a terminal's lane once the agent in it has opened a pull
+request for its ticket and stopped working.
+
+### When a Review changes card appears
+
+A lane gets the card when all of these hold:
+
+- its terminal holds a ticket and a pull request, so the lane shows both;
+- the pull request reads open, and not draft;
+- the terminal has been idle, waiting or exited for at least 60 seconds, counted from when its
+  status last changed, so the card doesn't come and go between an agent's turns;
+- the terminal did not run an Archon workflow, which reviews its own diff;
+- GitHub shows no review decision of approved or changes requested;
+- no review was sent from a card at the pull request's current head commit.
+
+Failing checks don't hide the card: a red pull request still gets looked at.
+
+Each pull request gets at most one card. When two terminals hold the same pull request, the one
+that took it most recently decides: the card goes under its lane, or nowhere while that terminal
+is working.
+
+A terminal that holds a pull request but no ticket has no lane, so it gets no card.
+
+### What the Review changes card shows
+
+From top to bottom:
+
+1. **Review changes #N**, where N is the pull request's number, with how old the card's data is on
+   the right. The age counts from the panel's last read of the pull request.
+2. Why the card appeared, such as "PR #574 ready for review · claude-3 idle 3m · +120 −30 in
+   6 files · checks passing": the terminal's state and how long it has held, the size of the diff,
+   and the checks in the same words the lane uses. **Open PR #N** opens the pull request in your
+   browser.
+3. A **Send to** list holding the lane's own terminal, by name and folder.
+4. The prompt: `/code-review` and the pull request's number, or the pull request's URL when it is
+   in another repository than the terminal's own. Nothing else is added, since any other word
+   would reach `/code-review` as an argument.
+5. **Run in `<terminal>`**.
+
+The card can send only to the lane's own terminal, and only when that is an idle Claude Code
+terminal, since `/code-review` is Claude Code's. When the terminal is waiting on you, has exited,
+or runs another CLI, the card still appears, but the Send to list says "No terminal yet", a line
+under it says why, such as "claude-3 is waiting on you, so the review has no terminal to run in
+yet", and **Run** is disabled.
+
+### Sending a review
+
+**Run in `<terminal>`** opens a confirm row that says what will happen, with **Send** and
+**Back**. Focus moves to Send; Back closes the row and returns focus to Run.
+
+When you click **Send**, Quay reads the terminal again and checks, without waiting for it to
+settle, that:
+
+1. it still exists and runs Claude Code;
+2. it is still idle;
+3. it still works in the folder the card named;
+4. it still holds the card's ticket and pull request.
+
+Then it types `/clear`, so the review starts from a fresh context, then the prompt, the same way
+Quay types any prompt into an agent. Last, it records the pull request as reviewed at the head
+commit the card was drawn from, so the card goes and stays away until new commits move the head.
+
+If a check fails, or the terminal doesn't take what Quay types, nothing more is typed and no review
+is recorded, and Quay never tries another terminal instead. The card shows one alert line that
+names what failed, such as "claude-3 is no longer idle, so nothing was sent", and focus moves to
+the Send to list.
+
+After a send, the line under the lane says "Sent to" and the terminal's name, announced politely
+to screen readers.
+
+### What Quay remembers
+
+Quay keeps the reviews sent from cards in one versioned entry in the app's local storage, so a
+restart doesn't bring a reviewed card back. Each record names the repository, the pull request's
+number and its head commit, with when the review was sent.
+
+A record goes once the panel reads its pull request as merged, closed or at another head commit.
+Records whose pull request no lane reads any more are kept for 30 days, and at most 500 of them,
+the oldest dropped first. An entry Quay can't read, or one of an unknown version, is discarded with
+a warning in the app's developer console; the worst it costs is that a card shows again.
