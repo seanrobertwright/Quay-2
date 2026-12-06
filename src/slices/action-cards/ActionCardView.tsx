@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { GithubLink } from "../companion/TicketCellDetail.tsx";
-import { asOfText, drawnFrom, type ImplementCard, type ReviewCard, type ReviewCardTarget } from "./actionCards.ts";
+import { asOfText, drawnFrom, type ActionCard, type ImplementCard, type ReviewCard, type ReviewCardTarget } from "./actionCards.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 import { onOrigin } from "./newBranch.ts";
-import { reviewSendTarget, sendCard, type CardPorts, type CardTarget, type TicketTarget } from "./sendCard.ts";
+import { reviewSendTarget, sendCard, type CardPorts, type CardTarget, type SendOutcome, type TicketTarget } from "./sendCard.ts";
 
 /** How often the card's age is drawn again, in ms. */
 const AGE_TICK_MS = 30_000;
@@ -65,6 +65,50 @@ function useNow(): number {
     return () => clearInterval(timer);
   }, []);
   return now;
+}
+
+/**
+ * A card's age, "as of 3 min ago", drawn in the warning colour once the card model says its data is
+ * stale, with a title that says why.
+ */
+function CardAge({ card, now }: { card: ActionCard; now: number }) {
+  return (
+    <span
+      data-card-age
+      data-stale={card.stale ? "" : undefined}
+      title={card.stale ? "Read more than 10 minutes ago" : undefined}
+      className={`shrink-0 text-[10px] ${card.stale ? "text-[#d29922]" : "text-[#8b949e]"}`}
+    >
+      {asOfText(card.readAt, now)}
+    </span>
+  );
+}
+
+/** What a card view reports once a send settles: where it sent, or why its card no longer qualifies. */
+interface SendReports {
+  /** Reports a sent card's "Sent to <target>", since the card goes once the link takes hold. */
+  onSent: (text: string) => void;
+  /** Reports the line a card that no longer qualifies leaves in its place, since the card goes with the new read. */
+  onGone: (text: string) => void;
+}
+
+/** An outcome the card shows itself: a refusal that leaves the card standing, or a change. */
+type ShownOutcome = Exclude<SendOutcome, { kind: "sent" }>;
+
+/**
+ * Reports `outcome` through `reports` when it outlives the card: a send, or a card that no longer
+ * qualifies. Returns the outcome the card shows itself instead, or null when it reported it.
+ */
+function reportOutcome(outcome: SendOutcome, { onSent, onGone }: SendReports): ShownOutcome | null {
+  if (outcome.kind === "sent") {
+    onSent(`Sent to ${outcome.target}`);
+    return null;
+  }
+  if (outcome.kind === "refused" && outcome.reason === "no_longer_qualifies") {
+    onGone(outcome.message);
+    return null;
+  }
+  return outcome;
 }
 
 /** Whether the view is still drawn, for a send that settles after it may have gone. */
@@ -205,9 +249,12 @@ function ConfirmRow({
  * to the Send to list, so Send never goes to a target the operator did not confirm.
  * The edits live only in this view: a refused send keeps them, and a redraw of the card or its
  * going away drops them. A refused send shows one alert line and moves focus to the field to fix; a
- * sent one is reported through `onSent`, since the card goes once the link takes hold.
+ * sent one is reported through `onSent`, since the card goes once the link takes hold. A card that
+ * no longer qualifies at the send's re-read is reported through `onGone`, since it goes with the
+ * new read; one whose data changed shows what changed in the alert line and moves focus back to the
+ * button that opens the confirm row, so the operator confirms the redrawn card again.
  */
-export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard; ports: CardPorts; onSent: (text: string) => void }) {
+export function ImplementCardView({ card, ports, ...reports }: { card: ImplementCard; ports: CardPorts } & SendReports) {
   const ids = useId();
   const headingId = `${ids}-heading`;
   const targetId = `${ids}-target`;
@@ -252,21 +299,18 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
     const target: TicketTarget = offered
       ? { kind: "idle_terminal", terminalId: offered.id, name: offered.name, folder: offered.folder, branch, base }
       : { kind: "new_worktree", projectPath: card.projectPath, branch, base };
-    const outcome = await sendCard(card, target, prompt, ports);
-    if (!mounted.current) {
-      if (outcome.kind === "sent") onSent(`Sent to ${outcome.target}`);
-      return;
-    }
+    const shown = reportOutcome(await sendCard(card, target, prompt, ports), reports);
+    if (!mounted.current) return;
     setSending(false);
     setConfirming(false);
-    if (outcome.kind === "sent") {
-      setRefusal(null);
-      onSent(`Sent to ${outcome.target}`);
+    setRefusal(shown?.message ?? null);
+    if (!shown) return;
+    if (shown.kind === "changed") {
+      moveFocus("run");
       return;
     }
-    setRefusal(outcome.message);
     setChosen(null);
-    moveFocus(outcome.focus);
+    moveFocus(shown.focus);
   };
 
   return (
@@ -279,9 +323,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
         <h5 id={headingId} className="font-semibold text-white">
           Implement ticket #{card.number}
         </h5>
-        <span data-card-age className="shrink-0 text-[10px] text-[#8b949e]">
-          {asOfText(card.readAt, now)}
-        </span>
+        <CardAge card={card} now={now} />
       </div>
       <p data-card-why className="text-[#8b949e]">
         {card.why}
@@ -418,9 +460,12 @@ const REVIEW_TARGET_VIEW: Record<ReviewCardTarget["kind"], { option: (card: Revi
  * operator did not confirm. The edits live only in this view: a refused send keeps them, and a
  * redraw of the card, such as at a new head, or its going away drops them. A refused send shows one
  * alert line and moves focus to the Send to list; a sent one is reported through `onSent`, since the
- * card goes once the review is recorded.
+ * card goes once the review is recorded. A card that no longer qualifies at the send's re-read is
+ * reported through `onGone`, since it goes with the new read; one whose pull request has a new head
+ * shows that in the alert line and moves focus back to the button that opens the confirm row, so the
+ * operator confirms the redrawn card again.
  */
-export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; ports: CardPorts; onSent: (text: string) => void }) {
+export function ReviewCardView({ card, ports, ...reports }: { card: ReviewCard; ports: CardPorts } & SendReports) {
   const ids = useId();
   const headingId = `${ids}-heading`;
   const targetId = `${ids}-target`;
@@ -449,20 +494,12 @@ export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; port
 
   const send = async (text: string) => {
     setSending(true);
-    const outcome = await sendCard(card, reviewSendTarget(card), text, ports);
-    if (!mounted.current) {
-      if (outcome.kind === "sent") onSent(`Sent to ${outcome.target}`);
-      return;
-    }
+    const shown = reportOutcome(await sendCard(card, reviewSendTarget(card), text, ports), reports);
+    if (!mounted.current) return;
     setSending(false);
     setConfirming(null);
-    if (outcome.kind === "sent") {
-      setRefusal(null);
-      onSent(`Sent to ${outcome.target}`);
-      return;
-    }
-    setRefusal(outcome.message);
-    moveFocus("target");
+    setRefusal(shown?.message ?? null);
+    if (shown) moveFocus(shown.kind === "changed" ? "run" : "target");
   };
 
   return (
@@ -476,9 +513,7 @@ export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; port
         <h5 id={headingId} className="font-semibold text-white">
           Review changes #{card.number}
         </h5>
-        <span data-card-age className="shrink-0 text-[10px] text-[#8b949e]">
-          {asOfText(card.readAt, now)}
-        </span>
+        <CardAge card={card} now={now} />
       </div>
       <p className="text-[#8b949e]">
         <span data-card-why>{card.why}</span>{" "}

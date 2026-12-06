@@ -1,7 +1,8 @@
 // The action cards' ports in the running app (#1109, #1112, #1113, #1114): the git steps and the
 // terminal read through their Tauri commands, the prompt through the app's prompt-submit path, the
 // worktree, a new terminal and the link through the app's own worktree creation, terminal spawn and
-// launch link, and a sent review through the app's card store.
+// launch link, and a sent review through the app's card store. The re-read of a card's repository
+// is the pipeline's own (#1115), so the pipeline adds it.
 
 import { invoke } from "@tauri-apps/api/core";
 import { submitPromptToTerminal } from "../terminal/submitPrompt.ts";
@@ -32,8 +33,11 @@ function isTerminalInfo(value: unknown): value is TerminalInfo {
   return typeof t.id === "string" && typeof t.name === "string" && typeof t.project_path === "string" && typeof t.claude_status === "string";
 }
 
+/** The card ports the app gives: every one but the re-read of a card's repository, which the pipeline that reads it adds. */
+export type AppCardPorts = Omit<CardPorts, "rereadRepo">;
+
 /** The card ports over the backend's commands and `moves`. Each answer from the backend is checked before it is used. */
-export function appCardPorts(moves: AppCardMoves): CardPorts {
+export function appCardPorts(moves: AppCardMoves): AppCardPorts {
   return {
     defaultBranch: async (repoPath) => {
       const branch: unknown = await invoke("git_default_branch", { repoPath });

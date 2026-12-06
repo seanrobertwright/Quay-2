@@ -976,7 +976,8 @@ export function App() {
     linking,
     isWaiting,
     pipelineMoves,
-    cardStore
+    cardStore,
+    openModule === "projects"
   );
   pipelineReload.current = reloadPipeline;
   const showCompanionView = (terminalId: string, view: CompanionViewId, entryId?: string) => {

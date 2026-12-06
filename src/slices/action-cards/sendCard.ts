@@ -1,10 +1,13 @@
-// The action card send flow (#1109, #1112, #1113, #1114): one function from Send to sent or refused, with every step
-// that leaves the process behind a port, so its order and its refusals are tested with fakes.
+// The action card send flow (#1109, #1112, #1113, #1114, #1115): one function from Send to sent,
+// refused or changed, with every step that leaves the process behind a port, so its order and its
+// refusals are tested with fakes.
 
+import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import { isSamePath } from "../../utils/paths.ts";
 import { sameRepo } from "../github/repos.ts";
-import { reviewBlocker, ticketBlocker, type ActionCard, type ImplementCard, type LaneTerminal, type ReviewCard } from "./actionCards.ts";
+import { forViewerOrNoOne } from "../github/assignees.ts";
+import { agentBlocker, reviewBlocker, ticketBlocker, type ActionCard, type ImplementCard, type LaneTerminal, type ReviewCard } from "./actionCards.ts";
 import type { ReviewedPullRequest } from "./cardStore.ts";
 import { ORIGIN, onOrigin, type NewBranch } from "./newBranch.ts";
 
@@ -93,8 +96,25 @@ export interface TerminalRequest {
 /** How a branch name stands in a repository: free, used by a local branch or a worktree, or not a valid branch name. */
 export type BranchUse = "free" | "taken" | "invalid";
 
+/**
+ * What re-reading a card's repository found about the card's subject. For an Implement card: its
+ * ticket among the open tickets and those closed today, or null when it is in neither; the
+ * signed-in login, or null when it is not known; and the name of the terminal whose ticket slot now
+ * holds the ticket, or null when none does. For a Review card: its pull request as its lane now
+ * reads it, or null when no lane terminal holds it any more.
+ */
+export type CardReread =
+  | { type: "implement"; ticket: GithubIssue | null; viewer: string | null; linkedTo: string | null }
+  | { type: "review"; pullRequest: PullRequestReadiness | null };
+
 /** The out-of-process steps of a send. */
 export interface SendPorts {
+  /**
+   * Re-reads the repository of `card` through the pipeline's one-repository reload, so the panel
+   * draws from the new read too, and resolves to what it found about the card's ticket or pull
+   * request; rejects when the read fails.
+   */
+  rereadRepo: (card: ActionCard) => Promise<CardReread>;
   /** Whether `path` is a folder that holds a git repository: false when it is gone or holds none. */
   repoExists: (path: string) => Promise<boolean>;
   /** How `branch` stands in the repository at `repoPath`. */
@@ -126,7 +146,9 @@ export interface CardPorts extends SendPorts {
 
 /**
  * Why a send stopped, as the card record will name it. The record's reasons are a closed set
- * (spec #1108), so a send names the nearest one: a branch name git refuses is `branch_taken`, since
+ * (spec #1108), so a send names the nearest one: a card whose ticket or pull request no longer
+ * qualifies at the re-read is `no_longer_qualifies`; a re-read that fails is `fetch_failed`, since
+ * Quay couldn't fetch what it sends on; a branch name git refuses is `branch_taken`, since
  * the operator fixes it the same way; a branch check that can't run is `target_gone`, since the
  * repository can't be read; a terminal that left the folder the card named or no longer runs an
  * agent, or for a review no longer runs Claude Code, is `target_gone`, since the target the card
@@ -134,7 +156,7 @@ export interface CardPorts extends SendPorts {
  * request is `target_busy`, since it took up other work; and a prompt that can't be typed is
  * `spawn_failed`, since the terminal didn't take it.
  */
-export type RefuseReason = "branch_taken" | "target_busy" | "target_gone" | "fetch_failed" | "spawn_failed";
+export type RefuseReason = "no_longer_qualifies" | "branch_taken" | "target_busy" | "target_gone" | "fetch_failed" | "spawn_failed";
 
 /** What a send did. */
 export type SendOutcome =
@@ -146,6 +168,15 @@ export type SendOutcome =
       message: string;
       /** Where focus goes: the Branch field when the branch is the problem, else the Send to list. */
       focus: "branch" | "target";
+    }
+  | {
+      /**
+       * The card still qualifies but its data changed at the re-read, so nothing was sent: the
+       * panel draws the card again from the new read and the operator confirms again.
+       */
+      kind: "changed";
+      /** One line saying what changed, then that nothing was sent. */
+      message: string;
     };
 
 /** `prompt` as one line: each run of line breaks becomes one space, so a line break never submits half a prompt. */
@@ -156,6 +187,14 @@ function oneLine(prompt: string): string {
 /**
  * Sends `card`'s `prompt`, possibly edited, to `target` as one line: each run of line breaks
  * becomes one space.
+ *
+ * **First, the re-read.** Before it checks any target, the send re-reads the card's repository and
+ * checks the card again. An Implement card's ticket must still be open, assigned to the operator or
+ * to no one, with no open blocker, linked to no terminal, and ready for an agent; a Review card's
+ * pull request must still be held by its lane, open, not draft, with no `APPROVED` or
+ * `CHANGES_REQUESTED` decision. A card that fails is refused as `no_longer_qualifies`, with a line
+ * saying why. A card that still qualifies but whose ticket was renamed, or whose pull request has a
+ * new head, comes back `changed`. A failed re-read is refused. Either way nothing is sent.
  *
  * **Review changes** goes to the lane's own terminal or to a new terminal in its folder. For the
  * lane's own terminal the send reads the terminal again and checks, with no settle wait, that it is
@@ -182,8 +221,12 @@ export async function sendCard(card: ActionCard, target: CardTarget, prompt: str
     if (card.type !== "review" || !isReviewTarget(target)) {
       throw new Error("Only a Review card sends to its lane terminal or a new terminal in its folder, and only there");
     }
+    const stopped = await recheck(card, ports);
+    if (stopped) return stopped;
     return target.kind === "lane_terminal" ? sendToLaneTerminal(card, target, prompt, ports) : sendToNewTerminal(card, target, prompt, ports);
   }
+  const stopped = await recheck(card, ports);
+  if (stopped) return stopped;
   if (target.kind === "idle_terminal") return sendToIdleTerminal(card, target, prompt, ports);
   const { projectPath, branch, base } = target;
 
@@ -205,6 +248,60 @@ export async function sendCard(card: ActionCard, target: CardTarget, prompt: str
   }
   ports.linkTicket(terminal, card.number);
   return { kind: "sent", target: terminal.name };
+}
+
+/** The outcome when `what` changed on a card that still qualifies: nothing was sent, and the operator confirms again. */
+function changed(what: string): SendOutcome {
+  return { kind: "changed", message: `${what}, so nothing was sent. Check the card and send again` };
+}
+
+/** Why the Implement card for ticket `number` no longer qualifies by what the re-read found, or null when it still does. */
+function ticketGone(number: number, reread: Extract<CardReread, { type: "implement" }>): string | null {
+  const { ticket, viewer, linkedTo } = reread;
+  if (!ticket) return `#${number} is no longer open`;
+  if (ticket.state !== "OPEN") return `#${number} was closed`;
+  if (!forViewerOrNoOne(ticket, viewer)) return `#${number} is now assigned to ${ticket.assignees.map((a) => a.login).join(", ")}`;
+  if (ticket.openBlockerCount > 0 || ticket.blockedBy.length > 0) return `#${number} is now blocked`;
+  if (linkedTo !== null) return `#${number} is now linked to ${linkedTo}`;
+  const blocker = agentBlocker(ticket);
+  if (blocker === "sub_issues") return `#${number} now has sub-issues`;
+  if (blocker === "wayfinder") return `#${number} is now a Wayfinder ticket`;
+  if (blocker === "no_label") return `#${number} no longer has the ready-for-agent label`;
+  return null;
+}
+
+/** Why the Review `card` no longer qualifies given its pull request as re-read, or null when it does. */
+function pullRequestGone(card: ReviewCard, pr: PullRequestReadiness | null): string | null {
+  const name = `PR #${card.number}`;
+  if (!pr) return `${name} is no longer on ${card.lane.name}'s lane`;
+  if (pr.state === "MERGED") return `${name} was merged`;
+  if (pr.state !== "OPEN") return `${name} was closed`;
+  if (pr.isDraft) return `${name} is now a draft`;
+  if (pr.reviewDecision === "APPROVED") return `${name} was approved`;
+  if (pr.reviewDecision === "CHANGES_REQUESTED") return `${name} has changes requested`;
+  return null;
+}
+
+/**
+ * The re-read: reads `card`'s repository again and checks the card against what it found. Resolves
+ * to the refusal or the change that stops the send, or null when the card still stands as drawn.
+ */
+async function recheck(card: ActionCard, ports: SendPorts): Promise<SendOutcome | null> {
+  const subject = card.type === "implement" ? `#${card.number}` : `PR #${card.number}`;
+  const reread = await ports.rereadRepo(card).catch(() => null);
+  const unread = refused("fetch_failed", `Couldn't read ${subject} from GitHub`);
+  if (card.type === "implement") {
+    if (reread?.type !== "implement") return unread;
+    const gone = ticketGone(card.number, reread);
+    if (gone) return refused("no_longer_qualifies", gone);
+    if (reread.ticket && reread.ticket.title !== card.title) return changed(`${subject}'s title changed`);
+    return null;
+  }
+  if (reread?.type !== "review") return unread;
+  const gone = pullRequestGone(card, reread.pullRequest);
+  if (gone) return refused("no_longer_qualifies", gone);
+  if (reread.pullRequest && reread.pullRequest.headRefOid !== card.headSha) return changed(`${subject} has new commits`);
+  return null;
 }
 
 /** A refusal: `message` names what failed, and the outcome says nothing was sent. */

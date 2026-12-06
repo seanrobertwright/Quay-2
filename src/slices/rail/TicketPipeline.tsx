@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import type { GithubIssue } from "../github/types.ts";
 import { RefreshButton } from "../github/RefreshButton.tsx";
 import type { LinkRef, TerminalInfo } from "../terminal/types.ts";
@@ -242,6 +242,7 @@ const ListSection = ({
   headerAction,
   cards = [],
   onSent,
+  onGone,
 }: {
   name: string;
   list: PipelineList;
@@ -254,6 +255,8 @@ const ListSection = ({
   cards?: readonly ActionCard[];
   /** Reports a sent card's "Sent to <target>". */
   onSent?: (text: string) => void;
+  /** Reports the line a card that no longer qualifies at Send leaves in its place. */
+  onGone?: (text: string) => void;
 }) => {
   const ports = pipeline.cardPorts;
   // Only an Implement ticket card sits under a ticket row; a Review changes card sits under its lane.
@@ -261,7 +264,7 @@ const ListSection = ({
   const cardOf = (number: number) => ticketCards.find((card) => card.number === number);
   const cardView = (number: number) => {
     const card = cardOf(number);
-    return card && ports && onSent ? <ImplementCardView card={card} ports={ports} onSent={onSent} /> : undefined;
+    return card && ports && onSent && onGone ? <ImplementCardView card={card} ports={ports} onSent={onSent} onGone={onGone} /> : undefined;
   };
   // A card's ticket past the rows shown gets its row after them, so the card always sits under its row.
   const unshown = ports ? ticketCards.filter((card) => !list.shown.some((issue) => issue.number === card.number)) : [];
@@ -307,35 +310,106 @@ const ListSection = ({
 /** How long "Sent to <target>" stays after an action card's send, in ms. */
 const SENT_LINE_MS = 10_000;
 
+/** One timer at a time: `start` replaces the one pending, and unmounting clears it. Both functions are stable. */
+function useTimer(): { start: (run: () => void, ms: number) => void; clear: () => void } {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clear = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+  const start = useCallback(
+    (run: () => void, ms: number) => {
+      clear();
+      timer.current = setTimeout(run, ms);
+    },
+    [clear],
+  );
+  useEffect(() => clear, [clear]);
+  return useMemo(() => ({ start, clear }), [start, clear]);
+}
+
 /** The line a sent action card leaves, which outlives the card and clears after `SENT_LINE_MS`. */
 function useSentLine(): { text: string; show: (text: string) => void } {
   const [text, setText] = useState("");
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
+  const { start } = useTimer();
+  const show = useCallback(
+    (next: string) => {
+      setText(next);
+      start(() => setText(""), SENT_LINE_MS);
     },
-    [],
+    [start],
   );
-  const show = useCallback((next: string) => {
-    if (timer.current) clearTimeout(timer.current);
-    setText(next);
-    timer.current = setTimeout(() => setText(""), SENT_LINE_MS);
-  }, []);
   return { text, show };
 }
 
+/** How long a card's gone line takes to fade once the operator moves on, in ms. */
+const GONE_FADE_MS = 300;
+
 /**
- * Under a terminal's lane: its Review changes card when it has one, and the polite line that says
- * where the card sent, which outlives the card.
+ * The line an action card that no longer qualifies at Send leaves in its place, which outlives the
+ * card. Showing it moves focus to it, since the card that held focus is gone; once focus leaves it,
+ * as the operator moves on, it fades over `GONE_FADE_MS` and clears.
+ */
+function useGoneLine() {
+  const [text, setText] = useState("");
+  const [fading, setFading] = useState(false);
+  /** Counts the lines shown, so each one asks for focus once it is drawn. */
+  const [shown, setShown] = useState(0);
+  const ref = useRef<HTMLParagraphElement>(null);
+  const timer = useTimer();
+  useEffect(() => {
+    if (shown > 0) ref.current?.focus();
+  }, [shown]);
+  const show = useCallback(
+    (next: string) => {
+      timer.clear();
+      setFading(false);
+      setText(next);
+      setShown((n) => n + 1);
+    },
+    [timer],
+  );
+  const fade = useCallback(() => {
+    setFading(true);
+    timer.start(() => {
+      setText("");
+      setFading(false);
+    }, GONE_FADE_MS);
+  }, [timer]);
+  return { text, fading, show, fade, ref };
+}
+
+/** A card's gone line, an alert that holds focus until the operator moves on. */
+const GoneLine = ({ line }: { line: ReturnType<typeof useGoneLine> }) => (
+  <p
+    ref={line.ref}
+    role="alert"
+    tabIndex={-1}
+    data-card-gone
+    data-fading={line.fading ? "" : undefined}
+    onBlur={() => {
+      if (line.text) line.fade();
+    }}
+    className={`px-1 text-[11px] text-[#f85149] motion-safe:transition-opacity motion-safe:duration-300 ${line.fading ? "opacity-0" : ""}`}
+  >
+    {line.text}
+  </p>
+);
+
+/**
+ * Under a terminal's lane: its Review changes card when it has one, the line a card that no longer
+ * qualifies at Send leaves in its place, and the polite line that says where the card sent; both
+ * lines outlive the card.
  */
 export const LaneCard = ({ terminal, pipeline }: { terminal: TerminalInfo; pipeline: ProjectsPipeline }) => {
   const sent = useSentLine();
+  const gone = useGoneLine();
   const card = pipeline.laneCardOf?.(terminal) ?? null;
   const ports = pipeline.cardPorts;
   return (
     <div className="ml-5 mr-1">
-      {card && ports && <ReviewCardView card={card} ports={ports} onSent={sent.show} />}
+      {card && ports && <ReviewCardView card={card} ports={ports} onSent={sent.show} onGone={gone.show} />}
+      <GoneLine line={gone} />
       <p role="status" aria-live="polite" className="px-1 text-[11px] text-[#3fb950]">
         {sent.text}
       </p>
@@ -345,7 +419,8 @@ export const LaneCard = ({ terminal, pipeline }: { terminal: TerminalInfo; pipel
 
 /**
  * Ready to start and Blocked under a project's terminals, each Ready to start row with its action
- * card, the Merged today count, and the polite line that says where a card sent.
+ * card, the line a card that no longer qualifies at Send leaves after Ready to start, the Merged
+ * today count, and the polite line that says where a card sent.
  */
 export const PipelineSection = ({
   projectPath,
@@ -357,6 +432,7 @@ export const PipelineSection = ({
   pipeline: ProjectsPipeline;
 }) => {
   const sent = useSentLine();
+  const gone = useGoneLine();
   const read = pipeline.listsOf(projectPath);
   if (!read) return null;
   const { lists, complete } = read;
@@ -372,6 +448,7 @@ export const PipelineSection = ({
         pipeline={pipeline}
         cards={pipeline.cardsOf?.(projectPath)}
         onSent={sent.show}
+        onGone={gone.show}
         headerAction={
           refresh && (
             <RefreshButton
@@ -383,6 +460,7 @@ export const PipelineSection = ({
           )
         }
       />
+      <GoneLine line={gone} />
       <ListSection name="Blocked" list={lists.blocked} complete={complete} repoPath={projectPath} ready={false} pipeline={pipeline} />
       {lists.mergedToday > 0 && <p className="mt-1 px-1 text-[11px] text-[#a371f7]">Merged today · {lists.mergedToday}</p>}
       <p role="status" aria-live="polite" className="px-1 text-[11px] text-[#3fb950]">

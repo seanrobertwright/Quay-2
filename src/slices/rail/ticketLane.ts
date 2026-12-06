@@ -1,6 +1,7 @@
 import type { GithubIssue, GithubIssueRef, PullRequestReadiness } from "../github/types.ts";
 import { formatLargestUnit, parseUtcTimestamp, startOfLocalDay } from "../../lib/dates.ts";
 import { checksText } from "../github/checks.ts";
+import { forViewerOrNoOne } from "../github/assignees.ts";
 import type { LinkRef, TerminalLink } from "../terminal/types.ts";
 import { readiness } from "../companion/readiness.ts";
 
@@ -145,7 +146,7 @@ export interface PipelineListsInput {
 function startable({ open, viewer, linked }: Pick<PipelineListsInput, "open" | "viewer" | "linked">): GithubIssue[] {
   return open
     .filter((i) => !linked.has(i.number))
-    .filter((i) => i.assignees.length === 0 || (viewer !== null && i.assignees.some((a) => a.login.toLowerCase() === viewer.toLowerCase())))
+    .filter((i) => forViewerOrNoOne(i, viewer))
     .sort((a, b) => a.number - b.number);
 }
 

@@ -65,17 +65,32 @@ export async function readRepoTickets(repoPath: string, now: number): Promise<Re
 /** A pull request's key in the reads. */
 export const pullRequestKey = (location: PullRequestLocation) => `${location.repoPath}|${location.repo ?? ""}#${location.number}`;
 
+/** A lane's pull request as one read found it, with when that read started in epoch ms. */
+export interface PullRequestRead {
+  location: PullRequestLocation;
+  read: PullRequestReadiness;
+  readAt: number;
+}
+
+/** What `rereadRepo` read for one repository: its tickets, null when that read failed, and each of its lanes' pull requests whose read landed. */
+export interface RepoReread {
+  tickets: RepoTickets | null;
+  pullRequests: readonly PullRequestRead[];
+}
+
 /**
  * Keeps the pipeline's reads: each repository's tickets, and each lane's pull request through
  * `get_github_pr_readiness` with when its last read that landed started, read when the
  * repositories or pull requests change, every
- * `PIPELINE_REFRESH_MS`, on `reload` (all repositories), and on `reloadRepo` (one repository and
- * its lanes). A read that a newer one replaced, or that arrives after unmount, is dropped; a
- * failed read keeps what was read before.
+ * `PIPELINE_REFRESH_MS`, when `open` turns true as the Projects panel opens, on `reload` (all
+ * repositories), and on `reloadRepo` (one repository and its lanes). `rereadRepo` is `reloadRepo`
+ * that resolves to what it read, once every read has landed or failed. A read that a newer one
+ * replaced, or that arrives after unmount, is dropped; a failed read keeps what was read before.
  */
 export function usePipelineReads(
   repoPaths: readonly string[],
   pullRequests: readonly PullRequestLocation[],
+  open = true,
 ): {
   tickets: Readonly<Record<string, RepoTickets>>;
   readiness: Readonly<Record<string, PullRequestReadiness>>;
@@ -83,6 +98,7 @@ export function usePipelineReads(
   readinessReadAt: Readonly<Record<string, number>>;
   reload: () => void;
   reloadRepo: (repoPath: string) => void;
+  rereadRepo: (repoPath: string) => Promise<RepoReread>;
   isRefreshing: (repoPath: string) => boolean;
 } {
   const [tickets, setTickets] = useState<Readonly<Record<string, RepoTickets>>>({});
@@ -120,6 +136,63 @@ export function usePipelineReads(
     return () => clearInterval(timer);
   }, []);
 
+  // A read when the Projects panel opens, beside the timed one; the first read covers a panel that
+  // is open from the start.
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) setGlobalGen((g) => g + 1);
+    wasOpen.current = open;
+  }, [open]);
+
+  /** Reads the tickets of `repoPath` and keeps them unless a newer read started; resolves to them, or to null when the read failed. */
+  const readTickets = useCallback(
+    (repoPath: string): Promise<RepoTickets | null> => {
+      const norm = normalizePath(repoPath);
+      const run = (ticketRunRef.current.get(norm) ?? 0) + 1;
+      ticketRunRef.current.set(norm, run);
+      bumpInFlight(norm, 1);
+      return readRepoTickets(repoPath, Date.now())
+        .then((read) => {
+          if (mountedRef.current && ticketRunRef.current.get(norm) === run) {
+            setTickets((prev) => ({ ...prev, [repoPath]: read }));
+          }
+          return read;
+        })
+        .catch((err) => {
+          console.warn(`Could not read the tickets of ${repoPath}:`, err);
+          return null;
+        })
+        .finally(() => bumpInFlight(norm, -1));
+    },
+    [bumpInFlight],
+  );
+
+  /** Reads the pull request at `location` and keeps it unless a newer read started; resolves to it, or to null when the read failed. */
+  const readPullRequest = useCallback(
+    (location: PullRequestLocation): Promise<PullRequestRead | null> => {
+      const key = pullRequestKey(location);
+      const norm = normalizePath(location.repoPath);
+      const run = (prRunRef.current.get(key) ?? 0) + 1;
+      prRunRef.current.set(key, run);
+      bumpInFlight(norm, 1);
+      const startedAt = Date.now();
+      return invoke<PullRequestReadiness>("get_github_pr_readiness", { repoPath: location.repoPath, repo: location.repo, number: location.number })
+        .then((pr) => {
+          if (mountedRef.current && prRunRef.current.get(key) === run) {
+            setReadiness((prev) => ({ ...prev, [key]: pr }));
+            setReadinessReadAt((prev) => ({ ...prev, [key]: startedAt }));
+          }
+          return { location, read: pr, readAt: startedAt };
+        })
+        .catch((err) => {
+          console.warn(`Could not read pull request #${location.number}:`, err);
+          return null;
+        })
+        .finally(() => bumpInFlight(norm, -1));
+    },
+    [bumpInFlight],
+  );
+
   useEffect(() => {
     const paths = repoKey ? repoKey.split("\n") : [];
     const active = new Set(paths.map(normalizePath));
@@ -131,19 +204,9 @@ export function usePipelineReads(
       const gen = globalGen + (repoGens[norm] ?? 0);
       if (fetchedTicketGenRef.current.get(norm) === gen) continue;
       fetchedTicketGenRef.current.set(norm, gen);
-      const run = (ticketRunRef.current.get(norm) ?? 0) + 1;
-      ticketRunRef.current.set(norm, run);
-      bumpInFlight(norm, 1);
-      readRepoTickets(repoPath, Date.now())
-        .then((read) => {
-          if (mountedRef.current && ticketRunRef.current.get(norm) === run) {
-            setTickets((prev) => ({ ...prev, [repoPath]: read }));
-          }
-        })
-        .catch((err) => console.warn(`Could not read the tickets of ${repoPath}:`, err))
-        .finally(() => bumpInFlight(norm, -1));
+      void readTickets(repoPath);
     }
-  }, [repoKey, globalGen, repoGens, bumpInFlight]);
+  }, [repoKey, globalGen, repoGens, readTickets]);
 
   useEffect(() => {
     const keys = prKey ? prKey.split("\n") : [];
@@ -159,29 +222,34 @@ export function usePipelineReads(
       const gen = globalGen + (repoGens[norm] ?? 0);
       if (fetchedPrGenRef.current.get(key) === gen) continue;
       fetchedPrGenRef.current.set(key, gen);
-      const run = (prRunRef.current.get(key) ?? 0) + 1;
-      prRunRef.current.set(key, run);
-      bumpInFlight(norm, 1);
-      const startedAt = Date.now();
-      invoke<PullRequestReadiness>("get_github_pr_readiness", { repoPath: location.repoPath, repo: location.repo, number: location.number })
-        .then((pr) => {
-          if (mountedRef.current && prRunRef.current.get(key) === run) {
-            setReadiness((prev) => ({ ...prev, [key]: pr }));
-            setReadinessReadAt((prev) => ({ ...prev, [key]: startedAt }));
-          }
-        })
-        .catch((err) => console.warn(`Could not read pull request #${location.number}:`, err))
-        .finally(() => bumpInFlight(norm, -1));
+      void readPullRequest(location);
     }
     // `pullRequests` is read through `prKey`, which changes whenever a location does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prKey, globalGen, repoGens, bumpInFlight]);
+  }, [prKey, globalGen, repoGens, readPullRequest]);
+
+  // The repositories and the lanes' pull requests as last given, for `rereadRepo`.
+  const givenRef = useRef({ repoPaths, pullRequests });
+  useEffect(() => {
+    givenRef.current = { repoPaths, pullRequests };
+  }, [repoPaths, pullRequests]);
 
   const reload = useCallback(() => setGlobalGen((g) => g + 1), []);
   const reloadRepo = useCallback((repoPath: string) => {
     const norm = normalizePath(repoPath);
     setRepoGens((prev) => ({ ...prev, [norm]: (prev[norm] ?? 0) + 1 }));
   }, []);
+  const rereadRepo = useCallback(
+    async (repoPath: string): Promise<RepoReread> => {
+      const norm = normalizePath(repoPath);
+      // Kept under the repository's path as given, so the read replaces the one the panel draws from.
+      const given = givenRef.current.repoPaths.find((path) => normalizePath(path) === norm) ?? repoPath;
+      const lanes = [...new Map(givenRef.current.pullRequests.filter((l) => normalizePath(l.repoPath) === norm).map((l) => [pullRequestKey(l), l])).values()];
+      const [tickets, ...reads] = await Promise.all([readTickets(given), ...lanes.map(readPullRequest)]);
+      return { tickets, pullRequests: reads.filter((read): read is PullRequestRead => read !== null) };
+    },
+    [readTickets, readPullRequest],
+  );
   const isRefreshing = useCallback((repoPath: string) => (inFlight[normalizePath(repoPath)] ?? 0) > 0, [inFlight]);
-  return { tickets, readiness, readinessReadAt, reload, reloadRepo, isRefreshing };
+  return { tickets, readiness, readinessReadAt, reload, reloadRepo, rereadRepo, isRefreshing };
 }

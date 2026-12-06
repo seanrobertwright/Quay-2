@@ -1,6 +1,7 @@
 /// <reference types="node" />
-// Component tests for the Implement ticket action card (#1109) in the real `ProjectsPanel`: where
-// it is drawn, the confirm row and its focus moves, and what a send or a refusal shows. The card's
+// Component tests for the Implement ticket action card (#1109, #1115) in the real `ProjectsPanel`:
+// where it is drawn, its age, the confirm row and its focus moves, and what a send, a refusal, or a
+// card that changed or no longer qualifies at Send shows. The card's
 // ports are in-memory fakes, so the real `sendCard` runs and nothing out of process is reached.
 import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
@@ -11,7 +12,7 @@ import type { TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { ProjectsPipeline } from "../rail/TicketPipeline.tsx";
 import { implementCard, ticket as issue } from "../../test-support/actionCards.ts";
-import type { BranchUse, CardPorts } from "./sendCard.ts";
+import type { BranchUse, CardPorts, CardReread } from "./sendCard.ts";
 import type { ImplementCard } from "./actionCards.ts";
 
 const { ProjectsPanel } = await import("../rail/ProjectsPanel.tsx");
@@ -43,6 +44,10 @@ interface Fakes {
   terminal?: TerminalInfo | null;
   /** The card drawn under its row, instead of `card(cardNumber)`. */
   card?: ImplementCard;
+  /** What the re-read finds; the card's own ticket, ready for an agent and unchanged, when absent. */
+  reread?: CardReread;
+  /** The cards the panel draws once the re-read lands, as the pipeline would from the new read; unchanged when absent. */
+  afterReread?: readonly ImplementCard[];
 }
 
 /** The idle terminal a card offers, as the backend reports it. */
@@ -58,6 +63,12 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
   const calls: string[] = [];
   const prompts: string[] = [];
   const ports: CardPorts = {
+    rereadRepo: async (read) => {
+      if (fakes.afterReread) act(() => draw(fakes.afterReread!));
+      if (fakes.reread) return fakes.reread;
+      if (read.type !== "implement") throw new Error("not for a review");
+      return { type: "implement", ticket: issue(read.number, { title: read.title, labels: [{ name: "ready-for-agent" }] }), viewer: "you", linkedTo: null };
+    },
     defaultBranch: async () => {
       if (fakes.defaultBranchFails) throw new Error("not a git repository");
       return "main";
@@ -148,6 +159,16 @@ test("the card is a section named by its type and number, drawn in its ticket's 
   assert.notEqual(buttonNamed(section, "Start in new worktree"), undefined);
   const implement = buttonNamed(row, "Implement");
   assert.equal(implement !== undefined && !section.contains(implement), true, "the row keeps its own Implement button, outside the card");
+});
+
+test("a card whose data is stale draws its age in the warning colour, and a fresh one does not", async () => {
+  const fresh = await render(2);
+  assert.equal(cardIn(fresh.container).querySelector("[data-card-age]")?.hasAttribute("data-stale"), false);
+  await fresh.redraw([card(2, { readAt: Date.now() - 11.5 * 60_000, stale: true })]);
+  const age = cardIn(fresh.container).querySelector<HTMLElement>("[data-card-age]")!;
+  assert.equal(age.textContent, "as of 11 min ago");
+  assert.equal(age.hasAttribute("data-stale"), true);
+  assert.equal(age.classList.contains("text-[#d29922]"), true);
 });
 
 test("a card whose ticket is past the three rows shown gets its row after them, before the +N link", async () => {
@@ -396,4 +417,38 @@ test("a chosen terminal that leaves the offer while the confirm row is open clos
   assert.notEqual(buttonNamed(section, "Start in new worktree"), undefined);
   assert.equal(document.activeElement === section.querySelector("select"), true);
   assert.deepEqual(calls, []);
+});
+
+test("a card that no longer qualifies at Send goes, leaving one alert line in its place that takes focus and fades once the operator moves on", async () => {
+  const { container, calls } = await render(2, {
+    reread: { type: "implement", ticket: issue(2, { state: "CLOSED", labels: [{ name: "ready-for-agent" }] }), viewer: "you", linkedTo: null },
+    afterReread: [],
+  });
+  await startAndSend(container);
+  assert.deepEqual(calls, []);
+  assert.equal(container.querySelector("[data-action-card]") === null, true);
+  const line = container.querySelector<HTMLElement>("[data-pipeline] [data-card-gone]")!;
+  assert.equal(line.getAttribute("role"), "alert");
+  assert.equal(line.textContent, "#2 was closed, so nothing was sent");
+  assert.equal(document.activeElement === line, true, "focus goes to the line, not to the page");
+  act(() => line.blur());
+  assert.equal(line.hasAttribute("data-fading"), true);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  assert.equal(container.querySelector("[data-pipeline] [data-card-gone]")?.textContent, "");
+});
+
+test("a card whose ticket was renamed by Send redraws from the new read, says what changed, and asks to be confirmed again", async () => {
+  const renamed = card(2, { title: "Ticket 2, renamed" });
+  const { container, calls } = await render(2, {
+    reread: { type: "implement", ticket: issue(2, { title: "Ticket 2, renamed", labels: [{ name: "ready-for-agent" }] }), viewer: "you", linkedTo: null },
+    afterReread: [renamed],
+  });
+  editPrompt(cardIn(container), EDITED);
+  await startAndSend(container);
+  assert.deepEqual(calls, []);
+  const section = cardIn(container);
+  assert.deepEqual([...section.querySelectorAll("[role='alert']")].map((a) => a.textContent), ["#2's title changed, so nothing was sent. Check the card and send again"]);
+  assert.match(section.querySelector("[data-card-prompt]")?.textContent ?? "", /titled "Ticket 2, renamed"/);
+  assert.equal(section.querySelector("[data-card-confirm]") === null, true);
+  assert.equal(document.activeElement?.textContent, "Start in new worktree");
 });

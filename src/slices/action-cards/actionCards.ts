@@ -1,5 +1,6 @@
-// The action card model (#1109, #1113): which action cards the Projects panel shows, worked out from
-// one snapshot of what the panel has read, so every rule is in one pure function.
+// The action card model (#1109, #1113, #1115): which action cards the Projects panel shows, and
+// whether each one's data is stale, worked out from one snapshot of what the panel has read, so
+// every rule is in one pure function.
 
 import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import { isAgentRunKind, type LinkRef, type TerminalInfo } from "../terminal/types.ts";
@@ -57,6 +58,8 @@ export interface ImplementCard {
   url: string;
   /** When the data the card was drawn from was read, in epoch ms. */
   readAt: number;
+  /** Whether that data is more than `CARD_STALE_MS` old, so the card's age is drawn in the warning colour. */
+  stale: boolean;
   /** Why the card appeared, in one line. */
   why: string;
   /** The branch the work goes on unless the operator edits it: `feat/<N>-<slug>`. */
@@ -93,6 +96,8 @@ export interface ReviewCard {
   headSha: string;
   /** When the pull request the card was drawn from was read, in epoch ms. */
   readAt: number;
+  /** Whether that read is more than `CARD_STALE_MS` old, so the card's age is drawn in the warning colour. */
+  stale: boolean;
   /** Why the card appeared, in one line. */
   why: string;
   lane: LaneTerminal;
@@ -110,7 +115,7 @@ export type ReviewCardTarget = { kind: "lane_terminal" } | { kind: "new_terminal
 export type ActionCard = ImplementCard | ReviewCard;
 
 /**
- * What `card` was drawn from: every field but `readAt` and those that change while the same card
+ * What `card` was drawn from: every field but `readAt`, `stale` and those that change while the same card
  * stands, so a field added to a card counts without anyone listing it. Two draws that give the same
  * value say the same thing; a draw that gives another value is a redraw, which drops prompt edits.
  * An Implement card's terminals on offer come and go as they work, which changes its Send to list
@@ -119,10 +124,10 @@ export type ActionCard = ImplementCard | ReviewCard;
  */
 export function drawnFrom(card: ActionCard): string {
   if (card.type === "review") {
-    const { readAt: _readAt, why: _why, target: _target, ...drawn } = card;
+    const { readAt: _readAt, stale: _stale, why: _why, target: _target, ...drawn } = card;
     return JSON.stringify(drawn);
   }
-  const { readAt: _readAt, idleTerminals: _idleTerminals, ...drawn } = card;
+  const { readAt: _readAt, stale: _stale, idleTerminals: _idleTerminals, ...drawn } = card;
   return JSON.stringify(drawn);
 }
 
@@ -137,7 +142,18 @@ export interface ActionCards {
    * ms: the model gives another answer then without new data. Null when no lane waits.
    */
   wakeAt: number | null;
+  /**
+   * When the first card whose data is not yet stale becomes stale, in epoch ms: the model draws it in
+   * the warning colour then without new data. Null when no card is fresh.
+   */
+  staleAt: number | null;
 }
+
+/** How old a card's data may get before its age is drawn in the warning colour, in ms. */
+export const CARD_STALE_MS = 10 * 60_000;
+
+/** Whether data read at `readAt` is more than `CARD_STALE_MS` old at `now`. */
+const isStale = (readAt: number, now: number) => now - readAt > CARD_STALE_MS;
 
 /** A GitHub issue URL, `https://<host>/<owner>/<name>/issues/<number>`. */
 const ISSUE_URL = /^https:\/\/[A-Za-z0-9.-]+\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/issues\/([1-9][0-9]*)$/;
@@ -177,15 +193,24 @@ function branchFor(number: number, title: string): string {
 /** The label that says an agent can take a ticket. */
 export const READY_FOR_AGENT = "ready-for-agent";
 
+/** Why an agent can't take a ticket: it has sub-issues, a `wayfinder:*` label, or no `ready-for-agent` label. */
+export type AgentBlocker = "sub_issues" | "wayfinder" | "no_label";
+
 /**
- * Whether an agent can take `issue`: it has `ready-for-agent`, no `wayfinder:*` label and no
- * sub-issues. GitHub matches label names without case.
+ * Why an agent can't take `issue`, or null when it can: it has `ready-for-agent`, no `wayfinder:*`
+ * label and no sub-issues. GitHub matches label names without case. The card model draws an
+ * Implement card only for a ticket this passes, and the send checks it again.
  */
-function forAgent(issue: GithubIssue): boolean {
-  if ((issue.subIssueCount ?? 0) > 0) return false;
+export function agentBlocker(issue: Pick<GithubIssue, "labels" | "subIssueCount">): AgentBlocker | null {
+  if ((issue.subIssueCount ?? 0) > 0) return "sub_issues";
   const names = issue.labels.map((l) => l.name.toLowerCase());
-  return names.includes(READY_FOR_AGENT) && !names.some((n) => n.startsWith("wayfinder:"));
+  if (names.some((n) => n.startsWith("wayfinder:"))) return "wayfinder";
+  if (!names.includes(READY_FOR_AGENT)) return "no_label";
+  return null;
 }
+
+/** Whether an agent can take `issue`: see `agentBlocker`. */
+const forAgent = (issue: GithubIssue): boolean => agentBlocker(issue) === null;
 
 /** Why a terminal can't take an Implement card's ticket: it runs no agent, it isn't idle, or its link holds a ticket or a pull request. */
 export type TicketBlocker = "not_agent" | "not_idle" | "linked";
@@ -203,7 +228,7 @@ export function ticketBlocker(terminal: CardTerminal): TicketBlocker | null {
 }
 
 /** The project's Implement card, or null when no ticket on its Ready to start qualifies. */
-function implementCard(project: ProjectSnapshot): ImplementCard | null {
+function implementCard(project: ProjectSnapshot, now: number): ImplementCard | null {
   const read = project.readyToStart;
   if (!read) return null;
   let card: ImplementCard | null = null;
@@ -218,6 +243,7 @@ function implementCard(project: ProjectSnapshot): ImplementCard | null {
       title: issue.title,
       url: issue.url,
       readAt: read.readAt,
+      stale: isStale(read.readAt, now),
       why: `#${issue.number} is next on Ready to start for an agent`,
       branch: branchFor(issue.number, issue.title),
       idleTerminals: [],
@@ -338,6 +364,7 @@ function reviewCard(
     url: read.url,
     headSha: read.headRefOid,
     readAt: pr.readAt,
+    stale: isStale(pr.readAt, now),
     why: reviewWhy(read, terminal, since, now),
     lane: {
       id: terminal.id,
@@ -368,6 +395,9 @@ function reviewCard(
  * qualify. The card's one target is its lane's terminal when that is an idle Claude Code terminal,
  * and otherwise a new Claude Code terminal in the lane terminal's folder, with the line that says why.
  *
+ * A card whose data was read more than `CARD_STALE_MS` before `now` is stale. Its age counts from
+ * the last read of its data that landed, so a failed read only lets it grow.
+ *
  * The card store comes back pruned: a reviewed record goes once its pull request reads merged,
  * closed or at another head, and records whose pull request no terminal's lane reads are bounded.
  */
@@ -376,7 +406,7 @@ export function actionCards(snapshot: CardSnapshot): ActionCards {
   const store = snapshot.store ?? EMPTY_CARD_STORE;
   const wakes: number[] = [];
   const cards = snapshot.projects.flatMap((project): ActionCard[] => {
-    const card = implementCard(project);
+    const card = implementCard(project, snapshot.now);
     const reviews = (project.terminals ?? []).flatMap((terminal): ReviewCard[] => {
       const review = reviewCard(project, terminal, holders, store, snapshot.now);
       if (review?.kind === "wait") wakes.push(review.wakeAt);
@@ -389,7 +419,13 @@ export function actionCards(snapshot: CardSnapshot): ActionCards {
       pr ? [{ repo: pr.read.repo, number: pr.read.number, open: pr.read.state === "OPEN", headSha: pr.read.headRefOid }] : [],
     ),
   );
-  return { cards, store: pruneCardStore(store, reads, snapshot.now), wakeAt: wakes.length ? Math.min(...wakes) : null };
+  const fresh = cards.filter((card) => !card.stale).map((card) => card.readAt + CARD_STALE_MS + 1);
+  return {
+    cards,
+    store: pruneCardStore(store, reads, snapshot.now),
+    wakeAt: wakes.length ? Math.min(...wakes) : null,
+    staleAt: fresh.length ? Math.min(...fresh) : null,
+  };
 }
 
 /** A card's age, from when its data was read: "as of just now", "as of 3 min ago". */
