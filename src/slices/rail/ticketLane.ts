@@ -157,6 +157,21 @@ export interface PipelineListsInput {
   now: number;
 }
 
+/** The open tickets no terminal holds that are assigned to the operator or to no one, lowest number first. */
+function startable({ open, viewer, linked }: Pick<PipelineListsInput, "open" | "viewer" | "linked">): GithubIssue[] {
+  return open
+    .filter((i) => !linked.has(i.number))
+    .filter((i) => i.assignees.length === 0 || (viewer !== null && i.assignees.some((a) => a.login.toLowerCase() === viewer.toLowerCase())))
+    .sort((a, b) => a.number - b.number);
+}
+
+const isBlocked = (i: GithubIssue) => i.openBlockerCount > 0 || i.blockedBy.length > 0;
+
+/** Every ticket on Ready to start, before its cap of `PIPELINE_LIST_CAP`, in the order the list shows them. */
+export function readyToStart(input: Pick<PipelineListsInput, "open" | "viewer" | "linked">): GithubIssue[] {
+  return startable(input).filter((i) => !isBlocked(i));
+}
+
 const cap = (items: GithubIssue[]): PipelineList => ({ shown: items.slice(0, PIPELINE_LIST_CAP), more: Math.max(0, items.length - PIPELINE_LIST_CAP) });
 
 /**
@@ -166,11 +181,7 @@ const cap = (items: GithubIssue[]): PipelineList => ({ shown: items.slice(0, PIP
  * closed as completed since local midnight that no terminal holds.
  */
 export function pipelineLists({ open, closed, viewer, linked, now }: PipelineListsInput): PipelineLists {
-  const mine = open
-    .filter((i) => !linked.has(i.number))
-    .filter((i) => i.assignees.length === 0 || (viewer !== null && i.assignees.some((a) => a.login.toLowerCase() === viewer.toLowerCase())))
-    .sort((a, b) => a.number - b.number);
-  const isBlocked = (i: GithubIssue) => i.openBlockerCount > 0 || i.blockedBy.length > 0;
+  const mine = startable({ open, viewer, linked });
   const midnight = startOfLocalDay(now);
   const mergedToday = closed.filter((i) => {
     if (linked.has(i.number) || i.stateReason !== "COMPLETED" || !i.closedAt) return false;
