@@ -3,6 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { branchSignals, branchTicket, launchSignals, toolCallActivity } from "./linkSignals.ts";
+import { applyLinkSignal } from "./terminalLink.ts";
+import type { TerminalLink } from "../terminal/types.ts";
 
 const call = (command: string, result = "", ok = true) => ({ command, result, ok });
 
@@ -120,5 +122,29 @@ test("an Archon terminal's ticket input is a launch fact", () => {
   assert.deepEqual(launchSignals({ command_text: "npm run dev" }, 3), []);
   assert.deepEqual(launchSignals({ command_text: null, ticket: 12 }, 3), [
     { slot: "ticket", source: "launch", options: [{ repo: null, number: 12 }], at: 3 },
+  ]);
+});
+
+test("a launch that carries a ticket and a pull request gives both as launch facts, and they fill both slots of a new terminal at once", () => {
+  const signals = launchSignals({ ticket: { repo: "owner/tickets", number: 573 }, pull_request: { repo: null, number: 574 } }, 4);
+  assert.deepEqual(signals, [
+    { slot: "ticket", source: "launch", options: [{ repo: "owner/tickets", number: 573 }], at: 4 },
+    { slot: "pull_request", source: "launch", options: [{ repo: null, number: 574 }], at: 4 },
+  ]);
+  const ctx = { ownRepo: "owner/repo", repos: ["owner/repo", "owner/tickets"] };
+  const link = signals.reduce((acc: TerminalLink | null, signal) => applyLinkSignal(acc, signal, ctx), null);
+  assert.deepEqual(link, {
+    ticket: { repo: "owner/tickets", number: 573, source: "launch", pinned: false, at: 4 },
+    pull_request: { repo: null, number: 574, source: "launch", pinned: false, at: 4 },
+    candidates: [],
+  });
+  // A branch read later is weaker than the launch, so it moves neither slot.
+  const later = branchSignals("ticket-580", [{ number: 581, headRefName: "ticket-580" }], "branch", 9).reduce(
+    (acc: TerminalLink, signal) => applyLinkSignal(acc, signal, ctx),
+    link!,
+  );
+  assert.deepEqual(later, link);
+  assert.deepEqual(launchSignals({ pull_request: { repo: null, number: 574 } }, 4), [
+    { slot: "pull_request", source: "launch", options: [{ repo: null, number: 574 }], at: 4 },
   ]);
 });
