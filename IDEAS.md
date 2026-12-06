@@ -192,6 +192,16 @@ Beyond the three strategic features above, several tactical enhancements have em
 * **Proposed Enhancement**: A **Hide project** item in the project's menu takes it out of the panel but keeps it, with its views and its place in the order. A **Show hidden projects** control in the panel header, or a short "N hidden" line at the bottom of the list, reveals the hidden projects so you can unhide them. Whether a project is hidden is saved, so it stays hidden between launches.
 * **Open questions**: What happens to a hidden project's running terminals: keep them running and reachable from the attention queue, or refuse to hide a project that has live terminals. Whether hidden projects still show in the command palette.
 
+### 16. A mute button in the status bar for audio notifications
+* **Current Behavior**: The only way to turn Quay's chimes off or on is the **Sound chime** switch in **Settings → General** (`soundChime` in `src/slices/shell/shellPrefs.ts`). Silencing Quay for a call or a meeting means opening the Settings dialog, and nothing on screen shows that sound is off.
+* **Proposed Enhancement**: A speaker button in the status bar (`src/slices/shell/StatusBar.tsx`) that mutes and unmutes every audio notification in one click, with an `aria-pressed` state, a crossed-out speaker icon while muted, and a tooltip saying which. It changes the same saved `soundChime` setting, so the button and the Settings switch always agree, and the chime volume is kept for when sound comes back on. A **Mute chimes** / **Unmute chimes** command in the command palette could do the same.
+* **Open questions**: Whether a hidden status bar should leave another way to see that sound is muted.
+
+### 17. Scroll arrows on the session tabs
+* **Current Behavior**: Each session gets a tab in the stage tab bar (`src/slices/stage/StageTabBar.tsx`). When there are more tabs than fit, the strip scrolls sideways and brings the current tab into view, but there are no arrows, so the tabs past the edge are hard to reach with a mouse and nothing shows that more tabs are there.
+* **Proposed Enhancement**: Left and right scroll arrows at the ends of the tab strip that show only while tabs overflow, each disabled at its end of the strip. Clicking one scrolls the strip by about one tab width, and holding it keeps scrolling. A fade at the clipped edge shows that more tabs are hidden there, and the mouse wheel over the strip scrolls it sideways.
+* **Open questions**: Whether to also add a list button that shows every tab in a menu, as browsers do, for when there are many more tabs than fit.
+
 ---
 
 ## 4. Notebook Ideas (added 2026-11-07)
@@ -281,6 +291,8 @@ or L.
 | **P19** | **Praxis server** (idea 1) and **Android app** (idea 3) | L | Largest scope; the server comes first. |
 | **P20** | **Edit a swarm** (enhancement 14) | M–L | Added after the ranking above, so it sits last rather than by value. Quay first needs a saved record of a launched swarm; adding an agent to it then builds on the swarm builder's form and the A2A bus. |
 | **P21** | **Hide and show projects** (enhancement 15) | S | Added after the ranking above, so it sits last rather than by value. A saved hidden flag on each project, a **Hide project** menu item, and a way to show hidden projects; the backend's saved project list, which already keeps the order from #853, can carry the flag. |
+| **P22** | **Mute button in the status bar** (enhancement 16) | S | Added after the ranking above, so it sits last rather than by value. One button on the status bar (P12) that flips the existing `soundChime` setting. |
+| **P23** | **Scroll arrows on the session tabs** (enhancement 17) | S | Added after the ranking above, so it sits last rather than by value. The tab strip already scrolls sideways and brings the current tab into view; the arrows, overflow check and edge fade go around it. |
 
 Done and removed from the ranking: the Archon & SDD Graph Inspector, session
 scrollback persistence, GitKraken-like functionality and the dual-pane diff
