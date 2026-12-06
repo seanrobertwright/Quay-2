@@ -253,6 +253,11 @@ The daily file of what became of agent surfaces, from shown to rejected, without
 the `surfaces` folder beside the logs.
 _Avoid_: surface log, history, audit trail
 
+**Card record**:
+The daily file of what became of action cards, and of every ticket linked to a terminal, without their
+content. It is in the `cards` folder beside the logs and the surface record, which is the other record.
+_Avoid_: card log, history, audit trail
+
 **Relay**:
 The stdio program that connects a CLI with only static configuration to Quay's MCP server.
 _Avoid_: proxy, bridge (the event bridge is another thing)
@@ -476,7 +481,7 @@ _Avoid_: crashed, recovered
 
 **Room record**:
 A room that is over, kept read-only for 90 days.
-_Avoid_: "record" alone, since the surface record is another thing; history, archive
+_Avoid_: "record" alone, since the surface record and the card record are other things; history, archive
 
 **Room item**:
 The attention queue's item for a waiting room.

@@ -351,6 +351,19 @@ pub struct LinkRef {
     pub number: u32,
 }
 
+impl LinkRef {
+    /// Whether `other` names the same ticket or pull request: the same number, in the same
+    /// repository, whose name's case doesn't count.
+    pub fn is_same(&self, other: &LinkRef) -> bool {
+        self.number == other.number
+            && match (&self.repo, &other.repo) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+                _ => false,
+            }
+    }
+}
+
 /// One filled slot of a terminal link. The frontend's `LinkSlot` mirrors it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinkSlot {
@@ -367,6 +380,17 @@ pub struct LinkSlot {
     /// The tickets a pull request closes, as last seen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closes: Option<Vec<u32>>,
+}
+
+/// A terminal's ticket slot filled with a ticket it did not hold, as a saved link did it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketLinked {
+    /// The ticket the slot now holds.
+    pub ticket: LinkRef,
+    /// What set the slot.
+    pub source: LinkSource,
+    /// Whether the terminal's run kind is `archon`.
+    pub archon: bool,
 }
 
 /// Two or more refs tied at one strength for one slot, waiting for the operator to pick.
@@ -428,14 +452,18 @@ fn check_ref(link_ref: &LinkRef) -> Result<(), String> {
     if link_ref.number == 0 {
         return Err("A ticket or pull request number must be positive".to_string());
     }
-    if let Some(repo) = link_ref.repo.as_deref() {
-        let valid_part = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-        match repo.split_once('/') {
-            Some((owner, name)) if valid_part(owner) && valid_part(name) => {}
-            _ => return Err(format!("Not a repository (owner/name): {}", repo)),
-        }
+    if let Some(repo) = link_ref.repo.as_deref()
+        && !is_repo_name(repo)
+    {
+        return Err(format!("Not a repository (owner/name): {}", repo));
     }
     Ok(())
+}
+
+/// Whether `repo` is `owner/name`: two parts of letters, digits, `-`, `_` and `.`.
+pub fn is_repo_name(repo: &str) -> bool {
+    let valid_part = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    repo.split_once('/').is_some_and(|(owner, name)| valid_part(owner) && valid_part(name))
 }
 
 impl TerminalInfo {

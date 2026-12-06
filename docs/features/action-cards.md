@@ -399,3 +399,9 @@ you confirm the card again. As with any redraw, your prompt edits are dropped.
 
 **If Quay can't read GitHub,** nothing is sent, and the card's alert line says so, such as
 "Couldn't read #1097 from GitHub, so nothing was sent".
+
+## What Quay records
+
+Quay keeps the [card record](../guide/surfaces.md#the-card-record), a daily file of what becomes
+of action cards, without their titles, prompts, branch names or folders. For now it records each
+ticket a terminal is linked to, and whether an action card's send linked it.

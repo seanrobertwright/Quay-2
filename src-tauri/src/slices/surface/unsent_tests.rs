@@ -5,7 +5,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::store::{AnswerRefused, SurfaceKey};
-use super::test_seam::{answer_to, start, CapturedLog, FakeWebview, Seam};
+use super::test_seam::{answer_to, start, FakeWebview, Seam};
+use crate::test_support::CapturedLog;
 use super::timing::Timing;
 use super::typing::NotTyped;
 use super::unsent::UnsentRefused;

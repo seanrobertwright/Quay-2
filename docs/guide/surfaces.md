@@ -160,6 +160,31 @@ A title is the agent's own words, and for a question it is the first question.
 
 ---
 
+## The Card Record
+
+Beside the surface record, Quay keeps the card record: what became of each [action card](../features/action-cards.md), without its content. It is one file a day, `cards.<date>.jsonl`, in `%LOCALAPPDATA%\Quay2\cards`. A day's file is kept for 90 days, and a day starts at midnight UTC. A day's file holds at most 20,000 lines: Quay drops the lines past that and says so once in the error log. Quay has no viewer for it.
+
+Each line of the file is one event in JSON, with the time Quay wrote it. No line holds a title, a prompt, a branch name or a folder path.
+
+Quay writes `linked` each time a terminal's ticket slot is filled with a ticket it did not hold, whatever filled it. Saving a link that leaves the ticket as it was writes nothing. The lines for an action card's own events have the format below, but Quay doesn't write them yet.
+
+| Event | When | The line holds |
+| :--- | :--- | :--- |
+| Every card event | | The time, the event, `card_id`, `card_type` (`implement` or `review`), `repo` (`owner/name`), and `ticket` for an Implement ticket card, or `pull_request` and `head_sha` for a Review changes card |
+| `shown` | A card first qualifies | `collapsed` and `rules`, the version of the rules for when a card appears |
+| `opened` | A chip is clicked | Nothing more |
+| `edited` | The prompt editor closes with changes | Nothing more |
+| `confirmed` | **Run** opens the confirm row | `target_kind`: `new_worktree`, `idle_terminal`, `lane_terminal` or `new_terminal_in_folder` |
+| `sent` | A send succeeds | `target_kind`, `prompt_edited`, `edit_distance` (how many characters the prompt was edited by, at most 2000) and, for an Implement ticket card, `branch_renamed` |
+| `refused` | Send stops at the re-read or the re-check | `reason`: `no_longer_qualifies`, `changed`, `target_busy`, `target_gone`, `branch_taken`, `fetch_failed` or `spawn_failed` |
+| `dismissed`, `undone`, `restored` | You dismiss a card, undo that, or restore it | Nothing more |
+| `gone` | A card stops qualifying with no action of yours | `reason`: `linked_elsewhere`, `pr_closed_or_merged`, `pr_draft`, `head_moved`, `review_decided`, `terminal_working` or `terminal_closed` |
+| `linked` | A terminal's ticket slot is filled with a ticket it did not hold | The time, the event, `ticket`, `repo` (`owner/name`; left out only when the ticket is in the terminal's own repository and Quay doesn't know that repository's GitHub name, for example before it has read it), `source` (`pin`, `launch`, `activity` or `branch`), `via_card` (whether an action card's send did it) and `archon` (whether the terminal is an Archon one). No `card_id` |
+
+Quay refuses a card event that names an event or a value it doesn't know, a number out of range, a `head_sha` that isn't 40 hex digits, a `repo` that isn't `owner/name`, or a field the event doesn't hold, and says so in the error log.
+
+---
+
 ## Connect Antigravity
 
 Claude Code, Codex, OpenCode and PiG get Quay's tools when Quay starts them. Antigravity reads its MCP servers from its own configuration file only, so Quay asks first:

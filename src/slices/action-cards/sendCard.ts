@@ -127,7 +127,8 @@ export interface SendPorts {
   createTerminal: (folder: string, request: TerminalRequest) => Promise<TerminalInfo>;
   /**
    * Fills `terminal`'s ticket slot with `ticket`, a number in its own repository or a ref, from a
-   * launch signal, and its pull request slot with `pullRequest` in the same step when given.
+   * launch signal, and its pull request slot with `pullRequest` in the same step when given. The
+   * saved link says an action card's send made it, so the card record's `linked` line has `via_card`.
    */
   linkTicket: (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef) => void;
   /** The terminal `terminalId` as it stands now, with its link as Quay holds it; null when there is no such terminal. */

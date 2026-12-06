@@ -1,7 +1,10 @@
 //! Helpers shared by the crate's unit tests.
 
+mod captured_log;
 pub mod loopback;
 pub mod relay;
+
+pub use captured_log::{keep_errors_logged, CapturedLog};
 
 use std::ffi::OsStr;
 use std::ops::Deref;

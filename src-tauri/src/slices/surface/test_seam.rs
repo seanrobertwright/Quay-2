@@ -2,10 +2,8 @@
 //! that posts tool calls with a terminal's token and a fake webview that checks, draws and answers.
 
 use std::future::Future;
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -22,7 +20,7 @@ use crate::slices::orchestrator::{connect_surfaces, A2AMessage, A2AMessageStatus
 use crate::slices::pty::manager::PtyManager;
 use crate::slices::pty::models::{test_terminal, ClaudeStatus, RunKind};
 use crate::slices::pty::plugin_watch::LaunchRef;
-use crate::test_support::TempDir;
+use crate::test_support::{keep_errors_logged, TempDir};
 use crate::webview::WebviewEvents;
 
 /// How long a test waits for something that should happen at once: long enough for a loaded
@@ -364,49 +362,4 @@ pub fn accepted_with_images(images: usize, paths: &[&str]) -> Verdict {
     surface.images = u32::try_from(images).unwrap();
     surface.image_paths = paths.iter().map(ToString::to_string).collect();
     Verdict::Accepted(surface)
-}
-
-/// What a test captures of the error log, on the thread it runs on.
-#[derive(Clone, Default)]
-pub struct CapturedLog(Arc<Mutex<Vec<u8>>>);
-
-/// Keeps every error worth logging to some subscriber for as long as the tests run. The level of a
-/// log statement is cached by what subscribers there are when it is first reached, and a test without a
-/// capture that reaches one first, as another starts its capture, would leave it off for that capture.
-fn keep_errors_logged() {
-    static KEPT: OnceLock<tracing::Dispatch> = OnceLock::new();
-    KEPT.get_or_init(|| {
-        let nowhere = tracing_subscriber::fmt().with_max_level(tracing::Level::ERROR).with_writer(std::io::sink);
-        tracing::Dispatch::new(nowhere.finish())
-    });
-}
-
-impl CapturedLog {
-    /// Captures what is logged as an error on this thread until the guard goes.
-    pub fn start() -> (Self, tracing::subscriber::DefaultGuard) {
-        keep_errors_logged();
-        let log = Self::default();
-        let writer = log.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_max_level(tracing::Level::ERROR)
-            .with_writer(move || writer.clone())
-            .finish();
-        (log, tracing::subscriber::set_default(subscriber))
-    }
-
-    pub fn text(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock()).into_owned()
-    }
-}
-
-impl std::io::Write for CapturedLog {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
 }

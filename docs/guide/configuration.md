@@ -16,6 +16,7 @@ On Windows, Quay keeps its state under `%LOCALAPPDATA%\Quay2`. Without `LOCALAPP
 | `%LOCALAPPDATA%\Quay2\sessions\<terminal id>.log` | Each terminal's raw output |
 | `%LOCALAPPDATA%\Quay2\sessions\<terminal id>.screen` | What each terminal last showed, its screen and up to 1,000 rows of scrollback, which a terminal shows again after Quay restarts. Saved when its output pauses for 2 seconds, at least every 30 seconds while output keeps coming, when its process ends, when Quay closes and before an update installs. While a full-screen app such as Claude Code is open, its screen is saved below the screen it covers |
 | `%LOCALAPPDATA%\Quay2\surfaces\` | The [surface record](./surfaces.md#the-surface-record), one file a day |
+| `%LOCALAPPDATA%\Quay2\cards\` | The [card record](./surfaces.md#the-card-record), one file a day |
 | `%LOCALAPPDATA%\Quay2\token-ledger.json` | Quay's token ledger, behind the daily totals in Token Spend |
 | `%LOCALAPPDATA%\Quay2\machina\` | Machina state (`state.json`) and its holdback vault (`vault\`) |
 | `~/.gemini/config/mcp_config.json` | Antigravity's MCP servers. Quay writes its entry here only when you [connect Antigravity](./surfaces.md#connect-antigravity) |
