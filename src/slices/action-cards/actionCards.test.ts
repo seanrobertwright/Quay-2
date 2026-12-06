@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { GithubIssue } from "../github/types.ts";
 import { ticket } from "../../test-support/actionCards.ts";
-import { actionCards, asOfText, drawnFrom, type ProjectSnapshot } from "./actionCards.ts";
+import { actionCards, asOfText, drawnFrom, type CardTerminal, type ProjectSnapshot } from "./actionCards.ts";
 
 const MIN = 60_000;
 const NOW = Date.UTC(2026, 11, 5, 12, 0, 0);
@@ -85,4 +85,45 @@ test("a card's drawn data is every field but when it was read, so a field added 
   for (const changed of [{ projectPath: "E:/beta" }, { repo: "owner/other" }, { number: 8 }, { title: "Ticket 7, renamed" }, { url: "https://github.com/owner/repo/issues/8" }, { why: "another reason" }, { branch: "feat/7-other" }, { unknown: "a field added later" }]) {
     assert.notEqual(drawnFrom({ ...card, ...changed }), drawnFrom(card), JSON.stringify(changed));
   }
+});
+
+const PR_SLOT = { repo: null, number: 40, source: "branch", pinned: false, at: 0 } as const;
+const TICKET_SLOT = { repo: null, number: 41, source: "launch", pinned: false, at: 0 } as const;
+
+/** A terminal in the project, an idle Claude Code terminal with an empty link unless `over` says otherwise. */
+const terminal = (id: string, over: Partial<CardTerminal> = {}): CardTerminal => ({
+  id,
+  name: `claude-${id}`,
+  project_path: `E:/alpha/.worktrees/${id}`,
+  run_kind: "claude",
+  claude_status: "idle",
+  link: null,
+  ...over,
+});
+
+const targetsOf = (terminals: CardTerminal[]) =>
+  actionCards({ projects: [project([issue(7, ["ready-for-agent"])], { terminals })], now: NOW }).cards[0].idleTerminals;
+
+test("the card offers each idle agent terminal of its project whose link is empty, by name and folder, in the order given", () => {
+  const offered = targetsOf([
+    terminal("a"),
+    terminal("b", { claude_status: "working" }),
+    terminal("c", { link: { ticket: TICKET_SLOT, pull_request: null, candidates: [] } }),
+    terminal("d", { link: { ticket: null, pull_request: PR_SLOT, candidates: [] } }),
+    terminal("e", { run_kind: "powershell" }),
+    terminal("f", { claude_status: "waiting" }),
+    terminal("g", { claude_status: "exited" }),
+    terminal("h", { name: "codex-main", project_path: "E:/alpha", run_kind: "codex", link: { ticket: null, pull_request: null, candidates: [] } }),
+  ]);
+  assert.deepEqual(offered, [
+    { id: "a", name: "claude-a", folder: "E:/alpha/.worktrees/a" },
+    { id: "h", name: "codex-main", folder: "E:/alpha" },
+  ]);
+  assert.deepEqual(targetsOf([]), []);
+  assert.deepEqual(actionCards({ projects: [project([issue(7, ["ready-for-agent"])])], now: NOW }).cards[0].idleTerminals, []);
+});
+
+test("the terminals a card offers are not data it was drawn from, so a terminal going idle or busy keeps the card's edits", () => {
+  const [card] = actionCards({ projects: [project([issue(7, ["ready-for-agent"])], { terminals: [terminal("a")] })], now: NOW }).cards;
+  assert.equal(drawnFrom({ ...card, idleTerminals: [] }), drawnFrom(card));
 });

@@ -912,9 +912,10 @@ export function App() {
     inFront(setActiveTerminalId)(id);
   };
   // An action card's send creates its worktree and links its terminal through the app's own
-  // worktree creation and launch link, which change on every render, so the ports call the latest.
-  const cardMoves = useRef({ createWorktree, recordLaunch });
-  cardMoves.current = { createWorktree, recordLaunch };
+  // worktree creation and launch link, and reads a terminal's link as the app holds it; these
+  // change on every render, so the ports call the latest.
+  const cardMoves = useRef({ createWorktree, recordLaunch, linking });
+  cardMoves.current = { createWorktree, recordLaunch, linking };
   const cardPorts = useMemo(
     () =>
       appCardPorts({
@@ -925,6 +926,7 @@ export function App() {
           return created.terminal;
         },
         recordLaunch: (terminal, ticket) => cardMoves.current.recordLaunch(terminal, ticket),
+        linkOf: (terminal) => cardMoves.current.linking.linkOf(terminal),
       }),
     []
   );

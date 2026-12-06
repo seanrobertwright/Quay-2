@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { asOfText, drawnFrom, type ImplementCard } from "./actionCards.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 import { onOrigin } from "./newBranch.ts";
-import { sendCard, type CardPorts } from "./sendCard.ts";
+import { sendCard, type CardPorts, type CardTarget } from "./sendCard.ts";
 
 /** How often the card's age is drawn again, in ms. */
 const AGE_TICK_MS = 30_000;
@@ -37,12 +37,18 @@ function useDefaultBranch(projectPath: string, read: CardPorts["defaultBranch"])
   return state && state.projectPath === projectPath ? state.branch : { state: "reading" };
 }
 
-/** The line under the Branch field: the base the branch is made from, or why there is none yet. */
-function BaseLine({ branch }: { branch: DefaultBranch }) {
+/** The Send to list's value for the new worktree, its default target. */
+const NEW_WORKTREE = "new_worktree";
+
+/**
+ * The line under the Branch field: the base the branch is made from, and who fetches it, Quay for a
+ * new worktree or the agent in an existing terminal; or why there is no base yet.
+ */
+function BaseLine({ branch, target }: { branch: DefaultBranch; target: CardTarget["kind"] }) {
   if (branch.state === "read") {
     return (
       <p data-card-base className="text-[10px] text-[#8b949e]">
-        from <code>{onOrigin(branch.base)}</code>, fetched just before sending
+        from <code>{onOrigin(branch.base)}</code>, {target === "new_worktree" ? "fetched just before sending" : "which the agent fetches before it starts"}
       </p>
     );
   }
@@ -66,11 +72,13 @@ function useNow(): number {
 /**
  * An Implement ticket action card, drawn directly under its Ready to start row: its type and number
  * with its age, why it appeared, the Send to list, the Branch field, a two-line prompt preview,
- * Start in new worktree, which opens the confirm row with Send and Back, and Edit prompt, which
- * opens an editor in place of the preview. The edits live only in this view: a refused send keeps
- * them, and a redraw of the card or its going away drops them. A refused send shows one alert line
- * and moves focus to the field to fix; a sent one is reported through `onSent`, since the card goes
- * once the link takes hold.
+ * Start in new worktree or Run in the chosen terminal, which opens the confirm row with Send and
+ * Back, and Edit prompt, which opens an editor in place of the preview. The Send to list offers the
+ * new worktree first, then each terminal the card offers; the choice lives only in this view, and
+ * falls back to the new worktree when the chosen terminal leaves the offer or a send is refused.
+ * The edits live only in this view: a refused send keeps them, and a redraw of the card or its
+ * going away drops them. A refused send shows one alert line and moves focus to the field to fix; a
+ * sent one is reported through `onSent`, since the card goes once the link takes hold.
  */
 export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard; ports: CardPorts; onSent: (text: string) => void }) {
   const ids = useId();
@@ -83,6 +91,11 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
   const defaultBranch = useDefaultBranch(card.projectPath, ports.defaultBranch);
   const base = defaultBranch.state === "read" ? defaultBranch.base : null;
   const [branchText, setBranchText] = useState(card.branch);
+  /** The Send to list's choice: `NEW_WORKTREE` or an offered terminal's id. */
+  const [chosen, setChosen] = useState(NEW_WORKTREE);
+  const offered = card.idleTerminals.find((t) => t.id === chosen) ?? null;
+  if (chosen !== NEW_WORKTREE && !offered) setChosen(NEW_WORKTREE);
+  const targetKind: CardTarget["kind"] = offered ? "idle_terminal" : "new_worktree";
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -120,13 +133,16 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
   }, [focus, confirming, editing]);
 
   const branch = branchText.trim();
-  const built = base === null ? null : cardPrompt(card, { branch, base });
+  const built = base === null ? null : cardPrompt(card, { branch, base }, targetKind);
   const prompt = built === null ? null : (edited ?? built);
 
   const send = async () => {
     if (base === null || prompt === null) return;
     setSending(true);
-    const outcome = await sendCard(card, { kind: "new_worktree", projectPath: card.projectPath, branch, base }, prompt, ports);
+    const target: CardTarget = offered
+      ? { kind: "idle_terminal", terminalId: offered.id, name: offered.name, folder: offered.folder, branch, base }
+      : { kind: "new_worktree", projectPath: card.projectPath, branch, base };
+    const outcome = await sendCard(card, target, prompt, ports);
     if (!mounted.current) {
       if (outcome.kind === "sent") onSent(`Sent to ${outcome.target}`);
       return;
@@ -139,6 +155,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
       return;
     }
     setRefusal(outcome.message);
+    setChosen(NEW_WORKTREE);
     setFocus(outcome.focus);
   };
 
@@ -166,10 +183,19 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
         <select
           id={targetId}
           ref={targetRef}
-          defaultValue="new_worktree"
+          value={offered ? offered.id : NEW_WORKTREE}
+          onChange={(e) => {
+            setChosen(e.target.value);
+            setConfirming(false);
+          }}
           className="min-w-0 flex-1 h-6 rounded border border-[#30363d] bg-[#0d1117] text-[11px] text-[#c9d1d9]"
         >
-          <option value="new_worktree">New worktree with Claude Code</option>
+          <option value={NEW_WORKTREE}>New worktree with Claude Code</option>
+          {card.idleTerminals.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name} in {t.folder}
+            </option>
+          ))}
         </select>
       </div>
       <div className="mt-1 flex items-center gap-1">
@@ -189,7 +215,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
           className="min-w-0 flex-1 h-6 px-1 rounded border border-[#30363d] bg-[#0d1117] font-mono text-[11px] text-[#c9d1d9]"
         />
       </div>
-      <BaseLine branch={defaultBranch} />
+      <BaseLine branch={defaultBranch} target={targetKind} />
       {prompt !== null &&
         (editing ? (
           <div className="mt-1">
@@ -220,10 +246,17 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
       </p>
       {confirming && base !== null ? (
         <div data-card-confirm className="mt-1">
-          <p>
-            Fetches <code>{onOrigin(base)}</code>, creates the branch <code>{branch}</code>, starts Claude Code with the prompt and links it
-            to the ticket.
-          </p>
+          {offered ? (
+            <p>
+              Checks that {offered.name} is still idle in {offered.folder} and holds no ticket or pull request, and that no branch or worktree
+              uses <code>{branch}</code>, then types the prompt and links it to the ticket.
+            </p>
+          ) : (
+            <p>
+              Fetches <code>{onOrigin(base)}</code>, creates the branch <code>{branch}</code>, starts Claude Code with the prompt and links it
+              to the ticket.
+            </p>
+          )}
           <div className="mt-1 flex gap-1">
             <button type="button" ref={sendRef} disabled={sending} onClick={() => void send()} className={PRIMARY}>
               Send
@@ -254,7 +287,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
             }}
             className={PRIMARY}
           >
-            Start in new worktree
+            {offered ? `Run in ${offered.name}` : "Start in new worktree"}
           </button>
           <button
             type="button"

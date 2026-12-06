@@ -2,6 +2,7 @@
 // snapshot of what the panel has read, so every rule is in one pure function.
 
 import type { GithubIssue } from "../github/types.ts";
+import { isAgentRunKind, type TerminalInfo } from "../terminal/types.ts";
 import { formatTimeAgo } from "../../lib/dates.ts";
 
 /** What the model reads about one project. */
@@ -12,6 +13,19 @@ export interface ProjectSnapshot {
    * shown, with when that read started in epoch ms; null while the project's tickets are unread.
    */
   readyToStart: { tickets: readonly GithubIssue[]; readAt: number } | null;
+  /** The terminals working in the project or one of its worktrees, in the order Quay lists them, each with its link as Quay holds it; none when absent. */
+  terminals?: readonly CardTerminal[];
+}
+
+/** What the model reads about a terminal. */
+export type CardTerminal = Pick<TerminalInfo, "id" | "name" | "project_path" | "run_kind" | "claude_status" | "link">;
+
+/** An existing terminal an Implement card can send to. */
+export interface IdleTerminal {
+  id: string;
+  name: string;
+  /** The terminal's project path when the card was drawn: the folder the card names. */
+  folder: string;
 }
 
 /** Everything `actionCards` reads. */
@@ -34,17 +48,23 @@ export interface ImplementCard {
   readAt: number;
   /** Why the card appeared, in one line. */
   why: string;
-  /** The branch a new worktree gets unless the operator edits it: `feat/<N>-<slug>`. */
+  /** The branch the work goes on unless the operator edits it: `feat/<N>-<slug>`. */
   branch: string;
+  /**
+   * The existing terminals the Send to list offers after the new worktree: each idle agent
+   * terminal of the project with no ticket slot and no pull request slot, in the order Quay lists them.
+   */
+  idleTerminals: readonly IdleTerminal[];
 }
 
 /**
- * What `card` was drawn from: every field but `readAt`, so a field added to `ImplementCard` counts
- * without anyone listing it. Two draws that give the same value say the same thing; a draw that
- * gives another value is a redraw, which drops prompt edits.
+ * What `card` was drawn from: every field but `readAt` and `idleTerminals`, so a field added to
+ * `ImplementCard` counts without anyone listing it. Two draws that give the same value say the same
+ * thing; a draw that gives another value is a redraw, which drops prompt edits. The terminals on
+ * offer come and go as they work, which changes the Send to list but is not a redraw.
  */
 export function drawnFrom(card: ImplementCard): string {
-  const { readAt: _readAt, ...drawn } = card;
+  const { readAt: _readAt, idleTerminals: _idleTerminals, ...drawn } = card;
   return JSON.stringify(drawn);
 }
 
@@ -105,6 +125,11 @@ function forAgent(issue: GithubIssue): boolean {
   return names.includes(READY_FOR_AGENT) && !names.some((n) => n.startsWith("wayfinder:"));
 }
 
+/** Whether an Implement card can send to `terminal`: an idle agent terminal with no ticket slot and no pull request slot. */
+function takesTicket(terminal: CardTerminal): boolean {
+  return isAgentRunKind(terminal.run_kind) && terminal.claude_status === "idle" && !terminal.link?.ticket && !terminal.link?.pull_request;
+}
+
 /** The project's Implement card, or null when no ticket on its Ready to start qualifies. */
 function implementCard(project: ProjectSnapshot): ImplementCard | null {
   const read = project.readyToStart;
@@ -123,7 +148,11 @@ function implementCard(project: ProjectSnapshot): ImplementCard | null {
       readAt: read.readAt,
       why: `#${issue.number} is next on Ready to start for an agent`,
       branch: branchFor(issue.number, issue.title),
+      idleTerminals: [],
     };
+  }
+  if (card) {
+    card.idleTerminals = (project.terminals ?? []).filter(takesTicket).map((t) => ({ id: t.id, name: t.name, folder: t.project_path }));
   }
   return card;
 }
@@ -134,6 +163,7 @@ function implementCard(project: ProjectSnapshot): ImplementCard | null {
  * **Implement ticket:** each project gets at most one, for the lowest-numbered ticket on its Ready
  * to start that has the `ready-for-agent` label, no `wayfinder:*` label, no sub-issues, and a URL
  * that names its repository. The caller gives Ready to start as the panel lists it, and the model only picks from it.
+ * The card offers the project's idle agent terminals whose link is empty as targets besides a new worktree.
  */
 export function actionCards(snapshot: CardSnapshot): ActionCards {
   const cards = snapshot.projects.flatMap((project) => {

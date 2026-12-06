@@ -17,7 +17,7 @@ export const ticket = (number: number, over: Partial<GithubIssue> = {}): GithubI
   ...over,
 });
 
-/** The Implement ticket card for `ticket(number)` in the project `E:/alpha`, read at epoch 0. */
+/** The Implement ticket card for `ticket(number)` in the project `E:/alpha`, read at epoch 0, offering no existing terminal. */
 export const implementCard = (number: number, over: Partial<ImplementCard> = {}): ImplementCard => ({
   type: "implement",
   projectPath: "E:/alpha",
@@ -28,5 +28,6 @@ export const implementCard = (number: number, over: Partial<ImplementCard> = {})
   readAt: 0,
   why: `#${number} is next on Ready to start for an agent`,
   branch: `feat/${number}-ticket-${number}`,
+  idleTerminals: [],
   ...over,
 });

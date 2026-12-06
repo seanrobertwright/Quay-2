@@ -39,7 +39,15 @@ interface Fakes {
   branch?: BranchUse;
   fetchFails?: boolean;
   defaultBranchFails?: boolean;
+  /** The terminal the terminal read finds; the offered idle terminal when absent. */
+  terminal?: TerminalInfo | null;
+  /** The card drawn under its row, instead of `card(cardNumber)`. */
+  card?: ImplementCard;
 }
+
+/** The idle terminal a card offers, as the backend reports it. */
+const SPARE = { id: "t4", name: "claude-4", project_path: "E:/alpha/.worktrees/spare", run_kind: "claude", claude_status: "idle", link: null } as TerminalInfo;
+const OFFERED = { id: SPARE.id, name: SPARE.name, folder: SPARE.project_path };
 
 /**
  * Draws the panel with `card(cardNumber)` under its row. `calls` lists each port step, `prompts`
@@ -62,6 +70,8 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
     },
     createWorktree: async (_repo, request) => (calls.push(`create ${request.branch} ${request.startPoint}`), prompts.push(request.prompt), TERMINAL),
     linkTicket: (terminal, ticket) => void calls.push(`link ${terminal.id} #${ticket}`),
+    readTerminal: async (id) => (calls.push(`read ${id}`), fakes.terminal === undefined ? SPARE : fakes.terminal),
+    submitPrompt: async (id, prompt) => void (calls.push(`type ${id}`), prompts.push(prompt)),
   };
   const pipelineOf = (cards: readonly ImplementCard[]): ProjectsPipeline => ({
     laneOf: () => null,
@@ -99,7 +109,7 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
         pipeline: pipelineOf(cards),
       }),
     );
-  act(() => draw([card(cardNumber)]));
+  act(() => draw([fakes.card ?? card(cardNumber)]));
   await settle();
   const redraw = async (cards: readonly ImplementCard[]) => {
     act(() => draw(cards));
@@ -277,4 +287,94 @@ test("a card that redraws with changed data, or goes away and comes back, drops 
   await redraw([card(2)]);
   assert.match(cardIn(container).querySelector("[data-card-prompt]")?.textContent ?? "", /^Quay hands you ticket #2 /);
   assert.deepEqual(stored(), before);
+});
+
+/** Picks the Send to option whose value is `value`, as the operator would. */
+function chooseTarget(section: HTMLElement, value: string) {
+  const select = section.querySelector("select")!;
+  act(() => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+test("the Send to list shows the new worktree first, then each offered terminal by name and folder, with the new worktree chosen", async () => {
+  const other = { id: "t5", name: "codex-main", folder: "E:/alpha" };
+  const { container } = await render(2, { card: card(2, { idleTerminals: [OFFERED, other] }) });
+  const select = cardIn(container).querySelector("select")!;
+  assert.deepEqual(
+    [...select.options].map((o) => o.textContent),
+    ["New worktree with Claude Code", "claude-4 in E:/alpha/.worktrees/spare", "codex-main in E:/alpha"],
+  );
+  assert.equal(select.selectedIndex, 0);
+  assert.notEqual(buttonNamed(cardIn(container), "Start in new worktree"), undefined);
+});
+
+test("choosing an existing terminal labels the action Run in it, keeps the Branch field, and the prompt tells the agent to create the branch", async () => {
+  const { container } = await render(2, { card: card(2, { idleTerminals: [OFFERED] }) });
+  const section = cardIn(container);
+  chooseTarget(section, "t4");
+  assert.equal(buttonNamed(section, "Start in new worktree"), undefined);
+  assert.notEqual(buttonNamed(section, "Run in claude-4"), undefined);
+  assert.equal(section.querySelector("input")?.value, "feat/2-ticket-2");
+  assert.equal(section.querySelector("[data-card-base]")?.textContent, "from origin/main, which the agent fetches before it starts");
+  assert.match(section.querySelector("[data-card-prompt]")?.textContent ?? "", /Fetch `origin\/main` and create branch `feat\/2-ticket-2` from it before you start\./);
+  act(() => buttonNamed(section, "Run in claude-4")!.click());
+  assert.equal(
+    section.querySelector("[data-card-confirm] p")?.textContent,
+    "Checks that claude-4 is still idle in E:/alpha/.worktrees/spare and holds no ticket or pull request, and that no branch or worktree uses feat/2-ticket-2, then types the prompt and links it to the ticket.",
+  );
+  assert.equal(document.activeElement?.textContent, "Send");
+  act(() => buttonNamed(section, "Back")!.click());
+  assert.equal(document.activeElement?.textContent, "Run in claude-4");
+});
+
+test("Send to an existing terminal types the prompt, links the ticket and says where it sent, creating and fetching nothing", async () => {
+  const { container, calls, prompts } = await render(2, { card: card(2, { idleTerminals: [OFFERED] }) });
+  chooseTarget(cardIn(container), "t4");
+  act(() => buttonNamed(cardIn(container), "Run in claude-4")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, ["read t4", "type t4", "link t4 #2"]);
+  assert.match(prompts[0], /Fetch `origin\/main` and create branch `feat\/2-ticket-2` from it before you start\./);
+  assert.equal(container.querySelector("[data-pipeline] [role='status']")?.textContent, "Sent to claude-4");
+});
+
+test("a terminal that went busy refuses with one alert, works out the default target again and moves focus to the Send to list", async () => {
+  const { container, calls } = await render(2, { card: card(2, { idleTerminals: [OFFERED] }), terminal: { ...SPARE, claude_status: "working" } });
+  chooseTarget(cardIn(container), "t4");
+  act(() => buttonNamed(cardIn(container), "Run in claude-4")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, ["read t4"]);
+  const section = cardIn(container);
+  assert.deepEqual([...section.querySelectorAll("[role='alert']")].map((a) => a.textContent), ["claude-4 is no longer idle, so nothing was sent"]);
+  assert.equal(section.querySelector("select")?.value, "new_worktree");
+  assert.notEqual(buttonNamed(section, "Start in new worktree"), undefined);
+  assert.equal(document.activeElement === section.querySelector("select"), true);
+});
+
+test("a taken branch for an existing terminal moves focus to the Branch field and keeps the prompt edits", async () => {
+  const { container, calls } = await render(2, { card: card(2, { idleTerminals: [OFFERED] }), branch: "taken" });
+  chooseTarget(cardIn(container), "t4");
+  editPrompt(cardIn(container), EDITED);
+  act(() => buttonNamed(cardIn(container), "Run in claude-4")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, ["read t4"]);
+  const section = cardIn(container);
+  assert.equal(section.querySelector("[role='alert']")?.textContent, "The branch feat/2-ticket-2 is already used by a branch or a worktree, so nothing was sent");
+  assert.equal(section.querySelector("select")?.value, "new_worktree");
+  assert.equal(document.activeElement === section.querySelector("input"), true);
+  assert.equal(section.querySelector("[data-card-prompt]")?.textContent, EDITED);
+});
+
+test("a chosen terminal that leaves the offer falls back to the new worktree, and the card remembers no choice", async () => {
+  const { container, redraw } = await render(2, { card: card(2, { idleTerminals: [OFFERED] }) });
+  chooseTarget(cardIn(container), "t4");
+  await redraw([card(2)]);
+  assert.equal(cardIn(container).querySelector("select")?.value, "new_worktree");
+  assert.notEqual(buttonNamed(cardIn(container), "Start in new worktree"), undefined);
+  await redraw([card(2, { idleTerminals: [OFFERED] })]);
+  assert.equal(cardIn(container).querySelector("select")?.value, "new_worktree");
 });
