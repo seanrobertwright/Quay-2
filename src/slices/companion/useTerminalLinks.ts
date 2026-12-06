@@ -30,8 +30,12 @@ const LIST_PAGE_SIZE = 100;
 export interface TerminalLinks {
   /** What the companion reads and changes about terminal links. */
   linking: CompanionLinking;
-  /** Records the ticket a new terminal was launched from, such as a worktree created from an issue. */
-  recordLaunch: (terminal: TerminalInfo, ticket: number) => void;
+  /**
+   * Records the ticket a new terminal was launched from, such as a worktree created from an issue,
+   * and the pull request it was launched to work on when `pullRequest` is given; both slots fill in
+   * one step.
+   */
+  recordLaunch: (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef) => void;
 }
 
 /** The repository folder (`resolveRootRepo`) a terminal works in. */
@@ -209,9 +213,9 @@ export function useTerminalLinks(
     [byId, update, fetchPullRequests, rootOf],
   );
   const recordLaunch = useCallback(
-    (terminal: TerminalInfo, ticket: number) => {
+    (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef) => {
       seen.current.add(terminal.id);
-      resolve(terminal, launchSignals({ ticket }, Date.now()));
+      resolve(terminal, launchSignals({ ticket, pull_request: pullRequest ?? null }, Date.now()));
     },
     [resolve],
   );

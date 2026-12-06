@@ -69,6 +69,10 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
       if (fakes.fetchFails) throw new Error("Could not resolve host");
     },
     createWorktree: async (_repo, request) => (calls.push(`create ${request.branch} ${request.startPoint}`), prompts.push(request.prompt), TERMINAL),
+    createTerminal: async () => {
+      calls.push("spawn");
+      throw new Error("not for an Implement card");
+    },
     linkTicket: (terminal, ticket) => void calls.push(`link ${terminal.id} #${ticket}`),
     readTerminal: async (id) => (calls.push(`read ${id}`), fakes.terminal === undefined ? SPARE : fakes.terminal),
     submitPrompt: async (id, prompt) => void (calls.push(`type ${id}`), prompts.push(prompt)),

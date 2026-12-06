@@ -1,5 +1,5 @@
 /// <reference types="node" />
-// Component tests for the Review changes action card (#1113) in the real `ProjectsPanel`: where it
+// Component tests for the Review changes action card (#1113, #1114) in the real `ProjectsPanel`: where it
 // is drawn, what it says, the confirm row and its focus moves, Edit prompt, and what a send or a
 // refusal shows.
 // The card's ports are in-memory fakes, so the real `sendCard` runs and nothing out of process is
@@ -13,7 +13,7 @@ import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { ProjectsPipeline } from "../rail/TicketPipeline.tsx";
 import type { TicketLane } from "../rail/ticketLane.ts";
-import { reviewCard } from "../../test-support/actionCards.ts";
+import { recordingLinkPorts, reviewCard } from "../../test-support/actionCards.ts";
 import type { CardPorts } from "./sendCard.ts";
 import type { ReviewCard } from "./actionCards.ts";
 
@@ -80,6 +80,8 @@ interface Fakes {
   terminal?: TerminalInfo | null;
   /** The card under the lane, instead of `card()`. */
   card?: ReviewCard | null;
+  /** Whether the folder check finds the folder; true when absent. */
+  folder?: boolean;
 }
 
 /** Draws the panel with the lane's Review card under it. `calls` lists each port step. */
@@ -88,17 +90,20 @@ async function render(fakes: Fakes = {}) {
   const calls: string[] = [];
   const ports: CardPorts = {
     defaultBranch: async () => "main",
-    repoExists: async () => true,
+    repoExists: async (path) => (calls.push(`folder ${path}`), fakes.folder ?? true),
     branchUse: async () => "free",
     fetchBranch: async (_repo, branch) => void calls.push(`fetch ${branch}`),
     createWorktree: async () => {
       calls.push("create");
       throw new Error("not for a review");
     },
-    linkTicket: (terminal, ticket) => void calls.push(`link ${terminal.id} #${ticket}`),
+    createTerminal: async (folder, request) => (
+      calls.push(`spawn ${folder} ${request.name} ${request.prompt}`),
+      { ...LANE_TERMINAL, id: "t8", name: request.name, project_path: folder, link: null }
+    ),
     readTerminal: async (id) => (calls.push(`read ${id}`), fakes.terminal === undefined ? { ...LANE_TERMINAL, project_path: FOLDER } : fakes.terminal),
     submitPrompt: async (id, prompt) => void calls.push(`type ${id} ${prompt}`),
-    markReviewed: (pr) => void calls.push(`reviewed ${pr.repo}#${pr.number} ${pr.headSha.slice(0, 7)}`),
+    ...recordingLinkPorts(calls),
   };
   let laneCard: ReviewCard | null = fakes.card === undefined ? card() : fakes.card;
   const pipeline = (): ProjectsPipeline => ({
@@ -204,17 +209,48 @@ test("a lane terminal that went busy refuses with one alert, sends nothing and m
   assert.notEqual(buttonNamed(section, "Run in claude-3"), undefined);
 });
 
-test("a lane whose terminal can't take the review shows the card with no terminal, says why, and can't run", async () => {
-  const noTarget = "claude-3 is waiting on you, so the review has no terminal to run in yet";
-  const { container } = await render({ card: card({ noTarget }) });
+/** The card when its lane terminal can't take the review: its target is a new Claude Code terminal in the lane's folder. */
+const IN_FOLDER = card({ target: { kind: "new_terminal_in_folder", because: "claude-3 is waiting on you, so the review starts in a new Claude Code terminal" } });
+
+test("a lane whose terminal can't take the review offers only a new Claude Code terminal in its folder, says why, and Start opens a confirm row", async () => {
+  const { container } = await render({ card: IN_FOLDER });
   const section = cardIn(container);
   const select = section.querySelector("select")!;
-  assert.equal(select.disabled, true);
-  assert.deepEqual([...select.options].map((o) => o.textContent), ["No terminal yet"]);
-  assert.equal(section.querySelector("[data-card-no-target]")?.textContent, noTarget);
-  const run = buttonNamed(section, "Run in claude-3")!;
-  assert.equal(run.disabled, true);
-  assert.equal(document.getElementById(run.getAttribute("aria-describedby")!)?.textContent, noTarget);
+  assert.equal(select.disabled, false);
+  assert.deepEqual([...select.options].map((o) => o.textContent), [`New Claude Code terminal in ${FOLDER}`]);
+  assert.equal(document.getElementById(select.getAttribute("aria-describedby")!)?.textContent, "claude-3 is waiting on you, so the review starts in a new Claude Code terminal");
+  assert.equal(buttonNamed(section, "Run in claude-3"), undefined);
+  const start = buttonNamed(section, "Start in new terminal")!;
+  assert.equal(start.disabled, false);
+  act(() => start.click());
+  assert.equal(
+    section.querySelector("[data-card-confirm] p")?.textContent,
+    `Checks that ${FOLDER} is still there, starts Claude Code in it with the prompt, links it to #573 and PR #574, and records PR #574 at its head as reviewed.`,
+  );
+  assert.equal(document.activeElement?.textContent, "Send");
+  act(() => buttonNamed(section, "Back")!.click());
+  assert.equal(document.activeElement?.textContent, "Start in new terminal");
+});
+
+test("Send to a new terminal checks the folder, starts Claude Code there with the prompt, links it to the ticket and the pull request, and records the review", async () => {
+  const { container, calls, redraw } = await render({ card: IN_FOLDER });
+  act(() => buttonNamed(cardIn(container), "Start in new terminal")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, [`folder ${FOLDER}`, `spawn ${FOLDER} review-574 /code-review 574`, "link t8 #573 PR #574", "reviewed owner/repo#574 aaaaaaa"]);
+  await redraw(null);
+  assert.equal(container.querySelector("[data-lane='t3'] + div [role='status']")?.textContent, "Sent to review-574");
+});
+
+test("a new terminal's folder that is gone refuses with one alert, starts nothing and moves focus to the Send to list", async () => {
+  const { container, calls } = await render({ card: IN_FOLDER, folder: false });
+  act(() => buttonNamed(cardIn(container), "Start in new terminal")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, [`folder ${FOLDER}`]);
+  const section = cardIn(container);
+  assert.deepEqual([...section.querySelectorAll("[role='alert']")].map((a) => a.textContent), [`The folder ${FOLDER} is gone, so nothing was sent`]);
+  assert.equal(document.activeElement === section.querySelector("select"), true);
 });
 
 /** The card's Edit prompt toggle. */
@@ -268,9 +304,15 @@ test("a later read of the same card keeps the edits, and a card drawn at a new h
   assert.equal(cardIn(container).querySelector("[data-card-prompt]")?.textContent, "/code-review 574");
 });
 
-test("a card with no terminal yet can still have its prompt edited, but can't run", async () => {
-  const { container } = await render({ card: card({ noTarget: "claude-3 has exited, so the review has no terminal to run in yet" }) });
+test("a target that changes while the confirm row is open closes the row and moves focus to the Send to list, keeping the edits", async () => {
+  const { container, calls, redraw } = await render();
+  editPrompt(cardIn(container), EDITED);
+  act(() => buttonNamed(cardIn(container), "Run in claude-3")!.click());
+  await redraw(IN_FOLDER);
   const section = cardIn(container);
-  assert.equal(editToggle(section).disabled, false);
-  assert.equal(buttonNamed(section, "Run in claude-3")?.disabled, true);
+  assert.equal(section.querySelector("[data-card-confirm]") === null, true);
+  assert.equal(buttonNamed(section, "Send"), undefined);
+  assert.equal(document.activeElement === section.querySelector("select"), true);
+  assert.equal(section.querySelector("[data-card-prompt]")?.textContent, EDITED);
+  assert.deepEqual(calls, []);
 });

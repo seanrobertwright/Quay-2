@@ -1,13 +1,13 @@
-// The action cards' ports in the running app (#1109, #1112, #1113): the git steps and the terminal
-// read through their Tauri commands, the prompt through the app's prompt-submit path, the worktree
-// and the link through the app's own worktree creation and launch link, and a sent review through
-// the app's card store.
+// The action cards' ports in the running app (#1109, #1112, #1113, #1114): the git steps and the
+// terminal read through their Tauri commands, the prompt through the app's prompt-submit path, the
+// worktree, a new terminal and the link through the app's own worktree creation, terminal spawn and
+// launch link, and a sent review through the app's card store.
 
 import { invoke } from "@tauri-apps/api/core";
 import { submitPromptToTerminal } from "../terminal/submitPrompt.ts";
-import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
+import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import type { ReviewedPullRequest } from "./cardStore.ts";
-import type { BranchUse, CardPorts, WorktreeRequest } from "./sendCard.ts";
+import type { BranchUse, CardPorts, TerminalRequest, WorktreeRequest } from "./sendCard.ts";
 
 const BRANCH_USES: readonly BranchUse[] = ["free", "taken", "invalid"];
 
@@ -15,8 +15,10 @@ const BRANCH_USES: readonly BranchUse[] = ["free", "taken", "invalid"];
 export interface AppCardMoves {
   /** Creates the worktree `request` names with its Claude Code terminal; resolves to the terminal, or null when none started. */
   createWorktree: (repoPath: string, request: WorktreeRequest) => Promise<TerminalInfo | null>;
-  /** Records `ticket` as the launch fact of `terminal`, which fills its ticket slot. */
-  recordLaunch: (terminal: TerminalInfo, ticket: number) => void;
+  /** Starts the Claude Code terminal `request` names in `folder`; resolves to the terminal, or null when none started. */
+  createTerminal: (folder: string, request: TerminalRequest) => Promise<TerminalInfo | null>;
+  /** Records `ticket`, and `pullRequest` when given, as the launch facts of `terminal`, which fill its slots. */
+  recordLaunch: (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef) => void;
   /** The terminal's link as the app holds it, which may be newer than the one the backend last saved. */
   linkOf: (terminal: TerminalInfo) => TerminalLink | null;
   /** Records in the app's card store that a review of `pr` was sent at its head. */
@@ -50,6 +52,11 @@ export function appCardPorts(moves: AppCardMoves): CardPorts {
     },
     createWorktree: async (repoPath, request) => {
       const terminal = await moves.createWorktree(repoPath, request);
+      if (!terminal) throw new Error("no terminal started");
+      return terminal;
+    },
+    createTerminal: async (folder, request) => {
+      const terminal = await moves.createTerminal(folder, request);
       if (!terminal) throw new Error("no terminal started");
       return terminal;
     },

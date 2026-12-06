@@ -94,7 +94,7 @@ test("a card's drawn data is every field but when it was read, so a field added 
 
 test("a Review card's drawn data leaves out when it was read, its why line and its target line, which change as its terminal waits", () => {
   const card = reviewCardFixture(40);
-  const later = { readAt: card.readAt + 5 * MIN, why: "PR #40 ready for review · claude-3 idle 9m", noTarget: "claude-3 is waiting on you" };
+  const later = { readAt: card.readAt + 5 * MIN, why: "PR #40 ready for review · claude-3 idle 9m", target: { kind: "new_terminal_in_folder", because: "claude-3 is waiting on you" } } as const;
   assert.equal(drawnFrom({ ...card, ...later }), drawnFrom(card));
   for (const changed of [{ number: 41 }, { headSha: "b".repeat(40) }, { url: "https://github.com/owner/other/pull/40" }, { lane: { ...card.lane, id: "t9" } }, { unknown: "a field added later" }]) {
     assert.notEqual(drawnFrom({ ...card, ...changed }), drawnFrom(card), JSON.stringify(changed));
@@ -170,7 +170,7 @@ test("a lane whose terminal holds a ticket and an open pull request and has been
   assert.equal(card.projectPath, "E:/alpha");
   assert.equal(card.readAt, NOW - 2 * MIN);
   assert.deepEqual(card.lane, { id: "a", name: "claude-a", folder: "E:/alpha/.worktrees/a", ticket: { repo: null, number: 573 }, pullRequest: { repo: null, number: 574 } });
-  assert.equal(card.noTarget, null);
+  assert.deepEqual(card.target, { kind: "lane_terminal" });
 });
 
 test("the why line names the pull request, the terminal's state and how long it held, the diff size and the checks in the lane's words", () => {
@@ -224,13 +224,17 @@ test("one Review card per pull request: it goes with the terminal whose pull_req
   assert.deepEqual(elsewhere.cards.map((c) => `${c.projectPath} ${c.type}`), ["E:/alpha review"]);
 });
 
-test("a lane whose terminal is not an idle Claude Code terminal gets the Review card with no target, saying why", () => {
-  const noTarget = (over: Partial<CardTerminal>) => reviewsOf([lane("a", over)])[0].noTarget;
-  assert.equal(noTarget({}), null);
-  assert.equal(noTarget({ claude_status: "waiting" }), "claude-a is waiting on you, so the review has no terminal to run in yet");
-  assert.equal(noTarget({ claude_status: "exited" }), "claude-a has exited, so the review has no terminal to run in yet");
-  assert.equal(noTarget({ name: "codex-a", run_kind: "codex" }), "codex-a doesn't run Claude Code, so the review has no terminal to run in yet");
-  assert.equal(noTarget({ name: "codex-a", run_kind: "codex", claude_status: "waiting" }), "codex-a doesn't run Claude Code, so the review has no terminal to run in yet");
+test("a lane whose terminal is exited, waiting or not Claude Code gets the Review card with a new Claude Code terminal in its folder as the target, saying why", () => {
+  const target = (over: Partial<CardTerminal>) => reviewsOf([lane("a", over)])[0].target;
+  assert.deepEqual(target({}), { kind: "lane_terminal" });
+  const inFolder = (because: string) => ({ kind: "new_terminal_in_folder", because });
+  assert.deepEqual(target({ claude_status: "waiting" }), inFolder("claude-a is waiting on you, so the review starts in a new Claude Code terminal"));
+  assert.deepEqual(target({ claude_status: "exited" }), inFolder("claude-a has exited, so the review starts in a new Claude Code terminal"));
+  assert.deepEqual(target({ name: "codex-a", run_kind: "codex" }), inFolder("codex-a doesn't run Claude Code, so the review starts in a new Claude Code terminal"));
+  assert.deepEqual(
+    target({ name: "codex-a", run_kind: "codex", claude_status: "waiting" }),
+    inFolder("codex-a doesn't run Claude Code, so the review starts in a new Claude Code terminal"),
+  );
 });
 
 const reviewed = (number: number, headSha: string, at: number, repo = "owner/repo"): ReviewedRecord => ({ repo, number, headSha, at });

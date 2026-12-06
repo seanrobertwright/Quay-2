@@ -236,16 +236,32 @@ export function branchSignals(
   return signals;
 }
 
+/** What a new terminal was launched with, as far as its link goes. */
+export interface Launch {
+  /** The command line it was launched with, read for an Archon run's `ticket` input. */
+  command_text?: string | null;
+  /** The ticket it was launched from: a number in the terminal's own repository, or a ref. */
+  ticket?: number | LinkRef | null;
+  /** The pull request it was launched to work on, such as a review started from an action card. */
+  pull_request?: LinkRef | null;
+}
+
 /**
  * The launch facts of a new terminal: the `ticket` input of the Archon run it was launched with,
- * and the ticket it was launched from, when it was launched from an issue or in a worktree created
- * from one.
+ * the ticket it was launched from, when it was launched from an issue or in a worktree created
+ * from one, and the pull request it was launched to work on. A ticket and a pull request given
+ * together come back as two signals, so one resolve fills both slots.
  */
-export function launchSignals(launch: { command_text?: string | null; ticket?: number | null }, at: number): LinkSignal[] {
+export function launchSignals(launch: Launch, at: number): LinkSignal[] {
   const fromRun = commands(launch.command_text ?? "")
     .filter((words) => words[0] === "archon")
     .map(archonTicket)
     .find((n) => n !== null);
-  const ticket = launch.ticket ?? fromRun ?? null;
-  return ticket === null ? [] : [{ slot: "ticket", source: "launch", options: [{ repo: null, number: ticket }], at }];
+  const given = launch.ticket ?? fromRun ?? null;
+  const ticket: LinkRef | null = typeof given === "number" ? { repo: null, number: given } : given;
+  const signals: LinkSignal[] = [];
+  if (ticket) signals.push({ slot: "ticket", source: "launch", options: [{ repo: ticket.repo, number: ticket.number }], at });
+  const pr = launch.pull_request;
+  if (pr) signals.push({ slot: "pull_request", source: "launch", options: [{ repo: pr.repo, number: pr.number }], at });
+  return signals;
 }

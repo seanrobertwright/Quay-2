@@ -96,12 +96,15 @@ export interface ReviewCard {
   /** Why the card appeared, in one line. */
   why: string;
   lane: LaneTerminal;
-  /**
-   * Why the lane's terminal can't take the review, so the card has no target yet and can't run;
-   * null when it is an idle Claude Code terminal, the card's default target.
-   */
-  noTarget: string | null;
+  /** The card's one target, which follows its lane terminal's state. */
+  target: ReviewCardTarget;
 }
+
+/**
+ * Where a Review card sends: the lane's own terminal when it is an idle Claude Code terminal, else
+ * a new Claude Code terminal in the lane terminal's folder, with the line that says why.
+ */
+export type ReviewCardTarget = { kind: "lane_terminal" } | { kind: "new_terminal_in_folder"; because: string };
 
 /** An action card: Implement ticket or Review changes. */
 export type ActionCard = ImplementCard | ReviewCard;
@@ -116,7 +119,7 @@ export type ActionCard = ImplementCard | ReviewCard;
  */
 export function drawnFrom(card: ActionCard): string {
   if (card.type === "review") {
-    const { readAt: _readAt, why: _why, noTarget: _noTarget, ...drawn } = card;
+    const { readAt: _readAt, why: _why, target: _target, ...drawn } = card;
     return JSON.stringify(drawn);
   }
   const { readAt: _readAt, idleTerminals: _idleTerminals, ...drawn } = card;
@@ -263,13 +266,13 @@ export function reviewBlocker(terminal: Pick<CardTerminal, "run_kind" | "claude_
   return null;
 }
 
-/** The line a Review card shows in place of a target when its lane's terminal can't take the review, or null when it can. */
-function noTargetText(terminal: CardTerminal): string | null {
+/** A Review card's target: its lane's `terminal` when that can take the review, else a new Claude Code terminal in its folder, saying why. */
+function reviewTarget(terminal: CardTerminal): ReviewCardTarget {
   const blocker = reviewBlocker(terminal);
-  if (blocker === null) return null;
+  if (blocker === null) return { kind: "lane_terminal" };
   const state =
     blocker === "not_claude" ? "doesn't run Claude Code" : terminal.claude_status === "exited" ? "has exited" : "is waiting on you";
-  return `${terminal.name} ${state}, so the review has no terminal to run in yet`;
+  return { kind: "new_terminal_in_folder", because: `${terminal.name} ${state}, so the review starts in a new Claude Code terminal` };
 }
 
 /** A pull request's key: its repository, without case as GitHub matches it, and its number. */
@@ -343,7 +346,7 @@ function reviewCard(
       ticket: { repo: ticket.repo, number: ticket.number },
       pullRequest: { repo: prSlot.repo, number: prSlot.number },
     },
-    noTarget: noTargetText(terminal),
+    target: reviewTarget(terminal),
   };
   return { kind: "card", card };
 }
@@ -362,8 +365,8 @@ function reviewCard(
  * `archon`. GitHub's `APPROVED` or `CHANGES_REQUESTED`, or a review sent from a card at the pull
  * request's head, hides it. A pull request held by two lane terminals is decided by the one whose
  * pull request slot was set most recently: the card goes with it, or nowhere while it doesn't
- * qualify. The card's default target is its lane's terminal when that is an idle Claude Code
- * terminal; otherwise it says why it has none.
+ * qualify. The card's one target is its lane's terminal when that is an idle Claude Code terminal,
+ * and otherwise a new Claude Code terminal in the lane terminal's folder, with the line that says why.
  *
  * The card store comes back pruned: a reviewed record goes once its pull request reads merged,
  * closed or at another head, and records whose pull request no terminal's lane reads are bounded.
