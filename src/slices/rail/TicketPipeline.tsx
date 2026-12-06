@@ -5,7 +5,7 @@ import type { LinkRef, TerminalInfo } from "../terminal/types.ts";
 import { SplitButton } from "../companion/SplitButton.tsx";
 import type { TicketActions, TicketToStart } from "../companion/TicketView.tsx";
 import { CLOSE_REASONS, CLOSE_REASON_TEXT, type CloseReason } from "../companion/ticketStatus.ts";
-import type { ActionCard } from "../action-cards/actionCards.ts";
+import type { ActionCard, ImplementCard } from "../action-cards/actionCards.ts";
 import type { CardPorts } from "../action-cards/sendCard.ts";
 import { ImplementCardView } from "../action-cards/ActionCardView.tsx";
 import { blockerRef, moreLabel, type LaneStepTone, type NeedsYou, type PipelineList, type PipelineLists, type TicketLane } from "./ticketLane.ts";
@@ -254,13 +254,15 @@ const ListSection = ({
   onSent?: (text: string) => void;
 }) => {
   const ports = pipeline.cardPorts;
-  const cardOf = (number: number) => cards.find((card) => card.number === number);
+  // Only an Implement ticket card sits under a ticket row; a Review changes card sits under its lane.
+  const ticketCards = cards.filter((card): card is ImplementCard => card.type === "implement");
+  const cardOf = (number: number) => ticketCards.find((card) => card.number === number);
   const cardView = (number: number) => {
     const card = cardOf(number);
     return card && ports && onSent ? <ImplementCardView card={card} ports={ports} onSent={onSent} /> : undefined;
   };
   // A card's ticket past the rows shown gets its row after them, so the card always sits under its row.
-  const unshown = ports ? cards.filter((card) => !list.shown.some((issue) => issue.number === card.number)) : [];
+  const unshown = ports ? ticketCards.filter((card) => !list.shown.some((issue) => issue.number === card.number)) : [];
   return (
     <section aria-label={name} className="mt-1">
       <div className="flex items-center justify-between px-1">

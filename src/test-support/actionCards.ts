@@ -1,6 +1,6 @@
-// Fixtures for the action card tests: an open ticket as GitHub lists it, and the Implement ticket
-// card drawn for it, so each test file builds them the same way as `ImplementCard` changes.
-import type { GithubIssue } from "../slices/github/types.ts";
+// Fixtures for the action card tests: an open ticket as GitHub lists it, the Implement ticket
+// card drawn for it, and a lane's pull request as read, so each test file builds them the same way.
+import type { GithubIssue, PullRequestReadiness } from "../slices/github/types.ts";
 import type { ImplementCard } from "../slices/action-cards/actionCards.ts";
 
 /** Open ticket `number` in `owner/repo`, titled "Ticket <number>", with no labels, assignees or blockers. */
@@ -29,5 +29,31 @@ export const implementCard = (number: number, over: Partial<ImplementCard> = {})
   why: `#${number} is next on Ready to start for an agent`,
   branch: `feat/${number}-ticket-${number}`,
   idleTerminals: [],
+  ...over,
+});
+
+/** Pull request `number` in `owner/repo` as the lane read it: open, not draft, no review decision, checks passing, head `a…a`. */
+export const pullRequest = (number: number, over: Partial<PullRequestReadiness> = {}): PullRequestReadiness => ({
+  repo: "owner/repo",
+  number,
+  title: `Pull request ${number}`,
+  body: "",
+  url: `https://github.com/owner/repo/pull/${number}`,
+  state: "OPEN",
+  isDraft: false,
+  baseRefName: "master",
+  headRefName: `feat/${number}`,
+  headRefOid: "a".repeat(40),
+  headBranchExists: true,
+  isCrossRepository: false,
+  additions: 120,
+  deletions: 30,
+  changedFiles: 6,
+  mergeable: "MERGEABLE",
+  mergeStateStatus: "CLEAN",
+  reviewDecision: null,
+  checks: { failing: 0, pending: 0, skipped: 0, passing: 4 },
+  comments: { total: 0, unresolved: 0 },
+  commits: 3,
   ...over,
 });

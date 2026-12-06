@@ -1,9 +1,11 @@
-// The action card model (#1109): which action cards the Projects panel shows, worked out from one
-// snapshot of what the panel has read, so every rule is in one pure function.
+// The action card model (#1109, #1113): which action cards the Projects panel shows, worked out from
+// one snapshot of what the panel has read, so every rule is in one pure function.
 
-import type { GithubIssue } from "../github/types.ts";
-import { isAgentRunKind, type TerminalInfo } from "../terminal/types.ts";
+import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
+import { isAgentRunKind, type LinkRef, type TerminalInfo } from "../terminal/types.ts";
 import { formatTimeAgo } from "../../lib/dates.ts";
+import { checksText, stepAge } from "../rail/ticketLane.ts";
+import { EMPTY_CARD_STORE, REPO, SHA, isReviewed, pruneCardStore, type CardStore, type ReadPullRequest } from "./cardStore.ts";
 
 /** What the model reads about one project. */
 export interface ProjectSnapshot {
@@ -17,8 +19,14 @@ export interface ProjectSnapshot {
   terminals?: readonly CardTerminal[];
 }
 
-/** What the model reads about a terminal. */
-export type CardTerminal = Pick<TerminalInfo, "id" | "name" | "project_path" | "run_kind" | "claude_status" | "link">;
+/** What the model reads about a terminal: the terminal, and its lane's pull request as last read. */
+export type CardTerminal = Pick<TerminalInfo, "id" | "name" | "project_path" | "run_kind" | "claude_status" | "status_since" | "link"> & {
+  /**
+   * The pull request the terminal's lane last read, with when that read started in epoch ms;
+   * absent or null while it is unread or the terminal has no lane.
+   */
+  pullRequest?: { read: PullRequestReadiness; readAt: number } | null;
+};
 
 /** An existing terminal an Implement card can send to. */
 export interface IdleTerminal {
@@ -31,6 +39,8 @@ export interface IdleTerminal {
 /** Everything `actionCards` reads. */
 export interface CardSnapshot {
   projects: readonly ProjectSnapshot[];
+  /** The card store as last read; empty when absent. */
+  store?: CardStore;
   now: number;
 }
 
@@ -68,13 +78,50 @@ export function drawnFrom(card: ImplementCard): string {
   return JSON.stringify(drawn);
 }
 
-/** An action card. Only the Implement ticket card exists so far. */
-export type ActionCard = ImplementCard;
+/** The lane terminal a Review card was drawn for, as the card names it to the send. */
+export interface LaneTerminal {
+  id: string;
+  name: string;
+  /** The terminal's project path when the card was drawn: the folder the card names. */
+  folder: string;
+  /** The ticket and pull request its link held when the card was drawn. */
+  ticket: LinkRef;
+  pullRequest: LinkRef;
+}
+
+/** A Review changes card: review an open pull request whose lane's terminal has stopped working. */
+export interface ReviewCard {
+  type: "review";
+  projectPath: string;
+  /** `owner/name` of the pull request's repository. */
+  repo: string;
+  /** The pull request's number. */
+  number: number;
+  /** The pull request's page, an `https` URL that names its repository and number. */
+  url: string;
+  /** The pull request's head commit when the card was drawn: the review is recorded against it. */
+  headSha: string;
+  /** When the pull request the card was drawn from was read, in epoch ms. */
+  readAt: number;
+  /** Why the card appeared, in one line. */
+  why: string;
+  lane: LaneTerminal;
+  /**
+   * Why the lane's terminal can't take the review, so the card has no target yet and can't run;
+   * null when it is an idle Claude Code terminal, the card's default target.
+   */
+  noTarget: string | null;
+}
+
+/** An action card: Implement ticket or Review changes. */
+export type ActionCard = ImplementCard | ReviewCard;
 
 /** What `actionCards` works out. */
 export interface ActionCards {
   /** Each project's cards, in project order. */
   cards: ActionCard[];
+  /** The card store with the records whose subject went pruned: the snapshot's own store when nothing changed. */
+  store: CardStore;
 }
 
 /** A GitHub issue URL, `https://<host>/<owner>/<name>/issues/<number>`. */
@@ -167,6 +214,123 @@ function implementCard(project: ProjectSnapshot): ImplementCard | null {
   return card;
 }
 
+/** A GitHub pull request URL, `https://<host>/<owner>/<name>/pull/<number>`. */
+const PULL_URL = /^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/([1-9][0-9]*)$/;
+
+/** How long a lane's terminal must have stopped working before its Review card appears, in ms. */
+export const REVIEW_SETTLE_MS = 60_000;
+
+/** The terminal states that count as not working. */
+const STOPPED: ReadonlySet<string> = new Set(["idle", "waiting", "exited"]);
+
+/**
+ * A Review card's why line: "PR #574 ready for review · claude-3 idle 3m · +120 −30 in 6 files ·
+ * checks passing", with the terminal's state and how long it has held, and the lane's words for checks.
+ */
+function reviewWhy(read: PullRequestReadiness, terminal: CardTerminal, since: number, now: number): string {
+  const files = read.changedFiles === 1 ? "1 file" : `${read.changedFiles} files`;
+  return [
+    `PR #${read.number} ready for review`,
+    `${terminal.name} ${terminal.claude_status} ${stepAge(now - since)}`,
+    `+${read.additions} −${read.deletions} in ${files}`,
+    checksText(read.checks),
+  ].join(" · ");
+}
+
+/** Why a lane's terminal can't take its Review card's review: it doesn't run Claude Code, or it isn't idle. */
+export type ReviewBlocker = "not_claude" | "not_idle";
+
+/**
+ * Why a Review card can't send to its lane's `terminal`, or null when it can: an idle Claude Code
+ * terminal, since `/code-review` is Claude Code's. The card offers the terminal only when this
+ * passes, and the send checks it again.
+ */
+export function reviewBlocker(terminal: Pick<CardTerminal, "run_kind" | "claude_status">): ReviewBlocker | null {
+  if (terminal.run_kind !== "claude") return "not_claude";
+  if (terminal.claude_status !== "idle") return "not_idle";
+  return null;
+}
+
+/** The line a Review card shows in place of a target when its lane's terminal can't take the review, or null when it can. */
+function noTargetText(terminal: CardTerminal): string | null {
+  const blocker = reviewBlocker(terminal);
+  if (blocker === null) return null;
+  const state =
+    blocker === "not_claude" ? "doesn't run Claude Code" : terminal.claude_status === "exited" ? "has exited" : "is waiting on you";
+  return `${terminal.name} ${state}, so the review has no terminal to run in yet`;
+}
+
+/** A pull request's key: its repository, without case as GitHub matches it, and its number. */
+const pullRequestKey = (repo: string, number: number) => `${repo.toLowerCase()}#${number}`;
+
+/** The lane of `terminal`: its ticket slot, its pull request slot and that pull request as read; null when any is missing. */
+function laneOf(terminal: CardTerminal) {
+  const ticket = terminal.link?.ticket;
+  const prSlot = terminal.link?.pull_request;
+  const pr = terminal.pullRequest;
+  if (!ticket || !prSlot || !pr || pr.read.number !== prSlot.number) return null;
+  return { ticket, prSlot, pr };
+}
+
+/**
+ * The terminal each pull request's Review card may go with: of the lane terminals holding it, the
+ * one whose pull request slot was set most recently, the first listed on a tie.
+ */
+function newestHolders(projects: readonly ProjectSnapshot[]): Map<string, CardTerminal> {
+  const holders = new Map<string, CardTerminal>();
+  for (const terminal of projects.flatMap((p) => p.terminals ?? [])) {
+    const lane = laneOf(terminal);
+    if (!lane) continue;
+    const key = pullRequestKey(lane.pr.read.repo, lane.pr.read.number);
+    const held = holders.get(key);
+    if (!held || lane.prSlot.at > (laneOf(held)?.prSlot.at ?? -Infinity)) holders.set(key, terminal);
+  }
+  return holders;
+}
+
+/**
+ * The Review card for the lane of `terminal` in `project`, or null when it gets none. Only the
+ * pull request's newest holder in `holders` gets it.
+ */
+function reviewCard(
+  project: ProjectSnapshot,
+  terminal: CardTerminal,
+  holders: ReadonlyMap<string, CardTerminal>,
+  store: CardStore,
+  now: number,
+): ReviewCard | null {
+  const lane = laneOf(terminal);
+  if (!lane) return null;
+  const { ticket, prSlot, pr } = lane;
+  if (holders.get(pullRequestKey(pr.read.repo, pr.read.number)) !== terminal) return null;
+  const { read } = pr;
+  if (terminal.run_kind === "archon" || read.state !== "OPEN" || read.isDraft) return null;
+  if (read.reviewDecision === "APPROVED" || read.reviewDecision === "CHANGES_REQUESTED") return null;
+  const urlMatch = PULL_URL.exec(read.url);
+  if (!urlMatch || Number(urlMatch[1]) !== read.number || !REPO.test(read.repo) || !SHA.test(read.headRefOid)) return null;
+  if (isReviewed(store, { repo: read.repo, number: read.number, headSha: read.headRefOid })) return null;
+  const since = terminal.status_since;
+  if (since === undefined || !STOPPED.has(terminal.claude_status) || now - since < REVIEW_SETTLE_MS) return null;
+  return {
+    type: "review",
+    projectPath: project.projectPath,
+    repo: read.repo,
+    number: read.number,
+    url: read.url,
+    headSha: read.headRefOid,
+    readAt: pr.readAt,
+    why: reviewWhy(read, terminal, since, now),
+    lane: {
+      id: terminal.id,
+      name: terminal.name,
+      folder: terminal.project_path,
+      ticket: { repo: ticket.repo, number: ticket.number },
+      pullRequest: { repo: prSlot.repo, number: prSlot.number },
+    },
+    noTarget: noTargetText(terminal),
+  };
+}
+
 /**
  * The action cards for `snapshot`.
  *
@@ -176,11 +340,19 @@ function implementCard(project: ProjectSnapshot): ImplementCard | null {
  * The card offers the project's idle agent terminals whose link is empty as targets besides a new worktree.
  */
 export function actionCards(snapshot: CardSnapshot): ActionCards {
-  const cards = snapshot.projects.flatMap((project) => {
+  const holders = newestHolders(snapshot.projects);
+  const store = snapshot.store ?? EMPTY_CARD_STORE;
+  const cards = snapshot.projects.flatMap((project): ActionCard[] => {
     const card = implementCard(project);
-    return card ? [card] : [];
+    const reviews = (project.terminals ?? []).flatMap((terminal) => reviewCard(project, terminal, holders, store, snapshot.now) ?? []);
+    return [...(card ? [card] : []), ...reviews];
   });
-  return { cards };
+  const reads: ReadPullRequest[] = snapshot.projects.flatMap((p) =>
+    (p.terminals ?? []).flatMap(({ pullRequest: pr }) =>
+      pr ? [{ repo: pr.read.repo, number: pr.read.number, open: pr.read.state === "OPEN", headSha: pr.read.headRefOid }] : [],
+    ),
+  );
+  return { cards, store: pruneCardStore(store, reads, snapshot.now) };
 }
 
 /** A card's age, from when its data was read: "as of just now", "as of 3 min ago". */

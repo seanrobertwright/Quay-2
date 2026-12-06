@@ -55,8 +55,8 @@ export interface TicketLane {
   canMerge: boolean;
 }
 
-/** The checks of a pull request in words, from its counts. */
-function checksText({ failing, pending, passing }: PullRequestReadiness["checks"]): string {
+/** The checks of a pull request in words, from its counts. A Review card's why line uses the same words. */
+export function checksText({ failing, pending, passing }: PullRequestReadiness["checks"]): string {
   if (failing > 0) return "checks failing";
   if (pending > 0) return "checks running";
   if (passing > 0) return "checks passing";
@@ -64,7 +64,7 @@ function checksText({ failing, pending, passing }: PullRequestReadiness["checks"
 }
 
 /** A duration as its largest whole unit: "0m", "5m", "3h", "2d". */
-function stepAge(ms: number): string {
+export function stepAge(ms: number): string {
   const min = Math.max(0, Math.floor(ms / 60_000));
   if (min < 60) return `${min}m`;
   const hours = Math.floor(min / 60);
