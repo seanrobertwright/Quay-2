@@ -430,6 +430,11 @@ test("an Implement card's ticket assigned to the operator, in any case, still qu
   assert.equal((await sendCard(CARD, TARGET, "the prompt", unknown.ports)).kind, "refused");
 });
 
+test("an Implement card's ticket assigned to the operator and to someone else still qualifies, as Ready to start draws it", async () => {
+  const { ports: p } = ports({ reread: rereadTicket({ assignees: [{ login: "someone" }, { login: "you" }] }) });
+  assert.equal((await sendCard(CARD, TARGET, "the prompt", p)).kind, "sent");
+});
+
 test("an Implement card whose ticket was renamed still qualifies but changed: nothing is sent and the operator confirms again", async () => {
   for (const target of [TARGET, AT_IDLE]) {
     const { ports: p, calls } = ports({ reread: rereadTicket({ title: "Tracer, renamed" }) });

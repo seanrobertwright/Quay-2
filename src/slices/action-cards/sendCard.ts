@@ -6,6 +6,7 @@ import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import { isSamePath } from "../../utils/paths.ts";
 import { sameRepo } from "../github/repos.ts";
+import { forViewerOrNoOne } from "../github/assignees.ts";
 import { agentBlocker, reviewBlocker, ticketBlocker, type ActionCard, type ImplementCard, type LaneTerminal, type ReviewCard } from "./actionCards.ts";
 import type { ReviewedPullRequest } from "./cardStore.ts";
 import { ORIGIN, onOrigin, type NewBranch } from "./newBranch.ts";
@@ -259,8 +260,7 @@ function ticketGone(number: number, reread: Extract<CardReread, { type: "impleme
   const { ticket, viewer, linkedTo } = reread;
   if (!ticket) return `#${number} is no longer open`;
   if (ticket.state !== "OPEN") return `#${number} was closed`;
-  const assignee = ticket.assignees.find((a) => viewer === null || a.login.toLowerCase() !== viewer.toLowerCase());
-  if (assignee) return `#${number} is now assigned to ${assignee.login}`;
+  if (!forViewerOrNoOne(ticket, viewer)) return `#${number} is now assigned to ${ticket.assignees.map((a) => a.login).join(", ")}`;
   if (ticket.openBlockerCount > 0 || ticket.blockedBy.length > 0) return `#${number} is now blocked`;
   if (linkedTo !== null) return `#${number} is now linked to ${linkedTo}`;
   const blocker = agentBlocker(ticket);
