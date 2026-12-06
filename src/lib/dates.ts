@@ -82,6 +82,9 @@ export function formatTimeAgo(ms: number, now: number = Date.now()): string {
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
+/** A UTC day in milliseconds: every UTC day is this long, as UTC has no clock change and the epoch counts no leap second. */
+export const DAY_MS = 86_400_000;
+
 /** A local calendar date, e.g. "2026-10-21". */
 export function formatDateStamp(ms: number): string {
   const date = new Date(ms);
@@ -128,15 +131,15 @@ export interface IsoWeek {
 
 /** The ISO 8601 week a moment falls in, in UTC, the same on every machine. */
 export function isoWeekOf(ms: number): IsoWeek {
-  const day = Math.floor(ms / 86_400_000);
+  const day = Math.floor(ms / DAY_MS);
   // The epoch's day was a Thursday, the fourth day of an ISO week
   const monday = day - (((day + 3) % 7) + 7) % 7;
-  const thursday = new Date((monday + 3) * 86_400_000);
+  const thursday = new Date((monday + 3) * DAY_MS);
   const year = thursday.getUTCFullYear();
   // A week is its Thursday's year's, and numbered by how many Thursdays of that year came before
-  const newYear = new Date(0).setUTCFullYear(year, 0, 1) / 86_400_000;
+  const newYear = new Date(0).setUTCFullYear(year, 0, 1) / DAY_MS;
   const week = Math.floor((monday + 3 - newYear) / 7) + 1;
-  return { week: `${String(year).padStart(4, "0")}-W${pad2(week)}`, start: formatUtcDateStamp(monday * 86_400_000) };
+  return { week: `${String(year).padStart(4, "0")}-W${pad2(week)}`, start: formatUtcDateStamp(monday * DAY_MS) };
 }
 
 /** The digits of an ISO 8601 text, as they are written. */
@@ -179,7 +182,7 @@ export function daysBetweenDateStamps(from: string, to: string): number {
   const dayNumber = (text: string) => {
     const ms = utcDay(text);
     if (ms === null) throw new Error(`${JSON.stringify(text)} is not a date written YYYY-MM-DD`);
-    return ms / 86_400_000;
+    return ms / DAY_MS;
   };
   return dayNumber(to) - dayNumber(from);
 }

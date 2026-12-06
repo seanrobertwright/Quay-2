@@ -2,7 +2,7 @@
 // turned into the numbers that judge action cards v1. Nothing here reads a file.
 
 import { parseArgs } from 'node:util';
-import { formatDuration, isDateStamp, isoWeekOf, parseDateStamp, parseUtcTimestamp } from '../../src/lib/dates.ts';
+import { DAY_MS, formatDuration, isDateStamp, isoWeekOf, parseDateStamp, parseUtcTimestamp } from '../../src/lib/dates.ts';
 
 const USAGE = 'usage: pnpm cards:report [--since YYYY-MM-DD] [--until YYYY-MM-DD]';
 
@@ -405,7 +405,6 @@ function byRulesOf(lines: RecordLine[]): { rules: RulesVersion; section: ReportS
   return [...groups.keys()].sort((a, b) => order(a) - order(b)).map((rules) => ({ rules, section: sectionOf(groups.get(rules) ?? []) }));
 }
 
-const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
 
 /** How many weeks before the window's own `/ask-sean` is counted in, for a before and after. */
