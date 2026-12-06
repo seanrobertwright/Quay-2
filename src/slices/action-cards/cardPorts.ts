@@ -7,7 +7,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { submitPromptToTerminal } from "../terminal/submitPrompt.ts";
 import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";
-import type { LaunchBy } from "../companion/useTerminalLinks.ts";
+import type { LinkMadeBy } from "../companion/useTerminalLinks.ts";
 import type { ReviewedPullRequest } from "./cardStore.ts";
 import type { BranchUse, CardPorts, TerminalRequest, WorktreeRequest } from "./sendCard.ts";
 
@@ -21,9 +21,9 @@ export interface AppCardMoves {
   createTerminal: (folder: string, request: TerminalRequest) => Promise<TerminalInfo | null>;
   /**
    * Records `ticket`, and `pullRequest` when given, as the launch facts of `terminal`, which fill its
-   * slots, made by an action card's send when `launch.viaCard`.
+   * slots, made by an action card's send when `by.viaCard`.
    */
-  recordLaunch: (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef, launch?: LaunchBy) => void;
+  recordLaunch: (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef, by?: LinkMadeBy) => void;
   /** The terminal's link as the app holds it, which may be newer than the one the backend last saved. */
   linkOf: (terminal: TerminalInfo) => TerminalLink | null;
   /** Records in the app's card store that a review of `pr` was sent at its head. */

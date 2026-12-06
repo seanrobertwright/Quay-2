@@ -33,17 +33,20 @@ export interface TerminalLinks {
   /**
    * Records the ticket a new terminal was launched from, such as a worktree created from an issue,
    * and the pull request it was launched to work on when `pullRequest` is given; both slots fill in
-   * one step. `viaCard` says an action card's send did it, which the card record's `linked` line
+   * one step. `by` says whether an action card's send did it, which the card record's `linked` line
    * carries.
    */
-  recordLaunch: (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef, launch?: LaunchBy) => void;
+  recordLaunch: (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef, by?: LinkMadeBy) => void;
 }
 
-/** What made a launch link. */
-export interface LaunchBy {
+/** What made a link that is saved. */
+export interface LinkMadeBy {
   /** Whether an action card's send made it. */
   viaCard: boolean;
 }
+
+/** A link no action card's send made. */
+const NOT_BY_CARD: LinkMadeBy = { viaCard: false };
 
 /** The repository folder (`resolveRootRepo`) a terminal works in. */
 type RootPath = string;
@@ -83,21 +86,25 @@ export function useTerminalLinks(
   const latest = useRef({ terminals, projectWorktrees, pullRequests, rootOf, contextOf });
   latest.current = { terminals, projectWorktrees, pullRequests, rootOf, contextOf };
 
-  /** Moves the terminal's link through `step` and saves it when it changed, made by an action card's send when `viaCard`. */
-  const update = useCallback((terminal: TerminalInfo, step: (link: TerminalLink | null) => TerminalLink | null, viaCard = false) => {
+  /**
+   * Moves the terminal's link through `step` and saves it when it changed, with what made it and the
+   * terminal's own repository, which the card record's `linked` line names.
+   */
+  const update = useCallback((terminal: TerminalInfo, step: (link: TerminalLink | null) => TerminalLink | null, by: LinkMadeBy = NOT_BY_CARD) => {
     const before = linksRef.current[terminal.id] ?? terminal.link ?? null;
     const after = step(before);
     if (after === null || JSON.stringify(after) === JSON.stringify(before ?? EMPTY_LINK)) return;
     linksRef.current = { ...linksRef.current, [terminal.id]: after };
     setLinks(linksRef.current);
-    invoke("set_terminal_link", { terminalId: terminal.id, link: after, viaCard }).catch((err) =>
+    const ownRepo = latest.current.contextOf(terminal).ownRepo;
+    invoke("set_terminal_link", { terminalId: terminal.id, link: after, viaCard: by.viaCard, ownRepo }).catch((err) =>
       console.warn(`Could not save the link of terminal ${terminal.id}:`, err),
     );
   }, []);
 
-  /** Applies `signals`, then what the open pull request list says about the linked pull request; an action card's send made them when `viaCard`. */
+  /** Applies `signals`, then what the open pull request list says about the linked pull request; `by` says what made them. */
   const resolve = useCallback(
-    (terminal: TerminalInfo, signals: readonly LinkSignal[], viaCard = false) => {
+    (terminal: TerminalInfo, signals: readonly LinkSignal[], by: LinkMadeBy = NOT_BY_CARD) => {
       const { contextOf: ctxOf, pullRequests: prs, rootOf: root } = latest.current;
       const ctx = ctxOf(terminal);
       const open = prs[root(terminal)]?.items ?? [];
@@ -107,7 +114,7 @@ export function useTerminalLinks(
         const pr = linked && linked.repo === null ? open.find((p) => p.number === linked.number) : undefined;
         if (pr) next = applyPullRequestFacts(next, { repo: null, number: pr.number, state: pr.state, closes: pr.closingIssues ?? [] }, Date.now());
         return next;
-      }, viaCard);
+      }, by);
     },
     [update],
   );
@@ -221,9 +228,9 @@ export function useTerminalLinks(
     [byId, update, fetchPullRequests, rootOf],
   );
   const recordLaunch = useCallback(
-    (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef, launch?: LaunchBy) => {
+    (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef, by: LinkMadeBy = NOT_BY_CARD) => {
       seen.current.add(terminal.id);
-      resolve(terminal, launchSignals({ ticket, pull_request: pullRequest ?? null }, Date.now()), launch?.viaCard ?? false);
+      resolve(terminal, launchSignals({ ticket, pull_request: pullRequest ?? null }, Date.now()), by);
     },
     [resolve],
   );

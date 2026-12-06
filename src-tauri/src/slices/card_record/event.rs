@@ -76,8 +76,7 @@ pub struct CardLine {
 
 impl CardLine {
     /// The `linked` line for a terminal's ticket slot that `linked` filled, which a card's send did when
-    /// `via_card`. It names the ticket's repository only when the link does, which it leaves out for the
-    /// terminal's own.
+    /// `via_card`. It names the ticket's repository when `linked` does.
     pub fn linked(linked: &TicketLinked, via_card: bool) -> Self {
         Self {
             event: "linked",

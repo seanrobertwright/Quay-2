@@ -930,7 +930,7 @@ export function App() {
         },
         createTerminal: (folder, { name, prompt }) =>
           cardMoves.current.spawnTerminal({ project_path: folder, run_kind: "claude", name, initial_prompt: prompt }),
-        recordLaunch: (terminal, ticket, pullRequest, launch) => cardMoves.current.recordLaunch(terminal, ticket, pullRequest, launch),
+        recordLaunch: (terminal, ticket, pullRequest, by) => cardMoves.current.recordLaunch(terminal, ticket, pullRequest, by),
         linkOf: (terminal) => cardMoves.current.linking.linkOf(terminal),
         markReviewed: (pr) => cardMoves.current.markReviewed(pr),
       }),

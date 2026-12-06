@@ -179,7 +179,7 @@ Quay writes `linked` each time a terminal's ticket slot is filled with a ticket 
 | `refused` | Send stops at the re-read or the re-check | `reason`: `no_longer_qualifies`, `changed`, `target_busy`, `target_gone`, `branch_taken`, `fetch_failed` or `spawn_failed` |
 | `dismissed`, `undone`, `restored` | You dismiss a card, undo that, or restore it | Nothing more |
 | `gone` | A card stops qualifying with no action of yours | `reason`: `linked_elsewhere`, `pr_closed_or_merged`, `pr_draft`, `head_moved`, `review_decided`, `terminal_working` or `terminal_closed` |
-| `linked` | A terminal's ticket slot is filled with a ticket it did not hold | The time, the event, `ticket`, `repo` when the ticket is in another repository than the terminal's own, `source` (`pin`, `launch`, `activity` or `branch`), `via_card` (whether an action card's send did it) and `archon` (whether the terminal is an Archon one). No `card_id` |
+| `linked` | A terminal's ticket slot is filled with a ticket it did not hold | The time, the event, `ticket`, `repo` (`owner/name`; left out only when the ticket is in the terminal's own repository and Quay doesn't know that repository's GitHub name, for example before it has read it), `source` (`pin`, `launch`, `activity` or `branch`), `via_card` (whether an action card's send did it) and `archon` (whether the terminal is an Archon one). No `card_id` |
 
 Quay refuses a card event that names an event or a value it doesn't know, a number out of range, a `head_sha` that isn't 40 hex digits, a `repo` that isn't `owner/name`, or a field the event doesn't hold, and says so in the error log.
 

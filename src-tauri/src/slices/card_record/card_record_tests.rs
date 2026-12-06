@@ -12,7 +12,7 @@ use crate::dates::parse_timestamp_ms;
 use crate::slices::pty::commands::save_link;
 use crate::slices::pty::manager::PtyManager;
 use crate::slices::pty::models::{test_terminal, ClaudeStatus, LinkRef, LinkSlot, LinkSource, RunKind, TerminalLink};
-use crate::test_support::TempDir;
+use crate::test_support::{CapturedLog, TempDir};
 
 const NOON: &str = "2026-12-06T12:00:00.000Z";
 const CARD_ID: &str = "0193a5b2-7c4d-7e8f-9a0b-1c2d3e4f5a6b";
@@ -132,7 +132,7 @@ fn a_head_sha_in_capitals_is_written_in_lower_case() {
 
 #[test]
 fn each_malformed_field_is_refused_and_logged_and_nothing_is_written() {
-    let (log, _guard) = crate::slices::surface::CapturedLog::start();
+    let (log, _guard) = CapturedLog::start();
     let on = Recorded::start();
     let refused = [
         (json!("opened"), "a JSON object"),
@@ -215,7 +215,7 @@ fn day_files_older_than_ninety_days_are_deleted_once_a_day_and_nothing_else_is()
 
 #[test]
 fn a_days_file_holds_at_most_twenty_thousand_lines_and_the_error_log_says_so_once() {
-    let (log, _guard) = crate::slices::surface::CapturedLog::start();
+    let (log, _guard) = CapturedLog::start();
     let dir = TempDir::new("card-record");
     let folder = dir.join("cards");
     std::fs::create_dir_all(&folder).unwrap();
@@ -251,7 +251,7 @@ fn a_saved_link_writes_linked_only_when_its_ticket_slot_gets_a_ticket_it_did_not
     let terminals = PtyManager::new();
     terminals.insert_test_terminal(test_terminal("term-card", RunKind::Claude, ClaudeStatus::Idle));
     terminals.insert_test_terminal(test_terminal("term-archon", RunKind::Archon, ClaudeStatus::Working));
-    let save = |id: &str, link: TerminalLink, via_card: bool| save_link(&terminals, &on.record, id, link, via_card);
+    let save = |id: &str, link: TerminalLink, via_card: bool| save_link(&terminals, &on.record, id, link, via_card, Some("octo/quay"));
 
     save("term-card", ticket_link(None, 1118, LinkSource::Launch, 1), true).unwrap();
     // The same ticket again, later, with a pull request beside it
@@ -274,12 +274,27 @@ fn a_saved_link_writes_linked_only_when_its_ticket_slot_gets_a_ticket_it_did_not
     assert_eq!(
         lines,
         [
-            json!({ "event": "linked", "ticket": 1118, "source": "launch", "via_card": true, "archon": false }),
-            json!({ "event": "linked", "ticket": 1118, "source": "activity", "via_card": false, "archon": false }),
+            json!({ "event": "linked", "repo": "octo/quay", "ticket": 1118, "source": "launch", "via_card": true, "archon": false }),
+            json!({ "event": "linked", "repo": "octo/quay", "ticket": 1118, "source": "activity", "via_card": false, "archon": false }),
             json!({ "event": "linked", "repo": "octo/other", "ticket": 1118, "source": "pin", "via_card": false, "archon": false }),
-            json!({ "event": "linked", "ticket": 1119, "source": "branch", "via_card": false, "archon": true }),
+            json!({ "event": "linked", "repo": "octo/quay", "ticket": 1119, "source": "branch", "via_card": false, "archon": true }),
         ]
     );
+}
+
+#[test]
+fn a_linked_line_has_no_repository_when_the_terminals_own_is_unknown_and_a_malformed_one_saves_nothing() {
+    let on = Recorded::start();
+    let terminals = PtyManager::new();
+    terminals.insert_test_terminal(test_terminal("term-card", RunKind::Claude, ClaudeStatus::Idle));
+
+    assert!(save_link(&terminals, &on.record, "term-card", ticket_link(None, 1118, LinkSource::Launch, 1), true, Some("octo/quay x")).is_err());
+    assert!(save_link(&terminals, &on.record, "term-card", ticket_link(None, 1118, LinkSource::Launch, 1), true, Some("")).is_err());
+    assert!(terminals.get_info("term-card").unwrap().link.is_none(), "a refused save keeps the link it had");
+    save_link(&terminals, &on.record, "term-card", ticket_link(None, 1118, LinkSource::Launch, 2), true, None).unwrap();
+
+    let lines: Vec<Value> = on.lines().into_iter().map(without_time).collect();
+    assert_eq!(lines, [json!({ "event": "linked", "ticket": 1118, "source": "launch", "via_card": true, "archon": false })]);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use tauri::{AppHandle, Emitter, State};
 
 use super::manager::PtyManager;
-use super::models::{SpawnTerminalRequest, TerminalInfo, TerminalLink, TerminalOutputPayload};
+use super::models::{is_repo_name, SpawnTerminalRequest, TerminalInfo, TerminalLink, TerminalOutputPayload};
 use crate::slices::bridge::state::BridgeState;
 use crate::slices::card_record::CardRecord;
 use crate::slices::orchestrator::A2ARouter;
@@ -105,29 +105,42 @@ pub async fn rename_terminal(
 }
 
 /// Records the terminal's link, which the frontend resolved from a signal or a pin, and saves it.
-/// An action card's send sets `via_card`, which the card record's `linked` line carries.
+/// An action card's send sets `via_card`, which the card record's `linked` line carries, beside
+/// `own_repo`, the terminal's own repository as `owner/name` when the frontend knows it.
 #[tauri::command]
 pub async fn set_terminal_link(
     terminal_id: String,
     link: TerminalLink,
     via_card: Option<bool>,
+    own_repo: Option<String>,
     pty_manager: State<'_, PtyManager>,
     card_record: State<'_, CardRecord>,
 ) -> Result<(), String> {
-    save_link(&pty_manager, &card_record, &terminal_id, link, via_card.unwrap_or(false))
+    save_link(&pty_manager, &card_record, &terminal_id, link, via_card.unwrap_or(false), own_repo.as_deref())
 }
 
 /// Saves `link` as the terminal's link, and writes `linked` to the card record when its ticket
 /// slot was empty or held another ticket, saying whether a card's send did it with `via_card`.
-/// A save that leaves the ticket as it was writes nothing.
+/// A ticket the link holds without a repository is in `own_repo`, the terminal's own, which the
+/// line names when it is given. A save that leaves the ticket as it was writes nothing, and one
+/// whose `own_repo` is not `owner/name` saves nothing.
 pub fn save_link(
     pty_manager: &PtyManager,
     card_record: &CardRecord,
     terminal_id: &str,
     link: TerminalLink,
     via_card: bool,
+    own_repo: Option<&str>,
 ) -> Result<(), String> {
-    if let Some(linked) = pty_manager.set_link(terminal_id, link)? {
+    if let Some(repo) = own_repo
+        && !is_repo_name(repo)
+    {
+        return Err(format!("Not a repository (owner/name): {}", repo));
+    }
+    if let Some(mut linked) = pty_manager.set_link(terminal_id, link)? {
+        if linked.ticket.repo.is_none() {
+            linked.ticket.repo = own_repo.map(str::to_string);
+        }
         card_record.linked(&linked, via_card);
     }
     Ok(())
