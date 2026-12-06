@@ -31,6 +31,7 @@ import {
   type FolderInfo,
   type Verdict,
 } from "./openProjectPaths.ts";
+import { isHidden } from "./projectVisibility.ts";
 
 interface FolderEntry {
   name: string;
@@ -62,11 +63,13 @@ interface Places {
 interface OpenProjectDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  projects: { path: string }[];
+  projects: { path: string; hidden?: boolean }[];
   /** Adds a folder as a new project and switches to it. */
   onAddProject: (path: string) => Promise<void>;
   /** Switches to a project already in Quay. */
   onSelectProject: (path: string) => void;
+  /** Shows a hidden project again; rejects with the backend's words when it can't be shown. */
+  onShowProject: (path: string) => Promise<void>;
 }
 
 /** How long the path bar waits after a keystroke before asking the backend about the folder. */
@@ -89,6 +92,8 @@ function VerdictChip({ verdict }: { verdict: Verdict }) {
       return (
         <span className={`${base} text-[#d29922] border-[#d29922]/40`}>Already in Quay, Open switches to it</span>
       );
+    case "hidden":
+      return <span className={`${base} text-[#d29922] border-[#d29922]/40`}>Hidden in Quay, Open shows it</span>;
     case "git":
       return (
         <span className={`${base} text-[#3fb950] border-[#3fb950]/40`}>
@@ -121,6 +126,7 @@ export const OpenProjectDialog: React.FC<OpenProjectDialogProps> = ({
   projects,
   onAddProject,
   onSelectProject,
+  onShowProject,
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const { backdropProps, panelProps } = useOverlay({ isOpen, onClose, initialFocusRef: inputRef });
@@ -284,19 +290,24 @@ export const OpenProjectDialog: React.FC<OpenProjectDialogProps> = ({
     async (path: string, knownVerdict?: Verdict) => {
       const target = cleanOpenPath(path);
       if (!target || isOpening) return;
-      const existing =
-        knownVerdict?.kind === "added"
-          ? knownVerdict.projectPath
-          : projects.find((p) => sameFolder(p.path, target))?.path;
-      if (existing) {
-        onSelectProject(existing);
+      const known =
+        knownVerdict?.kind === "added" || knownVerdict?.kind === "hidden" ? knownVerdict.projectPath : null;
+      const existing = projects.find((p) => sameFolder(p.path, known ?? target));
+      if (existing && !isHidden(existing)) {
+        onSelectProject(existing.path);
         onClose();
         return;
       }
       try {
         setIsOpening(true);
         setOpenError("");
-        await onAddProject(target);
+        if (existing) {
+          // A hidden project is shown first, in its place in the project order, then switched to.
+          await onShowProject(existing.path);
+          onSelectProject(existing.path);
+        } else {
+          await onAddProject(target);
+        }
         onClose();
       } catch (err) {
         console.error("Failed to open project:", err);
@@ -305,7 +316,7 @@ export const OpenProjectDialog: React.FC<OpenProjectDialogProps> = ({
         setIsOpening(false);
       }
     },
-    [isOpening, projects, onSelectProject, onAddProject, onClose]
+    [isOpening, projects, onSelectProject, onShowProject, onAddProject, onClose]
   );
 
   const completeInput = async (picked?: string) => {

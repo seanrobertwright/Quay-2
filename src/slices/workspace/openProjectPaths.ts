@@ -1,4 +1,5 @@
 import { normalizePath } from "../../utils/paths.ts";
+import { isHidden } from "./projectVisibility.ts";
 
 /** Windows paths ignore case, so two spellings of one folder are the same project. */
 export function sameFolder(a: string, b: string): boolean {
@@ -113,24 +114,30 @@ export type Verdict =
   | { kind: "checking" }
   | { kind: "missing" }
   | { kind: "added"; projectPath: string }
+  | { kind: "hidden"; projectPath: string }
   | { kind: "git"; branch: string | null }
   | { kind: "plain" };
 
 /**
  * The chip beside the path bar. `info` is null while the folder is still being looked up. A
- * project already in Quay wins over its git state, since Open switches to it rather than adding.
+ * project already in Quay wins over its git state, since Open switches to it rather than adding;
+ * a hidden project gets its own verdict, since Open shows it before switching to it.
  */
-export function verdictFor(input: string, info: FolderInfo | null, projects: { path: string }[]): Verdict {
+export function verdictFor(
+  input: string,
+  info: FolderInfo | null,
+  projects: { path: string; hidden?: boolean }[]
+): Verdict {
   if (!input.trim()) return { kind: "empty" };
   if (!info) return { kind: "checking" };
   if (!info.exists) return { kind: "missing" };
   const added = projects.find((p) => sameFolder(p.path, input));
-  if (added) return { kind: "added", projectPath: added.path };
+  if (added) return { kind: isHidden(added) ? "hidden" : "added", projectPath: added.path };
   return info.is_git ? { kind: "git", branch: info.branch } : { kind: "plain" };
 }
 
 export function canOpen(v: Verdict): boolean {
-  return v.kind === "added" || v.kind === "git" || v.kind === "plain";
+  return v.kind === "added" || v.kind === "hidden" || v.kind === "git" || v.kind === "plain";
 }
 
 /** The path to add for `input`: trimmed, without a trailing slash unless it is a drive root. */

@@ -1879,6 +1879,7 @@ export function App() {
         projects={projects}
         onAddProject={addProject}
         onSelectProject={(path) => setActiveProject(path)}
+        onShowProject={(path) => setProjectHidden(path, false)}
       />
 
       {/* New Terminal Dialog (Ctrl+Shift+B n) */}
