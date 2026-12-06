@@ -183,6 +183,29 @@ Quay writes `linked` each time a terminal's ticket slot is filled with a ticket 
 
 Quay refuses a card event that names an event or a value it doesn't know, a number out of range, a `head_sha` that isn't 40 hex digits, a `repo` that isn't `owner/name`, or a field the event doesn't hold, and says so in the error log.
 
+### Reading the Card Record
+
+In a checkout of Quay's repository, run:
+
+```sh
+pnpm cards:report --since 2026-12-01 --until 2026-12-14
+```
+
+It reads the day files from the `--since` day to the `--until` day, both counted, in UTC. Without `--until` it reads to today, and without `--since` from the oldest day file. A date that isn't written `YYYY-MM-DD` is refused. It also reads Claude Code's `history.jsonl`, in `.claude` in your home folder, or in `CLAUDE_CONFIG_DIR` when that is set, for how often `/ask-sean` was typed.
+
+It prints Markdown, with no titles, paths or line content:
+
+- **The four measures, each with PASS or FAIL:**
+  - Adoption: links made by an action card's send of all `linked`, at least 50%, also for Archon and other terminals.
+  - Time to dispatch: the median from `shown` to `sent`, under 10 minutes, with the 90th percentile, and the median from the last `opened` and the last `confirmed` to `sent`. A send whose card was shown before the window is counted apart.
+  - Prompt fit: the sends whose prompt was edited, under 30%, with the median edit distance of those sends.
+  - Card quality: the cards dismissed of the cards shown, under 25%, and the refusals of all Send clicks, a send or a refusal each, under 10%.
+- **The funnel:** for each card type, how many cards had each event.
+- **Endings:** `refused` and `gone` by reason, and the cards dismissed by card type, since a `dismissed` line holds no reason.
+- **`/ask-sean` uses per ISO week:** the weeks of the window and the 8 weeks before it.
+
+A measure with nothing to count reads NO DATA. Every number is split by `rules` version as well: a card's lines go with the version its `shown` line carries, and any other line with the version last shown before it, or with `unknown`. A line that can't be read is counted, by why, at the head of the report.
+
 ---
 
 ## Connect Antigravity
