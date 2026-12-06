@@ -10,11 +10,11 @@ use serde_json::{json, Value};
 use super::daily_record::{About, DailyRecord, Event, Fired, FiredFunction};
 use super::place::Place;
 use super::raw_seam::{action, create, created, delete, makes, plan, rejected, says, sent, update};
-use super::test_seam::{accepted, answer_to, key, start, CapturedLog, FakeWebview, OpenCall, Seam};
+use super::test_seam::{accepted, answer_to, key, start, FakeWebview, OpenCall, Seam};
 use super::timing::Timing;
 use crate::dates::parse_timestamp_ms;
 use crate::slices::pty::models::{ClaudeStatus, RunKind};
-use crate::test_support::TempDir;
+use crate::test_support::{CapturedLog, TempDir};
 
 const NOON: &str = "2026-11-24T12:00:00.000Z";
 

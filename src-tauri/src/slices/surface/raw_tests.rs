@@ -10,7 +10,8 @@ use super::raw_seam::{
     about_plan, action, create, created, delete, invalid, makes, makes_one, messages, plan, rejected, surface, told, told_by_rust,
     update,
 };
-use super::test_seam::{accepted, key, question, start, CapturedLog};
+use super::test_seam::{accepted, key, question, start};
+use crate::test_support::CapturedLog;
 use super::timing::Timing;
 use crate::slices::pty::models::{ClaudeStatus, RunKind};
 

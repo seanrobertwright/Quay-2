@@ -7,7 +7,8 @@ use serde_json::{json, Value};
 use super::ask::{CONTEXT_LIMIT, DESCRIPTION_LIMIT, LABEL_LIMIT, OPTION_COUNT, QUESTION_COUNT, QUESTION_LIMIT};
 use super::check::Verdict;
 use super::store::{AnswerRefused, SurfaceKey};
-use super::test_seam::{accepted, start, CapturedLog, OpenCall, Seam};
+use super::test_seam::{accepted, start, OpenCall, Seam};
+use crate::test_support::CapturedLog;
 use super::timing::{Timing, WAIT};
 use crate::dates::now_ms;
 
