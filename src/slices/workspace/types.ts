@@ -12,6 +12,8 @@ export interface Project {
   last_viewed_terminal?: string | null;
   env_vars?: Record<string, string>;
   default_flags?: string | null;
+  /** Whether it is a hidden project, out of the Projects panel until shown again. Absent from an older backend, which hides none. */
+  hidden?: boolean;
   /** Sent with every project the backend returns. A project the frontend builds itself has none, and counts as usable. */
   folder_state?: FolderState;
 }

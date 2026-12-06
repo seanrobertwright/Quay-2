@@ -224,6 +224,7 @@ export function App() {
     adoptTerminal,
     addProject,
     removeProject,
+    setProjectHidden,
     reorderProjects,
     renameTerminal,
     spawnTerminal,
@@ -1515,6 +1516,8 @@ export function App() {
               onAddProject={() => setIsAddProjectOpen(true)}
               onRemoveProject={removeProjectAndHistories}
               onReorderProjects={reorderProjects}
+              onSetProjectHidden={setProjectHidden}
+              liveRoomCount={(folders) => groupChatTabs.liveRoomsIn(folders).length}
               onRenameTerminal={renameTerminal}
               onOpenSettings={(proj) => openWorkspaceSettings(proj)}
               onOpenSwarm={openSwarmBuilder}

@@ -57,6 +57,13 @@ _Avoid_: workspace, repo
 The order of the projects in the Projects panel, set by the user and kept between launches.
 _Avoid_: sort order, ranking
 
+**Hidden project**:
+A project taken out of the Projects panel but kept in Quay, with its views and its place in the
+project order, until the operator shows it again. A project with a running terminal or a live room,
+in its own folder or one of its worktrees, cannot be hidden; its dormant terminals stay saved while
+it is hidden.
+_Avoid_: archived, removed, which deletes the project; folded or collapsed, which are other things
+
 **Selected repository**:
 The root repository of the selected project; for a worktree, the repository it was made from. The
 Source control module shows it. Selecting another worktree of the same repository does not change it.

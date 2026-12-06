@@ -965,6 +965,17 @@ impl PtyManager {
         *self.input_watcher.lock() = Some(Arc::new(watcher));
     }
 
+    /// The folder of each running terminal: one listed and not exited. A dormant terminal, restored
+    /// from a saved session and not relaunched, shows as exited, so it is not running.
+    pub fn running_terminal_folders(&self) -> Vec<String> {
+        self.terminals_info
+            .lock()
+            .values()
+            .filter(|info| info.claude_status != ClaudeStatus::Exited)
+            .map(|info| info.project_path.clone())
+            .collect()
+    }
+
     pub fn list(&self) -> Vec<TerminalInfo> {
         let mut list: Vec<TerminalInfo> = self.terminals_info.lock().values().cloned().collect();
         list.sort_by_key(|t| t.created_at);
@@ -1637,6 +1648,27 @@ mod tests {
             created_at: 1,
             link: None,
         }
+    }
+
+    #[test]
+    fn only_terminals_that_have_not_exited_count_as_running() {
+        let manager = PtyManager::new();
+        let at = |mut info: TerminalInfo, folder: &str| {
+            info.project_path = folder.to_string();
+            info
+        };
+        manager.insert_test_terminal(at(test_terminal("run-working", RunKind::Claude, ClaudeStatus::Working), "C:\\Working"));
+        manager.insert_test_terminal(at(test_terminal("run-idle", RunKind::Codex, ClaudeStatus::Idle), "C:\\Idle"));
+        manager.insert_test_terminal(at(test_terminal("run-exited", RunKind::Claude, ClaudeStatus::Exited), "C:\\Exited"));
+        let mut dormant = persisted("run-dormant");
+        dormant.project_path = "C:\\Dormant".to_string();
+        manager.insert_test_terminal(restored_terminal(dormant, 1));
+
+        let mut running = manager.running_terminal_folders();
+        running.retain(|folder| folder.starts_with("C:\\"));
+        running.sort();
+
+        assert_eq!(running, vec!["C:\\Idle".to_string(), "C:\\Working".to_string()]);
     }
 
     #[test]

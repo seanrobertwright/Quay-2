@@ -24,11 +24,12 @@ export const ProjectMenu: FC<MenuProps<keyof ProjectMenuHandlers> & { project: P
   collapsed,
   first,
   last,
+  hideBlocked,
   at,
   onClose,
   handlers,
 }) => {
-  const items = bindMenuItems<ProjectMenuAction>(projectMenu({ collapsed, first, last }), {
+  const items = bindMenuItems<ProjectMenuAction>(projectMenu({ collapsed, first, last, hideBlocked }), {
     ...handlers,
     copyPath: () => copyToClipboard(project.path, "path"),
     openFolder: () => revealFolder(project.path),

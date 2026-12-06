@@ -248,6 +248,24 @@ fn stop_kills_running_turns_discards_their_partial_replies_and_ends_the_room_as_
 }
 
 #[test]
+fn only_live_rooms_are_listed_by_folder_and_a_stopped_one_is_not() {
+    let live = TempDir::new("gc-live");
+    let ended = TempDir::new("gc-ended");
+    let storage = TempDir::new("gc-storage");
+    let runner = Gated::new();
+    let (rooms, changes) = manager(&storage, runner.clone(), Arc::new(AtomicI64::new(NOW)));
+    rooms.start(live.to_str().unwrap(), &two_seats()).unwrap();
+    let id = rooms.start(ended.to_str().unwrap(), &two_seats()).unwrap().state.id.to_string();
+    runner.wait_for_runs(4);
+
+    rooms.stop(&id).unwrap();
+    wait_for(&changes, stopped);
+
+    assert_eq!(rooms.live_room_folders(), vec![live.to_str().unwrap().to_string()]);
+    runner.open_gate();
+}
+
+#[test]
 fn a_tree_still_alive_5_seconds_after_stop_is_named_with_its_seat_and_process_id() {
     let project = TempDir::new("gc-project");
     let storage = TempDir::new("gc-storage");

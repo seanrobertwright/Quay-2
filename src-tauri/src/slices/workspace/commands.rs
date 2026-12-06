@@ -1,6 +1,9 @@
 use tauri::State;
 
-use super::manager::WorkspaceManager;
+use crate::slices::group_chat::RoomManager;
+use crate::slices::pty::manager::PtyManager;
+
+use super::manager::{count_within, RunningWork, WorkspaceManager};
 use super::browse::{self, FolderInfo, FolderListing};
 use super::models::{ListedProject, ProjectView};
 use super::recents::RecentProjectInfo;
@@ -53,6 +56,42 @@ pub async fn reorder_projects(
 ) -> Result<Vec<ListedProject>, String> {
     let manager = manager.inner().clone();
     checking_folders(move || manager.reorder_projects(&order).map(ListedProject::checked_all)).await
+}
+
+/// Hides (`hidden` true) or shows the project at `path`, and returns every project, each with
+/// whether its folder can be used now. Hiding is refused, naming what runs, while a terminal runs
+/// or a room is live in the project's folder, one of its worktrees, or a folder inside either.
+#[tauri::command]
+pub async fn set_project_hidden(
+    path: String,
+    hidden: bool,
+    manager: State<'_, WorkspaceManager>,
+    terminals: State<'_, PtyManager>,
+    rooms: State<'_, RoomManager>,
+) -> Result<Vec<ListedProject>, String> {
+    let worktrees = if hidden { worktree_folders(&path).await? } else { Vec::new() };
+    let manager = manager.inner().clone();
+    let terminals = terminals.inner().clone();
+    let rooms = rooms.inner().clone();
+    checking_folders(move || {
+        manager
+            .set_project_hidden(&path, hidden, &worktrees, |folders| RunningWork {
+                terminals: count_within(terminals.running_terminal_folders(), folders),
+                rooms: count_within(rooms.live_room_folders(), folders),
+            })
+            .map(ListedProject::checked_all)
+    })
+    .await
+}
+
+/// The folders of the git worktrees of the project at `path`, the main one included; none for a
+/// folder that is not a git repository. An error when git can't list them, since a hide that
+/// can't see a worktree's work must not go ahead.
+async fn worktree_folders(path: &str) -> Result<Vec<String>, String> {
+    let worktrees = crate::slices::git::list_git_worktrees(path.to_string()).await.map_err(|e| {
+        format!("Couldn't list the worktrees of {path} to check them for running work: {e}")
+    })?;
+    Ok(worktrees.into_iter().map(|wt| wt.path).collect())
 }
 
 /// Makes the folder `path` the active project, or refuses with `parse_project_folder`'s message
