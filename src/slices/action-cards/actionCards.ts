@@ -15,6 +15,7 @@ import {
   cardKeyOf,
   isDismissed,
   isReviewed,
+  keptCardId,
   pruneCardStore,
   sameCardKey,
   type CardKey,
@@ -154,6 +155,9 @@ export type ReviewCardTarget = { kind: "lane_terminal" } | { kind: "new_terminal
 /** An action card: Implement ticket or Review changes. */
 export type ActionCard = ImplementCard | ReviewCard;
 
+/** An action card as the rules draw it, before `giveCardIds` gives it its `card_id`. */
+type IdlessCard = Omit<ImplementCard, "cardId"> | Omit<ReviewCard, "cardId">;
+
 /**
  * What `card` was drawn from: every field but `readAt`, `stale`, `open` and those that change while the same card
  * stands, so a field added to a card counts without anyone listing it. Two draws that give the same
@@ -172,7 +176,7 @@ export function drawnFrom(card: ActionCard): string {
 }
 
 /** The key the card store keeps `card` under: see `CardKey`. */
-export function cardKey(card: ActionCard): CardKey {
+export function cardKey(card: ActionCard | IdlessCard): CardKey {
   return cardKeyOf(card);
 }
 
@@ -304,23 +308,22 @@ export function ticketBlocker(terminal: CardTerminal): TicketBlocker | null {
  * The project's Implement card, or null when no ticket on its Ready to start qualifies, and the
  * tickets that would qualify but that `store` holds dismissed, lowest number first.
  */
-function implementCard(project: ProjectSnapshot, store: CardStore, now: number): { card: ImplementCard | null; dismissed: DismissedCard[] } {
+function implementCard(project: ProjectSnapshot, store: CardStore, now: number): { card: Omit<ImplementCard, "cardId"> | null; dismissed: DismissedCard[] } {
   const read = project.readyToStart;
   if (!read) return { card: null, dismissed: [] };
-  let card: ImplementCard | null = null;
+  let card: Omit<ImplementCard, "cardId"> | null = null;
   const dismissed: DismissedCard[] = [];
   for (const issue of read.tickets) {
     const repo = forAgent(issue) ? repoOf(issue) : null;
     if (!repo) continue;
     const key: CardKey = { type: "implement", repo, number: issue.number };
     if (isDismissed(store, key)) {
-      dismissed.push({ projectPath: project.projectPath, key, title: issue.title, cardId: null });
+      dismissed.push({ projectPath: project.projectPath, key, title: issue.title, cardId: keptCardId(store, key) });
       continue;
     }
     if (card && card.number < issue.number) continue;
     card = {
       type: "implement",
-      cardId: "",
       projectPath: project.projectPath,
       repo,
       number: issue.number,
@@ -419,7 +422,7 @@ function newestHolders(projects: readonly ProjectSnapshot[]): Map<string, CardTe
  * the operator dismissed at its head, or the time a lane that qualifies but for its 60 seconds
  * reaches them.
  */
-type LaneReview = { kind: "card"; card: ReviewCard; since: number } | { kind: "dismissed"; card: ReviewCard } | { kind: "wait"; wakeAt: number };
+type LaneReview = { kind: "card"; card: Omit<ReviewCard, "cardId">; since: number } | { kind: "dismissed"; dismissed: DismissedCard } | { kind: "wait"; wakeAt: number };
 
 /**
  * The Review card for the lane of `terminal` in `project`, the card dismissed at its head, the time
@@ -444,13 +447,14 @@ function reviewCard(
   const urlMatch = PULL_URL.exec(read.url);
   if (!urlMatch || Number(urlMatch[1]) !== read.number || !REPO.test(read.repo) || !SHA.test(read.headRefOid)) return null;
   if (isReviewed(store, { repo: read.repo, number: read.number, headSha: read.headRefOid })) return null;
-  const dismissed = isDismissed(store, { type: "review", repo: read.repo, number: read.number, headSha: read.headRefOid });
+  const key: CardKey = { type: "review", repo: read.repo, number: read.number, headSha: read.headRefOid };
+  const dismissed = isDismissed(store, key);
   const since = terminal.status_since;
   if (since === undefined || !STOPPED.has(terminal.claude_status)) return null;
   if (now - since < REVIEW_SETTLE_MS) return dismissed ? null : { kind: "wait", wakeAt: since + REVIEW_SETTLE_MS };
-  const card: ReviewCard = {
+  if (dismissed) return { kind: "dismissed", dismissed: { projectPath: project.projectPath, key, title: null, cardId: keptCardId(store, key) } };
+  const card: Omit<ReviewCard, "cardId"> = {
     type: "review",
-    cardId: "",
     projectPath: project.projectPath,
     repo: read.repo,
     number: read.number,
@@ -469,28 +473,31 @@ function reviewCard(
     },
     target: reviewTarget(terminal),
   };
-  return dismissed ? { kind: "dismissed", card } : { kind: "card", card, since };
+  return { kind: "card", card, since };
 }
 
 /**
- * Gives each of `cards` its `card_id`: the one `store` keeps under its key, or a new one from `newCardId`,
+ * `cards`, each with its `card_id`: the one `store` keeps under its key, or a new one from `newCardId`,
  * which adds a shown record and a `shown` line saying whether the card starts collapsed as a chip.
  */
-function giveCardIds(cards: readonly ActionCard[], store: CardStore, now: number, newCardId: () => string): { shown: readonly ShownRecord[]; events: CardEvent[] } {
+function giveCardIds(
+  cards: readonly IdlessCard[],
+  store: CardStore,
+  now: number,
+  newCardId: () => string,
+): { cards: ActionCard[]; shown: readonly ShownRecord[]; events: CardEvent[] } {
   const added: ShownRecord[] = [];
   const events: CardEvent[] = [];
-  for (const card of cards) {
+  const named = cards.map((card): ActionCard => {
     const key = cardKey(card);
-    const kept = store.shown.find((r) => sameCardKey(r, key));
-    if (kept) {
-      card.cardId = kept.cardId;
-      continue;
-    }
-    card.cardId = newCardId();
-    added.push({ ...key, cardId: card.cardId, at: now });
-    events.push(cardEvent(key, card.cardId, { event: "shown", collapsed: !card.open, rules: CARD_RULES_VERSION }));
-  }
-  return { shown: added.length ? [...store.shown, ...added] : store.shown, events };
+    const kept = keptCardId(store, key);
+    if (kept !== null) return { ...card, cardId: kept };
+    const cardId = newCardId();
+    added.push({ ...key, cardId, at: now });
+    events.push(cardEvent(key, cardId, { event: "shown", collapsed: !card.open, rules: CARD_RULES_VERSION }));
+    return { ...card, cardId };
+  });
+  return { cards: named, shown: added.length ? [...store.shown, ...added] : store.shown, events };
 }
 
 /**
@@ -578,7 +585,7 @@ export const CARD_CAP = 10;
  * Opens the first `CARD_CAP` of `cards` as ranked: Review cards before Implement cards, Reviews by
  * when their terminal stopped working in `sinceOf`, the earliest first, and otherwise in the order given.
  */
-function openRanked(cards: readonly ActionCard[], sinceOf: ReadonlyMap<ActionCard, number>): void {
+function openRanked(cards: readonly IdlessCard[], sinceOf: ReadonlyMap<IdlessCard, number>): void {
   const reviews = cards.filter((card) => card.type === "review").sort((a, b) => (sinceOf.get(a) ?? 0) - (sinceOf.get(b) ?? 0));
   const tickets = cards.filter((card) => card.type === "implement");
   for (const card of [...reviews, ...tickets].slice(0, CARD_CAP)) card.open = true;
@@ -632,22 +639,22 @@ export function actionCards(snapshot: CardSnapshot): ActionCards {
   const holders = newestHolders(snapshot.projects);
   const store = snapshot.store ?? EMPTY_CARD_STORE;
   const wakes: number[] = [];
-  const sinceOf = new Map<ActionCard, number>();
+  const sinceOf = new Map<IdlessCard, number>();
   const dismissed: DismissedCard[] = [];
-  const cards = snapshot.projects.flatMap((project): ActionCard[] => {
+  const drawn = snapshot.projects.flatMap((project): IdlessCard[] => {
     const { card, dismissed: dismissedTickets } = implementCard(project, store, snapshot.now);
     dismissed.push(...dismissedTickets);
-    const reviews = (project.terminals ?? []).flatMap((terminal): ReviewCard[] => {
+    const reviews = (project.terminals ?? []).flatMap((terminal): Omit<ReviewCard, "cardId">[] => {
       const review = reviewCard(project, terminal, holders, store, snapshot.now);
       if (review?.kind === "wait") wakes.push(review.wakeAt);
-      if (review?.kind === "dismissed") dismissed.push(dismissedCard(review.card));
+      if (review?.kind === "dismissed") dismissed.push(review.dismissed);
       if (review?.kind !== "card") return [];
       sinceOf.set(review.card, review.since);
       return [review.card];
     });
     return [...(card ? [card] : []), ...reviews];
   });
-  openRanked(cards, sinceOf);
+  openRanked(drawn, sinceOf);
   const reads: ReadPullRequest[] = snapshot.projects.flatMap((p) =>
     (p.terminals ?? []).flatMap(({ pullRequest: pr }) =>
       pr ? [{ repo: pr.read.repo, number: pr.read.number, open: pr.read.state === "OPEN", headSha: pr.read.headRefOid }] : [],
@@ -656,9 +663,9 @@ export function actionCards(snapshot: CardSnapshot): ActionCards {
   const lists: ReadReadyToStart[] = snapshot.projects.flatMap(({ readyToStart: read }) =>
     read?.complete && read.repo ? [{ repo: read.repo, tickets: read.tickets.map((t) => t.number) }] : [],
   );
-  const fresh = cards.filter((card) => !card.stale).map((card) => card.readAt + CARD_STALE_MS + 1);
-  for (const card of dismissed) card.cardId = store.shown.find((r) => sameCardKey(r, card.key))?.cardId ?? null;
-  const given = giveCardIds(cards, store, snapshot.now, snapshot.newCardId ?? (() => crypto.randomUUID()));
+  const fresh = drawn.filter((card) => !card.stale).map((card) => card.readAt + CARD_STALE_MS + 1);
+  const given = giveCardIds(drawn, store, snapshot.now, snapshot.newCardId ?? (() => crypto.randomUUID()));
+  const { cards } = given;
   const ended = endCards(given.shown, [...cards.map(cardKey), ...dismissed.map((d) => d.key)], store, snapshot);
   const { shown } = ended;
   const events = [...given.events, ...ended.events];

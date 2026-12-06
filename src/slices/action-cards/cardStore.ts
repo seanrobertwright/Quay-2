@@ -97,6 +97,11 @@ export function clearDismissed(store: CardStore, key: CardKey): CardStore {
   return dismissed.length === store.dismissed.length ? store : { ...store, dismissed };
 }
 
+/** The `card_id` `store` keeps for the shown card `key` names, or null when it keeps none. */
+export function keptCardId(store: CardStore, key: CardKey): string | null {
+  return store.shown.find((r) => sameCardKey(r, key))?.cardId ?? null;
+}
+
 /**
  * `store` with the shown card `key` names marked sent, so its end is the send and the card model
  * writes no `gone` for it; `store` itself when it holds no shown record of that card.
