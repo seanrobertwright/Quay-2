@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import type { GithubIssue } from "../github/types.ts";
 import { RefreshButton } from "../github/RefreshButton.tsx";
 import type { LinkRef, TerminalInfo } from "../terminal/types.ts";
@@ -310,21 +310,35 @@ const ListSection = ({
 /** How long "Sent to <target>" stays after an action card's send, in ms. */
 const SENT_LINE_MS = 10_000;
 
+/** One timer at a time: `start` replaces the one pending, and unmounting clears it. Both functions are stable. */
+function useTimer(): { start: (run: () => void, ms: number) => void; clear: () => void } {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clear = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+  const start = useCallback(
+    (run: () => void, ms: number) => {
+      clear();
+      timer.current = setTimeout(run, ms);
+    },
+    [clear],
+  );
+  useEffect(() => clear, [clear]);
+  return useMemo(() => ({ start, clear }), [start, clear]);
+}
+
 /** The line a sent action card leaves, which outlives the card and clears after `SENT_LINE_MS`. */
 function useSentLine(): { text: string; show: (text: string) => void } {
   const [text, setText] = useState("");
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
+  const { start } = useTimer();
+  const show = useCallback(
+    (next: string) => {
+      setText(next);
+      start(() => setText(""), SENT_LINE_MS);
     },
-    [],
+    [start],
   );
-  const show = useCallback((next: string) => {
-    if (timer.current) clearTimeout(timer.current);
-    setText(next);
-    timer.current = setTimeout(() => setText(""), SENT_LINE_MS);
-  }, []);
   return { text, show };
 }
 
@@ -342,30 +356,26 @@ function useGoneLine() {
   /** Counts the lines shown, so each one asks for focus once it is drawn. */
   const [shown, setShown] = useState(0);
   const ref = useRef<HTMLParagraphElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+  const timer = useTimer();
   useEffect(() => {
     if (shown > 0) ref.current?.focus();
   }, [shown]);
-  const show = useCallback((next: string) => {
-    if (timer.current) clearTimeout(timer.current);
-    setFading(false);
-    setText(next);
-    setShown((n) => n + 1);
-  }, []);
+  const show = useCallback(
+    (next: string) => {
+      timer.clear();
+      setFading(false);
+      setText(next);
+      setShown((n) => n + 1);
+    },
+    [timer],
+  );
   const fade = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
     setFading(true);
-    timer.current = setTimeout(() => {
+    timer.start(() => {
       setText("");
       setFading(false);
     }, GONE_FADE_MS);
-  }, []);
+  }, [timer]);
   return { text, fading, show, fade, ref };
 }
 
