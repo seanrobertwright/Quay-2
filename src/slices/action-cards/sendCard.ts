@@ -1,8 +1,9 @@
-// The action card send flow (#1109): one function from Send to sent or refused, with every step
+// The action card send flow (#1109, #1112): one function from Send to sent or refused, with every step
 // that leaves the process behind a port, so its order and its refusals are tested with fakes.
 
 import type { TerminalInfo } from "../terminal/types.ts";
-import type { ImplementCard } from "./actionCards.ts";
+import { isSamePath } from "../../utils/paths.ts";
+import { ticketBlocker, type ImplementCard } from "./actionCards.ts";
 import { ORIGIN, onOrigin, type NewBranch } from "./newBranch.ts";
 
 /** A new worktree on a new branch made from `origin/<base>`, with a new Claude Code terminal. */
@@ -24,8 +25,21 @@ export interface WorktreeRequest {
   prompt: string;
 }
 
-/** Where a card sends. Only a new worktree exists so far. */
-export type CardTarget = NewWorktreeTarget;
+/**
+ * An existing idle agent terminal with an empty link, as the Send to list offered it. Quay creates
+ * nothing for it: the prompt tells the agent to create `branch` from `origin/<base>`.
+ */
+export interface IdleTerminalTarget extends NewBranch {
+  kind: "idle_terminal";
+  terminalId: string;
+  /** The terminal's name, as the card drew it. */
+  name: string;
+  /** The terminal's project path when the card was drawn: the folder the card named. */
+  folder: string;
+}
+
+/** Where a card sends: a new worktree, or an existing idle terminal. */
+export type CardTarget = NewWorktreeTarget | IdleTerminalTarget;
 
 /** How a branch name stands in a repository: free, used by a local branch or a worktree, or not a valid branch name. */
 export type BranchUse = "free" | "taken" | "invalid";
@@ -42,6 +56,10 @@ export interface SendPorts {
   createWorktree: (repoPath: string, request: WorktreeRequest) => Promise<TerminalInfo>;
   /** Fills `terminal`'s ticket slot with `ticket` from a launch signal. */
   linkTicket: (terminal: TerminalInfo, ticket: number) => void;
+  /** The terminal `terminalId` as it stands now, with its link as Quay holds it; null when there is no such terminal. */
+  readTerminal: (terminalId: string) => Promise<TerminalInfo | null>;
+  /** Types `prompt` into the terminal `terminalId` and presses Enter, through the app's prompt-submit path. */
+  submitPrompt: (terminalId: string, prompt: string) => Promise<void>;
 }
 
 /** What an action card reads and does outside the panel: the send's ports, and the default branch a new worktree is made from. */
@@ -53,10 +71,12 @@ export interface CardPorts extends SendPorts {
 /**
  * Why a send stopped, as the card record will name it. The record's reasons are a closed set
  * (spec #1108), so a send names the nearest one: a branch name git refuses is `branch_taken`, since
- * the operator fixes it the same way, and a branch check that can't run is `target_gone`, since the
- * repository can't be read.
+ * the operator fixes it the same way; a branch check that can't run is `target_gone`, since the
+ * repository can't be read; a terminal that left the folder the card named or no longer runs an
+ * agent is `target_gone`, since the target the card offered is no longer there; and a prompt that can't be typed is
+ * `spawn_failed`, since the terminal didn't take it.
  */
-export type RefuseReason = "branch_taken" | "target_gone" | "fetch_failed" | "spawn_failed";
+export type RefuseReason = "branch_taken" | "target_busy" | "target_gone" | "fetch_failed" | "spawn_failed";
 
 /** What a send did. */
 export type SendOutcome =
@@ -80,22 +100,19 @@ function oneLine(prompt: string): string {
  * becomes one space. For a new worktree it checks that the project folder holds its repository and
  * that the branch is free, fetches `origin <base>`, creates the worktree from `origin/<base>` with a
  * Claude Code terminal named `wt-<branch>` that gets the prompt, and links that terminal to the
- * ticket. A failed check or fetch creates and sends nothing and never picks another target.
+ * ticket. For an existing terminal it reads the terminal again and checks, with no settle wait,
+ * that it is still there, still runs an agent, is still idle, is still in the folder the card named
+ * and still holds no ticket or pull request, and that the branch is free; then it types the prompt through the prompt-submit
+ * path and links the terminal to the ticket, fetching and creating nothing. A failed check or fetch
+ * creates and sends nothing and never picks another target.
  */
 export async function sendCard(card: ImplementCard, target: CardTarget, prompt: string, ports: SendPorts): Promise<SendOutcome> {
+  if (target.kind === "idle_terminal") return sendToIdleTerminal(card, target, prompt, ports);
   const { projectPath, branch, base } = target;
-  const refused = (reason: RefuseReason, message: string, focus: "branch" | "target" = "target"): SendOutcome => ({
-    kind: "refused",
-    reason,
-    message: `${message}, so nothing was sent`,
-    focus,
-  });
 
   if (!(await ports.repoExists(projectPath).catch(() => false))) return refused("target_gone", `The project folder ${projectPath} is gone`);
-  const use = await ports.branchUse(projectPath, branch).catch(() => null);
-  if (use === null) return refused("target_gone", `Couldn't check the branch ${branch}`);
-  if (use === "taken") return refused("branch_taken", `The branch ${branch} is already used by a branch or a worktree`, "branch");
-  if (use === "invalid") return refused("branch_taken", `${branch} isn't a valid branch name`, "branch");
+  const branchRefusal = await checkBranch(ports, projectPath, branch);
+  if (branchRefusal) return branchRefusal;
 
   try {
     await ports.fetchBranch(projectPath, base);
@@ -108,6 +125,41 @@ export async function sendCard(card: ImplementCard, target: CardTarget, prompt: 
     terminal = await ports.createWorktree(projectPath, { branch, startPoint: onOrigin(base), terminalName: `wt-${branch}`, prompt: oneLine(prompt) });
   } catch (err) {
     return refused("spawn_failed", `Couldn't create the worktree and start Claude Code (${errorText(err)})`);
+  }
+  ports.linkTicket(terminal, card.number);
+  return { kind: "sent", target: terminal.name };
+}
+
+/** A refusal: `message` names what failed, and the outcome says nothing was sent. */
+function refused(reason: RefuseReason, message: string, focus: "branch" | "target" = "target"): SendOutcome {
+  return { kind: "refused", reason, message: `${message}, so nothing was sent`, focus };
+}
+
+/** The refusal when `branch` can't be used in the repository at `repoPath`, or null when it is free. */
+async function checkBranch(ports: SendPorts, repoPath: string, branch: string): Promise<SendOutcome | null> {
+  const use = await ports.branchUse(repoPath, branch).catch(() => null);
+  if (use === null) return refused("target_gone", `Couldn't check the branch ${branch}`);
+  if (use === "taken") return refused("branch_taken", `The branch ${branch} is already used by a branch or a worktree`, "branch");
+  if (use === "invalid") return refused("branch_taken", `${branch} isn't a valid branch name`, "branch");
+  return null;
+}
+
+/** The send to an existing terminal: the re-check, then the prompt typed and the ticket linked. */
+async function sendToIdleTerminal(card: ImplementCard, target: IdleTerminalTarget, prompt: string, ports: SendPorts): Promise<SendOutcome> {
+  const { terminalId, name, folder, branch } = target;
+  const terminal = await ports.readTerminal(terminalId).catch(() => null);
+  if (!terminal) return refused("target_gone", `The terminal ${name} is gone`);
+  const blocker = ticketBlocker(terminal);
+  if (blocker === "not_agent") return refused("target_gone", `${name} no longer runs an agent`);
+  if (blocker === "not_idle") return refused("target_busy", `${name} is no longer idle`);
+  if (!isSamePath(terminal.project_path, folder)) return refused("target_gone", `${name} is no longer in ${folder}`);
+  if (blocker === "linked") return refused("target_busy", `${name} now holds a ticket or a pull request`);
+  const branchRefusal = await checkBranch(ports, folder, branch);
+  if (branchRefusal) return branchRefusal;
+  try {
+    await ports.submitPrompt(terminalId, oneLine(prompt));
+  } catch (err) {
+    return refused("spawn_failed", `Couldn't type the prompt into ${name} (${errorText(err)})`);
   }
   ports.linkTicket(terminal, card.number);
   return { kind: "sent", target: terminal.name };

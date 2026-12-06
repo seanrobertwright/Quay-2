@@ -93,11 +93,12 @@ export function useProjectsPipeline(
           return {
             projectPath: p.path,
             readyToStart: read ? { tickets: readyToStart({ open: read.open, viewer: read.viewer, linked: linkedIn(p.path) }), readAt: read.readAt } : null,
+            terminals: terminals.filter((t) => isSamePath(rootOf(t), p.path)).map((t) => ({ ...t, link: linking.linkOf(t) })),
           };
         }),
         now: Date.now(),
       }).cards,
-    [projects, tickets, linkedIn],
+    [projects, tickets, linkedIn, terminals, linking, rootOf],
   );
 
   const pipeline = useMemo<ProjectsPipeline>(() => {

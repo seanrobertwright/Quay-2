@@ -1,8 +1,10 @@
-// The action cards' ports in the running app (#1109): the git steps through their Tauri commands,
-// and the worktree and the link through the app's own worktree creation and launch link.
+// The action cards' ports in the running app (#1109, #1112): the git steps and the terminal read
+// through their Tauri commands, the prompt through the app's prompt-submit path, and the worktree
+// and the link through the app's own worktree creation and launch link.
 
 import { invoke } from "@tauri-apps/api/core";
-import type { TerminalInfo } from "../terminal/types.ts";
+import { submitPromptToTerminal } from "../terminal/submitPrompt.ts";
+import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import type { BranchUse, CardPorts, WorktreeRequest } from "./sendCard.ts";
 
 const BRANCH_USES: readonly BranchUse[] = ["free", "taken", "invalid"];
@@ -13,6 +15,15 @@ export interface AppCardMoves {
   createWorktree: (repoPath: string, request: WorktreeRequest) => Promise<TerminalInfo | null>;
   /** Records `ticket` as the launch fact of `terminal`, which fills its ticket slot. */
   recordLaunch: (terminal: TerminalInfo, ticket: number) => void;
+  /** The terminal's link as the app holds it, which may be newer than the one the backend last saved. */
+  linkOf: (terminal: TerminalInfo) => TerminalLink | null;
+}
+
+/** Whether `value` has the fields of a terminal the send reads: its id, name, project path and status. */
+function isTerminalInfo(value: unknown): value is TerminalInfo {
+  if (typeof value !== "object" || value === null) return false;
+  const t = value as Record<string, unknown>;
+  return typeof t.id === "string" && typeof t.name === "string" && typeof t.project_path === "string" && typeof t.claude_status === "string";
 }
 
 /** The card ports over the backend's commands and `moves`. Each answer from the backend is checked before it is used. */
@@ -39,5 +50,12 @@ export function appCardPorts(moves: AppCardMoves): CardPorts {
       return terminal;
     },
     linkTicket: moves.recordLaunch,
+    readTerminal: async (terminalId) => {
+      const listed: unknown = await invoke("list_terminals");
+      if (!Array.isArray(listed)) throw new Error(`list_terminals gave ${typeof listed}`);
+      const found = listed.filter(isTerminalInfo).find((t) => t.id === terminalId);
+      return found ? { ...found, link: moves.linkOf(found) } : null;
+    },
+    submitPrompt: (terminalId, prompt) => submitPromptToTerminal(terminalId, prompt),
   };
 }
