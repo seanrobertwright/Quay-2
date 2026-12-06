@@ -5,7 +5,7 @@ the row it is about. It says why it appeared and what it will send, and nothing 
 confirm.
 
 Quay has one kind of action card so far: **Implement ticket**. It starts a ticket in a new
-worktree with a new Claude Code terminal.
+worktree with a new Claude Code terminal, or in an idle agent terminal you already have open.
 
 ## When an Implement ticket card appears
 
@@ -34,23 +34,42 @@ From top to bottom:
 1. **Implement ticket #N**, with how old the card's data is on the right, such as "as of 3 min ago".
    The age counts from the panel's last read of the project's tickets.
 2. Why the card appeared: "#N is next on Ready to start for an agent".
-3. A **Send to** list. It holds one target so far: a new worktree with Claude Code.
+3. A **Send to** list: a new worktree with Claude Code first, then each terminal the card can use
+   instead, by name and folder. See [Choosing where it runs](#choosing-where-it-runs).
 4. A **Branch** field you can edit. It starts as `feat/<N>-<slug>`, the slug made from the ticket's
    title. Under it the card names the base: "from `origin/<default>`, fetched just before
-   sending". The default branch is the one `origin/HEAD` names, or `master` when it names none.
-   If Quay can't read it at all, the line says so and the card can't start.
-5. Two lines of the prompt the new terminal will get.
-6. **Start in new worktree** and **Edit prompt**.
+   sending" for a new worktree, or "from `origin/<default>`, which the agent fetches before it
+   starts" for an existing terminal. The default branch is the one `origin/HEAD` names, or
+   `master` when it names none. If Quay can't read it at all, the line says so and the card can't
+   start.
+5. Two lines of the prompt the terminal will get.
+6. **Start in new worktree**, or **Run in `<terminal>`** when you chose an existing terminal, and
+   **Edit prompt**.
 
 The row's own **Implement** button stays beside the ticket and works as it always has.
+
+## Choosing where it runs
+
+The **Send to** list starts on the new worktree. After it, the list offers each agent terminal in
+the project or one of its worktrees that is idle and holds neither a ticket nor a pull request,
+shown as its name, "in", and its folder. A terminal that is working, waiting or exited is not
+listed, and neither is one that holds a ticket or a pull request, so two tickets never share a
+session.
+
+The card remembers no choice. If the terminal you chose leaves the list, because it starts working
+or gets a link, the list goes back to the new worktree; so does a send that Quay refuses.
 
 ## The prompt
 
 The prompt points the agent at the ticket instead of copying it. It names the ticket, its
-repository and URL, the branch and the base it was made from, and tells the agent to read the
-ticket with `gh issue view`, run the project's tests and linters, push the branch and open a pull
-request whose body includes `Closes #N`, and stop without merging. The ticket's title is quoted as
-data, so a title can't act as an instruction.
+repository and URL, the branch and its base, and tells the agent to read the ticket with
+`gh issue view`, run the project's tests and linters, push the branch and open a pull request
+whose body includes `Closes #N`, and stop without merging. The ticket's title is quoted as data,
+so a title can't act as an instruction.
+
+For a new worktree the prompt says the agent is already on the branch, made from
+`origin/<default>`. An existing terminal gets no new branch from Quay, so its prompt says instead:
+"Fetch `origin/<default>` and create branch `<branch>` from it before you start."
 
 ### Editing the prompt
 
@@ -73,9 +92,11 @@ edit.
 
 ## Sending
 
-**Start in new worktree** opens a confirm row inside the card that says what will happen, with
-**Send** and **Back**. Focus moves to Send; Back closes the row and returns focus to Start in new
-worktree.
+**Start in new worktree**, or **Run in `<terminal>`**, opens a confirm row inside the card that says
+what will happen, with **Send** and **Back**. Focus moves to Send; Back closes the row and returns
+focus to the button that opened it.
+
+### To a new worktree
 
 When you click **Send**, Quay:
 
@@ -88,10 +109,29 @@ When you click **Send**, Quay:
    gets the prompt, as one line, when it starts;
 5. links that terminal to the ticket, so the card and the ticket's Ready to start row go at once.
 
+### To an existing terminal
+
+When you click **Send**, Quay reads the terminal again and checks, without waiting for it to
+settle, that:
+
+1. it still exists;
+2. it is still idle;
+3. it still works in the folder the card named;
+4. it still holds no ticket and no pull request;
+5. no local branch and no worktree uses the branch name, and git accepts it as a branch name.
+
+Then it types the prompt into the terminal, as one line, the same way Quay types any prompt into an
+agent, and links the terminal to the ticket, so the card and the ticket's Ready to start row go at
+once. Quay fetches nothing and creates nothing for this target: the prompt asks the agent to fetch
+the base and create the branch.
+
+### When a send is refused
+
 If a check or the fetch fails, nothing is created and nothing is sent, and Quay never tries
 another target instead. The card shows one alert line that names what failed, such as "Couldn't
-fetch origin, so nothing was sent". When the branch name is the problem, focus moves to the Branch
-field; otherwise it moves to the Send to list.
+fetch origin, so nothing was sent" or "claude-4 is no longer idle, so nothing was sent", and the
+Send to list goes back to the new worktree. When the branch name is the problem, focus moves to
+the Branch field; otherwise it moves to the Send to list. Your prompt edits stay.
 
-After a send, the project's pipeline says "Sent to" and the new terminal's name, announced politely
-to screen readers, and the card goes once the link takes hold.
+After a send, the project's pipeline says "Sent to" and the terminal's name, announced politely to
+screen readers, and the card goes once the link takes hold.
