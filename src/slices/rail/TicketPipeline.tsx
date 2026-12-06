@@ -5,9 +5,20 @@ import type { LinkRef, TerminalInfo } from "../terminal/types.ts";
 import { SplitButton } from "../companion/SplitButton.tsx";
 import type { TicketActions, TicketToStart } from "../companion/TicketView.tsx";
 import { CLOSE_REASONS, CLOSE_REASON_TEXT, type CloseReason } from "../companion/ticketStatus.ts";
-import type { ActionCard, ImplementCard, ReviewCard } from "../action-cards/actionCards.ts";
+import { dismissedCard, type ActionCard, type DismissedCard, type ImplementCard, type ReviewCard } from "../action-cards/actionCards.ts";
 import type { CardPorts } from "../action-cards/sendCard.ts";
-import { CardChip, ImplementCardView, ReviewCardView, useCardOpening, type CardOpening, type SendReports } from "../action-cards/ActionCardView.tsx";
+import { sameCardKey } from "../action-cards/cardStore.ts";
+import {
+  CardChip,
+  DismissedLine,
+  DismissedList,
+  ImplementCardView,
+  ReviewCardView,
+  cardName,
+  useCardOpening,
+  type CardOpening,
+  type SendReports,
+} from "../action-cards/ActionCardView.tsx";
 import { blockerRef, moreLabel, type LaneStepTone, type NeedsYou, type PipelineList, type PipelineLists, type TicketLane } from "./ticketLane.ts";
 
 /** What the Projects panel's ticket pipeline reads and does. */
@@ -35,6 +46,46 @@ export interface ProjectsPipeline {
   laneCardOf?: (terminal: TerminalInfo) => ReviewCard | null;
   /** What the action cards read and do outside the panel; no card is drawn without them. */
   cardPorts?: CardPorts;
+  /** The project's dismissed action cards, which its "N dismissed" toggle lists; none when absent. */
+  dismissedOf?: (projectPath: string) => readonly DismissedCard[];
+  /** Dismisses an action card, which then stays dismissed until its subject changes; cards have no Dismiss when absent. */
+  onDismiss?: (card: ActionCard) => void;
+  /** Deletes a card's dismissal, as Undo and Restore do, so the card qualifies again on the next evaluation. */
+  onRestore?: (card: DismissedCard) => void;
+}
+
+/** What a row's dismissal gives: the card dismissed there while its dismissal stands, and the moves that dismiss a card and undo it. */
+export interface RowDismissal {
+  /** The card the operator last dismissed on the row, while the pipeline still lists it dismissed; null otherwise. */
+  undone: DismissedCard | null;
+  /** Dismisses `card` and shows its Undo on the row; absent when the pipeline can't dismiss. */
+  dismiss?: (card: ActionCard) => void;
+  /** Deletes the dismissal `undone` shows, and its Undo goes. */
+  undo: () => void;
+}
+
+/**
+ * The card the operator last dismissed on a row, for its "Dismissed. Undo" line. The line stands
+ * while the pipeline lists that card as dismissed, so it goes with Undo, with Restore, or once the
+ * card leaves that list, as when its dismissal is pruned.
+ */
+export function useRowDismissal(pipeline: ProjectsPipeline): RowDismissal {
+  const [dismissed, setDismissed] = useState<DismissedCard | null>(null);
+  const stands = dismissed !== null && (pipeline.dismissedOf?.(dismissed.projectPath) ?? []).some((d) => sameCardKey(d.key, dismissed.key));
+  if (dismissed !== null && !stands) setDismissed(null);
+  const { onDismiss, onRestore } = pipeline;
+  const dismiss = useCallback(
+    (card: ActionCard) => {
+      onDismiss?.(card);
+      setDismissed(dismissedCard(card));
+    },
+    [onDismiss],
+  );
+  const undo = useCallback(() => {
+    if (dismissed) onRestore?.(dismissed);
+    setDismissed(null);
+  }, [dismissed, onRestore]);
+  return { undone: stands ? dismissed : null, dismiss: onDismiss ? dismiss : undefined, undo };
 }
 
 const STEP_TONE: Record<LaneStepTone, string> = {
@@ -188,7 +239,8 @@ const START_ITEMS = [
 /**
  * One ticket in Ready to start or Blocked: its number and title, then Implement or its blocker, and
  * Close; and under it, the ticket's action card when it has one. A card that does not start open is
- * a Ready to run chip on the row instead, which opens it.
+ * a Ready to run chip on the row instead, which opens it. A card dismissed on the row leaves
+ * "Dismissed. Undo" in its place, and Undo brings the card back in full with focus on it.
  */
 const ListedTicket = ({
   repoPath,
@@ -197,6 +249,7 @@ const ListedTicket = ({
   pipeline,
   card,
   reports,
+  dismissal,
 }: {
   repoPath: string;
   issue: Pick<GithubIssue, "number" | "title" | "blockedBy">;
@@ -204,13 +257,16 @@ const ListedTicket = ({
   pipeline: ProjectsPipeline;
   card?: ImplementCard;
   reports?: SendReports;
+  dismissal?: RowDismissal;
 }) => {
   const ticket: TicketToStart = { repoPath, repo: null, number: issue.number, title: issue.title };
   const blocker = issue.blockedBy[0] ? blockerRef(issue.blockedBy[0]) : null;
   const ports = pipeline.cardPorts;
   // No card is drawn, open or as a chip, without the ports it sends through.
   const drawn = card && ports && reports ? { card, ports, reports } : null;
-  const opening = useCardOpening(drawn?.card);
+  const undone = dismissal?.undone?.key.type === "implement" && dismissal.undone.key.number === issue.number ? dismissal.undone : null;
+  const opening = useCardOpening(drawn?.card, undone?.key);
+  const dismiss = dismissal?.dismiss;
   return (
     <li data-ticket={issue.number} className="min-w-0">
       <div className="flex items-center gap-1 min-w-0 py-0.5">
@@ -240,7 +296,24 @@ const ListedTicket = ({
       )}
       <CloseSelect number={issue.number} onClose={(reason) => pipeline.onClose(repoPath, { repo: null, number: issue.number }, reason)} />
       </div>
-      {drawn && opening.open && <ImplementCardView card={drawn.card} ports={drawn.ports} takeFocus={opening.openedFromChip} {...drawn.reports} />}
+      {drawn && opening.open && (
+        <ImplementCardView
+          card={drawn.card}
+          ports={drawn.ports}
+          takeFocus={opening.openedFromChip}
+          onDismiss={dismiss ? () => dismiss(drawn.card) : undefined}
+          {...drawn.reports}
+        />
+      )}
+      {undone && !drawn && (
+        <DismissedLine
+          card={undone}
+          onUndo={() => {
+            dismissal?.undo();
+            opening.openChip();
+          }}
+        />
+      )}
     </li>
   );
 };
@@ -256,6 +329,7 @@ const ListSection = ({
   cards = [],
   onSent,
   onGone,
+  dismissal,
 }: {
   name: string;
   list: PipelineList;
@@ -270,14 +344,25 @@ const ListSection = ({
   onSent?: (text: string) => void;
   /** Reports the line a card that no longer qualifies at Send leaves in its place. */
   onGone?: (text: string) => void;
+  /** The card dismissed on one of this list's rows, and the moves that dismiss and undo. */
+  dismissal?: RowDismissal;
 }) => {
   const ports = pipeline.cardPorts;
   // Only an Implement ticket card sits under a ticket row; a Review changes card sits under its lane.
   const ticketCards = cards.filter((card): card is ImplementCard => card.type === "implement");
   const cardOf = (number: number) => ticketCards.find((card) => card.number === number);
   const reports = onSent && onGone ? { onSent, onGone } : undefined;
-  // A card's ticket past the rows shown gets its row after them, so the card always sits under its row.
-  const unshown = ports ? ticketCards.filter((card) => !list.shown.some((issue) => issue.number === card.number)) : [];
+  // A card's ticket past the rows shown gets its row after them, so the card always sits under its
+  // row; so does a ticket whose card was dismissed there, while its Undo stands. They are one list,
+  // keyed by ticket, so the row keeps its state as Undo turns its line back into its card.
+  const isShown = (number: number) => list.shown.some((issue) => issue.number === number);
+  const extraRows: { number: number; title: string; card?: ImplementCard }[] = ports
+    ? ticketCards.filter((card) => !isShown(card.number)).map((card) => ({ number: card.number, title: card.title, card }))
+    : [];
+  const undone = dismissal?.undone?.key.type === "implement" ? dismissal.undone : null;
+  if (ports && undone && !isShown(undone.key.number) && !extraRows.some((row) => row.number === undone.key.number)) {
+    extraRows.push({ number: undone.key.number, title: undone.title ?? "" });
+  }
   return (
     <section aria-label={name} className="mt-1">
       <div className="flex items-center justify-between px-1">
@@ -289,17 +374,27 @@ const ListSection = ({
       ) : (
         <ul className="px-1">
           {list.shown.map((issue) => (
-            <ListedTicket key={issue.number} repoPath={repoPath} issue={issue} ready={ready} pipeline={pipeline} card={cardOf(issue.number)} reports={reports} />
-          ))}
-          {unshown.map((card) => (
             <ListedTicket
-              key={card.number}
+              key={issue.number}
               repoPath={repoPath}
-              issue={{ number: card.number, title: card.title, blockedBy: [] }}
+              issue={issue}
               ready={ready}
               pipeline={pipeline}
-              card={card}
+              card={cardOf(issue.number)}
               reports={reports}
+              dismissal={dismissal}
+            />
+          ))}
+          {extraRows.map((row) => (
+            <ListedTicket
+              key={row.number}
+              repoPath={repoPath}
+              issue={{ number: row.number, title: row.title, blockedBy: [] }}
+              ready={ready}
+              pipeline={pipeline}
+              card={row.card}
+              reports={reports}
+              dismissal={dismissal}
             />
           ))}
         </ul>
@@ -339,7 +434,10 @@ function useTimer(): { start: (run: () => void, ms: number) => void; clear: () =
   return useMemo(() => ({ start, clear }), [start, clear]);
 }
 
-/** The line a sent action card leaves, which outlives the card and clears after `SENT_LINE_MS`. */
+/**
+ * The polite line under a project's pipeline or a lane: where a sent action card sent, which card
+ * was dismissed or restored. It outlives the card and clears after `SENT_LINE_MS`.
+ */
 function useSentLine(): { text: string; show: (text: string) => void } {
   const [text, setText] = useState("");
   const { start } = useTimer();
@@ -420,19 +518,50 @@ export const laneCardOf = (terminal: TerminalInfo, pipeline: ProjectsPipeline): 
   return ports && card ? { card, ports } : null;
 };
 
+/** `dismissal`'s dismiss, which also says politely which card was dismissed through `announce`; absent when the pipeline can't dismiss. */
+const announcedDismiss = (dismissal: RowDismissal | undefined, announce: (text: string) => void) => {
+  const dismiss = dismissal?.dismiss;
+  return dismiss
+    ? (card: ActionCard) => {
+        dismiss(card);
+        announce(`${cardName(card)} dismissed`);
+      }
+    : undefined;
+};
+
 /**
  * Under a terminal's lane: its Review changes card, `drawn`, when it is open, the line a card that
  * no longer qualifies at Send leaves in its place, and the polite line that says where the card
- * sent; both lines outlive the card. A card that does not start open is a chip on the lane instead,
- * and `opening` says whether the operator opened it.
+ * sent or that it was dismissed; both lines outlive the card. A card that does not start open is a
+ * chip on the lane instead, and `opening` says whether the operator opened it. A card dismissed
+ * under the lane, as `dismissal` holds, leaves "Dismissed. Undo" in its place, and Undo brings the
+ * card back in full with focus on it.
  */
-export const LaneCard = ({ drawn, opening }: { drawn: LaneCardToDraw | null; opening: CardOpening }) => {
+export const LaneCard = ({ drawn, opening, dismissal }: { drawn: LaneCardToDraw | null; opening: CardOpening; dismissal?: RowDismissal }) => {
   const sent = useSentLine();
   const gone = useGoneLine();
+  const dismiss = announcedDismiss(dismissal, sent.show);
+  const undone = dismissal?.undone ?? null;
   return (
     <div className="ml-5 mr-1">
       {drawn && opening.open && (
-        <ReviewCardView card={drawn.card} ports={drawn.ports} takeFocus={opening.openedFromChip} onSent={sent.show} onGone={gone.show} />
+        <ReviewCardView
+          card={drawn.card}
+          ports={drawn.ports}
+          takeFocus={opening.openedFromChip}
+          onDismiss={dismiss ? () => dismiss(drawn.card) : undefined}
+          onSent={sent.show}
+          onGone={gone.show}
+        />
+      )}
+      {undone && !drawn && (
+        <DismissedLine
+          card={undone}
+          onUndo={() => {
+            dismissal?.undo();
+            opening.openChip();
+          }}
+        />
       )}
       <GoneLine line={gone} />
       <p role="status" aria-live="polite" className="px-1 text-[11px] text-[#3fb950]">
@@ -444,8 +573,10 @@ export const LaneCard = ({ drawn, opening }: { drawn: LaneCardToDraw | null; ope
 
 /**
  * Ready to start and Blocked under a project's terminals, each Ready to start row with its action
- * card, the line a card that no longer qualifies at Send leaves after Ready to start, the Merged
- * today count, and the polite line that says where a card sent.
+ * card or the Undo of the card dismissed there, the line a card that no longer qualifies at Send
+ * leaves after Ready to start, the Merged today count, the "N dismissed" toggle with each of the
+ * project's dismissed cards and Restore, and the polite line that says where a card sent or which
+ * card was dismissed or restored. Restoring the last dismissed card moves focus to that line.
  */
 export const PipelineSection = ({
   projectPath,
@@ -458,8 +589,11 @@ export const PipelineSection = ({
 }) => {
   const sent = useSentLine();
   const gone = useGoneLine();
+  const dismissal = useRowDismissal(pipeline);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   const read = pipeline.listsOf(projectPath);
   if (!read) return null;
+  const onRestore = pipeline.onRestore;
   const { lists, complete } = read;
   const refresh = pipeline.onRefresh;
   return (
@@ -474,6 +608,7 @@ export const PipelineSection = ({
         cards={pipeline.cardsOf?.(projectPath)}
         onSent={sent.show}
         onGone={gone.show}
+        dismissal={{ ...dismissal, dismiss: announcedDismiss(dismissal, sent.show) }}
         headerAction={
           refresh && (
             <RefreshButton
@@ -488,7 +623,17 @@ export const PipelineSection = ({
       <GoneLine line={gone} />
       <ListSection name="Blocked" list={lists.blocked} complete={complete} repoPath={projectPath} ready={false} pipeline={pipeline} />
       {lists.mergedToday > 0 && <p className="mt-1 px-1 text-[11px] text-[#a371f7]">Merged today · {lists.mergedToday}</p>}
-      <p role="status" aria-live="polite" className="px-1 text-[11px] text-[#3fb950]">
+      {onRestore && (
+        <DismissedList
+          dismissed={pipeline.dismissedOf?.(projectPath) ?? []}
+          onRestore={(card) => {
+            onRestore(card);
+            sent.show(`${cardName(card.key)} restored`);
+          }}
+          onEmptied={() => statusRef.current?.focus()}
+        />
+      )}
+      <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className="px-1 text-[11px] text-[#3fb950]">
         {sent.text}
       </p>
     </div>

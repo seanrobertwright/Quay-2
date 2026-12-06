@@ -1,8 +1,8 @@
 /// <reference types="node" />
-// Component tests for the Review changes action card (#1113, #1114, #1115, #1116) in the real
+// Component tests for the Review changes action card (#1113, #1114, #1115, #1116, #1117) in the real
 // `ProjectsPanel`: where it is drawn, its Review ready chip when it does not start open, what it
-// says, the confirm row and its focus moves, Edit prompt, and what a send, a refusal, or a card
-// that changed or no longer qualifies at Send shows.
+// says, the confirm row and its focus moves, Edit prompt, what a send, a refusal, or a card that
+// changed or no longer qualifies at Send shows, and Dismiss with its Undo.
 // The card's ports are in-memory fakes, so the real `sendCard` runs and nothing out of process is
 // reached.
 import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
@@ -16,7 +16,7 @@ import type { ProjectsPipeline } from "../rail/TicketPipeline.tsx";
 import type { TicketLane } from "../rail/ticketLane.ts";
 import { pullRequest, recordingLinkPorts, reviewCard } from "../../test-support/actionCards.ts";
 import type { CardPorts, CardReread } from "./sendCard.ts";
-import type { ReviewCard } from "./actionCards.ts";
+import { dismissedCard, type DismissedCard, type ReviewCard } from "./actionCards.ts";
 
 const { ProjectsPanel } = await import("../rail/ProjectsPanel.tsx");
 
@@ -120,6 +120,8 @@ async function render(fakes: Fakes = {}) {
     ...recordingLinkPorts(calls),
   };
   let laneCard: ReviewCard | null = fakes.card === undefined ? card() : fakes.card;
+  // The project's dismissed cards, which Dismiss and Restore change as the pipeline would.
+  let dismissed: readonly DismissedCard[] = [];
   const pipeline = (): ProjectsPipeline => ({
     laneOf: (t) => (t.id === LANE_TERMINAL.id ? LANE : null),
     listsOf: () => ({ lists: { ready: { shown: [], more: 0 }, blocked: { shown: [], more: 0 }, mergedToday: 0 }, complete: true }),
@@ -131,6 +133,19 @@ async function render(fakes: Fakes = {}) {
     cardsOf: () => [],
     laneCardOf: (t) => (laneCard && t.id === laneCard.lane.id ? laneCard : null),
     cardPorts: ports,
+    dismissedOf: () => dismissed,
+    onDismiss: (dismissing) => {
+      calls.push(`dismiss #${dismissing.number}`);
+      dismissed = [...dismissed, dismissedCard(dismissing)];
+      laneCard = null;
+      draw();
+    },
+    onRestore: (restoring) => {
+      calls.push(`restore #${restoring.key.number}`);
+      dismissed = dismissed.filter((d) => d !== restoring);
+      laneCard = card();
+      draw();
+    },
   });
   const container = document.createElement("div");
   document.body.append(container);
@@ -370,6 +385,7 @@ test("a Review card past the cap is a Review ready chip on its lane, a button th
   assert.equal(cardIn(container) === null, true);
   const chip = buttonNamed(lane, "Review ready");
   assert.equal(chip !== undefined, true);
+  assert.equal(buttonNamed(container, "Dismiss") === undefined, true, "a chip has no Dismiss");
   assert.equal(chip!.getAttribute("aria-label"), "Review ready: open Review changes #574");
   act(() => chip!.click());
   await settle();
@@ -389,4 +405,31 @@ test("a Review card that starts open shows no chip on its lane and does not take
   const { container } = await render();
   assert.equal(buttonNamed(container, "Review ready") === undefined, true);
   assert.equal(document.activeElement === cardIn(container), false);
+});
+
+test("Dismiss replaces the Review card with \"Dismissed. Undo\" under its lane, says so politely and moves focus to Undo, recording no review", async () => {
+  const { container, calls } = await render();
+  act(() => buttonNamed(cardIn(container), "Dismiss")!.click());
+  await settle();
+  assert.deepEqual(calls, ["dismiss #574"], "nothing is sent and no review is recorded");
+  const under = container.querySelector<HTMLElement>("[data-lane='t3'] + div")!;
+  assert.equal(cardIn(container) === null, true);
+  assert.equal(under.querySelector("[data-card-dismissed]")?.textContent, "Dismissed. Undo");
+  assert.equal(document.activeElement?.getAttribute("aria-label"), "Undo dismissing Review changes #574");
+  assert.equal(under.querySelector("[role='status']")?.getAttribute("aria-live"), "polite");
+  assert.equal(under.querySelector("[role='status']")?.textContent, "Review changes #574 dismissed");
+  const toggle = buttonNamed(container.querySelector<HTMLElement>("[data-pipeline]")!, "1 dismissed")!;
+  act(() => toggle.click());
+  assert.deepEqual([...document.getElementById(toggle.getAttribute("aria-controls")!)!.querySelectorAll("li")].map((li) => li.textContent), ["Review changes #574Restore"]);
+});
+
+test("Undo deletes the Review card's dismissal, and the card comes back under its lane and takes focus", async () => {
+  const { container, calls } = await render();
+  act(() => buttonNamed(cardIn(container), "Dismiss")!.click());
+  await settle();
+  act(() => (document.activeElement as HTMLButtonElement).click());
+  await settle();
+  assert.deepEqual(calls, ["dismiss #574", "restore #574"]);
+  assert.equal(container.querySelector("[data-card-dismissed]") === null, true);
+  assert.equal(document.activeElement === cardIn(container), true);
 });

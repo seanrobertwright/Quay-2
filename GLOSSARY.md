@@ -121,8 +121,9 @@ _Avoid_: pipeline row, card
 A suggested next step drawn directly under its row in the Projects panel: an Implement ticket card
 under a Ready to start row, or a Review changes card under a lane. It says why it appeared and what
 it will send, and sends nothing until the operator confirms. At most 10 are open at once; each
-other one is a chip on its row, "Ready to run" or "Review ready", that opens it. Not a project
-card, a Quay card, the readiness card or the status card.
+other one is a chip on its row, "Ready to run" or "Review ready", that opens it. A dismissed one
+stays away until its subject changes, and Undo or Restore brings it back. Not a project card, a
+Quay card, the readiness card or the status card.
 _Avoid_: card (alone), suggestion, recommendation
 
 **Pie menu**:

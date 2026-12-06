@@ -6,7 +6,7 @@ import { folderMark } from "../workspace/projectFolder.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { SurfaceKey } from "../surface/surfaceTypes.ts";
 import { TerminalRow } from "./TerminalRow.tsx";
-import { LaneCard, LaneView, PipelineSection, laneCardOf, type ProjectsPipeline } from "./TicketPipeline.tsx";
+import { LaneCard, LaneView, PipelineSection, laneCardOf, useRowDismissal, type ProjectsPipeline } from "./TicketPipeline.tsx";
 import { CardChip, useCardOpening } from "../action-cards/ActionCardView.tsx";
 
 export type { ProjectsPipeline } from "./TicketPipeline.tsx";
@@ -763,7 +763,8 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
 
 /**
  * The lane under a terminal row, when the terminal holds a ticket, with its Review changes card,
- * or that card's Review ready chip on the lane when it does not start open.
+ * or that card's Review ready chip on the lane when it does not start open, or the Undo of the
+ * card dismissed under it.
  */
 const LaneFor = ({
   terminal,
@@ -778,7 +779,8 @@ const LaneFor = ({
 }) => {
   const lane = pipeline.laneOf(terminal);
   const drawn = laneCardOf(terminal, pipeline);
-  const opening = useCardOpening(drawn?.card);
+  const dismissal = useRowDismissal(pipeline);
+  const opening = useCardOpening(drawn?.card, dismissal.undone?.key);
   return lane ? (
     <>
       <LaneView
@@ -789,7 +791,7 @@ const LaneFor = ({
         pipeline={pipeline}
         cardChip={drawn && !opening.open ? <CardChip card={drawn.card} onOpen={opening.openChip} /> : undefined}
       />
-      <LaneCard drawn={drawn} opening={opening} />
+      <LaneCard drawn={drawn} opening={opening} dismissal={dismissal} />
     </>
   ) : null;
 };

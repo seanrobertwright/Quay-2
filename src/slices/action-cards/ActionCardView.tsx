@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { GithubLink } from "../companion/TicketCellDetail.tsx";
 import { repoKey } from "../github/repos.ts";
-import { asOfText, drawnFrom, type ActionCard, type ImplementCard, type ReviewCard, type ReviewCardTarget } from "./actionCards.ts";
+import { asOfText, drawnFrom, type ActionCard, type DismissedCard, type ImplementCard, type ReviewCard, type ReviewCardTarget } from "./actionCards.ts";
+import type { CardKey } from "./cardStore.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 import { onOrigin } from "./newBranch.ts";
 import { reviewSendTarget, sendCard, type CardPorts, type CardTarget, type SendOutcome, type TicketTarget } from "./sendCard.ts";
@@ -240,7 +241,7 @@ function ConfirmRow({
 }
 
 /** The card a chip stands for: its type, repository and number, so the same card read again, or redrawn at a new head, keeps its chip open. */
-const chipKey = (card: ActionCard) => `${card.type} ${repoKey(card.repo)}#${card.number}`;
+const chipKey = (card: Pick<ActionCard, "type" | "repo" | "number">) => `${card.type} ${repoKey(card.repo)}#${card.number}`;
 
 /** Whether a card is drawn in full, and how its chip opens it. */
 export interface CardOpening {
@@ -256,10 +257,11 @@ export interface CardOpening {
  * Whether `card` is drawn in full: when the card model opened it, or once the operator opens its
  * chip, which then holds however the card model ranks it later, for as long as the row that holds
  * this hook is drawn. A card that goes, or another card on the same row, starts as the card model
- * ranks it again.
+ * ranks it again. While the row has no card but shows the Undo of the card `dismissed` names,
+ * `openChip` opens that card, so Undo brings it back in full with focus on it.
  */
-export function useCardOpening(card: ActionCard | null | undefined): CardOpening {
-  const key = card ? chipKey(card) : null;
+export function useCardOpening(card: ActionCard | null | undefined, dismissed?: CardKey | null): CardOpening {
+  const key = card ? chipKey(card) : dismissed ? chipKey(dismissed) : null;
   /** The key of the card whose chip the operator opened, or null while none is. */
   const [openedKey, setOpenedKey] = useState<string | null>(null);
   if (openedKey !== null && openedKey !== key) setOpenedKey(null);
@@ -273,6 +275,9 @@ const CHIP_TEXT: Record<ActionCard["type"], string> = { review: "Review ready", 
 
 /** What a card's heading names it, by its type. */
 const CARD_NAME: Record<ActionCard["type"], string> = { review: "Review changes", implement: "Implement ticket" };
+
+/** A card's name, its type and number: "Implement ticket #1097", "Review changes #574". */
+export const cardName = (key: Pick<CardKey, "type" | "number">) => `${CARD_NAME[key.type]} #${key.number}`;
 
 /** A card chip's colours, by its card's type; not the lane's needs-you chip. */
 const CARD_CHIP_TONE: Record<ActionCard["type"], string> = {
@@ -299,6 +304,84 @@ export function CardChip({ card, onOpen }: { card: ActionCard; onOpen: () => voi
   );
 }
 
+/**
+ * The line a dismissed card leaves on its row: "Dismissed." and Undo, which takes focus as it is
+ * drawn, since the card that held it is gone.
+ */
+export function DismissedLine({ card, onUndo }: { card: DismissedCard; onUndo: () => void }) {
+  const undoRef = useRef<HTMLButtonElement>(null);
+  useTakeFocus(undoRef, true);
+  return (
+    <p data-card-dismissed className="mt-0.5 mb-1 px-1.5 text-[11px] text-[#8b949e]">
+      Dismissed.{" "}
+      <button type="button" ref={undoRef} aria-label={`Undo dismissing ${cardName(card.key)}`} onClick={onUndo} className="text-[#58a6ff] hover:underline">
+        Undo
+      </button>
+    </p>
+  );
+}
+
+/** A dismissed card's React key: its type, repository, number and, for Review, head. */
+const dismissedKey = ({ key }: DismissedCard) => `${chipKey(key)}${key.type === "review" ? ` ${key.headSha}` : ""}`;
+
+/**
+ * A project's dismissed cards behind an "N dismissed" toggle, each with Restore; nothing without
+ * dismissals. Restore moves focus to the toggle, or, when it restored the last one and the toggle
+ * goes, calls `onEmptied` so the caller can place focus.
+ */
+export function DismissedList({ dismissed, onRestore, onEmptied }: { dismissed: readonly DismissedCard[]; onRestore: (card: DismissedCard) => void; onEmptied: () => void }) {
+  const listId = `${useId()}-dismissed`;
+  const [expanded, setExpanded] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  if (dismissed.length === 0) {
+    if (expanded) setExpanded(false);
+    return null;
+  }
+  return (
+    <div data-card-dismissals className="mt-1 px-1 text-[11px]">
+      <button
+        type="button"
+        ref={toggleRef}
+        aria-expanded={expanded}
+        aria-controls={listId}
+        onClick={() => setExpanded(!expanded)}
+        className="text-[#8b949e] hover:text-[#c9d1d9] hover:underline"
+      >
+        {dismissed.length} dismissed
+      </button>
+      <ul id={listId} hidden={!expanded}>
+        {dismissed.map((card) => (
+          <li key={dismissedKey(card)} className="flex items-center gap-1 min-w-0 py-0.5">
+            <span className="shrink-0 text-[#c9d1d9]">{cardName(card.key)}</span>
+            {card.title !== null && <span className="min-w-0 flex-1 truncate text-[#8b949e]"> {card.title}</span>}
+            <button
+              type="button"
+              aria-label={`Restore ${cardName(card.key)}`}
+              onClick={() => {
+                onRestore(card);
+                if (dismissed.length > 1) toggleRef.current?.focus();
+                else onEmptied();
+              }}
+              className={`ml-auto ${SECONDARY}`}
+            >
+              Restore
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The Dismiss button of an open card. */
+function DismissButton({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <button type="button" onClick={onDismiss} className={SECONDARY}>
+      Dismiss
+    </button>
+  );
+}
+
 /** Moves focus to `ref` once it is drawn, when `take` is true then, as for a card the operator opened from its chip. */
 function useTakeFocus(ref: RefObject<HTMLElement | null>, take: boolean | undefined) {
   useEffect(() => {
@@ -310,7 +393,8 @@ function useTakeFocus(ref: RefObject<HTMLElement | null>, take: boolean | undefi
  * An Implement ticket action card, drawn directly under its Ready to start row: its type and number
  * with its age, why it appeared, the Send to list, the Branch field, a two-line prompt preview,
  * Start in new worktree or Run in the chosen terminal, which opens the confirm row with Send and
- * Back, and Edit prompt, which opens an editor in place of the preview. The Send to list offers the
+ * Back, Edit prompt, which opens an editor in place of the preview, and Dismiss, through
+ * `onDismiss`, when it is given. The Send to list offers the
  * new worktree first, then each terminal the card offers; the choice lives only in this view, and
  * falls back to the new worktree when the chosen terminal leaves the offer or a send is refused. A
  * terminal that leaves the offer while its confirm row is open also closes the row and moves focus
@@ -323,7 +407,13 @@ function useTakeFocus(ref: RefObject<HTMLElement | null>, take: boolean | undefi
  * button that opens the confirm row, so the operator confirms the redrawn card again. With
  * `takeFocus`, as when the operator opens its chip, the card takes focus as it is drawn.
  */
-export function ImplementCardView({ card, ports, takeFocus, ...reports }: { card: ImplementCard; ports: CardPorts; takeFocus?: boolean } & SendReports) {
+export function ImplementCardView({
+  card,
+  ports,
+  takeFocus,
+  onDismiss,
+  ...reports
+}: { card: ImplementCard; ports: CardPorts; takeFocus?: boolean; onDismiss?: () => void } & SendReports) {
   const ids = useId();
   const sectionRef = useRef<HTMLElement>(null);
   useTakeFocus(sectionRef, takeFocus);
@@ -492,6 +582,7 @@ export function ImplementCardView({ card, ports, takeFocus, ...reports }: { card
               if (!editing) moveFocus("editor");
             }}
           />
+          {onDismiss && <DismissButton onDismiss={onDismiss} />}
         </div>
       )}
     </section>
@@ -526,8 +617,8 @@ const REVIEW_TARGET_VIEW: Record<ReviewCardTarget["kind"], { option: (card: Revi
  * A Review changes action card, drawn directly under its lane: its type and number with its age,
  * why it appeared with a link to the pull request, the Send to list with the card's one target, a
  * two-line prompt preview, Run in the lane's terminal or Start in new terminal, which opens the
- * confirm row with Send and Back, and Edit prompt, which opens an editor in place of the preview.
- * The target is the lane's own terminal, or, when that terminal can't take the review, a new Claude
+ * confirm row with Send and Back, Edit prompt, which opens an editor in place of the preview, and
+ * Dismiss, through `onDismiss`, when it is given. The target is the lane's own terminal, or, when that terminal can't take the review, a new Claude
  * Code terminal in its folder, with a line that says why. A target that changes while the confirm
  * row is open closes the row and moves focus to the Send to list, so Send never goes to a target the
  * operator did not confirm. The edits live only in this view: a refused send keeps them, and a
@@ -539,7 +630,13 @@ const REVIEW_TARGET_VIEW: Record<ReviewCardTarget["kind"], { option: (card: Revi
  * operator confirms the redrawn card again. With `takeFocus`, as when the operator opens its chip,
  * the card takes focus as it is drawn.
  */
-export function ReviewCardView({ card, ports, takeFocus, ...reports }: { card: ReviewCard; ports: CardPorts; takeFocus?: boolean } & SendReports) {
+export function ReviewCardView({
+  card,
+  ports,
+  takeFocus,
+  onDismiss,
+  ...reports
+}: { card: ReviewCard; ports: CardPorts; takeFocus?: boolean; onDismiss?: () => void } & SendReports) {
   const ids = useId();
   const sectionRef = useRef<HTMLElement>(null);
   useTakeFocus(sectionRef, takeFocus);
@@ -656,6 +753,7 @@ export function ReviewCardView({ card, ports, takeFocus, ...reports }: { card: R
               if (!editing) moveFocus("editor");
             }}
           />
+          {onDismiss && <DismissButton onDismiss={onDismiss} />}
         </div>
       )}
     </section>

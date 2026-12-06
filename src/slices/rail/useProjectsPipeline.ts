@@ -13,14 +13,17 @@ import { blockerRef, pipelineLists, readyToStart, ticketLane, type LaneInput } f
 import { pullRequestKey, usePipelineReads, type RepoTickets } from "./pipelineReads.ts";
 import type { ProjectsPipeline } from "./TicketPipeline.tsx";
 import { showNotice } from "../overlay/confirmPrompt.ts";
-import { actionCards, type ActionCard, type ReviewCard } from "../action-cards/actionCards.ts";
+import { actionCards, cardKey, repoOf, type ActionCard, type DismissedCard, type ReviewCard } from "../action-cards/actionCards.ts";
 import type { CardStoreState } from "../action-cards/useCardStore.ts";
 import type { AppCardPorts } from "../action-cards/cardPorts.ts";
 import type { CardReread } from "../action-cards/sendCard.ts";
 import { sameRepo } from "../github/repos.ts";
 
 /** The moves the app makes for the pipeline, beyond what it reads. */
-export type PipelineMoves = Omit<ProjectsPipeline, "laneOf" | "listsOf" | "onClose" | "onMerge" | "onRefresh" | "isRefreshing" | "cardsOf" | "laneCardOf" | "cardPorts"> & {
+export type PipelineMoves = Omit<
+  ProjectsPipeline,
+  "laneOf" | "listsOf" | "onClose" | "onMerge" | "onRefresh" | "isRefreshing" | "cardsOf" | "laneCardOf" | "cardPorts" | "dismissedOf" | "onDismiss" | "onRestore"
+> & {
   /** Merges the lane terminal's pull request, as read for its lane. */
   onMerge: (terminal: TerminalInfo, at: PullRequestLocation, pr: PullRequestReadiness) => void;
   /** What the action cards read and do outside the panel, but for the re-read of a card's repository, which the pipeline adds. */
@@ -56,7 +59,8 @@ function laneTicket(issue: GithubIssue | undefined): LaneInput["ticket"] {
  * cards come from `actionCards` over the same reads and `cardStore`, worked out again when a lane
  * reaches its 60 seconds, when a card's data turns stale, and each minute while a Review card
  * shows its terminal's idle time; the
- * store `actionCards` prunes replaces the stored one. GitHub is read again whenever `panelOpen`
+ * store `actionCards` prunes replaces the stored one. Dismiss and Restore change `cardStore`, so the
+ * cards are worked out again at once. GitHub is read again whenever `panelOpen`
  * turns true, and a card's send re-reads its repository through the pipeline's one-repository
  * reload, so the panel draws from that read too.
  */
@@ -112,9 +116,13 @@ export function useProjectsPipeline(
     return actionCards({
       projects: projects.map((p) => {
         const read = ticketsAt(tickets, p.path);
+        // The repository the project's tickets come from, named by any of their URLs.
+        const repo = read ? ([...read.open, ...read.closed].map(repoOf).find((r) => r !== null) ?? null) : null;
         return {
           projectPath: p.path,
-          readyToStart: read ? { tickets: readyToStart({ open: read.open, viewer: read.viewer, linked: linkedIn(p.path) }), readAt: read.readAt } : null,
+          readyToStart: read
+            ? { tickets: readyToStart({ open: read.open, viewer: read.viewer, linked: linkedIn(p.path) }), readAt: read.readAt, complete: read.openComplete, repo }
+            : null,
           terminals: terminals
             .filter((t) => isSamePath(rootOf(t), p.path))
             .map((t) => ({ ...t, link: linking.linkOf(t), pullRequest: pullRequestOf(t) })),
@@ -126,7 +134,7 @@ export function useProjectsPipeline(
     // `cardTick` asks for the cards again with a later `now`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects, tickets, linkedIn, terminals, linking, rootOf, laneLocations, readiness, readinessReadAt, cardStore.store, cardTick]);
-  const { cards, wakeAt, staleAt } = cardModel;
+  const { cards, dismissed, wakeAt, staleAt } = cardModel;
   const showsReview = cards.some((card) => card.type === "review");
 
   // Work the cards out again when a lane reaches its 60 seconds, when a card's data passes 10
@@ -175,6 +183,9 @@ export function useProjectsPipeline(
     [rereadRepo],
   );
   const cardPorts = useMemo(() => (moves.cardPorts ? { ...moves.cardPorts, rereadRepo: rereadCard } : undefined), [moves.cardPorts, rereadCard]);
+  const { dismiss: dismissKey, restore: restoreKey } = cardStore;
+  const onDismiss = useCallback((card: ActionCard) => dismissKey(cardKey(card)), [dismissKey]);
+  const onRestore = useCallback((card: DismissedCard) => restoreKey(card.key), [restoreKey]);
 
   const pipeline = useMemo<ProjectsPipeline>(() => {
     const locationOf = (terminal: TerminalInfo) => laneLocations.find((l) => l.terminalId === terminal.id) ?? null;
@@ -220,8 +231,11 @@ export function useProjectsPipeline(
       cardsOf: (projectPath) => cards.filter((card) => isSamePath(card.projectPath, projectPath)),
       laneCardOf: (terminal) => cards.find((card): card is ReviewCard => card.type === "review" && card.lane.id === terminal.id) ?? null,
       cardPorts,
+      dismissedOf: (projectPath) => dismissed.filter((card) => isSamePath(card.projectPath, projectPath)),
+      onDismiss,
+      onRestore,
     };
-  }, [laneLocations, readiness, tickets, linking, rootOf, waiting, moves, reload, reloadRepo, isRefreshing, linkedIn, cards, cardPorts]);
+  }, [laneLocations, readiness, tickets, linking, rootOf, waiting, moves, reload, reloadRepo, isRefreshing, linkedIn, cards, cardPorts, dismissed, onDismiss, onRestore]);
 
   return { pipeline, reload };
 }
