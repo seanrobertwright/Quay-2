@@ -131,7 +131,7 @@ test("Closes #N never replaces a pinned ticket or one set by a stronger source",
 });
 
 test("a pinned pull request's Closes #N fills the ticket at the strongest automatic strength, never as a pin", () => {
-  const pinned = pinLink(EMPTY_LINK, "pull_request", { repo: null, number: 658 }, 100);
+  const pinned = pinLink(EMPTY_LINK, "pull_request", { repo: null, number: 658 }, 100, ctx);
   const link = applyPullRequestFacts(pinned, { repo: null, number: 658, state: "OPEN", closes: [636] }, 150);
   assert.deepEqual(link.ticket, { repo: null, number: 636, source: "launch", pinned: false, at: 150 });
   const relaunched = applyLinkSignal(link, ticket("launch", 637, 200), ctx);
@@ -164,7 +164,7 @@ test("pinning sets the slot as a pin, clears its tie, and survives any automatic
     { slot: "pull_request", source: "branch", options: [{ repo: null, number: 14 }, { repo: null, number: 15 }], at: 100 },
     ctx,
   );
-  link = pinLink(link, "pull_request", { repo: null, number: 15 }, 200);
+  link = pinLink(link, "pull_request", { repo: null, number: 15 }, 200, ctx);
   assert.deepEqual(link.pull_request, { repo: null, number: 15, source: "pin", pinned: true, at: 200 });
   assert.deepEqual(link.candidates, []);
   link = applyLinkSignal(link, pr("launch", 99, 300), ctx);
@@ -172,12 +172,19 @@ test("pinning sets the slot as a pin, clears its tie, and survives any automatic
 });
 
 test("a pin may point at a repository that is not a Quay project", () => {
-  const link = pinLink(EMPTY_LINK, "ticket", { repo: "someone/elsewhere", number: 3 }, 100);
+  const link = pinLink(EMPTY_LINK, "ticket", { repo: "someone/elsewhere", number: 3 }, 100, ctx);
   assert.equal(link.ticket?.repo, "someone/elsewhere");
 });
 
+test("a pin in the terminal's own repository is recorded without a repository, as a signal's is", () => {
+  const link = pinLink(EMPTY_LINK, "pull_request", { repo: "SeanRobertWright/quay-2", number: 1129 }, 100, ctx);
+  assert.deepEqual(link.pull_request, { repo: null, number: 1129, source: "pin", pinned: true, at: 100 });
+  const unknown = pinLink(EMPTY_LINK, "ticket", { repo: "seanrobertwright/Quay-2", number: 3 }, 100, { ownRepo: null, repos: [] });
+  assert.equal(unknown.ticket?.repo, "seanrobertwright/Quay-2", "with its own repository unknown, the pin keeps the one it was given");
+});
+
 test("unpinning clears the slot, so the next automatic signal can fill it", () => {
-  let link = pinLink(EMPTY_LINK, "ticket", { repo: null, number: 3 }, 100);
+  let link = pinLink(EMPTY_LINK, "ticket", { repo: null, number: 3 }, 100, ctx);
   link = unpinLink(link, "ticket");
   assert.equal(link.ticket, null);
   link = applyLinkSignal(link, ticket("branch", 637, 200), ctx);

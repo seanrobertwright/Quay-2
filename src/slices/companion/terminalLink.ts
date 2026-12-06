@@ -111,14 +111,17 @@ function inOwnTerms(ref: LinkRef, ctx: LinkContext): LinkRef {
 }
 
 /**
- * The link with `ref` pinned to `slot`, as the operator picked it from a tie or from Link to...
- * A pin may point at any repository, and clears the slot's tie.
+ * The link with `ref` pinned to `slot`, as the operator picked it from a tie, from Link to... or
+ * from a view's Open pull request. A pin may point at any repository, and clears the slot's tie. A
+ * ref in the terminal's own repository is recorded without one, as a signal's is, so readers that
+ * take an empty repository to mean the terminal's own see one spelling.
  */
-export function pinLink(link: TerminalLink | null, slot: LinkSlotName, ref: LinkRef, at: number): TerminalLink {
+export function pinLink(link: TerminalLink | null, slot: LinkSlotName, ref: LinkRef, at: number, ctx: LinkContext): TerminalLink {
   const current = link ?? EMPTY_LINK;
+  const own = inOwnTerms(ref, ctx);
   return {
     ...current,
-    [slot]: { repo: ref.repo, number: ref.number, source: "pin", pinned: true, at },
+    [slot]: { repo: own.repo, number: own.number, source: "pin", pinned: true, at },
     candidates: current.candidates.filter((c) => c.slot !== slot),
   };
 }
