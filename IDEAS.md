@@ -187,6 +187,11 @@ Beyond the three strategic features above, several tactical enhancements have em
 * **Proposed Enhancement**: Let the operator add an agent to a swarm that is already running, and later remove one or change the layout. The new agent should get a role prompt like its teammates, and the existing agents should learn it has joined, since each role prompt names its teammates. Built-in presets could open in the form as a copy, so adding an agent to one saves a new custom swarm.
 * **Open questions**: Quay first needs a record of a launched swarm (its name, members and layout) that survives a restart. How an existing agent hears about a new teammate (a message over the A2A bus, or nothing) needs a decision. A 2x2 grid has four panes, so a fifth agent needs another layout or a rule for where it goes.
 
+### 15. Hide a project in the Projects panel, and show it again later
+* **Current Behavior**: Every project you add shows in the Projects panel in the left sidebar. The only way to take one out of the list is to remove it, which also deletes its saved views, so bringing it back means adding the folder again and setting up its layout from scratch.
+* **Proposed Enhancement**: A **Hide project** item in the project's menu takes it out of the panel but keeps it, with its views and its place in the order. A **Show hidden projects** control in the panel header, or a short "N hidden" line at the bottom of the list, reveals the hidden projects so you can unhide them. Whether a project is hidden is saved, so it stays hidden between launches.
+* **Open questions**: What happens to a hidden project's running terminals: keep them running and reachable from the attention queue, or refuse to hide a project that has live terminals. Whether hidden projects still show in the command palette.
+
 ---
 
 ## 4. Notebook Ideas (added 2026-11-07)
@@ -275,6 +280,7 @@ or L.
 | **P18** | **Observability** (idea 5) | L | Cross-repo with AI-WS-SDK; the error logs it builds on are done. |
 | **P19** | **Praxis server** (idea 1) and **Android app** (idea 3) | L | Largest scope; the server comes first. |
 | **P20** | **Edit a swarm** (enhancement 14) | M–L | Added after the ranking above, so it sits last rather than by value. Quay first needs a saved record of a launched swarm; adding an agent to it then builds on the swarm builder's form and the A2A bus. |
+| **P21** | **Hide and show projects** (enhancement 15) | S | Added after the ranking above, so it sits last rather than by value. A saved hidden flag on each project, a **Hide project** menu item, and a way to show hidden projects; the backend's saved project list, which already keeps the order from #853, can carry the flag. |
 
 Done and removed from the ranking: the Archon & SDD Graph Inspector, session
 scrollback persistence, GitKraken-like functionality and the dual-pane diff
