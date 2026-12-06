@@ -5,6 +5,7 @@ use super::models::{is_repo_name, SpawnTerminalRequest, TerminalInfo, TerminalLi
 use crate::slices::bridge::state::BridgeState;
 use crate::slices::card_record::CardRecord;
 use crate::slices::orchestrator::A2ARouter;
+use crate::slices::workspace::show_project_for_work;
 
 #[tauri::command]
 pub async fn spawn_terminal(
@@ -38,9 +39,13 @@ pub async fn spawn_terminal(
     // Off the async runtime: an OpenCode launch probes OpenCode's version, and a 2.x one waits
     // for its server
     let pty_manager = pty_manager.inner().clone();
-    tokio::task::spawn_blocking(move || pty_manager.spawn(request, workspace_env, port, token, app_handle))
+    let app = app_handle.clone();
+    let terminal = tokio::task::spawn_blocking(move || pty_manager.spawn(request, workspace_env, port, token, app_handle))
         .await
-        .map_err(|e| format!("Quay couldn't open the terminal: {}", e))?
+        .map_err(|e| format!("Quay couldn't open the terminal: {}", e))??;
+    // A hidden project never has a running terminal: starting one in it shows it again
+    show_project_for_work(&app, terminal.project_path.clone()).await;
+    Ok(terminal)
 }
 
 #[tauri::command]
@@ -197,10 +202,14 @@ pub async fn relaunch_terminal(
     let cols = cols.filter(|&n| n > 0);
     // Off the async runtime, as `spawn_terminal` is
     let pty_manager = pty_manager.inner().clone();
-    tokio::task::spawn_blocking(move || {
+    let app = app_handle.clone();
+    let terminal = tokio::task::spawn_blocking(move || {
         pty_manager.relaunch(&terminal_id, rows, cols, port, token, workspace_env, app_handle)
     })
     .await
-    .map_err(|e| format!("Quay couldn't relaunch the terminal: {}", e))?
+    .map_err(|e| format!("Quay couldn't relaunch the terminal: {}", e))??;
+    // A relaunch is new work, so it shows a hidden project as `spawn_terminal` does
+    show_project_for_work(&app, terminal.project_path.clone()).await;
+    Ok(terminal)
 }
 

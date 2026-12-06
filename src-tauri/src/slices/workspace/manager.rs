@@ -427,6 +427,38 @@ impl WorkspaceManager {
         })
     }
 
+    /// Shows every hidden project that owns `folder`, where work just started, and saves it, so a
+    /// hidden project never has running work. A project owns `folder` when it is the project's
+    /// folder or inside it, or is one of the project's worktrees or inside one; `worktrees_of`
+    /// lists a project's worktree folders. Returns whether any project was shown. With no project
+    /// hidden it returns false at once, asking `worktrees_of` nothing, and it writes nothing when
+    /// no hidden project owns `folder`.
+    pub fn show_for_work(
+        &self,
+        folder: &str,
+        mut worktrees_of: impl FnMut(&str) -> Vec<String>,
+    ) -> Result<bool, String> {
+        // Git is asked with the state unlocked, so a slow listing holds up nothing else
+        let hidden: Vec<String> =
+            self.state.lock().projects.iter().filter(|p| p.hidden).map(|p| p.path.clone()).collect();
+        let within = |folders: &[String]| count_within([folder.to_string()], folders) > 0;
+        let owners: Vec<String> = hidden
+            .into_iter()
+            .filter(|path| within(std::slice::from_ref(path)) || within(&worktrees_of(path)))
+            .collect();
+        if owners.is_empty() {
+            return Ok(false);
+        }
+        self.change(|state| {
+            let mut shown = false;
+            for project in state.projects.iter_mut().filter(|p| p.hidden && owners.contains(&p.path)) {
+                project.hidden = false;
+                shown = true;
+            }
+            Ok(shown)
+        })
+    }
+
     /// Makes `path` the active project. Opening or switching to a project (not a worktree)
     /// also moves it to the front of the recent-projects list. Does not check `path`: callers
     /// outside this module go through `set_active_project_folder`.
@@ -952,6 +984,144 @@ mod tests {
 
         assert_eq!(manager.get_active_project(), None);
         assert_eq!(paths(&manager.list_projects()), vec!["C:\\A", "C:\\B"], "no project is dropped");
+    }
+
+    /// A worktree lister that finds none, for a folder no hidden project's worktree holds.
+    fn no_worktrees(_: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    #[test]
+    fn work_in_a_hidden_projects_folder_or_inside_it_shows_the_project_and_saves_it() {
+        for folder in ["C:\\A", "C:\\A\\.wt\\fix", "c:/a/src"] {
+            let file = test_file("show-for-work");
+            let manager = manager_at(file.clone(), &["C:\\A", "C:\\B"]);
+            manager.set_project_hidden("C:\\A", true, &[], nothing_runs).unwrap();
+
+            let shown = manager.show_for_work(folder, no_worktrees).unwrap();
+
+            assert!(shown, "{folder}");
+            assert!(hidden_paths(&manager.list_projects()).is_empty(), "{folder}");
+            assert!(hidden_paths(&WorkspaceManager::load(file).list_projects()).is_empty(), "{folder}: not saved");
+        }
+    }
+
+    #[test]
+    fn work_in_a_hidden_projects_worktree_shows_the_project() {
+        for folder in ["D:\\wt\\fix", "D:\\wt\\fix\\src"] {
+            let manager = manager_with(&["C:\\A", "C:\\B"]);
+            manager.set_project_hidden("C:\\A", true, &[], nothing_runs).unwrap();
+            let worktrees = |project: &str| {
+                if project == "C:\\A" { order(&["C:\\A", "D:\\wt\\fix"]) } else { Vec::new() }
+            };
+
+            assert_eq!(manager.show_for_work(folder, worktrees), Ok(true), "{folder}");
+            assert!(hidden_paths(&manager.list_projects()).is_empty(), "{folder}");
+        }
+    }
+
+    #[test]
+    fn work_in_a_visible_project_or_a_folder_no_project_owns_writes_nothing() {
+        for (what, folder) in [("a visible project", "C:\\A\\src"), ("no project", "E:\\Other"), ("a sibling name", "C:\\B-2")] {
+            let file = test_file("show-nothing");
+            let manager = manager_at(file.clone(), &["C:\\A", "C:\\B"]);
+            manager.set_project_hidden("C:\\B", true, &[], nothing_runs).unwrap();
+            std::fs::remove_file(&file).unwrap();
+
+            assert_eq!(manager.show_for_work(folder, no_worktrees), Ok(false), "{what}");
+            assert_eq!(hidden_paths(&manager.list_projects()), vec!["C:\\B"], "{what}");
+            assert!(!file.exists(), "{what}: the workspaces file was written");
+        }
+    }
+
+    #[test]
+    fn with_no_project_hidden_work_starts_without_asking_git() {
+        let file = test_file("show-none-hidden");
+        let manager = manager_at(file.clone(), &["C:\\A", "C:\\B"]);
+
+        let shown = manager.show_for_work("C:\\A", |_| panic!("git was asked for worktrees")).unwrap();
+
+        assert!(!shown);
+        assert!(!file.exists(), "the workspaces file was written");
+    }
+
+    /// Running terminals as a start registers them, standing in for the PTY manager.
+    #[derive(Default)]
+    struct Running(Mutex<Vec<String>>);
+
+    impl Running {
+        fn register(&self, folder: &str) {
+            self.0.lock().push(folder.to_string());
+        }
+
+        /// The probe a hide asks, as the command builds it from the PTY manager.
+        fn probe(&self, folders: &[String]) -> RunningWork {
+            RunningWork { terminals: count_within(self.0.lock().clone(), folders), rooms: 0 }
+        }
+
+        /// A start in `folder`: it registers the terminal, then shows the project that owns it.
+        fn start(&self, manager: &WorkspaceManager, folder: &str) {
+            self.register(folder);
+            manager.show_for_work(folder, no_worktrees).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_hide_that_misses_a_starting_terminal_is_undone_by_the_show_that_follows() {
+        let manager = manager_with(&["C:\\A", "C:\\B"]);
+        let running = Running::default();
+        let (registered_tx, registered_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel();
+
+        std::thread::scope(|scope| {
+            let (manager, running) = (&manager, &running);
+            let start = scope.spawn(move || {
+                go_rx.recv().unwrap();
+                running.register("C:\\A\\.wt\\fix");
+                registered_tx.send(()).unwrap();
+                // The hide still holds the lock, so this waits for it to save
+                manager.show_for_work("C:\\A\\.wt\\fix", no_worktrees).unwrap()
+            });
+            manager
+                .set_project_hidden("C:\\A", true, &[], |folders| {
+                    // The probe looks before the terminal is registered
+                    let seen = running.probe(folders);
+                    go_tx.send(()).unwrap();
+                    registered_rx.recv().unwrap();
+                    seen
+                })
+                .expect("the hide saw nothing running");
+            assert!(start.join().unwrap(), "the start showed the project");
+        });
+
+        assert!(hidden_paths(&manager.list_projects()).is_empty(), "the project ends visible");
+        assert_eq!(running.probe(&order(&["C:\\A"])).terminals, 1, "with its work running");
+    }
+
+    #[test]
+    fn a_hide_after_a_terminal_started_sees_it_and_is_refused() {
+        let manager = manager_with(&["C:\\A", "C:\\B"]);
+        let running = Running::default();
+
+        running.start(&manager, "C:\\A");
+        let refusal = manager.set_project_hidden("C:\\A", true, &[], |f| running.probe(f)).map(|_| ());
+
+        assert_eq!(refusal, Err("Can't hide A while it has 1 running terminal.".to_string()));
+        assert!(hidden_paths(&manager.list_projects()).is_empty());
+    }
+
+    #[test]
+    fn relaunching_a_hidden_projects_dormant_terminal_shows_the_project() {
+        let manager = manager_with(&["C:\\A", "C:\\B"]);
+        let running = Running::default();
+        // A dormant terminal is saved, not running, so it does not keep the project from hiding
+        manager.associate_terminal("C:\\A", "term-dormant");
+        manager.set_project_hidden("C:\\A", true, &[], |f| running.probe(f)).unwrap();
+
+        running.start(&manager, "C:\\A");
+
+        assert!(hidden_paths(&manager.list_projects()).is_empty());
+        assert_eq!(manager.list_projects()[0].terminal_ids, order(&["term-dormant"]));
     }
 
     #[test]

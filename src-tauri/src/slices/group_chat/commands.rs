@@ -1,13 +1,14 @@
 //! The room commands the Group chat tab sends, and the event that carries the stream of room
 //! changes back to it.
 
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use super::budget::parse_budget;
 use super::codex_sandbox::WindowsSandbox;
 use super::manager::RoomManager;
 use super::room::{RoomView, SetupInput};
 use super::store::UnreadableRoom;
+use crate::slices::workspace::show_project_for_work;
 
 /// The event each room change is reported on, with the room whole.
 pub const ROOM_CHANGED_EVENT: &str = "group-chat-room-changed";
@@ -23,11 +24,15 @@ pub async fn group_chat_start(
     project_folder: Option<String>,
     setup: SetupInput,
     rooms: State<'_, RoomManager>,
+    app_handle: AppHandle,
 ) -> Result<RoomView, String> {
     let rooms = rooms.inner().clone();
-    tokio::task::spawn_blocking(move || rooms.start_in_project(&folder, project_folder.as_deref(), &setup))
+    let room = tokio::task::spawn_blocking(move || rooms.start_in_project(&folder, project_folder.as_deref(), &setup))
         .await
-        .map_err(|e| format!("The room couldn't be started: {e}"))?
+        .map_err(|e| format!("The room couldn't be started: {e}"))??;
+    // A hidden project never has a live room: opening one in it shows it again
+    show_project_for_work(&app_handle, room.state.folder.clone()).await;
+    Ok(room)
 }
 
 /// Every live room, and each folder's newest room records, oldest first.

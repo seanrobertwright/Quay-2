@@ -59,9 +59,9 @@ _Avoid_: sort order, ranking
 
 **Hidden project**:
 A project taken out of the Projects panel but kept in Quay, with its views and its place in the
-project order, until the operator shows it again. A project with a running terminal or a live room,
-in its own folder or one of its worktrees, cannot be hidden; its dormant terminals stay saved while
-it is hidden.
+project order, until the operator shows it again, or until a terminal starts or a room opens in it,
+which shows it at once. A project with a running terminal or a live room, in its own folder or one
+of its worktrees, cannot be hidden; its dormant terminals stay saved while it is hidden.
 _Avoid_: archived, removed, which deletes the project; folded or collapsed, which are other things
 
 **Selected repository**:
