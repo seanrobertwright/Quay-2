@@ -1,6 +1,6 @@
 /// <reference types="node" />
 // Component tests for the Project panel (#647): trimmed to the selected project's own actions
-// (Workspace settings and Open in VS Code) and the `t` / `$` chord focus target.
+// (Project settings and Open in VS Code) and the `t` / `$` chord focus target.
 import "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -60,15 +60,15 @@ const buttonNamed = (scope: HTMLElement, name: string): HTMLButtonElement => {
 
 const isFocused = (el: HTMLElement) => document.activeElement === el;
 
-test("This project holds only Workspace settings and Open in VS Code", async () => {
+test("This project holds only Project settings and Open in VS Code", async () => {
   const { container, calls } = await render();
   const thisProject = group(container, "This project");
   const labels = [...thisProject.querySelectorAll<HTMLButtonElement>("button")].map(
     (b) => b.getAttribute("aria-label") ?? b.textContent?.trim()
   );
-  assert.deepEqual(labels, ["Workspace settings", "Open in VS Code"]);
+  assert.deepEqual(labels, ["Project settings", "Open in VS Code"]);
   for (const [name, call] of [
-    ["Workspace settings", "settings"],
+    ["Project settings", "settings"],
     ["Open in VS Code", "vscode"],
   ] as const) {
     await act(async () => buttonNamed(thisProject, name).click());
@@ -79,21 +79,21 @@ test("This project holds only Workspace settings and Open in VS Code", async () 
   assert.equal(container.textContent?.includes("Logs folder"), false);
 });
 
-test("without a project, Workspace settings and Open in VS Code are disabled", async () => {
+test("without a project, Project settings and Open in VS Code are disabled", async () => {
   const { container } = await render({ hasProject: false, projectName: null });
   const thisProject = group(container, "This project");
-  assert.equal(buttonNamed(thisProject, "Workspace settings").disabled, true);
+  assert.equal(buttonNamed(thisProject, "Project settings").disabled, true);
   assert.equal(buttonNamed(thisProject, "Open in VS Code").disabled, true);
 });
 
-test("chords t and $ focus Workspace settings, and again on a repeat", async () => {
+test("chords t and $ focus Project settings, and again on a repeat", async () => {
   const { container, rerender } = await render();
-  const ws = buttonNamed(group(container, "This project"), "Workspace settings");
+  const ws = buttonNamed(group(container, "This project"), "Project settings");
   await rerender({ focusRequest: { target: "this-project", seq: 1 } });
-  assert.ok(isFocused(ws), "Workspace settings is focused");
+  assert.ok(isFocused(ws), "Project settings is focused");
   ws.blur();
   await rerender({ focusRequest: { target: "this-project", seq: 2 } });
-  assert.ok(isFocused(ws), "Workspace settings is focused again");
+  assert.ok(isFocused(ws), "Project settings is focused again");
 });
 
 test("every control in the panel has a programmatic label", async () => {

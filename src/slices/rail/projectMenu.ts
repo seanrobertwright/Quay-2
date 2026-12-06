@@ -37,7 +37,7 @@ export function projectMenu({ collapsed, first, last }: ProjectMenuState): Proje
     { action: "newWorktree", name: "New worktree…", group: "new", enabled: true, hint: "Ctrl+Shift+B w" },
     { action: "swarm", name: "Swarm preset…", group: "new", enabled: true },
     { action: "topos", name: "Open Topos", group: "tools", enabled: true },
-    { action: "settings", name: "Workspace settings…", group: "tools", enabled: true },
+    { action: "settings", name: "Project settings…", group: "tools", enabled: true },
     { action: "copyPath", name: "Copy path", group: "folder", enabled: true },
     { action: "openFolder", name: "Open folder in Explorer", group: "folder", enabled: true },
     first
@@ -47,11 +47,11 @@ export function projectMenu({ collapsed, first, last }: ProjectMenuState): Proje
       ? { action: "moveDown", name: "Move down", group: "row", enabled: false, hint: "Already last" }
       : { action: "moveDown", name: "Move down", group: "row", enabled: true, hint: "Alt+Down", ariaKeyShortcuts: "Alt+ArrowDown" },
     { action: "toggleCollapse", name: collapsed ? "Expand" : "Collapse", group: "row", enabled: true },
-    { action: "remove", name: "Remove workspace…", group: "row", enabled: true },
+    { action: "remove", name: "Remove project…", group: "row", enabled: true },
   ];
 }
 
-/** The menu's accessible name, which names the workspace it acts on. */
+/** The menu's accessible name, which names the project it acts on. */
 export function projectMenuLabel(project: Pick<Project, "name">): string {
-  return `Workspace ${project.name}`;
+  return `Project ${project.name}`;
 }

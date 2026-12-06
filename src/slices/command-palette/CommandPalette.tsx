@@ -59,7 +59,7 @@ import { preferenceCommands, type SetShellPref, type ShellPrefs } from "../shell
 
 export interface CommandItem {
   id: string;
-  category: "Terminals" | "Workspaces" | "Layouts" | "Swarms" | "Tools & Actions" | "Preferences";
+  category: "Terminals" | "Projects" | "Layouts" | "Swarms" | "Tools & Actions" | "Preferences";
   title: string;
   subtitle?: string;
   icon: React.ReactNode;
@@ -399,7 +399,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: "action-workspace-settings",
         category: "Tools & Actions",
-        title: "Workspace Settings (Env Vars & Flags)",
+        title: "Project Settings (Env Vars & Flags)",
         subtitle: "Configure default launch flags and environment variables",
         icon: <Settings className="w-4 h-4 text-[#8b949e]" />,
         action: () => onOpenWorkspaceSettings(),
@@ -407,7 +407,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: "action-add-workspace",
         category: "Tools & Actions",
-        title: "Add Project Workspace...",
+        title: "Add Project...",
         subtitle: "Register an existing local directory into Quay",
         icon: <Plus className="w-4 h-4 text-[#3fb950]" />,
         action: () => onAddProject(),
@@ -416,7 +416,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     if (onOpenInVsCode) {
       const activeProjName =
-        activeProject.split(/[/\\]/).filter(Boolean).pop() || "Active Workspace";
+        activeProject.split(/[/\\]/).filter(Boolean).pop() || "Active Project";
       items.push({
         id: "action-open-in-vscode",
         category: "Tools & Actions",
@@ -701,7 +701,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     // 4. Terminals
     terminals.forEach((term, idx) => {
-      const projName = term.project_path.split(/[/\\]/).filter(Boolean).pop() || "Workspace";
+      const projName = term.project_path.split(/[/\\]/).filter(Boolean).pop() || "Project";
       items.push({
         id: `term-${term.id}`,
         category: "Terminals",
@@ -720,13 +720,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       });
     });
 
-    // 5. Workspaces
+    // 5. Projects
     projects.forEach((proj) => {
       const count = terminals.filter((t) => isSamePath(t.project_path, proj.path)).length;
       const isCurrent = proj.path === activeProject;
       items.push({
         id: `proj-${proj.path}`,
-        category: "Workspaces",
+        category: "Projects",
         title: proj.name,
         subtitle: proj.path,
         icon: <FolderGit2 className="w-4 h-4 text-[#58a6ff]" />,
@@ -746,7 +746,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           const isCurrent = wt.path === activeProject;
           items.push({
             id: `worktree-${wt.path}`,
-            category: "Workspaces",
+            category: "Projects",
             title: `Worktree: ${branchName}`,
             subtitle: `${projName} • ${wt.path}`,
             icon: <GitBranch className="w-4 h-4 text-[#3fb950]" />,
@@ -900,7 +900,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               setSelectedIndex(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Type a command, terminal, layout, or workspace..."
+            placeholder="Type a command, terminal, layout, or project..."
             className="w-full bg-transparent border-none text-sm text-white placeholder-[#8b949e] focus:outline-hidden"
           />
           <button

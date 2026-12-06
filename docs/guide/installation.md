@@ -240,7 +240,7 @@ A Claude terminal shows **Starting** until Quay hears from the plugin. If 30 sec
 Each of these keeps an installed plugin from running, with its fix:
 
 - **The plugin is disabled in `/plugin`.** Enable event-bridge there, then run `/reload-plugins`.
-- **The terminal started Claude Code with `--bare`.** That flag turns plugins off. A relaunch reuses the terminal's flags, so open a new Claude terminal without it. If it came from the workspace's default flags, remove it there first.
+- **The terminal started Claude Code with `--bare`.** That flag turns plugins off. A relaunch reuses the terminal's flags, so open a new Claude terminal without it. If it came from the project's default flags, remove it there first.
 - **The terminal started Claude Code with `--safe-mode`.** That flag turns plugins off too. Start a new Claude terminal without it, the same way.
 - **`disableAllHooks` is set in your Claude Code settings.** It stops the plugin's hooks. Remove the setting or set it to `false`, then relaunch the terminal.
 - **Your organization sets `allowManagedModsOnly`.** Only mods your organization manages can load. Ask whoever manages Claude Code for your organization to add the event-bridge plugin.

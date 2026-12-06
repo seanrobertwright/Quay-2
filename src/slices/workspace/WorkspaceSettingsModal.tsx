@@ -179,7 +179,7 @@ export const WorkspaceSettingsModal: React.FC<WorkspaceSettingsModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-white flex items-center gap-2">
-                <span>Workspace Settings</span>
+                <span>Project Settings</span>
                 <span className="text-xs px-2 py-0.5 rounded bg-[#21262d] text-[#58a6ff] font-mono font-normal">
                   {project.name}
                 </span>
@@ -255,7 +255,7 @@ export const WorkspaceSettingsModal: React.FC<WorkspaceSettingsModalProps> = ({
               <div>
                 <div className="text-xs font-semibold text-[#c9d1d9] flex items-center gap-1.5">
                   <Variable className="w-3.5 h-3.5 text-[#3fb950]" />
-                  <span>Workspace Environment Variables</span>
+                  <span>Project Environment Variables</span>
                 </div>
                 <p className="text-[11px] text-[#8b949e] mt-0.5">
                   Injected into the ConPTY process for Claude Code and PowerShell sessions
@@ -385,7 +385,7 @@ export const WorkspaceSettingsModal: React.FC<WorkspaceSettingsModalProps> = ({
                 ) : (
                   <>
                     <Save className="w-3.5 h-3.5" />
-                    <span>{isSaving ? "Saving..." : "Save Workspace"}</span>
+                    <span>{isSaving ? "Saving..." : "Save Settings"}</span>
                   </>
                 )}
               </button>

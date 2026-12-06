@@ -8,14 +8,14 @@ import { projectMenu, projectMenuLabel } from "./projectMenu.ts";
 
 const MIDDLE = { collapsed: false, first: false, last: false };
 
-test("an expanded project's menu lists its items in their groups, ending with the moves, Collapse and Remove workspace…", () => {
+test("an expanded project's menu lists its items in their groups, ending with the moves, Collapse and Remove project…", () => {
   assert.deepEqual(shown(projectMenu(MIDDLE)), [
     "New terminal",
     "New worktree… [Ctrl+Shift+B w]",
     "Swarm preset…",
     "---",
     "Open Topos",
-    "Workspace settings…",
+    "Project settings…",
     "---",
     "Copy path",
     "Open folder in Explorer",
@@ -23,7 +23,7 @@ test("an expanded project's menu lists its items in their groups, ending with th
     "Move up [Alt+Up]",
     "Move down [Alt+Down]",
     "Collapse",
-    "Remove workspace…",
+    "Remove project…",
   ]);
 });
 
@@ -40,5 +40,5 @@ test("a collapsed project's menu offers Expand in Collapse's place", () => {
 });
 
 test("the menu is named for the workspace it acts on", () => {
-  assert.equal(projectMenuLabel({ name: "Quay-2" }), "Workspace Quay-2");
+  assert.equal(projectMenuLabel({ name: "Quay-2" }), "Project Quay-2");
 });
