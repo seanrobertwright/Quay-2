@@ -149,7 +149,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   /** What the panel could not do, shown at the top of the list until dismissed. */
   const panelError = removeError ?? reorder.error;
 
-  // Removing a workspace or a worktree asks first. The trash buttons and the row menus both
+  // Removing a project or a worktree asks first. The trash buttons and the row menus both
   // remove through these, so the question is asked in one place.
   const removeProject = async (proj: Project) => {
     const note = removalNote?.(projectFolders(proj.path, projectWorktrees?.[proj.path] ?? [])) ?? "";
@@ -296,7 +296,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
         {/* Section Header */}
         <div className="px-3 py-2 border-b border-[#30363d] bg-[#161b22]/50 flex items-center justify-between">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-[#8b949e] uppercase tracking-wider">
-            <span>Workspaces</span>
+            <span>Projects</span>
             <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#21262d] text-[#c9d1d9] font-mono">
               {projects.length}
             </span>
@@ -324,7 +324,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             <button
               onClick={onAddProject}
               className="flex items-center gap-1 px-1.5 py-0.5 hover:bg-[#21262d] text-[#58a6ff] hover:text-white rounded text-xs transition-colors"
-              title="Add Project Workspace"
+              title="Add Project"
             >
               <FolderPlus className="w-3.5 h-3.5" />
               <span>Add</span>
@@ -488,7 +488,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                           onOpenSettings(proj);
                         }}
                         className="opacity-0 group-hover:opacity-100 p-0.5 hover:bg-[#30363d] text-[#8b949e] hover:text-[#58a6ff] rounded transition-all"
-                        title={`Workspace Settings (Env Vars & Flags) for ${proj.name}`}
+                        title={`Project Settings (Env Vars & Flags) for ${proj.name}`}
                       >
                         <Settings className="w-3.5 h-3.5" />
                       </button>
@@ -517,7 +517,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       }}
                       // A project whose folder can't be used shows its Remove button without a hover
                       className={`${mark ? "" : "opacity-0 group-hover:opacity-100 "}p-0.5 hover:bg-[#30363d] text-[#8b949e] hover:text-[#f85149] rounded transition-all`}
-                      title={`Remove workspace ${proj.name}`}
+                      title={`Remove project ${proj.name}`}
                       aria-label={`Remove project ${proj.name}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />

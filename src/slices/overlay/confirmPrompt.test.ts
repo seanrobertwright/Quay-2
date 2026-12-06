@@ -18,7 +18,7 @@ const QUESTION = { question: 'Remove project "beta"? Any active terminals in thi
 /** An opener with focus, as the button that asked would have it. */
 function focusedOpener(): HTMLButtonElement {
   const opener = document.createElement("button");
-  opener.textContent = "Remove workspace beta";
+  opener.textContent = "Remove project beta";
   document.body.append(opener);
   opener.focus();
   return opener;

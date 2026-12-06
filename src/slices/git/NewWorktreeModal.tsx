@@ -209,7 +209,7 @@ export const NewWorktreeModal: React.FC<NewWorktreeModalProps> = ({
                 Launch Claude Code terminal immediately
               </label>
               <p className="text-[11px] text-[#8b949e] mt-0.5">
-                Opens a new terminal pane inside the worktree with workspace environment variables
+                Opens a new terminal pane inside the worktree with the project environment variables
               </p>
             </div>
           </div>

@@ -103,7 +103,7 @@ function rightClick(el: HTMLElement) {
 test("right-clicking a project row that is not active opens its menu, and leaves the active project alone", () => {
   renderRail();
   rightClick(row("beta"));
-  assert.equal(menu()?.getAttribute("aria-label"), "Workspace beta");
+  assert.equal(menu()?.getAttribute("aria-label"), "Project beta");
   assert.deepEqual(calls, []);
 });
 
@@ -154,7 +154,7 @@ function press(key: string, init: KeyboardEventInit = {}) {
 test("Shift+F10 or the Menu key on a focused project or worktree row opens its menu at the row's lower left corner", () => {
   renderRail();
   const rows: [HTMLElement, string, string][] = [
-    [row("beta"), "Workspace beta", "New terminal"],
+    [row("beta"), "Project beta", "New terminal"],
     [worktreeRow(), "Worktree ticket-509", "New terminal here"],
   ];
   for (const [el, label, first] of rows) {
@@ -177,7 +177,7 @@ test("the project menu's other items run what the row's own buttons run, without
   renderRail();
   choose(row("beta"), "New terminal");
   choose(row("beta"), "New worktree…");
-  choose(row("beta"), "Workspace settings…");
+  choose(row("beta"), "Project settings…");
   assert.deepEqual(calls, [`newTerminal ${BETA.path}`, `newWorktree ${BETA.path}`, `settings ${BETA.path}`]);
 });
 
@@ -235,16 +235,16 @@ function trash(title: string) {
   act(() => button.click());
 }
 
-test("Remove workspace… asks what the trash button asks, and removes nothing when declined", async () => {
+test("Remove project… asks what the trash button asks, and removes nothing when declined", async () => {
   renderRail();
-  trash("Remove workspace beta");
+  trash("Remove project beta");
   const fromTrash = await answerConfirm(false);
-  choose(row("beta"), "Remove workspace…");
+  choose(row("beta"), "Remove project…");
   const fromMenu = await answerConfirm(false);
   assert.equal(fromMenu, fromTrash);
   assert.match(fromTrash, /^Remove project "beta"\?/);
   assert.deepEqual(calls, []);
-  choose(row("beta"), "Remove workspace…");
+  choose(row("beta"), "Remove project…");
   await answerConfirm(true);
   assert.deepEqual(calls, [`removeProject ${BETA.path}`]);
 });

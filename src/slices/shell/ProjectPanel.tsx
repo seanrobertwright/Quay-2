@@ -14,7 +14,7 @@ export interface ProjectPanelFocus {
 interface ProjectPanelProps {
   /** The open project's name, or null with no project open. */
   projectName: string | null;
-  /** Whether a project is open, which workspace settings and Open in VS Code act on. */
+  /** Whether a project is open, which Project settings and Open in VS Code act on. */
   hasProject: boolean;
   focusRequest: ProjectPanelFocus | null;
   onOpenWorkspaceSettings: () => void;
@@ -92,7 +92,7 @@ export const ProjectPanel = (props: ProjectPanelProps) => {
           </GroupHeading>
           <ul className="space-y-1">
             <ActionRow
-              label="Workspace settings"
+              label="Project settings"
               detail="Environment variables and default flags"
               icon={<Settings className="w-4 h-4 text-[#8b949e]" />}
               onClick={props.onOpenWorkspaceSettings}

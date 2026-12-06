@@ -114,7 +114,7 @@ export const SwarmBuilder: React.FC<SwarmBuilderProps> = ({
 
   const presets = [...savedSwarms, ...BUILTIN_SWARM_PRESETS];
   const selectedPreset = presets.find((p) => p.id === selectedPresetId) || BUILTIN_SWARM_PRESETS[0];
-  const projectName = activeProject.split(/[/\\]/).filter(Boolean).pop() || "Workspace";
+  const projectName = activeProject.split(/[/\\]/).filter(Boolean).pop() || "Project";
   const matchingSaved = savedSwarms.find((p) => sameSwarmName(p.title, customTitle));
 
   const selectPreset = (preset: SwarmPreset) => {

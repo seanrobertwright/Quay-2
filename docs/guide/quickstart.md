@@ -1,10 +1,10 @@
 # Quickstart Tutorial
 
-This tutorial guides you through your first session with **Quay 2**, from registering your workspace to launching autonomous multi-agent coding sessions.
+This tutorial guides you through your first session with **Quay 2**, from registering your project to launching autonomous multi-agent coding sessions.
 
 ---
 
-## 1. Registering a Project Workspace
+## 1. Registering a Project
 
 When Quay 2 launches, the **module bar** runs down the window's left edge, with the **Projects** panel open beside it. Click the **Projects** icon at the top of the bar to fold the panel away or bring it back.
 
@@ -20,9 +20,9 @@ When the terminal has a ticket, the **Ticket** view shows it: its title and numb
 
 To read a large change, open the **diff lens**: **Diff lens** in the companion's header, **Open in the diff lens** in the Files detail (on the file it shows), or `Ctrl+Shift+B D`. The lens slides over the terminal, up to the companion's edge, with a file filter, a file tree and every diff stacked. The tree marks files with comments, and files you tick **Viewed**. The companion stays usable beside it, so the readiness card and merge are still there. At the lens's foot, the **reply strip** shows the terminal's last waiting permission request with **Allow once**, **Allow for session** and **Deny**. When the request's input is more than the one command, file, URL or pattern the strip shows, **Whole input** opens the terminal's Activity view, whose card for the request shows all of it. Close the lens with **Close lens**, `Escape` or a click on a readiness cell; keyboard focus goes back to the terminal.
 
-1. Click **Add** at the top of the **Projects** panel, or press `Ctrl+Shift+P` and choose **"Add Project Folder"**.
+1. Click **Add** at the top of the **Projects** panel, or press `Ctrl+Shift+P` and choose **Add Project...**.
 2. Select your local git repository directory (e.g. `E:\Projects\MyProject`).
-3. Quay 2 registers the workspace, detects existing git branches, and discovers any secondary git worktrees associated with the repository.
+3. Quay 2 registers the project, detects existing git branches, and discovers any secondary git worktrees associated with the repository.
 
 ---
 
@@ -41,7 +41,7 @@ To read a large change, open the **diff lens**: **Diff lens** in the companion's
 
 ## 3. Keyboard Navigation Essentials
 
-All workspace management in Quay 2 is driven by the `Ctrl+Shift+B` prefix key chord:
+All project and terminal management in Quay 2 is driven by the `Ctrl+Shift+B` prefix key chord:
 
 - **Switch Terminals**: Press `Ctrl+Shift+B 1` through `Ctrl+Shift+B 9` (or `Alt+1` .. `Alt+9`).
 - **Split Stage Side-by-Side**: Press `Ctrl+Shift+B %` to split horizontally.

@@ -1822,7 +1822,7 @@ export function App() {
         runnerRef={paletteRunner}
       />
 
-      {/* Workspace Settings Modal (Env Vars & Default Launch Flags) */}
+      {/* Project Settings Modal (Env Vars & Default Launch Flags) */}
       <WorkspaceSettingsModal
         isOpen={isWorkspaceSettingsOpen}
         project={activeProjectObj}

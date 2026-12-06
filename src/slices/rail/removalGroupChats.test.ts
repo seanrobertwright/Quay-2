@@ -85,7 +85,7 @@ const NOTE = ' Its live Group chat "Why is the build slow?" will be stopped.';
 
 test("removing a project asks once, naming the live Group chats of the project and its worktrees", async () => {
   renderRail(NOTE);
-  trash("Remove workspace beta");
+  trash("Remove project beta");
   const asked = await answerConfirm(true);
   assert.ok(asked.startsWith('Remove project "beta"?'));
   assert.ok(asked.endsWith(NOTE), asked);
@@ -108,7 +108,7 @@ test("removing a worktree asks once, naming its live Group chat", async () => {
 
 test("with no live Group chat the confirmation is as it was", async () => {
   renderRail("");
-  trash("Remove workspace beta");
+  trash("Remove project beta");
   const asked = await answerConfirm(false);
   assert.equal(asked, 'Remove project "beta"? Any active terminals in this project will be closed.');
 });
