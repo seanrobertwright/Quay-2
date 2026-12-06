@@ -8,7 +8,7 @@ import { emitEvent, fakeInvoke, mount, unmount } from "../../test-support/dom.ts
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
-import { EVERY_PROJECT_HIDDEN } from "./projectVisibility.ts";
+import { EVERY_PROJECT_HIDDEN, PROJECT_LIST_CHANGED_EVENT } from "./projectVisibility.ts";
 
 const { useWorkspace } = await import("./useWorkspace.ts");
 type Workspace = ReturnType<typeof useWorkspace>;
@@ -163,7 +163,7 @@ test("when work starts in a hidden project, the backend's project-list-changed s
   assert.equal(workspace.current.projects.find((p) => p.path === BETA.path)?.hidden, true);
 
   backend.showForWork(BETA.path);
-  await act(async () => emitEvent("project-list-changed", null));
+  await act(async () => emitEvent(PROJECT_LIST_CHANGED_EVENT, null));
   await settle();
 
   assert.deepEqual(workspace.current.projects.map((p) => p.hidden ?? false), [false, false, false]);

@@ -25,7 +25,7 @@ import { removeWorktreeSafely, WorktreeRemovalResult } from "./worktreeRemoval";
 import { stopRoomsIn } from "../group-chat/groupChatApi";
 import { projectFolders, removeProjectSafely } from "./projectRemoval";
 import { isUsable } from "./projectFolder";
-import { launchProject, projectToOpen } from "./projectVisibility.ts";
+import { launchProject, projectToOpen, PROJECT_LIST_CHANGED_EVENT } from "./projectVisibility.ts";
 import { createCtrlBKeyHandler, type CtrlBActions } from "./ctrlBPrefix";
 import { useCtrlBPrefix } from "./useCtrlBPrefix";
 import { taskTitle } from "./taskTitle";
@@ -279,7 +279,7 @@ export function useWorkspace() {
   // The backend changed the project list itself, as when work starting in a hidden project shows
   // it. Reading the list again leaves the selection where it is.
   useEffect(() => {
-    const unlistenPromise = listen("project-list-changed", () => void refreshProjects());
+    const unlistenPromise = listen(PROJECT_LIST_CHANGED_EVENT, () => void refreshProjects());
     return () => {
       unlistenPromise.then((unlisten) => unlisten());
     };
