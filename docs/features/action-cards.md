@@ -9,8 +9,8 @@ Quay has two kinds of action card:
 - **Implement ticket** starts a ticket in a new worktree with a new Claude Code terminal, or in an
   idle agent terminal you already have open.
 - **Review changes** runs Claude Code's built-in `/code-review` on a pull request an agent opened
-  for its ticket, in the terminal that did the work. See
-  [Review changes](#review-changes).
+  for its ticket, in the terminal that did the work, or in a new Claude Code terminal in its folder
+  when that terminal can't take it. See [Review changes](#review-changes).
 
 ## When an Implement ticket card appears
 
@@ -178,27 +178,40 @@ From top to bottom:
    6 files · checks passing": the terminal's state and how long it has held, the size of the diff,
    and the checks in the same words the lane uses. **Open PR #N** opens the pull request in your
    browser.
-3. A **Send to** list holding the lane's own terminal, by name and folder.
+3. A **Send to** list holding the card's one target: the lane's own terminal, by name and folder,
+   or "New Claude Code terminal in `<folder>`". See
+   [Where the review runs](#where-the-review-runs).
 4. A two-line preview of the prompt: `/code-review` and the pull request's number, or the pull
    request's URL when it is in another repository than the terminal's own. Nothing else is added,
    since any other word would reach `/code-review` as an argument.
-5. **Run in `<terminal>`**, then **Edit prompt**.
+5. **Run in `<terminal>`**, or **Start in new terminal** for a new terminal, then **Edit prompt**.
 
 **Edit prompt** works as it does on an Implement ticket card (see
 [Editing the prompt](#editing-the-prompt)): whatever you add, such as an argument for
-`/code-review`, is sent after `/clear` as one line. Your edits are dropped when the card is drawn
+`/code-review`, is sent as one line. Your edits are dropped when the card is drawn
 again at a new head commit, or goes away. Its why line counting up the idle time is not a redraw.
 
-The card can send only to the lane's own terminal, and only when that is an idle Claude Code
-terminal, since `/code-review` is Claude Code's. When the terminal is waiting on you, has exited,
-or runs another CLI, the card still appears, but the Send to list says "No terminal yet", a line
-under it says why, such as "claude-3 is waiting on you, so the review has no terminal to run in
-yet", and **Run** is disabled.
+### Where the review runs
+
+The Send to list holds one target, since `/code-review` is Claude Code's:
+
+- **The lane's own terminal**, when it is an idle Claude Code terminal. The review runs where the
+  work was done, after `/clear`.
+- **A new Claude Code terminal in the lane terminal's folder**, when that terminal is waiting on
+  you, has exited, or runs another CLI. A line under the list says why, such as "claude-3 is
+  waiting on you, so the review starts in a new Claude Code terminal".
+
+The target follows the terminal: if it goes from idle to waiting while the card is open, the list
+changes to the new terminal. If the confirm row was open, it closes and focus moves to **Send to**,
+so **Send** never goes to a target you did not confirm. Your prompt edits stay.
 
 ### Sending a review
 
-**Run in `<terminal>`** opens a confirm row that says what will happen, with **Send** and
-**Back**. Focus moves to Send; Back closes the row and returns focus to Run.
+**Run in `<terminal>`**, or **Start in new terminal**, opens a confirm row that says what will
+happen, with **Send** and **Back**. Focus moves to Send; Back closes the row and returns focus to
+the button that opened it.
+
+#### To the lane's own terminal
 
 When you click **Send**, Quay reads the terminal again and checks, without waiting for it to
 settle, that:
@@ -212,10 +225,21 @@ Then it types `/clear`, so the review starts from a fresh context, then the prom
 Quay types any prompt into an agent. Last, it records the pull request as reviewed at the head
 commit the card was drawn from, so the card goes and stays away until new commits move the head.
 
-If a check fails, or the terminal doesn't take what Quay types, nothing more is typed and no review
-is recorded, and Quay never tries another terminal instead. The card shows one alert line that
-names what failed, such as "claude-3 is no longer idle, so nothing was sent", and focus moves to
-the Send to list.
+#### To a new terminal in the folder
+
+When you click **Send**, Quay checks that the folder the card named still holds a git repository.
+Then it starts a Claude Code terminal there named `review-<N>`, such as `review-574`, that gets the
+prompt, as one line, when it starts, and links that terminal to the lane's ticket and pull request
+at once, so the new terminal's lane is the same lane. Last, it records the pull request as reviewed
+at the head commit the card was drawn from, as above.
+
+#### When a review is refused
+
+If a check fails, or the terminal doesn't take what Quay types or doesn't start, nothing more is
+typed or started and no review is recorded, and Quay never tries another target instead. The card
+shows one alert line that names what failed, such as "claude-3 is no longer idle, so nothing was
+sent" or "The folder E:/alpha/.worktrees/feat-574 is gone, so nothing was sent", and focus moves
+to the Send to list.
 
 After a send, the line under the lane says "Sent to" and the terminal's name, announced politely
 to screen readers.
