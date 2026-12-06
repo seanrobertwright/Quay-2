@@ -59,7 +59,10 @@ function laneTicket(issue: GithubIssue | undefined): LaneInput["ticket"] {
  * cards come from `actionCards` over the same reads and `cardStore`, worked out again when a lane
  * reaches its 60 seconds, when a card's data turns stale, and each minute while a Review card
  * shows its terminal's idle time; the
- * store `actionCards` prunes replaces the stored one. Dismiss and Restore change `cardStore`, so the
+ * store `actionCards` gives back replaces the stored one, and the card record lines it gives,
+ * `shown` and `gone`, are written once each through the card ports. Only once
+ * `terminalsLoaded`, when Quay has listed its terminals, can a Review card end because its terminal
+ * closed. Dismiss and Restore change `cardStore`, so the
  * cards are worked out again at once. GitHub is read again whenever `panelOpen`
  * turns true, and a card's send re-reads its repository through the pipeline's one-repository
  * reload, so the panel draws from that read too.
@@ -73,6 +76,7 @@ export function useProjectsPipeline(
   moves: PipelineMoves,
   cardStore: CardStoreState,
   panelOpen: boolean,
+  terminalsLoaded: boolean,
 ): ProjectsPipelineState {
   const rootOf = useCallback(
     (terminal: TerminalInfo) => terminalRepository(terminal, projects, projectWorktrees).path,
@@ -129,11 +133,12 @@ export function useProjectsPipeline(
         };
       }),
       store: cardStore.store,
+      terminalLinks: terminalsLoaded ? terminals.map((t) => linking.linkOf(t)) : null,
       now: Date.now(),
     });
     // `cardTick` asks for the cards again with a later `now`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, tickets, linkedIn, terminals, linking, rootOf, laneLocations, readiness, readinessReadAt, cardStore.store, cardTick]);
+  }, [projects, tickets, linkedIn, terminals, linking, rootOf, laneLocations, readiness, readinessReadAt, cardStore.store, terminalsLoaded, cardTick]);
   const { cards, dismissed, wakeAt, staleAt } = cardModel;
   const showsReview = cards.some((card) => card.type === "review");
 
@@ -147,11 +152,18 @@ export function useProjectsPipeline(
     return () => clearTimeout(timer);
   }, [wakeAt, staleAt, showsReview, cardTick]);
 
-  // The store `actionCards` pruned replaces the stored one; an unchanged store is the same object.
+  // The store `actionCards` gave back replaces the stored one; an unchanged store is the same object.
+  // Each model's card record lines are written once, though the effect may run again for it.
   const { replace: replaceCardStore, store: heldCardStore } = cardStore;
+  const recordEvent = moves.cardPorts?.recordCardEvent;
+  const recorded = useRef<typeof cardModel | null>(null);
   useEffect(() => {
+    if (recorded.current !== cardModel) {
+      recorded.current = cardModel;
+      if (recordEvent) cardModel.events.forEach(recordEvent);
+    }
     if (cardModel.store !== heldCardStore) replaceCardStore(cardModel.store);
-  }, [cardModel.store, heldCardStore, replaceCardStore]);
+  }, [cardModel, heldCardStore, replaceCardStore, recordEvent]);
 
   // What a card's re-read checks after its read lands: the terminals, their links and the lanes as
   // they stand then, not as they stood when Send was clicked.

@@ -5,7 +5,11 @@
 import type { GithubIssue, PullRequestReadiness } from "../slices/github/types.ts";
 import type { ImplementCard, ReviewCard } from "../slices/action-cards/actionCards.ts";
 import type { SendPorts } from "../slices/action-cards/sendCard.ts";
+import type { CardEvent } from "../slices/action-cards/cardRecord.ts";
 import type { LinkRef } from "../slices/terminal/types.ts";
+
+/** The `card_id` every fixture card carries. */
+export const FIXTURE_CARD_ID = "00000000-0000-4000-8000-000000000001";
 
 /** Open ticket `number` in `owner/repo`, titled "Ticket <number>", with no labels, assignees or blockers. */
 export const ticket = (number: number, over: Partial<GithubIssue> = {}): GithubIssue => ({
@@ -24,6 +28,7 @@ export const ticket = (number: number, over: Partial<GithubIssue> = {}): GithubI
 /** The Implement ticket card for `ticket(number)` in the project `E:/alpha`, read at epoch 0 and drawn as fresh and open, offering no existing terminal. */
 export const implementCard = (number: number, over: Partial<ImplementCard> = {}): ImplementCard => ({
   type: "implement",
+  cardId: FIXTURE_CARD_ID,
   projectPath: "E:/alpha",
   repo: "owner/repo",
   number,
@@ -70,6 +75,7 @@ export const pullRequest = (number: number, over: Partial<PullRequestReadiness> 
  */
 export const reviewCard = (number: number, over: Partial<ReviewCard> = {}): ReviewCard => ({
   type: "review",
+  cardId: FIXTURE_CARD_ID,
   projectPath: "E:/alpha",
   repo: "owner/repo",
   number,
@@ -89,6 +95,16 @@ export const reviewCard = (number: number, over: Partial<ReviewCard> = {}): Revi
   target: { kind: "lane_terminal" },
   ...over,
 });
+
+/**
+ * A card record event as a test lists it: the event, the card's type and number, and its target kind
+ * or reason when it has one, as `confirmed implement #7 new_worktree`.
+ */
+export const eventText = (event: CardEvent): string => {
+  const number = event.card_type === "implement" ? event.ticket : event.pull_request;
+  const detail = "target_kind" in event ? ` ${event.target_kind}` : "reason" in event ? ` ${event.reason}` : "";
+  return `${event.event} ${event.card_type} #${number}${detail}`;
+};
 
 /** A ticket or pull request as a call records it: `#N`, or `owner/name#N` in another repository. */
 const refText = (ref: number | LinkRef) => (typeof ref === "number" ? `#${ref}` : `${ref.repo ?? ""}#${ref.number}`);

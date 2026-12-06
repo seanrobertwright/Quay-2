@@ -1,13 +1,36 @@
-// The action card model (#1109, #1113, #1115, #1116, #1117): which action cards the Projects panel shows,
-// whether each one starts open, and whether each one's data is stale, worked out from one snapshot
-// of what the panel has read, so every rule is in one pure function.
+// The action card model (#1109, #1113, #1115, #1116, #1117, #1119): which action cards the Projects panel
+// shows, whether each one starts open, whether each one's data is stale, and the card record's `shown`
+// and `gone` lines, worked out from one snapshot of what the panel has read, so every rule is in one
+// pure function.
 
 import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
-import { isAgentRunKind, type LinkRef, type TerminalInfo } from "../terminal/types.ts";
+import { isAgentRunKind, type LinkRef, type TerminalInfo, type TerminalLink } from "../terminal/types.ts";
 import { formatLargestUnit, formatTimeAgo } from "../../lib/dates.ts";
 import { checksText } from "../github/checks.ts";
-import { repoKey } from "../github/repos.ts";
-import { EMPTY_CARD_STORE, REPO, SHA, cardKeyOf, isDismissed, isReviewed, pruneCardStore, type CardKey, type CardStore, type ReadPullRequest, type ReadReadyToStart } from "./cardStore.ts";
+import { repoKey, sameRepo } from "../github/repos.ts";
+import {
+  EMPTY_CARD_STORE,
+  REPO,
+  SHA,
+  cardKeyOf,
+  isDismissed,
+  isReviewed,
+  keptCardId,
+  pruneCardStore,
+  sameCardKey,
+  type CardKey,
+  type CardStore,
+  type ReadPullRequest,
+  type ReadReadyToStart,
+  type ShownRecord,
+} from "./cardStore.ts";
+import { cardEvent, type CardEvent, type GoneReason } from "./cardRecord.ts";
+
+/**
+ * The version of the rules for when a card appears, which each `shown` line carries so the record's
+ * numbers before and after a change to them don't blur together. Raise it whenever those rules change.
+ */
+export const CARD_RULES_VERSION = 1;
 
 /** What the model reads about one project. */
 export interface ProjectSnapshot {
@@ -47,11 +70,20 @@ export interface CardSnapshot {
   /** The card store as last read; empty when absent. */
   store?: CardStore;
   now: number;
+  /**
+   * The link of every terminal Quay has, in any project or none, as Quay holds it; null or absent
+   * while Quay hasn't listed its terminals. Only this says a Review card's terminal closed.
+   */
+  terminalLinks?: readonly (TerminalLink | null | undefined)[] | null;
+  /** Makes the `card_id` of a card shown for the first time; a random UUID when absent. */
+  newCardId?: () => string;
 }
 
 /** An Implement ticket card: start a ticket on Ready to start that an agent can take. */
 export interface ImplementCard {
   type: "implement";
+  /** The card's id in the card record, kept in the card store, so a restart or a remount is never a new card. */
+  cardId: string;
   projectPath: string;
   /** `owner/name` of the ticket's repository, read from its URL. */
   repo: string;
@@ -90,6 +122,8 @@ export interface LaneTerminal {
 /** A Review changes card: review an open pull request whose lane's terminal has stopped working. */
 export interface ReviewCard {
   type: "review";
+  /** The card's id in the card record, kept in the card store, so a restart or a remount is never a new card. */
+  cardId: string;
   projectPath: string;
   /** `owner/name` of the pull request's repository. */
   repo: string;
@@ -121,6 +155,9 @@ export type ReviewCardTarget = { kind: "lane_terminal" } | { kind: "new_terminal
 /** An action card: Implement ticket or Review changes. */
 export type ActionCard = ImplementCard | ReviewCard;
 
+/** An action card as the rules draw it, before `giveCardIds` gives it its `card_id`. */
+type IdlessCard = Omit<ImplementCard, "cardId"> | Omit<ReviewCard, "cardId">;
+
 /**
  * What `card` was drawn from: every field but `readAt`, `stale`, `open` and those that change while the same card
  * stands, so a field added to a card counts without anyone listing it. Two draws that give the same
@@ -139,7 +176,7 @@ export function drawnFrom(card: ActionCard): string {
 }
 
 /** The key the card store keeps `card` under: see `CardKey`. */
-export function cardKey(card: ActionCard): CardKey {
+export function cardKey(card: ActionCard | IdlessCard): CardKey {
   return cardKeyOf(card);
 }
 
@@ -150,11 +187,13 @@ export interface DismissedCard {
   key: CardKey;
   /** An Implement ticket card's ticket title as GitHub gave it, untrusted text; null for Review changes. */
   title: string | null;
+  /** The card's id in the card record, for its Undo and Restore lines; null for a card dismissed before Quay kept it. */
+  cardId: string | null;
 }
 
 /** The dismissed card `card` leaves in `projectPath` once the operator dismisses it. */
 export function dismissedCard(card: ActionCard): DismissedCard {
-  return { projectPath: card.projectPath, key: cardKey(card), title: card.type === "implement" ? card.title : null };
+  return { projectPath: card.projectPath, key: cardKey(card), title: card.type === "implement" ? card.title : null, cardId: card.cardId };
 }
 
 /** What `actionCards` works out. */
@@ -167,8 +206,14 @@ export interface ActionCards {
    * would be drawn but for its dismissal. None of them counts toward `CARD_CAP`.
    */
   dismissed: DismissedCard[];
-  /** The card store with the records whose subject went pruned: the snapshot's own store when nothing changed. */
+  /**
+   * The card store with a shown record for each card shown for the first time, without those of the
+   * cards that ended, and with the records whose subject went pruned: the snapshot's own store when
+   * nothing changed.
+   */
   store: CardStore;
+  /** The card record's lines to write: `shown` for each card shown for the first time, and `gone` for each that ended. */
+  events: CardEvent[];
   /**
    * When a lane that qualifies but for its 60 seconds reaches them, the earliest first, in epoch
    * ms: the model gives another answer then without new data. Null when no lane waits.
@@ -263,17 +308,17 @@ export function ticketBlocker(terminal: CardTerminal): TicketBlocker | null {
  * The project's Implement card, or null when no ticket on its Ready to start qualifies, and the
  * tickets that would qualify but that `store` holds dismissed, lowest number first.
  */
-function implementCard(project: ProjectSnapshot, store: CardStore, now: number): { card: ImplementCard | null; dismissed: DismissedCard[] } {
+function implementCard(project: ProjectSnapshot, store: CardStore, now: number): { card: Omit<ImplementCard, "cardId"> | null; dismissed: DismissedCard[] } {
   const read = project.readyToStart;
   if (!read) return { card: null, dismissed: [] };
-  let card: ImplementCard | null = null;
+  let card: Omit<ImplementCard, "cardId"> | null = null;
   const dismissed: DismissedCard[] = [];
   for (const issue of read.tickets) {
     const repo = forAgent(issue) ? repoOf(issue) : null;
     if (!repo) continue;
     const key: CardKey = { type: "implement", repo, number: issue.number };
     if (isDismissed(store, key)) {
-      dismissed.push({ projectPath: project.projectPath, key, title: issue.title });
+      dismissed.push({ projectPath: project.projectPath, key, title: issue.title, cardId: keptCardId(store, key) });
       continue;
     }
     if (card && card.number < issue.number) continue;
@@ -377,7 +422,7 @@ function newestHolders(projects: readonly ProjectSnapshot[]): Map<string, CardTe
  * the operator dismissed at its head, or the time a lane that qualifies but for its 60 seconds
  * reaches them.
  */
-type LaneReview = { kind: "card"; card: ReviewCard; since: number } | { kind: "dismissed"; card: ReviewCard } | { kind: "wait"; wakeAt: number };
+type LaneReview = { kind: "card"; card: Omit<ReviewCard, "cardId">; since: number } | { kind: "dismissed"; dismissed: DismissedCard } | { kind: "wait"; wakeAt: number };
 
 /**
  * The Review card for the lane of `terminal` in `project`, the card dismissed at its head, the time
@@ -402,11 +447,13 @@ function reviewCard(
   const urlMatch = PULL_URL.exec(read.url);
   if (!urlMatch || Number(urlMatch[1]) !== read.number || !REPO.test(read.repo) || !SHA.test(read.headRefOid)) return null;
   if (isReviewed(store, { repo: read.repo, number: read.number, headSha: read.headRefOid })) return null;
-  const dismissed = isDismissed(store, { type: "review", repo: read.repo, number: read.number, headSha: read.headRefOid });
+  const key: CardKey = { type: "review", repo: read.repo, number: read.number, headSha: read.headRefOid };
+  const dismissed = isDismissed(store, key);
   const since = terminal.status_since;
   if (since === undefined || !STOPPED.has(terminal.claude_status)) return null;
   if (now - since < REVIEW_SETTLE_MS) return dismissed ? null : { kind: "wait", wakeAt: since + REVIEW_SETTLE_MS };
-  const card: ReviewCard = {
+  if (dismissed) return { kind: "dismissed", dismissed: { projectPath: project.projectPath, key, title: null, cardId: keptCardId(store, key) } };
+  const card: Omit<ReviewCard, "cardId"> = {
     type: "review",
     projectPath: project.projectPath,
     repo: read.repo,
@@ -426,7 +473,109 @@ function reviewCard(
     },
     target: reviewTarget(terminal),
   };
-  return dismissed ? { kind: "dismissed", card } : { kind: "card", card, since };
+  return { kind: "card", card, since };
+}
+
+/**
+ * `cards`, each with its `card_id`: the one `store` keeps under its key, or a new one from `newCardId`,
+ * which adds a shown record and a `shown` line saying whether the card starts collapsed as a chip.
+ */
+function giveCardIds(
+  cards: readonly IdlessCard[],
+  store: CardStore,
+  now: number,
+  newCardId: () => string,
+): { cards: ActionCard[]; shown: readonly ShownRecord[]; events: CardEvent[] } {
+  const added: ShownRecord[] = [];
+  const events: CardEvent[] = [];
+  const named = cards.map((card): ActionCard => {
+    const key = cardKey(card);
+    const kept = keptCardId(store, key);
+    if (kept !== null) return { ...card, cardId: kept };
+    const cardId = newCardId();
+    added.push({ ...key, cardId, at: now });
+    events.push(cardEvent(key, cardId, { event: "shown", collapsed: !card.open, rules: CARD_RULES_VERSION }));
+    return { ...card, cardId };
+  });
+  return { cards: named, shown: added.length ? [...store.shown, ...added] : store.shown, events };
+}
+
+/**
+ * Why the card `key` names stopped qualifying, by what `projects` show for certain, or null when they
+ * show nothing that ends it, as when a read failed or hasn't landed.
+ *
+ * An Implement ticket card ends as `linked_elsewhere` once a terminal of a project holds its ticket.
+ * A Review changes card goes by the lane terminal that holds its pull request, the one whose pull
+ * request slot was set most recently: by that lane's read, `pr_closed_or_merged`, `head_moved`,
+ * `pr_draft` or `review_decided`, in that order; else `terminal_working` once the terminal is working.
+ * With no such terminal, it ends as `terminal_closed` once `terminalLinks` lists every terminal and
+ * no pull request slot among them holds its number in its repository or in a terminal's own.
+ */
+function goneReason(key: CardKey, projects: readonly ProjectSnapshot[], terminalLinks: CardSnapshot["terminalLinks"]): GoneReason | null {
+  if (key.type === "implement") {
+    const linked = projects.some((p) =>
+      (p.terminals ?? []).some((t) => {
+        const slot = t.link?.ticket;
+        if (!slot || slot.number !== key.number) return false;
+        const repo = slot.repo ?? p.readyToStart?.repo;
+        return !!repo && sameRepo(repo, key.repo);
+      }),
+    );
+    return linked ? "linked_elsewhere" : null;
+  }
+  const holders = projects.flatMap((p) => (p.terminals ?? []).filter((t) => holdsLaneOf(t, p, key)));
+  const holder = holders.reduce<CardTerminal | null>((newest, t) => (newest && (newest.link?.pull_request?.at ?? 0) >= (t.link?.pull_request?.at ?? 0) ? newest : t), null);
+  if (!holder) {
+    const held = terminalLinks?.some((link) => {
+      const slot = link?.pull_request;
+      return !!slot && slot.number === key.number && (slot.repo === null || sameRepo(slot.repo, key.repo));
+    });
+    return terminalLinks && !held ? "terminal_closed" : null;
+  }
+  const read = holder.pullRequest?.read;
+  if (read && read.number === key.number) {
+    if (read.state !== "OPEN") return "pr_closed_or_merged";
+    if (read.headRefOid !== key.headSha) return "head_moved";
+    if (read.isDraft) return "pr_draft";
+    if (read.reviewDecision === "APPROVED" || read.reviewDecision === "CHANGES_REQUESTED") return "review_decided";
+  }
+  return holder.claude_status === "working" ? "terminal_working" : null;
+}
+
+/**
+ * Whether `terminal`, of `project`, holds a lane on the pull request `key` names: a ticket slot, and
+ * a pull request slot with its number in its repository, the terminal's own when the slot names none.
+ */
+function holdsLaneOf(terminal: CardTerminal, project: ProjectSnapshot, key: CardKey): boolean {
+  const slot = terminal.link?.pull_request;
+  if (!terminal.link?.ticket || !slot || slot.number !== key.number) return false;
+  const repo = slot.repo ?? terminal.pullRequest?.read.repo ?? project.readyToStart?.repo;
+  return !!repo && sameRepo(repo, key.repo);
+}
+
+/**
+ * `shown` without the records of the cards that ended, and a `gone` line for each card that ended
+ * with no action of the operator's. A record whose card is neither drawn nor dismissed ends once
+ * `goneReason` finds why. A card the operator ended writes no `gone`: one sent from ends on the same
+ * evidence, silently, and one whose review `store` holds as sent ends at once; while `store` holds
+ * a card dismissed, its record stays, so Undo or Restore brings back the same card.
+ */
+function endCards(
+  shown: readonly ShownRecord[],
+  drawn: readonly CardKey[],
+  store: CardStore,
+  { projects, terminalLinks }: CardSnapshot,
+): { shown: readonly ShownRecord[]; events: CardEvent[] } {
+  const events: CardEvent[] = [];
+  const kept = shown.filter((record) => {
+    if (drawn.some((key) => sameCardKey(key, record)) || isDismissed(store, record)) return true;
+    if (record.type === "review" && isReviewed(store, record)) return false;
+    const reason = goneReason(record, projects, terminalLinks);
+    if (reason === null) return true;
+    if (!record.sent) events.push(cardEvent(record, record.cardId, { event: "gone", reason }));
+    return false;
+  });
+  return { shown: kept.length === shown.length ? shown : kept, events };
 }
 
 /** The most action cards that start open across all projects; every other card starts as a chip on its row. */
@@ -436,7 +585,7 @@ export const CARD_CAP = 10;
  * Opens the first `CARD_CAP` of `cards` as ranked: Review cards before Implement cards, Reviews by
  * when their terminal stopped working in `sinceOf`, the earliest first, and otherwise in the order given.
  */
-function openRanked(cards: readonly ActionCard[], sinceOf: ReadonlyMap<ActionCard, number>): void {
+function openRanked(cards: readonly IdlessCard[], sinceOf: ReadonlyMap<IdlessCard, number>): void {
   const reviews = cards.filter((card) => card.type === "review").sort((a, b) => (sinceOf.get(a) ?? 0) - (sinceOf.get(b) ?? 0));
   const tickets = cards.filter((card) => card.type === "implement");
   for (const card of [...reviews, ...tickets].slice(0, CARD_CAP)) card.open = true;
@@ -472,31 +621,40 @@ function openRanked(cards: readonly ActionCard[], sinceOf: ReadonlyMap<ActionCar
  *
  * **Dismissed cards** come back in `dismissed` instead of `cards`, so none counts toward the cap.
  *
- * The card store comes back pruned: a reviewed record, or a Review card's dismissal, goes once its
- * pull request reads merged, closed or at another head; an Implement ticket card's dismissal goes
- * once a complete read of its repository's Ready to start no longer lists the ticket; and records
- * whose subject no read covers are bounded.
+ * **The card record:** each card keeps the `card_id` the store holds under its key, so a restart
+ * or a remount is never a new card. A card with none gets a new one, a shown record and a `shown`
+ * line saying whether it starts collapsed and which `CARD_RULES_VERSION` drew it. A card ends only on
+ * evidence, with a `gone` line that deletes its shown record: a terminal now holds its ticket, a read
+ * shows its pull request merged, closed, at a new head, draft or decided, its lane's terminal is
+ * working again, or Quay has listed its terminals and none holds its pull request. A read that
+ * failed or hasn't landed ends nothing. A card the operator sent, dismissed or reviewed writes no `gone`.
+ *
+ * The card store comes back pruned: a reviewed record, or a Review card's dismissal or shown record,
+ * goes once its pull request reads merged, closed or at another head; an Implement ticket card's
+ * dismissal or shown record goes once a complete read of its repository's Ready to start no longer
+ * lists the ticket, with no `gone` line, since none of its reasons fits; and records whose subject no
+ * read covers are bounded.
  */
 export function actionCards(snapshot: CardSnapshot): ActionCards {
   const holders = newestHolders(snapshot.projects);
   const store = snapshot.store ?? EMPTY_CARD_STORE;
   const wakes: number[] = [];
-  const sinceOf = new Map<ActionCard, number>();
+  const sinceOf = new Map<IdlessCard, number>();
   const dismissed: DismissedCard[] = [];
-  const cards = snapshot.projects.flatMap((project): ActionCard[] => {
+  const drawn = snapshot.projects.flatMap((project): IdlessCard[] => {
     const { card, dismissed: dismissedTickets } = implementCard(project, store, snapshot.now);
     dismissed.push(...dismissedTickets);
-    const reviews = (project.terminals ?? []).flatMap((terminal): ReviewCard[] => {
+    const reviews = (project.terminals ?? []).flatMap((terminal): Omit<ReviewCard, "cardId">[] => {
       const review = reviewCard(project, terminal, holders, store, snapshot.now);
       if (review?.kind === "wait") wakes.push(review.wakeAt);
-      if (review?.kind === "dismissed") dismissed.push(dismissedCard(review.card));
+      if (review?.kind === "dismissed") dismissed.push(review.dismissed);
       if (review?.kind !== "card") return [];
       sinceOf.set(review.card, review.since);
       return [review.card];
     });
     return [...(card ? [card] : []), ...reviews];
   });
-  openRanked(cards, sinceOf);
+  openRanked(drawn, sinceOf);
   const reads: ReadPullRequest[] = snapshot.projects.flatMap((p) =>
     (p.terminals ?? []).flatMap(({ pullRequest: pr }) =>
       pr ? [{ repo: pr.read.repo, number: pr.read.number, open: pr.read.state === "OPEN", headSha: pr.read.headRefOid }] : [],
@@ -505,11 +663,18 @@ export function actionCards(snapshot: CardSnapshot): ActionCards {
   const lists: ReadReadyToStart[] = snapshot.projects.flatMap(({ readyToStart: read }) =>
     read?.complete && read.repo ? [{ repo: read.repo, tickets: read.tickets.map((t) => t.number) }] : [],
   );
-  const fresh = cards.filter((card) => !card.stale).map((card) => card.readAt + CARD_STALE_MS + 1);
+  const fresh = drawn.filter((card) => !card.stale).map((card) => card.readAt + CARD_STALE_MS + 1);
+  const given = giveCardIds(drawn, store, snapshot.now, snapshot.newCardId ?? (() => crypto.randomUUID()));
+  const { cards } = given;
+  const ended = endCards(given.shown, [...cards.map(cardKey), ...dismissed.map((d) => d.key)], store, snapshot);
+  const { shown } = ended;
+  const events = [...given.events, ...ended.events];
+  const lived = shown === store.shown ? store : { ...store, shown };
   return {
     cards,
     dismissed,
-    store: pruneCardStore(store, { pullRequests: reads, readyToStart: lists }, snapshot.now),
+    events,
+    store: pruneCardStore(lived, { pullRequests: reads, readyToStart: lists }, snapshot.now),
     wakeAt: wakes.length ? Math.min(...wakes) : null,
     staleAt: fresh.length ? Math.min(...fresh) : null,
   };

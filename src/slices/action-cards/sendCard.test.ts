@@ -5,7 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import { implementCard, pullRequest, recordingLinkPorts, reviewCard, ticket } from "../../test-support/actionCards.ts";
+import type { CardEvent } from "./cardRecord.ts";
+import { cardPrompt } from "./cardPrompt.ts";
 import {
+  confirmSend,
   sendCard,
   type BranchUse,
   type CardReread,
@@ -41,14 +44,24 @@ interface Fakes {
   clear?: Error;
 }
 
-/** Ports that record each call, in order, and answer as `fakes` says. */
-function ports(fakes: Fakes = {}): { ports: SendPorts; calls: string[] } {
+/**
+ * Ports that record each call, in order, and answer as `fakes` says. Each card record event goes in
+ * `events`, each with the call it came after, so the steps in `calls` read as before.
+ */
+function ports(fakes: Fakes = {}): { ports: SendPorts; calls: string[]; events: { event: CardEvent; after: string | undefined }[]; marked: string[] } {
   const calls: string[] = [];
+  const events: { event: CardEvent; after: string | undefined }[] = [];
+  /** Each card the send marked sent in the card store, as `<type> #<number>`. */
+  const marked: string[] = [];
   const answer = <T>(value: T | Error | undefined, fallback: T): Promise<T> =>
     value instanceof Error ? Promise.reject(value) : Promise.resolve(value === undefined ? fallback : value);
   return {
     calls,
+    events,
+    marked,
     ports: {
+      recordCardEvent: (event) => void events.push({ event, after: calls[calls.length - 1] }),
+      markSent: (key) => void marked.push(`${key.type} #${key.number}`),
       rereadRepo: (card) => (
         calls.push(`reread ${card.type} #${card.number}`),
         answer<CardReread>(
@@ -492,4 +505,109 @@ test("a re-read that fails sends nothing and checks no target", async () => {
     assert.deepEqual(await sendCard(card as never, target as never, "the prompt", p), { kind: "refused", reason: "fetch_failed", message, focus: "target" });
     assert.equal(calls.length, 1, target.kind);
   }
+});
+
+/** The card record events a send wrote, without the call each came after. */
+const written = (events: { event: CardEvent }[]) => events.map((e) => e.event);
+const ID = "00000000-0000-4000-8000-000000000001";
+const IMPLEMENT = { card_id: ID, card_type: "implement", repo: "owner/repo", ticket: 1109 } as const;
+const REVIEW_SUBJECT = { card_id: ID, card_type: "review", repo: "owner/repo", pull_request: 574, head_sha: "a".repeat(40) } as const;
+
+test("a send records sent with its target kind and the prompt unedited, before it links the ticket", async () => {
+  const card = { ...CARD, cardId: ID };
+  const built = cardPrompt(card, TARGET, "new_worktree");
+  const { ports: p, events } = ports();
+  assert.equal((await sendCard(card, TARGET, built, p)).kind, "sent");
+  assert.deepEqual(written(events), [{ ...IMPLEMENT, event: "sent", target_kind: "new_worktree", prompt_edited: false, edit_distance: 0, branch_renamed: false }]);
+  assert.equal(events[0].after?.startsWith("create "), true, "recorded after the worktree started and before the link");
+});
+
+test("a send records how far the prompt was edited from the one the card builds, at most 2000 characters, and whether the branch was renamed", async () => {
+  const card = { ...CARD, cardId: ID };
+  const renamed: NewWorktreeTarget = { ...TARGET, branch: "feat/1109-mine" };
+  const built = cardPrompt(card, renamed, "new_worktree");
+  const sentWith = async (prompt: string, target: NewWorktreeTarget = renamed) => {
+    const { ports: p, events } = ports();
+    await sendCard(card, target, prompt, p);
+    const [event] = written(events);
+    return event.event === "sent" ? `${event.prompt_edited} ${event.edit_distance} ${event.branch_renamed}` : event.event;
+  };
+  assert.equal(await sentWith(built), "false 0 true");
+  assert.equal(await sentWith(`${built} Keep it small.`), "true 15 true");
+  // A line break goes as one space, so it counts as one.
+  assert.equal(await sentWith(built.replace("Run the", "Run\n\nthe")), "false 0 true", "a run of line breaks where a space was is no edit");
+  assert.equal(await sentWith(built.replace("Run the", "Runthe")), "true 1 true");
+  assert.equal(await sentWith(built.replace("implement it", "implement it carefully")), "true 10 true");
+  assert.equal(await sentWith("x".repeat(5000)), "true 2000 true");
+  assert.equal(await sentWith(`${"y".repeat(2500)}${built}`), "true 2000 true");
+  assert.equal(await sentWith(cardPrompt(card, TARGET, "new_worktree"), TARGET), "false 0 false");
+});
+
+test("a send to an idle terminal, the lane's terminal or a new terminal in its folder records sent with that target kind, before the link or the review", async () => {
+  const card = { ...CARD, cardId: ID };
+  const idle = ports();
+  await sendCard(card, AT_IDLE, cardPrompt(card, AT_IDLE, "idle_terminal"), idle.ports);
+  assert.deepEqual(written(idle.events), [{ ...IMPLEMENT, event: "sent", target_kind: "idle_terminal", prompt_edited: false, edit_distance: 0, branch_renamed: false }]);
+  assert.equal(idle.events[0].after, "type t4 " + cardPrompt(card, AT_IDLE, "idle_terminal"));
+  const review = { ...REVIEW, cardId: ID };
+  const lane = ports({ terminal: LANE });
+  await sendCard(review, LANE_TARGET, "/code-review 574 please", lane.ports);
+  assert.deepEqual(written(lane.events), [{ ...REVIEW_SUBJECT, event: "sent", target_kind: "lane_terminal", prompt_edited: true, edit_distance: 7 }]);
+  assert.equal(lane.events[0].after, "type t3 /code-review 574 please");
+  const folder = ports();
+  await sendCard(review, IN_FOLDER, cardPrompt(review), folder.ports);
+  assert.deepEqual(written(folder.events), [{ ...REVIEW_SUBJECT, event: "sent", target_kind: "new_terminal_in_folder", prompt_edited: false, edit_distance: 0 }]);
+  assert.equal(folder.events[0].after?.startsWith("spawn "), true);
+});
+
+test("a send that succeeds marks its card sent in the card store, for every target; a refused one marks nothing", async () => {
+  const card = { ...CARD, cardId: ID };
+  const review = { ...REVIEW, cardId: ID };
+  const markedBy = async (send: (p: SendPorts) => Promise<unknown>, fakes: Fakes = {}) => {
+    const { ports: p, marked } = ports(fakes);
+    await send(p);
+    return marked;
+  };
+  assert.deepEqual(await markedBy((p) => sendCard(card, TARGET, "the prompt", p)), ["implement #1109"]);
+  assert.deepEqual(await markedBy((p) => sendCard(card, AT_IDLE, "the prompt", p)), ["implement #1109"]);
+  assert.deepEqual(await markedBy((p) => sendCard(review, LANE_TARGET, "/code-review 574", p), { terminal: LANE }), ["review #574"]);
+  assert.deepEqual(await markedBy((p) => sendCard(review, IN_FOLDER, "/code-review 574", p)), ["review #574"]);
+  assert.deepEqual(await markedBy((p) => sendCard(card, TARGET, "the prompt", p), { branch: "taken" }), []);
+  assert.deepEqual(await markedBy((p) => sendCard(review, IN_FOLDER, "/code-review 574", p), { spawn: new Error("no pty") }), []);
+});
+
+test("a refused send records refused with its reason, and a card whose data changed records refused as changed", async () => {
+  const card = { ...CARD, cardId: ID };
+  const review = { ...REVIEW, cardId: ID };
+  const reasonOf = async (send: (p: SendPorts) => Promise<unknown>, fakes: Fakes) => {
+    const { ports: p, events } = ports(fakes);
+    await send(p);
+    return written(events).map((e) => (e.event === "refused" ? e.reason : e.event)).join(" ");
+  };
+  const toWorktree = (p: SendPorts) => sendCard(card, TARGET, "the prompt", p);
+  assert.equal(await reasonOf(toWorktree, { reread: new Error("offline") }), "fetch_failed");
+  assert.equal(await reasonOf(toWorktree, { reread: rereadTicket({ state: "CLOSED" }) }), "no_longer_qualifies");
+  assert.equal(await reasonOf(toWorktree, { reread: rereadTicket({ title: "Renamed" }) }), "changed");
+  assert.equal(await reasonOf(toWorktree, { folder: false }), "target_gone");
+  assert.equal(await reasonOf(toWorktree, { branch: "taken" }), "branch_taken");
+  assert.equal(await reasonOf(toWorktree, { fetch: new Error("no network") }), "fetch_failed");
+  assert.equal(await reasonOf(toWorktree, { create: new Error("no git") }), "spawn_failed");
+  assert.equal(await reasonOf((p) => sendCard(card, AT_IDLE, "the prompt", p), { terminal: { ...IDLE, claude_status: "working" } }), "target_busy");
+  assert.equal(await reasonOf((p) => sendCard(review, LANE_TARGET, "/code-review 574", p), { terminal: null }), "target_gone");
+  assert.equal(await reasonOf((p) => sendCard(review, LANE_TARGET, "/code-review 574", p), { terminal: LANE, reread: { type: "review", pullRequest: pullRequest(574, { headRefOid: "b".repeat(40) }) } }), "changed");
+  assert.equal(await reasonOf((p) => sendCard(review, IN_FOLDER, "/code-review 574", p), { spawn: new Error("no pty") }), "spawn_failed");
+  const { ports: p, events } = ports({ branch: "taken" });
+  await sendCard(card, TARGET, "the prompt", p);
+  assert.deepEqual(written(events), [{ ...IMPLEMENT, event: "refused", reason: "branch_taken" }]);
+});
+
+test("Run opening the confirm row records confirmed with the target kind, and nothing else happens until Send", () => {
+  const { ports: p, calls, events } = ports();
+  confirmSend({ ...CARD, cardId: ID }, "idle_terminal", p);
+  confirmSend({ ...REVIEW, cardId: ID }, "new_terminal_in_folder", p);
+  assert.deepEqual(written(events), [
+    { ...IMPLEMENT, event: "confirmed", target_kind: "idle_terminal" },
+    { ...REVIEW_SUBJECT, event: "confirmed", target_kind: "new_terminal_in_folder" },
+  ]);
+  assert.deepEqual(calls, []);
 });

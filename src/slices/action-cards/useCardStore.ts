@@ -4,6 +4,7 @@ import {
   clearDismissed,
   markDismissed,
   markReviewed as withReviewed,
+  markSent as withSent,
   readCardStore,
   writeCardStore,
   type CardKey,
@@ -20,6 +21,8 @@ export interface CardStoreState {
   dismiss: (key: CardKey) => void;
   /** Deletes the dismissal of the card `key` names, as Undo and Restore do. */
   restore: (key: CardKey) => void;
+  /** Records that a send from the card `key` names succeeded, so its end is the send and not a `gone`. */
+  markSent: (key: CardKey) => void;
   /** Keeps `store` in place of the stored one, as after `actionCards` pruned it. */
   replace: (store: CardStore) => void;
 }
@@ -34,7 +37,7 @@ function save(storage: PrefsStorage, store: CardStore): void {
 }
 
 /**
- * The card store (#1113, #1117), over the entry kept in `storage` (the WebView's `localStorage` in the
+ * The card store (#1113, #1117, #1119), over the entry kept in `storage` (the WebView's `localStorage` in the
  * app). It is read once when the hook mounts; each change is written before it is drawn, so a
  * restart reads what the panel last showed.
  */
@@ -53,5 +56,6 @@ export function useCardStore(storage: PrefsStorage): CardStoreState {
   const markReviewed = useCallback((pr: ReviewedPullRequest) => replace(withReviewed(latest.current, pr, Date.now())), [replace]);
   const dismiss = useCallback((key: CardKey) => replace(markDismissed(latest.current, key, Date.now())), [replace]);
   const restore = useCallback((key: CardKey) => replace(clearDismissed(latest.current, key)), [replace]);
-  return useMemo(() => ({ store, markReviewed, dismiss, restore, replace }), [store, markReviewed, dismiss, restore, replace]);
+  const markSent = useCallback((key: CardKey) => replace(withSent(latest.current, key)), [replace]);
+  return useMemo(() => ({ store, markReviewed, dismiss, restore, markSent, replace }), [store, markReviewed, dismiss, restore, markSent, replace]);
 }

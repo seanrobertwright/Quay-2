@@ -6,8 +6,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { GithubIssue } from "../github/types.ts";
 import { pullRequest, reviewCard as reviewCardFixture, ticket } from "../../test-support/actionCards.ts";
-import { actionCards, asOfText, drawnFrom, type CardSnapshot, type CardTerminal, type ImplementCard, type ProjectSnapshot } from "./actionCards.ts";
-import type { CardStore, DismissedRecord, ReviewedRecord } from "./cardStore.ts";
+import { CARD_RULES_VERSION, actionCards, asOfText, drawnFrom, type CardSnapshot, type CardTerminal, type ImplementCard, type ProjectSnapshot } from "./actionCards.ts";
+import { readCardStore, writeCardStore, type CardStore, type DismissedRecord, type ReviewedRecord, type ShownRecord } from "./cardStore.ts";
+import { memoryStorage } from "../companion/fixtures/companionFixtures.ts";
 
 const MIN = 60_000;
 const NOW = Date.UTC(2026, 11, 5, 12, 0, 0);
@@ -241,11 +242,11 @@ test("a lane whose terminal is exited, waiting or not Claude Code gets the Revie
 const reviewed = (number: number, headSha: string, at: number, repo = "owner/repo"): ReviewedRecord => ({ repo, number, headSha, at });
 
 test("no Review card once a review was sent from a card at the pull request's head, and the card is back when new commits move it", () => {
-  const store = (headSha: string): CardStore => ({ reviewed: [reviewed(574, headSha, NOW - MIN)], dismissed: [] });
+  const store = (headSha: string): CardStore => ({ reviewed: [reviewed(574, headSha, NOW - MIN)], dismissed: [], shown: [] });
   assert.equal(reviewsOf([lane("a")], { store: store(SHA) }).length, 0);
   assert.equal(reviewsOf([lane("a", { pullRequest: { read: pullRequest(574, { headRefOid: "b".repeat(40) }), readAt: NOW } })], { store: store(SHA) }).length, 1);
-  assert.equal(reviewsOf([lane("a")], { store: { reviewed: [reviewed(574, SHA, NOW - MIN, "owner/other")], dismissed: [] } }).length, 1);
-  assert.equal(reviewsOf([lane("a")], { store: { reviewed: [reviewed(574, SHA, NOW - MIN, "Owner/Repo")], dismissed: [] } }).length, 0);
+  assert.equal(reviewsOf([lane("a")], { store: { reviewed: [reviewed(574, SHA, NOW - MIN, "owner/other")], dismissed: [], shown: [] } }).length, 1);
+  assert.equal(reviewsOf([lane("a")], { store: { reviewed: [reviewed(574, SHA, NOW - MIN, "Owner/Repo")], dismissed: [], shown: [] } }).length, 0);
 });
 
 const DAY = 24 * 60 * MIN;
@@ -253,7 +254,7 @@ const storeAfter = (terminals: CardTerminal[], store: CardStore) => actionCards(
 const read574 = (over: Parameters<typeof pullRequest>[1]) => lane("a", { pullRequest: { read: pullRequest(574, over), readAt: NOW } });
 
 test("a reviewed record is pruned when its pull request reads merged, closed or at another head, and kept while it reads open at its head", () => {
-  const store: CardStore = { reviewed: [reviewed(574, SHA, NOW - MIN)], dismissed: [] };
+  const store: CardStore = { reviewed: [reviewed(574, SHA, NOW - MIN)], dismissed: [], shown: [] };
   assert.deepEqual(storeAfter([read574({ state: "MERGED" })], store).reviewed, []);
   assert.deepEqual(storeAfter([read574({ state: "CLOSED" })], store).reviewed, []);
   assert.deepEqual(storeAfter([read574({ headRefOid: "b".repeat(40) })], store).reviewed, []);
@@ -263,15 +264,15 @@ test("a reviewed record is pruned when its pull request reads merged, closed or 
 });
 
 test("reviewed records whose pull request Quay no longer reads are kept for 30 days and at most 500, oldest dropped first", () => {
-  const aged = { reviewed: [reviewed(1, SHA, NOW - 30 * DAY), reviewed(2, SHA, NOW - 30 * DAY - 1), reviewed(574, SHA, NOW - 40 * DAY)], dismissed: [] };
+  const aged = { reviewed: [reviewed(1, SHA, NOW - 30 * DAY), reviewed(2, SHA, NOW - 30 * DAY - 1), reviewed(574, SHA, NOW - 40 * DAY)], dismissed: [], shown: [] };
   assert.deepEqual(storeAfter([read574({})], aged).reviewed.map((r) => r.number), [1, 574]);
-  const many = { reviewed: Array.from({ length: 502 }, (_, i) => reviewed(1000 + i, SHA, NOW - (502 - i) * MIN)), dismissed: [] };
+  const many = { reviewed: Array.from({ length: 502 }, (_, i) => reviewed(1000 + i, SHA, NOW - (502 - i) * MIN)), dismissed: [], shown: [] };
   const kept = storeAfter([], many).reviewed.map((r) => r.number);
   assert.equal(kept.length, 500);
   assert.deepEqual([kept[0], kept[499]], [1002, 1501]);
-  const withRead = { reviewed: [...many.reviewed, reviewed(574, SHA, NOW - 600 * MIN)], dismissed: [] };
+  const withRead = { reviewed: [...many.reviewed, reviewed(574, SHA, NOW - 600 * MIN)], dismissed: [], shown: [] };
   assert.equal(storeAfter([read574({})], withRead).reviewed.some((r) => r.number === 574), true);
-  const small = { reviewed: [reviewed(1, SHA, NOW - DAY)], dismissed: [] };
+  const small = { reviewed: [reviewed(1, SHA, NOW - DAY)], dismissed: [], shown: [] };
   assert.equal(storeAfter([], small) === small, true);
 });
 
@@ -361,7 +362,7 @@ test("whether a card starts open is not data it was drawn from, so a card moving
 });
 
 /** The card store with `dismissed` and no reviews. */
-const dismissedStore = (...dismissed: DismissedRecord[]): CardStore => ({ reviewed: [], dismissed });
+const dismissedStore = (...dismissed: DismissedRecord[]): CardStore => ({ reviewed: [], dismissed, shown: [] });
 const dismissedTicket = (number: number, at = NOW - MIN, repo = "owner/repo"): DismissedRecord => ({ type: "implement", repo, number, at });
 const dismissedReview = (number: number, headSha: string, at = NOW - MIN, repo = "owner/repo"): DismissedRecord => ({ type: "review", repo, number, headSha, at });
 
@@ -445,4 +446,137 @@ test("dismissals whose subject Quay no longer reads are kept for 30 days and at 
   // A dismissal whose ticket Quay reads on Ready to start is never dropped by the bounds.
   const read = actionCards({ projects: [readProject([issue(574, ["ready-for-agent"])])], now: NOW, store: dismissedStore(...many.dismissed, dismissedTicket(574, NOW - 90 * DAY)) });
   assert.equal(read.store.dismissed.some((d) => d.number === 574), true);
+});
+
+/** Card ids handed out in turn, `00000000-0000-4000-8000-00000000000<n>`, so a test can name each one. */
+const cardIds = () => {
+  let next = 0;
+  return () => `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`;
+};
+const ID1 = "00000000-0000-4000-8000-000000000001";
+
+test("a card that first qualifies gets a card_id, a shown record in the store, and one shown line with collapsed and the rules version", () => {
+  const model = actionCards({ projects: [project([issue(7, ["ready-for-agent"])])], now: NOW, newCardId: cardIds() });
+  assert.equal(model.cards[0].cardId, ID1);
+  assert.deepEqual(model.store.shown, [{ type: "implement", repo: "owner/repo", number: 7, cardId: ID1, at: NOW }]);
+  assert.deepEqual(model.events, [
+    { event: "shown", card_id: ID1, card_type: "implement", repo: "owner/repo", ticket: 7, collapsed: false, rules: CARD_RULES_VERSION },
+  ]);
+  assert.equal(CARD_RULES_VERSION, 1);
+});
+
+test("a card shown before a restart keeps its card_id after it and writes no second shown line, even while it was hidden for a while", () => {
+  const ready = [issue(7, ["ready-for-agent"])];
+  const before = actionCards({ projects: [project(ready)], now: NOW, newCardId: cardIds() });
+  // The restart: the store goes through storage, and the new run makes ids of its own.
+  const storage = memoryStorage();
+  writeCardStore(storage, before.store);
+  const restored = readCardStore(storage, () => assert.fail("the store should read back"));
+  const otherIds = () => "00000000-0000-4000-8000-0000000000ff";
+  const unread = actionCards({ projects: [{ projectPath: "E:/alpha", readyToStart: null }], now: NOW + MIN, store: restored, newCardId: otherIds });
+  assert.deepEqual(unread.events, []);
+  const after = actionCards({ projects: [project(ready)], now: NOW + 2 * MIN, store: unread.store, newCardId: otherIds });
+  assert.equal(after.cards[0].cardId, ID1);
+  assert.deepEqual(after.events, []);
+  assert.equal(after.store === unread.store, true);
+});
+
+/** The card store holding only `shown`. */
+const shownStore = (...shown: ShownRecord[]): CardStore => ({ reviewed: [], dismissed: [], shown });
+const shownTicket = (number: number, over: Partial<ShownRecord> = {}): ShownRecord => ({ type: "implement", repo: "owner/repo", number, cardId: ID1, at: NOW - 60 * MIN, ...over }) as ShownRecord;
+/** A terminal of the project whose ticket slot holds `number` in its own repository. */
+const holding = (id: string, number: number) => terminal(id, { link: { ticket: { repo: null, number, source: "launch", pinned: false, at: NOW - MIN }, pull_request: null, candidates: [] } });
+
+test("an Implement card ends as gone linked_elsewhere once a terminal holds its ticket, which deletes its shown record", () => {
+  const store = shownStore(shownTicket(7));
+  const model = actionCards({ projects: [{ ...readProject([]), terminals: [holding("x", 7)] }], now: NOW, store });
+  assert.deepEqual(model.events, [{ event: "gone", card_id: ID1, card_type: "implement", repo: "owner/repo", ticket: 7, reason: "linked_elsewhere" }]);
+  assert.deepEqual(model.store.shown, []);
+});
+
+test("a read that failed or hasn't landed ends no card: nothing is written and the shown record stays", () => {
+  const store = shownStore(shownTicket(7));
+  for (const projects of [[], [{ projectPath: "E:/alpha", readyToStart: null }], [project([], { terminals: [terminal("x")] })]] as ProjectSnapshot[][]) {
+    const model = actionCards({ projects, now: NOW, store });
+    assert.deepEqual(model.events, []);
+    assert.deepEqual(model.store.shown.map((r) => r.number), [7]);
+  }
+});
+
+const shownReview = (over: Partial<ShownRecord> = {}): ShownRecord => ({ type: "review", repo: "owner/repo", number: 574, headSha: SHA, cardId: ID1, at: NOW - 60 * MIN, ...over }) as ShownRecord;
+/** What a Review card shown for #574 at `SHA` leaves once its lane terminal `lane` reads as given: its `gone` reason, or "none". */
+const reviewEnd = (terminals: CardTerminal[], over: Partial<CardSnapshot> = {}) => {
+  const model = actionCards({ projects: [project([], { terminals })], now: NOW, store: shownStore(shownReview()), ...over });
+  const gone = model.events.map((e) => (e.event === "gone" ? e.reason : e.event));
+  assert.equal(model.store.shown.length, gone.length ? 0 : 1, "gone deletes the shown record, and only gone does");
+  return gone.length ? gone.join(" ") : "none";
+};
+const readAs = (over: Parameters<typeof pullRequest>[1], lanes: Partial<CardTerminal> = {}) => lane("a", { pullRequest: { read: pullRequest(574, over), readAt: NOW }, ...lanes });
+
+test("a Review card ends as gone when a read shows its pull request merged, closed, draft, at a new head or with a review decision", () => {
+  assert.equal(reviewEnd([readAs({ state: "MERGED" })]), "pr_closed_or_merged");
+  assert.equal(reviewEnd([readAs({ state: "CLOSED" })]), "pr_closed_or_merged");
+  assert.equal(reviewEnd([readAs({ isDraft: true })]), "pr_draft");
+  assert.equal(reviewEnd([readAs({ headRefOid: "b".repeat(40) }, { status_since: NOW - 20_000 })]), "head_moved");
+  assert.equal(reviewEnd([readAs({ reviewDecision: "APPROVED" })]), "review_decided");
+  assert.equal(reviewEnd([readAs({ reviewDecision: "CHANGES_REQUESTED" })]), "review_decided");
+  // The line names the card that ended, with its head.
+  const model = actionCards({ projects: [project([], { terminals: [readAs({ state: "MERGED" })] })], now: NOW, store: shownStore(shownReview()) });
+  assert.deepEqual(model.events, [{ event: "gone", card_id: ID1, card_type: "review", repo: "owner/repo", pull_request: 574, head_sha: SHA, reason: "pr_closed_or_merged" }]);
+});
+
+test("a Review card ends as gone terminal_working when its lane's terminal is working again, and not while it is only starting or short of its 60 seconds", () => {
+  assert.equal(reviewEnd([lane("a", { claude_status: "working" })]), "terminal_working");
+  assert.equal(reviewEnd([lane("a", { claude_status: "starting" })]), "none");
+  assert.equal(reviewEnd([lane("a", { status_since: NOW - 20_000 })]), "none");
+  assert.equal(reviewEnd([lane("a")]), "none");
+  assert.equal(reviewEnd([lane("a", { pullRequest: null })]), "none");
+});
+
+test("a Review card ends as gone terminal_closed once Quay has listed its terminals and none holds its pull request, and not before", () => {
+  assert.equal(reviewEnd([], { terminalLinks: [] }), "terminal_closed");
+  assert.equal(reviewEnd([], { terminalLinks: [null, laneLink(580)] }), "terminal_closed");
+  assert.equal(reviewEnd([]), "none");
+  assert.equal(reviewEnd([], { terminalLinks: null }), "none");
+  // A terminal the panel doesn't place in a project, such as one in a worktree not yet listed, still holds it.
+  assert.equal(reviewEnd([], { terminalLinks: [laneLink()] }), "none");
+  assert.equal(reviewEnd([lane("a")], { terminalLinks: [laneLink()] }), "none");
+});
+
+test("a card the operator ended writes no gone: a sent card's record goes silently on the same evidence, a reviewed one at once, and a dismissed one stays for its Undo", () => {
+  const linked = actionCards({ projects: [{ ...readProject([]), terminals: [holding("x", 7)] }], now: NOW, store: shownStore(shownTicket(7, { sent: true })) });
+  assert.deepEqual([linked.events, linked.store.shown], [[], []]);
+  const merged = actionCards({ projects: [project([], { terminals: [readAs({ state: "MERGED" })] })], now: NOW, store: shownStore(shownReview({ sent: true })) });
+  assert.deepEqual([merged.events, merged.store.shown], [[], []]);
+  const sentNoEvidence = actionCards({ projects: [project([])], now: NOW, store: shownStore(shownTicket(7, { sent: true })) });
+  assert.deepEqual(sentNoEvidence.store.shown.map((r) => r.number), [7]);
+  const wasReviewed = actionCards({ projects: [project([], { terminals: [lane("a")] })], now: NOW, store: { ...shownStore(shownReview()), reviewed: [reviewed(574, SHA, NOW - MIN)] } });
+  assert.deepEqual([wasReviewed.events, wasReviewed.store.shown], [[], []]);
+  // Dismissed, then its terminal works again: the card leaves the dismissed list but keeps its record and its card_id.
+  const store = { ...shownStore(shownReview()), dismissed: [dismissedReview(574, SHA)] };
+  const working = actionCards({ projects: [project([], { terminals: [lane("a", { claude_status: "working" })] })], now: NOW, store });
+  assert.deepEqual(working.events, []);
+  assert.deepEqual(working.store.shown.map((r) => r.cardId), [ID1]);
+  const restored = actionCards({ projects: [project([], { terminals: [lane("a")] })], now: NOW, store: { ...working.store, dismissed: [] }, newCardId: () => "other" });
+  assert.deepEqual([restored.cards.map((c) => c.cardId), restored.events], [[ID1], []]);
+});
+
+test("a dismissed card carries its card_id, for the Undo and Restore lines; one dismissed before Quay kept shown cards has none", () => {
+  const store = { ...shownStore(shownTicket(3)), dismissed: [dismissedTicket(3), dismissedTicket(5)] };
+  const model = actionCards({ projects: [project([issue(3, ["ready-for-agent"]), issue(5, ["ready-for-agent"])])], now: NOW, store });
+  assert.deepEqual(model.dismissed.map((d) => `#${d.key.number} ${d.cardId}`), [`#3 ${ID1}`, "#5 null"]);
+});
+
+test("a shown record is pruned like the other records: once its ticket leaves Ready to start, and kept 30 days and at most 500 while its subject is unread", () => {
+  // Closed, or assigned to someone else: no gone reason fits, so the record goes without a line.
+  const left = actionCards({ projects: [readProject([issue(9, [])])], now: NOW, store: shownStore(shownTicket(7)) });
+  assert.deepEqual([left.events, left.store.shown], [[], []]);
+  const stays = actionCards({ projects: [readProject([issue(7, [])])], now: NOW, store: shownStore(shownTicket(7)) });
+  assert.deepEqual(stays.store.shown.map((r) => r.number), [7]);
+  const aged = shownStore(shownTicket(1, { at: NOW - 30 * DAY }), shownReview({ at: NOW - 30 * DAY - 1 }), shownTicket(3, { at: NOW - 31 * DAY }));
+  assert.deepEqual(actionCards({ projects: [], now: NOW, store: aged }).store.shown.map((r) => r.number), [1]);
+  const many = shownStore(...Array.from({ length: 502 }, (_, i) => shownTicket(1000 + i, { at: NOW - (502 - i) * MIN })));
+  const kept = actionCards({ projects: [], now: NOW, store: many }).store.shown.map((r) => r.number);
+  assert.equal(kept.length, 500);
+  assert.deepEqual([kept[0], kept[499]], [1002, 1501]);
 });

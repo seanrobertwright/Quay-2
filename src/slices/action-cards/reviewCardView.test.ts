@@ -14,7 +14,7 @@ import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { ProjectsPipeline } from "../rail/TicketPipeline.tsx";
 import type { TicketLane } from "../rail/ticketLane.ts";
-import { pullRequest, recordingLinkPorts, reviewCard } from "../../test-support/actionCards.ts";
+import { eventText, pullRequest, recordingLinkPorts, reviewCard } from "../../test-support/actionCards.ts";
 import type { CardPorts, CardReread } from "./sendCard.ts";
 import { dismissedCard, type DismissedCard, type ReviewCard } from "./actionCards.ts";
 
@@ -93,6 +93,8 @@ interface Fakes {
 async function render(fakes: Fakes = {}) {
   fakeInvoke(async () => null);
   const calls: string[] = [];
+  /** The card record events, each as `eventText` writes it. */
+  const events: string[] = [];
   const ports: CardPorts = {
     rereadRepo: async (read) => {
       if (fakes.afterReread !== undefined) {
@@ -118,6 +120,8 @@ async function render(fakes: Fakes = {}) {
     readTerminal: async (id) => (calls.push(`read ${id}`), fakes.terminal === undefined ? { ...LANE_TERMINAL, project_path: FOLDER } : fakes.terminal),
     submitPrompt: async (id, prompt) => void calls.push(`type ${id} ${prompt}`),
     ...recordingLinkPorts(calls),
+    recordCardEvent: (event) => void events.push(eventText(event)),
+    markSent: () => {},
   };
   let laneCard: ReviewCard | null = fakes.card === undefined ? card() : fakes.card;
   // The project's dismissed cards, which Dismiss and Restore change as the pipeline would.
@@ -177,7 +181,7 @@ async function render(fakes: Fakes = {}) {
     act(draw);
     await settle();
   };
-  return { container, calls, redraw };
+  return { container, calls, redraw, events };
 }
 
 const cardIn = (container: HTMLElement) => container.querySelector<HTMLElement>("[data-action-card]")!;
@@ -432,4 +436,13 @@ test("Undo deletes the Review card's dismissal, and the card comes back under it
   assert.deepEqual(calls, ["dismiss #574", "restore #574"]);
   assert.equal(container.querySelector("[data-card-dismissed]") === null, true);
   assert.equal(document.activeElement === cardIn(container), true);
+});
+
+test("the card record hears a Review card confirmed for the lane's terminal and sent there", async () => {
+  const { container, events } = await render();
+  act(() => buttonNamed(cardIn(container), "Run in claude-3")!.click());
+  assert.deepEqual(events, ["confirmed review #574 lane_terminal"]);
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(events.slice(1), ["sent review #574 lane_terminal"]);
 });

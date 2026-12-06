@@ -42,7 +42,7 @@ test("a pruned store replaces the stored one", async () => {
   const storage = memoryStorage();
   const app = await harness(storage);
   act(() => app().markReviewed({ repo: "owner/repo", number: 574, headSha: SHA }));
-  act(() => app().replace({ reviewed: [], dismissed: [] }));
+  act(() => app().replace({ reviewed: [], dismissed: [], shown: [] }));
   assert.deepEqual(app().store.reviewed, []);
   unmount();
   assert.deepEqual((await harness(storage))().store.reviewed, []);

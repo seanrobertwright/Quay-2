@@ -166,7 +166,7 @@ Beside the surface record, Quay keeps the card record: what became of each [acti
 
 Each line of the file is one event in JSON, with the time Quay wrote it. No line holds a title, a prompt, a branch name or a folder path.
 
-Quay writes `linked` each time a terminal's ticket slot is filled with a ticket it did not hold, whatever filled it. Saving a link that leaves the ticket as it was writes nothing. The lines for an action card's own events have the format below, but Quay doesn't write them yet.
+Quay writes `linked` each time a terminal's ticket slot is filled with a ticket it did not hold, whatever filled it. Saving a link that leaves the ticket as it was writes nothing. Each action card's own events have the format below. A card keeps its `card_id` from its first `shown` across restarts, so a card that comes back is not shown twice. Quay writes `gone` only when it sees why the card ended, never because a read failed, and writes none for a card you sent, dismissed or reviewed.
 
 | Event | When | The line holds |
 | :--- | :--- | :--- |

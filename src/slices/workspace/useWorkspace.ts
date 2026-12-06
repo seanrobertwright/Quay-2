@@ -1476,6 +1476,8 @@ export function useWorkspace() {
     dismissProjectRefusal: () => setProjectRefusal(null),
     noProjectReason,
     terminals,
+    /** Whether Quay has listed its terminals once, so `terminals` holds every one. */
+    terminalsLoaded,
     visibleTerminals,
     activeTerminalId,
     primaryTerminalId,

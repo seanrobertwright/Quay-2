@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { GithubLink } from "../companion/TicketCellDetail.tsx";
 import { repoKey } from "../github/repos.ts";
-import { asOfText, drawnFrom, type ActionCard, type DismissedCard, type ImplementCard, type ReviewCard, type ReviewCardTarget } from "./actionCards.ts";
+import { asOfText, cardKey, drawnFrom, type ActionCard, type DismissedCard, type ImplementCard, type ReviewCard, type ReviewCardTarget } from "./actionCards.ts";
 import type { CardKey } from "./cardStore.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 import { onOrigin } from "./newBranch.ts";
-import { reviewSendTarget, sendCard, type CardPorts, type CardTarget, type SendOutcome, type TicketTarget } from "./sendCard.ts";
+import { confirmSend, reviewSendTarget, sendCard, type CardPorts, type CardTarget, type SendOutcome, type TicketTarget } from "./sendCard.ts";
+import { recordPlain } from "./cardRecord.ts";
 
 /** How often the card's age is drawn again, in ms. */
 const AGE_TICK_MS = 30_000;
@@ -142,9 +143,13 @@ function useFocusMove<K extends string>(refs: Record<K, RefObject<HTMLElement | 
 /**
  * The prompt a card sends: `built`, or the operator's edit of it. The edit lives only in this view:
  * a refused send keeps it, and a redraw of the card, a new `drawn`, or its going away drops it.
+ * `toggle` opens or closes the editor, and calls `onEdited` when it closes it with the prompt changed
+ * since it opened.
  */
-function useEditablePrompt<P extends string | null>(built: P, drawn: string) {
+function useEditablePrompt<P extends string | null>(built: P, drawn: string, onEdited: () => void) {
   const [editing, setEditing] = useState(false);
+  /** The prompt when the editor last opened. */
+  const [openedWith, setOpenedWith] = useState<string | null>(null);
   /** The prompt as the operator edited it, or null while it is the one the card builds. */
   const [edited, setEdited] = useState<string | null>(null);
   const [editedFor, setEditedFor] = useState(drawn);
@@ -155,7 +160,12 @@ function useEditablePrompt<P extends string | null>(built: P, drawn: string) {
   }
   // An edit exists only once there is a prompt to edit, so `prompt` is null only when `built` is.
   const prompt = (built === null ? null : (edited ?? built)) as P;
-  return { prompt, editing, setEditing, setEdited };
+  const toggle = () => {
+    setEditing(!editing);
+    if (!editing) setOpenedWith(prompt);
+    else if (prompt !== openedWith) onEdited();
+  };
+  return { prompt, editing, toggle, setEdited };
 }
 
 /** The card's prompt: a two-line preview, or while `editing` a labelled, resizable editor with "Sent as one line." under it. */
@@ -289,14 +299,17 @@ const CARD_CHIP_TONE: Record<ActionCard["type"], string> = {
  * The one-line chip a card that does not start open leaves on its row: "Review ready" or "Ready to
  * run", a button that opens the card. It has no Dismiss.
  */
-export function CardChip({ card, onOpen }: { card: ActionCard; onOpen: () => void }) {
+export function CardChip({ card, ports, onOpen }: { card: ActionCard; ports: Pick<CardPorts, "recordCardEvent">; onOpen: () => void }) {
   const text = CHIP_TEXT[card.type];
   return (
     <button
       type="button"
       data-card-chip={card.number}
       aria-label={`${text}: open ${CARD_NAME[card.type]} #${card.number}`}
-      onClick={onOpen}
+      onClick={() => {
+        recordPlain(ports, cardKey(card), card.cardId, "opened");
+        onOpen();
+      }}
       className={`shrink-0 px-1 rounded border text-[10px] whitespace-nowrap ${CARD_CHIP_TONE[card.type]}`}
     >
       {text}
@@ -452,7 +465,7 @@ export function ImplementCardView({
 
   const branch = branchText.trim();
   const built = base === null ? null : cardPrompt(card, { branch, base }, targetKind);
-  const { prompt, editing, setEditing, setEdited } = useEditablePrompt(built, drawnFrom(card));
+  const { prompt, editing, toggle, setEdited } = useEditablePrompt(built, drawnFrom(card), () => recordPlain(ports, cardKey(card), card.cardId, "edited"));
 
   const send = async () => {
     if (base === null || prompt === null) return;
@@ -567,6 +580,7 @@ export function ImplementCardView({
             aria-describedby={prompt === null ? undefined : promptId}
             onClick={() => {
               setConfirming(true);
+              confirmSend(card, targetKind, ports);
               moveFocus("send");
             }}
             className={PRIMARY}
@@ -578,7 +592,7 @@ export function ImplementCardView({
             editing={editing}
             disabled={prompt === null}
             onToggle={() => {
-              setEditing(!editing);
+              toggle();
               if (!editing) moveFocus("editor");
             }}
           />
@@ -648,7 +662,7 @@ export function ReviewCardView({
   const view = REVIEW_TARGET_VIEW[card.target.kind];
   /** Why the review starts in a new terminal, or null when it goes to the lane's own. */
   const because = card.target.kind === "new_terminal_in_folder" ? card.target.because : null;
-  const { prompt, editing, setEditing, setEdited } = useEditablePrompt(cardPrompt(card), drawnFrom(card));
+  const { prompt, editing, toggle, setEdited } = useEditablePrompt(cardPrompt(card), drawnFrom(card), () => recordPlain(ports, cardKey(card), card.cardId, "edited"));
   /** The target the confirm row was opened for, or null while it is closed. */
   const [confirming, setConfirming] = useState<ReviewCardTarget["kind"] | null>(null);
   const [sending, setSending] = useState(false);
@@ -738,6 +752,7 @@ export function ReviewCardView({
             aria-describedby={promptId}
             onClick={() => {
               setConfirming(card.target.kind);
+              confirmSend(card, card.target.kind, ports);
               moveFocus("send");
             }}
             className={PRIMARY}
@@ -749,7 +764,7 @@ export function ReviewCardView({
             editing={editing}
             disabled={false}
             onToggle={() => {
-              setEditing(!editing);
+              toggle();
               if (!editing) moveFocus("editor");
             }}
           />

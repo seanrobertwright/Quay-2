@@ -12,7 +12,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { ProjectsPipeline } from "../rail/TicketPipeline.tsx";
-import { implementCard, ticket as issue } from "../../test-support/actionCards.ts";
+import { eventText, implementCard, ticket as issue } from "../../test-support/actionCards.ts";
 import type { BranchUse, CardPorts, CardReread } from "./sendCard.ts";
 import { dismissedCard, type DismissedCard, type ImplementCard } from "./actionCards.ts";
 
@@ -67,6 +67,8 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
   fakeInvoke(async () => null);
   const calls: string[] = [];
   const prompts: string[] = [];
+  /** The card record events, each as `eventText` writes it. */
+  const events: string[] = [];
   const ports: CardPorts = {
     rereadRepo: async (read) => {
       if (fakes.afterReread) act(() => draw(fakes.afterReread!));
@@ -93,6 +95,8 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
     readTerminal: async (id) => (calls.push(`read ${id}`), fakes.terminal === undefined ? SPARE : fakes.terminal),
     submitPrompt: async (id, prompt) => void (calls.push(`type ${id}`), prompts.push(prompt)),
     markReviewed: (pr) => void calls.push(`reviewed #${pr.number}`),
+    recordCardEvent: (event) => void events.push(eventText(event)),
+    markSent: () => {},
   };
   // The panel's dismissed cards and the cards it draws, which Dismiss and Restore change as the pipeline would.
   let dismissed: readonly DismissedCard[] = fakes.dismissed ?? [];
@@ -152,7 +156,7 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
     act(() => draw(cards));
     await settle();
   };
-  return { container, calls, prompts, redraw };
+  return { container, calls, prompts, redraw, events };
 }
 
 const buttonNamed = (scope: HTMLElement, name: string) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
@@ -581,4 +585,43 @@ test("a project with dismissals shows an \"N dismissed\" toggle at the end of it
 test("a project without dismissals shows no toggle", async () => {
   const { container } = await render(2);
   assert.equal([...container.querySelectorAll("button")].some((b) => /dismissed$/.test(b.textContent ?? "")), false);
+});
+
+test("the card record hears each thing the operator does with a card: confirmed on Start, edited when the editor closes with changes, and sent", async () => {
+  const { container, events } = await render(2);
+  const section = cardIn(container);
+  act(() => editToggle(section).click());
+  act(() => editToggle(section).click());
+  assert.deepEqual(events, [], "an editor closed with no changes is no edit");
+  editPrompt(section, EDITED);
+  assert.deepEqual(events, ["edited implement #2"]);
+  act(() => buttonNamed(section, "Start in new worktree")!.click());
+  assert.deepEqual(events, ["edited implement #2", "confirmed implement #2 new_worktree"]);
+  act(() => buttonNamed(section, "Send")!.click());
+  await settle();
+  assert.deepEqual(events.slice(2), ["sent implement #2 new_worktree"]);
+});
+
+test("the card record hears a chip opened", async () => {
+  const { container, events } = await render(2, { card: card(2, { open: false }) });
+  act(() => buttonNamed(container, "Ready to run")!.click());
+  await settle();
+  assert.deepEqual(events, ["opened implement #2"]);
+});
+
+test("the card record hears a dismissal and its Undo", async () => {
+  const { container, events } = await render(2, { afterDismiss: [card(3)] });
+  act(() => buttonNamed(cardIn(container), "Dismiss")!.click());
+  await settle();
+  act(() => (document.activeElement as HTMLButtonElement).click());
+  await settle();
+  assert.deepEqual(events, ["dismissed implement #2", "undone implement #2"]);
+});
+
+test("the card record hears a Restore, and a card dismissed before Quay kept its card_id writes no line", async () => {
+  const { container, events } = await render(5, { dismissed: [dismissedTicket(2), { ...dismissedTicket(3), cardId: null }] });
+  act(() => buttonNamed(container, "2 dismissed")!.click());
+  for (const restore of [...container.querySelectorAll<HTMLButtonElement>("[data-card-dismissals] li button")]) act(() => restore.click());
+  await settle();
+  assert.deepEqual(events, ["restored implement #2"]);
 });

@@ -1,14 +1,16 @@
-// The action card send flow (#1109, #1112, #1113, #1114, #1115): one function from Send to sent,
-// refused or changed, with every step that leaves the process behind a port, so its order and its
-// refusals are tested with fakes.
+// The action card send flow (#1109, #1112, #1113, #1114, #1115, #1119): one function from Send to
+// sent, refused or changed, with every step that leaves the process behind a port, so its order, its
+// refusals and the card record lines it writes are tested with fakes.
 
 import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import { isSamePath } from "../../utils/paths.ts";
 import { sameRepo } from "../github/repos.ts";
 import { forViewerOrNoOne } from "../github/assignees.ts";
-import { agentBlocker, reviewBlocker, ticketBlocker, type ActionCard, type ImplementCard, type LaneTerminal, type ReviewCard } from "./actionCards.ts";
-import type { ReviewedPullRequest } from "./cardStore.ts";
+import { agentBlocker, cardKey, reviewBlocker, ticketBlocker, type ActionCard, type ImplementCard, type LaneTerminal, type ReviewCard } from "./actionCards.ts";
+import type { CardKey, ReviewedPullRequest } from "./cardStore.ts";
+import { cardEvent, editDistance, type CardEvent } from "./cardRecord.ts";
+import { cardPrompt } from "./cardPrompt.ts";
 import { ORIGIN, onOrigin, type NewBranch } from "./newBranch.ts";
 
 /** A new worktree on a new branch made from `origin/<base>`, with a new Claude Code terminal. */
@@ -137,6 +139,10 @@ export interface SendPorts {
   submitPrompt: (terminalId: string, prompt: string) => Promise<void>;
   /** Records in the card store that a review of `pr` was sent at its head, so its Review card stays away until new commits arrive. */
   markReviewed: (pr: ReviewedPullRequest) => void;
+  /** Writes `event` to the card record, without waiting; a refused or failed write is logged and never stops the send. */
+  recordCardEvent: (event: CardEvent) => void;
+  /** Records in the card store that a send from the card `key` names succeeded, so its end is the send and not a `gone`. */
+  markSent: (key: CardKey) => void;
 }
 
 /** What an action card reads and does outside the panel: the send's ports, and the default branch a new worktree is made from. */
@@ -185,6 +191,13 @@ function oneLine(prompt: string): string {
   return prompt.replace(/[\r\n]+/g, " ");
 }
 
+/** Records that Run opened `card`'s confirm row for a target of `targetKind`; nothing is checked or sent until Send. */
+export function confirmSend(card: ReviewCard, targetKind: ReviewTarget["kind"], ports: Pick<SendPorts, "recordCardEvent">): void;
+export function confirmSend(card: ImplementCard, targetKind: TicketTarget["kind"], ports: Pick<SendPorts, "recordCardEvent">): void;
+export function confirmSend(card: ActionCard, targetKind: CardTarget["kind"], ports: Pick<SendPorts, "recordCardEvent">): void {
+  ports.recordCardEvent(cardEvent(cardKey(card), card.cardId, { event: "confirmed", target_kind: targetKind }));
+}
+
 /**
  * Sends `card`'s `prompt`, possibly edited, to `target` as one line: each run of line breaks
  * becomes one space.
@@ -214,10 +227,23 @@ function oneLine(prompt: string): string {
  * and still holds no ticket or pull request, and that the branch is free; then it types the prompt through the prompt-submit
  * path and links the terminal to the ticket, fetching and creating nothing. A failed check or fetch
  * creates and sends nothing and never picks another target.
+ *
+ * **The card record:** a send that succeeds writes `sent` and marks its card sent in the card store
+ * just before it links the terminal or records the review; one that stops writes `refused` with its
+ * reason, `changed` for a card whose data changed.
  */
 export function sendCard(card: ReviewCard, target: ReviewTarget, prompt: string, ports: SendPorts): Promise<SendOutcome>;
 export function sendCard(card: ImplementCard, target: TicketTarget, prompt: string, ports: SendPorts): Promise<SendOutcome>;
 export async function sendCard(card: ActionCard, target: CardTarget, prompt: string, ports: SendPorts): Promise<SendOutcome> {
+  const outcome = await deliver(card, target, prompt, ports);
+  if (outcome.kind !== "sent") {
+    ports.recordCardEvent(cardEvent(cardKey(card), card.cardId, { event: "refused", reason: outcome.kind === "changed" ? "changed" : outcome.reason }));
+  }
+  return outcome;
+}
+
+/** `sendCard` but for the `refused` line, which it writes once the send settles. */
+async function deliver(card: ActionCard, target: CardTarget, prompt: string, ports: SendPorts): Promise<SendOutcome> {
   if (card.type === "review" || isReviewTarget(target)) {
     if (card.type !== "review" || !isReviewTarget(target)) {
       throw new Error("Only a Review card sends to its lane terminal or a new terminal in its folder, and only there");
@@ -247,8 +273,24 @@ export async function sendCard(card: ActionCard, target: CardTarget, prompt: str
   } catch (err) {
     return refused("spawn_failed", `Couldn't create the worktree and start Claude Code (${errorText(err)})`);
   }
+  recordSent(card, target.kind, cardPrompt(card, target, target.kind), prompt, ports, target.branch !== card.branch);
   ports.linkTicket(terminal, card.number);
   return { kind: "sent", target: terminal.name };
+}
+
+/**
+ * Ends `card` by its send to a target of `targetKind`: writes `sent` to the card record, comparing
+ * `prompt`, the prompt as the operator left it, with `built`, the one the card builds for that
+ * target, for whether it was edited and by how many characters, with `branchRenamed` for an Implement
+ * card; then marks the card sent in the card store. It comes before the link or the review is
+ * recorded, so the card's end is its send and not a `gone`.
+ */
+function recordSent(card: ActionCard, targetKind: CardTarget["kind"], built: string, prompt: string, ports: SendPorts, branchRenamed?: boolean): void {
+  const sent = oneLine(prompt);
+  const branch = branchRenamed === undefined ? {} : { branch_renamed: branchRenamed };
+  const key = cardKey(card);
+  ports.recordCardEvent(cardEvent(key, card.cardId, { event: "sent", target_kind: targetKind, prompt_edited: sent !== built, edit_distance: editDistance(built, sent), ...branch }));
+  ports.markSent(key);
 }
 
 /** The outcome when `what` changed on a card that still qualifies: nothing was sent, and the operator confirms again. */
@@ -336,6 +378,7 @@ async function sendToIdleTerminal(card: ImplementCard, target: IdleTerminalTarge
   } catch (err) {
     return refused("spawn_failed", `Couldn't type the prompt into ${name} (${errorText(err)})`);
   }
+  recordSent(card, target.kind, cardPrompt(card, target, target.kind), prompt, ports, target.branch !== card.branch);
   ports.linkTicket(terminal, card.number);
   return { kind: "sent", target: terminal.name };
 }
@@ -372,6 +415,7 @@ async function sendToLaneTerminal(card: ReviewCard, target: LaneTerminalTarget, 
   } catch (err) {
     return refused("spawn_failed", `Couldn't type the prompt into ${name} after /clear (${errorText(err)})`);
   }
+  recordSent(card, target.kind, cardPrompt(card), prompt, ports);
   ports.markReviewed({ repo: card.repo, number: card.number, headSha: card.headSha });
   return { kind: "sent", target: terminal.name };
 }
@@ -386,6 +430,7 @@ async function sendToNewTerminal(card: ReviewCard, target: NewTerminalInFolderTa
   } catch (err) {
     return refused("spawn_failed", `Couldn't start Claude Code in ${folder} (${errorText(err)})`);
   }
+  recordSent(card, target.kind, cardPrompt(card), prompt, ports);
   ports.linkTicket(terminal, card.lane.ticket, card.lane.pullRequest);
   ports.markReviewed({ repo: card.repo, number: card.number, headSha: card.headSha });
   return { kind: "sent", target: terminal.name };
