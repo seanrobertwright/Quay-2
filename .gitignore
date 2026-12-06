@@ -39,3 +39,6 @@ src-tauri/.omo/
 
 # pi-matt-implement-flow runtime state
 .pi/matt-implement/
+
+# zvec-grep search index and locks
+.zvec-grep/
