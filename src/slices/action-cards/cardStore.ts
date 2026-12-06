@@ -1,4 +1,4 @@
-// The card store (#1113, #1117): what Quay remembers about action cards across restarts, kept in one
+// The card store (#1113, #1117, #1119): what Quay remembers about action cards across restarts, kept in one
 // versioned `localStorage` entry. Like the daily spend alert's marker, its logic is pure functions
 // over a storage interface, and a hook holds them.
 
@@ -10,9 +10,10 @@ export const CARD_STORE_KEY = "quay_action_cards";
 
 /**
  * The entry's version. An entry of any other version is discarded, so raise it when the shape
- * changes. Version 1, from before dismissals, still reads, as a store with none.
+ * changes. Version 1, from before dismissals, still reads, as a store with none; so does version 2,
+ * from before shown cards, as a store with none.
  */
-export const CARD_STORE_VERSION = 2;
+export const CARD_STORE_VERSION = 3;
 
 /** A Review card's pull request at a head: the one a review was sent for, or the card was dismissed at. */
 export interface ReviewedPullRequest {
@@ -44,16 +45,24 @@ export function cardKeyOf(key: CardKey): CardKey {
 /** A dismissed card as the store keeps it, with when it was dismissed in epoch ms. */
 export type DismissedRecord = CardKey & { at: number };
 
+/**
+ * A card that was shown, as the store keeps it under its key: its `card_id`, when it was first shown
+ * in epoch ms, and whether a send from it succeeded, so its end is the send and not a `gone`.
+ */
+export type ShownRecord = CardKey & { cardId: string; at: number; sent?: boolean };
+
 /** What the card store holds. */
 export interface CardStore {
   /** The pull requests a review was sent for from a card, each at the head it was sent at. */
   reviewed: readonly ReviewedRecord[];
   /** The cards the operator dismissed, each under its key. */
   dismissed: readonly DismissedRecord[];
+  /** The cards that were shown and have not ended, each under its key, so a card keeps its `card_id` across a restart. */
+  shown: readonly ShownRecord[];
 }
 
 /** The empty store: what Quay starts with, and what replaces a corrupt entry. */
-export const EMPTY_CARD_STORE: CardStore = { reviewed: [], dismissed: [] };
+export const EMPTY_CARD_STORE: CardStore = { reviewed: [], dismissed: [], shown: [] };
 
 /** Whether `a` and `b` name the same pull request at the same head. */
 const sameReview = (a: ReviewedPullRequest, b: ReviewedPullRequest) => sameRepo(a.repo, b.repo) && a.number === b.number && a.headSha === b.headSha;
@@ -86,6 +95,15 @@ export function markDismissed(store: CardStore, key: CardKey, at: number): CardS
 export function clearDismissed(store: CardStore, key: CardKey): CardStore {
   const dismissed = store.dismissed.filter((r) => !sameCardKey(r, key));
   return dismissed.length === store.dismissed.length ? store : { ...store, dismissed };
+}
+
+/**
+ * `store` with the shown card `key` names marked sent, so its end is the send and the card model
+ * writes no `gone` for it; `store` itself when it holds no shown record of that card.
+ */
+export function markSent(store: CardStore, key: CardKey): CardStore {
+  if (!store.shown.some((r) => sameCardKey(r, key) && !r.sent)) return store;
+  return { ...store, shown: store.shown.map((r) => (sameCardKey(r, key) ? { ...r, sent: true } : r)) };
 }
 
 /** How long a record whose subject Quay no longer reads is kept, in ms: 30 days. */
@@ -129,9 +147,9 @@ function pruneRecords<R extends { at: number }>(records: readonly R[], stands: (
 
 /**
  * `store` with each record whose subject went dropped. A reviewed pull request, or a Review card
- * dismissed at a head, goes once `reads` show the pull request merged, closed or at another head.
- * An Implement ticket card's dismissal goes once a full read of its repository's Ready to start in
- * `reads` no longer lists its ticket. Each kind of record whose subject is not in `reads` is kept
+ * dismissed or shown at a head, goes once `reads` show the pull request merged, closed or at another
+ * head. An Implement ticket card's dismissal or shown record goes once a full read of its
+ * repository's Ready to start in `reads` no longer lists its ticket. Each kind of record whose subject is not in `reads` is kept
  * for `UNREAD_RECORD_MS` from when it was made, and at most `UNREAD_RECORD_CAP` of each, the oldest
  * dropped first. Returns `store` itself when nothing goes.
  */
@@ -145,8 +163,10 @@ export function pruneCardStore(store: CardStore, reads: CardReads, now: number):
     return lists.length ? lists.some((list) => list.tickets.includes(r.number)) : null;
   };
   const reviewed = pruneRecords(store.reviewed, pullRequestStands, now);
-  const dismissed = pruneRecords(store.dismissed, (r) => (r.type === "review" ? pullRequestStands(r) : ticketStands(r)), now);
-  return reviewed === store.reviewed && dismissed === store.dismissed ? store : { ...store, reviewed, dismissed };
+  const cardStands = (r: CardKey) => (r.type === "review" ? pullRequestStands(r) : ticketStands(r));
+  const dismissed = pruneRecords(store.dismissed, cardStands, now);
+  const shown = pruneRecords(store.shown, cardStands, now);
+  return reviewed === store.reviewed && dismissed === store.dismissed && shown === store.shown ? store : { ...store, reviewed, dismissed, shown };
 }
 
 /** `store` with a review of `pr` at its head recorded as sent at `at`, replacing any earlier record of the same head. */
@@ -183,6 +203,19 @@ function parseDismissed(value: unknown): DismissedRecord | null {
   return null;
 }
 
+/** A card's id as Quay makes it: a UUID. */
+const CARD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** `value` as a shown record, or null when any field is missing or malformed. */
+function parseShown(value: unknown): ShownRecord | null {
+  const key = parseDismissed(value);
+  if (key === null) return null;
+  const { cardId, sent } = value as Record<string, unknown>;
+  if (typeof cardId !== "string" || !CARD_ID.test(cardId)) return null;
+  if (sent !== undefined && typeof sent !== "boolean") return null;
+  return { ...key, cardId, ...(sent ? { sent } : {}) };
+}
+
 /** The store `raw` holds, or why it can't be read. */
 function parseCardStore(raw: string): CardStore | string {
   let parsed: unknown;
@@ -192,17 +225,22 @@ function parseCardStore(raw: string): CardStore | string {
     return "not JSON";
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return "not an object";
-  const { version, reviewed, dismissed } = parsed as Record<string, unknown>;
-  if (version !== CARD_STORE_VERSION && version !== 1) return `unknown version ${JSON.stringify(version) ?? "undefined"}`;
+  const { version, reviewed, dismissed, shown } = parsed as Record<string, unknown>;
+  if (version !== CARD_STORE_VERSION && version !== 1 && version !== 2) return `unknown version ${JSON.stringify(version) ?? "undefined"}`;
   if (!Array.isArray(reviewed)) return "reviewed is not a list";
   const records = reviewed.map(parseReviewed);
   if (records.some((r) => r === null)) return "a reviewed record is malformed";
   // Version 1 kept no dismissals.
-  if (version === 1) return { reviewed: records as ReviewedRecord[], dismissed: [] };
+  if (version === 1) return { reviewed: records as ReviewedRecord[], dismissed: [], shown: [] };
   if (!Array.isArray(dismissed)) return "dismissed is not a list";
   const dismissals = dismissed.map(parseDismissed);
   if (dismissals.some((r) => r === null)) return "a dismissed record is malformed";
-  return { reviewed: records as ReviewedRecord[], dismissed: dismissals as DismissedRecord[] };
+  // Version 2 kept no shown cards.
+  if (version === 2) return { reviewed: records as ReviewedRecord[], dismissed: dismissals as DismissedRecord[], shown: [] };
+  if (!Array.isArray(shown)) return "shown is not a list";
+  const shownCards = shown.map(parseShown);
+  if (shownCards.some((r) => r === null)) return "a shown record is malformed";
+  return { reviewed: records as ReviewedRecord[], dismissed: dismissals as DismissedRecord[], shown: shownCards as ShownRecord[] };
 }
 
 /**
@@ -226,5 +264,5 @@ export function readCardStore(storage: PrefsStorage, log: (line: string) => void
 
 /** Keeps `store` in `storage`, as one entry with its version. */
 export function writeCardStore(storage: PrefsStorage, store: CardStore): void {
-  storage.setItem(CARD_STORE_KEY, JSON.stringify({ version: CARD_STORE_VERSION, reviewed: store.reviewed, dismissed: store.dismissed }));
+  storage.setItem(CARD_STORE_KEY, JSON.stringify({ version: CARD_STORE_VERSION, reviewed: store.reviewed, dismissed: store.dismissed, shown: store.shown }));
 }

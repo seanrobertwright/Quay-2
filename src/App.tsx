@@ -161,6 +161,7 @@ export function App() {
     dismissProjectRefusal,
     noProjectReason,
     terminals,
+    terminalsLoaded,
     activeTerminalId,
     primaryTerminalId,
     secondaryTerminalId,
@@ -977,7 +978,8 @@ export function App() {
     isWaiting,
     pipelineMoves,
     cardStore,
-    openModule === "projects"
+    openModule === "projects",
+    terminalsLoaded
   );
   pipelineReload.current = reloadPipeline;
   const showCompanionView = (terminalId: string, view: CompanionViewId, entryId?: string) => {

@@ -1,12 +1,13 @@
-// Unit tests for the card store (#1113, #1117): its one versioned `localStorage` entry, with the
-// reviews sent from cards and the cards dismissed, read and written through a storage interface,
+// Unit tests for the card store (#1113, #1117, #1119): its one versioned `localStorage` entry, with the
+// reviews sent from cards, the cards dismissed and the cards shown, read and written through a storage interface,
 // as the daily spend alert's tests do, with a corrupt or unknown-version entry discarded and logged.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { memoryStorage } from "../companion/fixtures/companionFixtures.ts";
-import { CARD_STORE_KEY, EMPTY_CARD_STORE, clearDismissed, isDismissed, isReviewed, markDismissed, markReviewed, readCardStore, writeCardStore } from "./cardStore.ts";
+import { CARD_STORE_KEY, EMPTY_CARD_STORE, clearDismissed, isDismissed, isReviewed, markDismissed, markReviewed, markSent, readCardStore, writeCardStore } from "./cardStore.ts";
 
 const SHA = "a".repeat(40);
+const CARD_ID = "00000000-0000-4000-8000-000000000001";
 
 /** A log that keeps each line it is given. */
 function memoryLog() {
@@ -28,12 +29,13 @@ test("a review marked and written reads back from the one versioned entry, keyed
   writeCardStore(storage, store);
   assert.deepEqual([...storage.data.keys()], [CARD_STORE_KEY]);
   assert.deepEqual(JSON.parse(storage.data.get(CARD_STORE_KEY)!), {
-    version: 2,
+    version: 3,
     reviewed: [
       { repo: "owner/repo", number: 580, headSha: SHA, at: 2000 },
       { repo: "owner/repo", number: 574, headSha: SHA, at: 3000 },
     ],
     dismissed: [],
+    shown: [],
   });
   assert.deepEqual(readCardStore(storage, memoryLog().log), store);
 });
@@ -41,11 +43,12 @@ test("a review marked and written reads back from the one versioned entry, keyed
 test("a corrupt or unknown-version entry is discarded and logged once, never thrown", () => {
   const record = { repo: "owner/repo", number: 574, headSha: SHA, at: 1000 };
   const dismissal = { type: "review", repo: "owner/repo", number: 574, headSha: SHA, at: 1000 };
+  const shownCard = { type: "implement", repo: "owner/repo", number: 1097, cardId: CARD_ID, at: 1000 };
   const bad = [
     "{not json",
     "null",
     "[]",
-    JSON.stringify({ version: 3, reviewed: [record], dismissed: [] }),
+    JSON.stringify({ version: 4, reviewed: [record], dismissed: [], shown: [] }),
     JSON.stringify({ reviewed: [record] }),
     JSON.stringify({ version: 1, reviewed: "none" }),
     JSON.stringify({ version: 1, reviewed: [{ ...record, headSha: "abc" }] }),
@@ -61,6 +64,13 @@ test("a corrupt or unknown-version entry is discarded and logged once, never thr
     JSON.stringify({ version: 2, reviewed: [], dismissed: [{ ...dismissal, number: -1 }] }),
     JSON.stringify({ version: 2, reviewed: [], dismissed: [{ ...dismissal, repo: "owner/repo/extra" }] }),
     JSON.stringify({ version: 2, reviewed: [], dismissed: [{ type: "implement", repo: "owner/repo", number: 1097 }] }),
+    JSON.stringify({ version: 3, reviewed: [], dismissed: [] }),
+    JSON.stringify({ version: 3, reviewed: [], dismissed: [], shown: "none" }),
+    JSON.stringify({ version: 3, reviewed: [], dismissed: [], shown: [{ ...shownCard, cardId: "card-1" }] }),
+    JSON.stringify({ version: 3, reviewed: [], dismissed: [], shown: [{ ...shownCard, cardId: undefined }] }),
+    JSON.stringify({ version: 3, reviewed: [], dismissed: [], shown: [{ ...shownCard, at: undefined }] }),
+    JSON.stringify({ version: 3, reviewed: [], dismissed: [], shown: [{ ...shownCard, sent: "yes" }] }),
+    JSON.stringify({ version: 3, reviewed: [], dismissed: [], shown: [{ ...shownCard, type: "review" }] }),
   ];
   for (const raw of bad) {
     const storage = memoryStorage({ [CARD_STORE_KEY]: raw });
@@ -80,12 +90,13 @@ test("a dismissal is kept by repository and ticket for Implement and by reposito
   store = markDismissed(store, { type: "implement", repo: "Owner/Repo", number: 1097 }, 3000);
   writeCardStore(storage, store);
   assert.deepEqual(JSON.parse(storage.data.get(CARD_STORE_KEY)!), {
-    version: 2,
+    version: 3,
     reviewed: [],
     dismissed: [
       { type: "review", repo: "owner/repo", number: 574, headSha: SHA, at: 2000 },
       { type: "implement", repo: "Owner/Repo", number: 1097, at: 3000 },
     ],
+    shown: [],
   });
   const read = readCardStore(storage, memoryLog().log);
   assert.deepEqual(read, store);
@@ -121,6 +132,33 @@ test("an entry of the version before dismissals reads with its reviews kept and 
   const record = { repo: "owner/repo", number: 574, headSha: SHA, at: 1000 };
   const storage = memoryStorage({ [CARD_STORE_KEY]: JSON.stringify({ version: 1, reviewed: [record] }) });
   const { log, lines } = memoryLog();
-  assert.deepEqual(readCardStore(storage, log), { reviewed: [record], dismissed: [] });
+  assert.deepEqual(readCardStore(storage, log), { reviewed: [record], dismissed: [], shown: [] });
   assert.deepEqual(lines, []);
+});
+
+test("an entry of the version before shown cards reads with its reviews and dismissals kept and no shown cards", () => {
+  const record = { repo: "owner/repo", number: 574, headSha: SHA, at: 1000 };
+  const dismissal = { type: "implement", repo: "owner/repo", number: 1097, at: 2000 } as const;
+  const storage = memoryStorage({ [CARD_STORE_KEY]: JSON.stringify({ version: 2, reviewed: [record], dismissed: [dismissal] }) });
+  const { log, lines } = memoryLog();
+  assert.deepEqual(readCardStore(storage, log), { reviewed: [record], dismissed: [dismissal], shown: [] });
+  assert.deepEqual(lines, []);
+});
+
+test("a shown card is kept by its key with its card_id, when it was first shown and whether a send from it succeeded, and reads back", () => {
+  const storage = memoryStorage();
+  const shown = [
+    { type: "implement", repo: "owner/repo", number: 1097, cardId: CARD_ID, at: 1000 },
+    { type: "review", repo: "owner/repo", number: 574, headSha: SHA, cardId: CARD_ID.replace("1", "2"), at: 2000, sent: true },
+  ] as const;
+  writeCardStore(storage, { ...EMPTY_CARD_STORE, shown });
+  assert.deepEqual(JSON.parse(storage.data.get(CARD_STORE_KEY)!).shown, shown);
+  assert.deepEqual(readCardStore(storage, () => assert.fail("the store should read back")).shown, shown);
+});
+
+test("marking a shown card sent keeps its card_id and when it was shown, and leaves a card that has no shown record as it is", () => {
+  const shown = { type: "implement", repo: "owner/repo", number: 1097, cardId: CARD_ID, at: 1000 } as const;
+  const store = { ...EMPTY_CARD_STORE, shown: [shown] };
+  assert.deepEqual(markSent(store, { type: "implement", repo: "Owner/Repo", number: 1097 }).shown, [{ ...shown, sent: true }]);
+  assert.equal(markSent(store, { type: "implement", repo: "owner/repo", number: 1098 }) === store, true);
 });

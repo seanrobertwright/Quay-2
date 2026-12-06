@@ -5,7 +5,7 @@ import type { LinkRef, TerminalInfo } from "../terminal/types.ts";
 import { SplitButton } from "../companion/SplitButton.tsx";
 import type { TicketActions, TicketToStart } from "../companion/TicketView.tsx";
 import { CLOSE_REASONS, CLOSE_REASON_TEXT, type CloseReason } from "../companion/ticketStatus.ts";
-import { dismissedCard, type ActionCard, type DismissedCard, type ImplementCard, type ReviewCard } from "../action-cards/actionCards.ts";
+import { cardKey, dismissedCard, type ActionCard, type DismissedCard, type ImplementCard, type ReviewCard } from "../action-cards/actionCards.ts";
 import type { CardPorts } from "../action-cards/sendCard.ts";
 import { sameCardKey } from "../action-cards/cardStore.ts";
 import {
@@ -15,6 +15,7 @@ import {
   ImplementCardView,
   ReviewCardView,
   cardName,
+  recordPlain,
   useCardOpening,
   type CardOpening,
   type SendReports,
@@ -67,24 +68,29 @@ export interface RowDismissal {
 /**
  * The card the operator last dismissed on a row, for its "Dismissed. Undo" line. The line stands
  * while the pipeline lists that card as dismissed, so it goes with Undo, with Restore, or once the
- * card leaves that list, as when its dismissal is pruned.
+ * card leaves that list, as when its dismissal is pruned. The card record hears each dismissal and
+ * each Undo.
  */
 export function useRowDismissal(pipeline: ProjectsPipeline): RowDismissal {
   const [dismissed, setDismissed] = useState<DismissedCard | null>(null);
   const stands = dismissed !== null && (pipeline.dismissedOf?.(dismissed.projectPath) ?? []).some((d) => sameCardKey(d.key, dismissed.key));
   if (dismissed !== null && !stands) setDismissed(null);
-  const { onDismiss, onRestore } = pipeline;
+  const { onDismiss, onRestore, cardPorts } = pipeline;
   const dismiss = useCallback(
     (card: ActionCard) => {
       onDismiss?.(card);
+      if (cardPorts) recordPlain(cardPorts, cardKey(card), card.cardId, "dismissed");
       setDismissed(dismissedCard(card));
     },
-    [onDismiss],
+    [onDismiss, cardPorts],
   );
   const undo = useCallback(() => {
-    if (dismissed) onRestore?.(dismissed);
+    if (dismissed) {
+      onRestore?.(dismissed);
+      if (cardPorts) recordPlain(cardPorts, dismissed.key, dismissed.cardId, "undone");
+    }
     setDismissed(null);
-  }, [dismissed, onRestore]);
+  }, [dismissed, onRestore, cardPorts]);
   return { lastDismissed: stands ? dismissed : null, dismiss: onDismiss ? dismiss : undefined, undo };
 }
 
@@ -298,7 +304,7 @@ const ListedTicket = ({
       >
         <span className="font-mono text-[#8b949e]">#{issue.number}</span> {issue.title}
       </button>
-      {drawn && !opening.open && <CardChip card={drawn.card} onOpen={opening.openChip} />}
+      {drawn && !opening.open && <CardChip card={drawn.card} ports={drawn.ports} onOpen={opening.openChip} />}
       {ready && (
         <SplitButton
           label="Implement"
@@ -631,6 +637,7 @@ export const PipelineSection = ({
           dismissed={pipeline.dismissedOf?.(projectPath) ?? []}
           onRestore={(card) => {
             onRestore(card);
+            if (pipeline.cardPorts) recordPlain(pipeline.cardPorts, card.key, card.cardId, "restored");
             status.show(`${cardName(card.key)} restored`);
           }}
           onEmptied={() => statusRef.current?.focus()}

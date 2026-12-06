@@ -1,8 +1,9 @@
-// The action cards' ports in the running app (#1109, #1112, #1113, #1114): the git steps and the
-// terminal read through their Tauri commands, the prompt through the app's prompt-submit path, the
-// worktree, a new terminal and the link through the app's own worktree creation, terminal spawn and
-// launch link, which says a card's send made it, and a sent review through the app's card store. The re-read of a card's repository
-// is the pipeline's own (#1115), so the pipeline adds it.
+// The action cards' ports in the running app (#1109, #1112, #1113, #1114, #1119): the git steps, the
+// terminal read and the card record through their Tauri commands, the prompt through the app's
+// prompt-submit path, the worktree, a new terminal and the link through the app's own worktree
+// creation, terminal spawn and launch link, which says a card's send made it, and a sent review
+// through the app's card store. The re-read of a card's repository is the pipeline's own (#1115), so
+// the pipeline adds it.
 
 import { invoke } from "@tauri-apps/api/core";
 import { submitPromptToTerminal } from "../terminal/submitPrompt.ts";
@@ -78,5 +79,9 @@ export function appCardPorts(moves: AppCardMoves): AppCardPorts {
     },
     submitPrompt: (terminalId, prompt) => submitPromptToTerminal(terminalId, prompt),
     markReviewed: moves.markReviewed,
+    // The backend parses the event and stamps its time; a refusal names the field, never its value.
+    recordCardEvent: (event) => {
+      invoke("record_card_event", { cardEvent: event }).catch((err: unknown) => console.warn("Quay refused a card record event:", err));
+    },
   };
 }

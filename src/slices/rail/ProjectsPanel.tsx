@@ -789,7 +789,7 @@ const LaneFor = ({
         isActive={isActive}
         onSelect={onSelect}
         pipeline={pipeline}
-        cardChip={drawn && !opening.open ? <CardChip card={drawn.card} onOpen={opening.openChip} /> : undefined}
+        cardChip={drawn && !opening.open ? <CardChip card={drawn.card} ports={drawn.ports} onOpen={opening.openChip} /> : undefined}
       />
       <LaneCard drawn={drawn} opening={opening} dismissal={dismissal} />
     </>
