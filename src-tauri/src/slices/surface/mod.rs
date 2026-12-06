@@ -87,6 +87,8 @@ mod unsent_tests;
 #[cfg(test)]
 mod update_tests;
 
+#[cfg(test)]
+pub(crate) use test_seam::CapturedLog;
 pub use check::{CheckRequest, Verdict};
 pub use commands::*;
 pub use daily_record::record_folder;

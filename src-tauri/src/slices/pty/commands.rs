@@ -3,6 +3,7 @@ use tauri::{AppHandle, Emitter, State};
 use super::manager::PtyManager;
 use super::models::{SpawnTerminalRequest, TerminalInfo, TerminalLink, TerminalOutputPayload};
 use crate::slices::bridge::state::BridgeState;
+use crate::slices::card_record::CardRecord;
 use crate::slices::orchestrator::A2ARouter;
 
 #[tauri::command]
@@ -104,13 +105,32 @@ pub async fn rename_terminal(
 }
 
 /// Records the terminal's link, which the frontend resolved from a signal or a pin, and saves it.
+/// An action card's send sets `via_card`, which the card record's `linked` line carries.
 #[tauri::command]
 pub async fn set_terminal_link(
     terminal_id: String,
     link: TerminalLink,
+    via_card: Option<bool>,
     pty_manager: State<'_, PtyManager>,
+    card_record: State<'_, CardRecord>,
 ) -> Result<(), String> {
-    pty_manager.set_link(&terminal_id, link)
+    save_link(&pty_manager, &card_record, &terminal_id, link, via_card.unwrap_or(false))
+}
+
+/// Saves `link` as the terminal's link, and writes `linked` to the card record when its ticket
+/// slot was empty or held another ticket, saying whether a card's send did it with `via_card`.
+/// A save that leaves the ticket as it was writes nothing.
+pub fn save_link(
+    pty_manager: &PtyManager,
+    card_record: &CardRecord,
+    terminal_id: &str,
+    link: TerminalLink,
+    via_card: bool,
+) -> Result<(), String> {
+    if let Some(linked) = pty_manager.set_link(terminal_id, link)? {
+        card_record.linked(&linked, via_card);
+    }
+    Ok(())
 }
 
 /// The PiG version Quay's PiG extension was tested with, for the tag Mission Control shows on

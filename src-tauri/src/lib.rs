@@ -1,5 +1,6 @@
 pub mod atomic_file;
 pub mod dates;
+pub mod day_files;
 pub mod slices;
 pub mod spawn;
 #[cfg(test)]
@@ -15,6 +16,7 @@ use slices::archon::{
     archon_get_workflows, archon_parse_repo_specs, archon_run_action,
 };
 use slices::audit::run_pre_pr_audit;
+use slices::card_record::{commands::record_card_event, CardRecord};
 use slices::bridge::port::{parse_bridge_port, BRIDGE_PORT_VAR};
 use slices::bridge::{
     get_bridge_port, get_pending_permissions, resolve_permission, set_terminal_live_mode,
@@ -129,6 +131,9 @@ pub fn run() {
     let surfaces = SurfaceTools::new();
     slices::orchestrator::connect_surfaces(&surfaces, &pty_manager, &a2a_router);
     surfaces.keep_record(slices::surface::record_folder(), std::sync::Arc::new(dates::now_ms));
+    let card_record = CardRecord::default();
+    card_record.keep(slices::card_record::record_folder(), std::sync::Arc::new(dates::now_ms));
+    let exiting_card_record = card_record.clone();
 
     let pty_manager_clone = pty_manager.clone();
     let exiting_terminals = pty_manager.clone();
@@ -175,6 +180,7 @@ pub fn run() {
         .manage(SwarmStore::new())
         .manage(machina_manager)
         .manage(surfaces)
+        .manage(card_record)
         .manage(GraphSessions::default())
         .manage(GitOps::default())
         .manage(GitSearches::default())
@@ -261,6 +267,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             open_logs_folder,
+            record_card_event,
             get_redirection_guard_warning,
             dismiss_redirection_guard_warning,
             get_bridge_port,
@@ -558,6 +565,7 @@ pub fn run() {
                 exiting_terminals.save_all_screens();
                 exiting_terminals.end_sidecars();
                 exiting_surfaces.finish_record();
+                exiting_card_record.finish(slices::card_record::EXIT_LIMIT);
                 // A pref changed in the last 500 ms is written now rather than lost.
                 if let Err(e) = topos_settings.flush() {
                     tracing::warn!("{}", e);
