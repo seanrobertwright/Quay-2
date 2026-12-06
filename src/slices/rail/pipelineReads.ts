@@ -24,6 +24,8 @@ export interface RepoTickets {
   closed: GithubIssue[];
   /** The signed-in login, or null when `gh` is not signed in. */
   viewer: string | null;
+  /** When this read started, in epoch ms: how old what it read is. */
+  readAt: number;
 }
 
 /** Reads `state` tickets a page at a time until GitHub has no more or `cap` are read. */
@@ -48,7 +50,7 @@ async function readPaged(repoPath: string, state: "open" | "closed", cap: number
 /**
  * One repository's tickets for the pipeline: its open tickets, paged up to `OPEN_TICKETS_READ_CAP`;
  * those closed since this machine's local midnight, paged up to `CLOSED_TICKETS_READ_CAP`; and the
- * signed-in login. Rejects when a list cannot be read.
+ * signed-in login, stamped with `now` as when it was read. Rejects when a list cannot be read.
  */
 export async function readRepoTickets(repoPath: string, now: number): Promise<RepoTickets> {
   const since = formatUtcTimestamp(startOfLocalDay(now));
@@ -57,7 +59,7 @@ export async function readRepoTickets(repoPath: string, now: number): Promise<Re
     readPaged(repoPath, "closed", CLOSED_TICKETS_READ_CAP, since),
     invoke<string | null>("get_github_viewer", { repoPath }).catch(() => null),
   ]);
-  return { open: open.items, openComplete: open.complete, closed: closed.items, viewer };
+  return { open: open.items, openComplete: open.complete, closed: closed.items, viewer, readAt: now };
 }
 
 /** A pull request's key in the reads. */

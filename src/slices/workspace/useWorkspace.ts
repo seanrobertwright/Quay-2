@@ -701,13 +701,16 @@ export function useWorkspace() {
     [activeProject, projects, projectWorktrees]
   );
 
-  // Create a worktree and optionally launch Claude Code
+  // Create a worktree and optionally launch Claude Code, in a terminal named `wt-` and the branch
+  // without a leading feat/, fix/ or wayfinder/, unless `claude` names it; `claude.prompt` is its
+  // launch prompt
   const createWorktree = async (
     repoPath: string,
     branch: string,
     newBranch: boolean,
     baseBranch?: string,
-    launchClaude: boolean = true
+    launchClaude: boolean = true,
+    claude?: { terminalName: string; prompt: string }
   ) => {
     try {
       const created = await invoke<GitWorktree>("create_git_worktree", {
@@ -730,9 +733,10 @@ export function useWorkspace() {
           request: {
             project_path: created.path,
             run_kind: "claude",
-            name: `wt-${branchClean}`,
+            name: claude?.terminalName ?? `wt-${branchClean}`,
             cols: dims.cols,
             rows: dims.rows,
+            ...(claude === undefined ? {} : { initial_prompt: claude.prompt }),
           },
         });
         setTerminals((prev) => [...prev, term!]);
