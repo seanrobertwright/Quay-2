@@ -1730,6 +1730,8 @@ export function App() {
           dailyLimitUsd={shellPrefs.dailySpendLimitUsd}
           spendAllTimeUsd={claudeStats?.total_cost_usd ?? null}
           archon={archonHealth}
+          soundChime={shellPrefs.soundChime}
+          onSetSoundChime={(on) => setShellPref("soundChime", on)}
           onOpenProjects={() => setOpenModule("projects")}
           onOpenBranch={() => (selectedTerminal ? openToposView() : setOpenModule("source-control"))}
           onOpenAgents={() => setOpenModule("agents")}

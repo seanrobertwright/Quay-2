@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // Unit and component tests for the status bar (P12): pure branch, Archon health, waiting, and
 // spend helpers, plus rendered controls, neon glow on live dots, right-click Hide status bar menu,
-// and background Archon health polling.
+// the chime mute button (P22), and background Archon health polling.
 import { fakeInvoke } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,6 +9,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { GitWorktree } from "../git/types.ts";
 import type { Project } from "../workspace/types.ts";
+import { memoryStorage } from "../companion/fixtures/companionFixtures.ts";
+import { readShellPrefs } from "./shellPrefs.ts";
 import {
   STATUS_BAR_HEIGHT,
   activeProjectBranch,
@@ -20,6 +22,7 @@ import {
 
 const { StatusBar } = await import("./StatusBar.tsx");
 const { useArchonHealth } = await import("./useArchonHealth.ts");
+const { useShellPrefs } = await import("./useShellPrefs.ts");
 
 const QUAY_PROJECT: Project = {
   path: "D:/repos/Quay-2",
@@ -211,6 +214,8 @@ function renderBar(over: Partial<Props> = {}) {
     spendTodayUsd: 4.12,
     spendAllTimeUsd: 42.5,
     archon: { kind: "online", port: 3090 },
+    soundChime: true,
+    onSetSoundChime: (on) => calls.push(`soundChime:${on}`),
     onOpenProjects: () => calls.push("projects"),
     onOpenBranch: () => calls.push("branch"),
     onOpenAgents: () => calls.push("agents"),
@@ -290,6 +295,66 @@ test("right-clicking the status bar opens Hide status bar and invokes onHide", (
   assert.ok(hideItem, "Hide status bar menuitem");
   act(() => hideItem.click());
   assert.deepEqual(calls, ["hide"]);
+});
+
+test("the mute button is the bar's last item and shows the Sound chime setting as aria-pressed", () => {
+  const sounding = renderBar({ soundChime: true });
+  const buttons = sounding.footer.querySelectorAll("button");
+  const mute = sounding.buttonNamed("Mute chimes");
+  assert.equal(buttons[buttons.length - 1], mute, "after today's spend, at the far right");
+  assert.equal(mute.getAttribute("aria-pressed"), "false");
+  assert.match(mute.title, /Chimes on/);
+  act(() => mute.click());
+  assert.deepEqual(sounding.calls, ["soundChime:false"]);
+
+  act(() => mounted!.root.unmount());
+  mounted!.container.remove();
+  mounted = null;
+
+  const muted = renderBar({ soundChime: false });
+  const unmute = muted.buttonNamed("Mute chimes");
+  assert.equal(unmute.getAttribute("aria-pressed"), "true");
+  assert.match(unmute.title, /Chimes muted/);
+  act(() => unmute.click());
+  assert.deepEqual(muted.calls, ["soundChime:true"]);
+});
+
+test("muting from the status bar turns the saved Sound chime setting off and keeps the chime volume", () => {
+  const storage = memoryStorage({ quay_chime_volume: "0.6" });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted = { root, container };
+
+  const Bar = () => {
+    const { prefs, setPref } = useShellPrefs(storage);
+    return createElement(StatusBar, {
+      projectBranch: null,
+      waitingCount: 0,
+      spendTodayUsd: null,
+      archon: { kind: "unknown" },
+      soundChime: prefs.soundChime,
+      onSetSoundChime: (on: boolean) => setPref("soundChime", on),
+      onOpenProjects: () => {},
+      onOpenBranch: () => {},
+      onOpenAgents: () => {},
+      onOpenWorkflows: () => {},
+      onOpenSpend: () => {},
+      onHide: () => {},
+    });
+  };
+  act(() => root.render(createElement(Bar)));
+  const mute = () => container.querySelector<HTMLButtonElement>('button[aria-label="Mute chimes"]')!;
+
+  act(() => mute().click());
+  assert.equal(readShellPrefs(storage).soundChime, false, "muted is saved, so a restart stays muted");
+  assert.equal(readShellPrefs(storage).chimeVolume, 0.6);
+  assert.equal(mute().getAttribute("aria-pressed"), "true");
+
+  act(() => mute().click());
+  assert.equal(readShellPrefs(storage).soundChime, true);
+  assert.equal(readShellPrefs(storage).chimeVolume, 0.6);
+  assert.equal(mute().getAttribute("aria-pressed"), "false");
 });
 
 test("useArchonHealth probes archon_check_health only while enabled", async () => {

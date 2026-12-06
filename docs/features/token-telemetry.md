@@ -43,7 +43,6 @@ The spend ticker at the bottom of the module bar shows today's spend. Clicking i
 - Total sessions scanned.
 - Total input, output, and cached token counts.
 - Cost breakdown by model.
-- The chime's volume and test sounds. The chime itself is switched on or off with **Sound chime** in the Project panel.
 
 ## Daily Spend Limit
 

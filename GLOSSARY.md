@@ -155,9 +155,20 @@ _Avoid_: preferences modal, options, config
 
 **Status bar**:
 The optional full-width bar along the bottom edge of Quay's window that shows app-wide signals
-(selected project and branch, today's spend, waiting count, and Archon health). Distinct from the
-removed stage-only status strip and from an agent surface's strip.
+(selected project and branch, today's spend, waiting count, and Archon health) and the button that
+mutes chimes. Distinct from the removed stage-only status strip and from an agent surface's strip.
 _Avoid_: status strip, footer, bottom bar
+
+**Chime**:
+One of Quay's two sounds: the completion chime when an agent's turn ends, and the attention
+chime when something joins Waiting on you. Quay makes no other sound.
+_Avoid_: notification sound, alert sound, beep
+
+**Muted**:
+Quay's state while the Sound chime setting is off, so no chime plays. Muting and unmuting turn
+that one saved setting off and on, from wherever it is done, and Quay stays muted across launches
+until it is unmuted. The chime volume is kept while muted.
+_Avoid_: silent mode, do not disturb, sound off
 
 ## Agent surfaces
 

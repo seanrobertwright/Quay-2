@@ -527,7 +527,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: "action-token-spend",
         category: "Tools & Actions",
         title: "Token Spend...",
-        subtitle: "View live token usage, cache savings and chime volume",
+        subtitle: "View live token usage and cache savings",
         icon: <Coins className="w-4 h-4 text-[#e3b341]" />,
         action: () => onOpenTokenSpend(),
       });
