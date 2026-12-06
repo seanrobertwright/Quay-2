@@ -52,11 +52,11 @@ export interface ReportPaths {
 
 /** Where Quay keeps the card record and Claude Code its history, found as they find them from the variables `vars` and `home`. */
 export function reportPaths(vars: Record<string, string | undefined>, home: string): ReportPaths {
-  const set = (name: string) => {
+  const envValue = (name: string) => {
     const value = vars[name];
     return value !== undefined && value.trim() !== '' ? value : null;
   };
-  const localAppData = set('LOCALAPPDATA');
+  const localAppData = envValue('LOCALAPPDATA');
   const quay = localAppData === null ? join(home, '.quay2') : join(localAppData, 'Quay2');
-  return { cardsFolder: join(quay, 'cards'), historyFile: join(set('CLAUDE_CONFIG_DIR') ?? join(home, '.claude'), 'history.jsonl') };
+  return { cardsFolder: join(quay, 'cards'), historyFile: join(envValue('CLAUDE_CONFIG_DIR') ?? join(home, '.claude'), 'history.jsonl') };
 }
