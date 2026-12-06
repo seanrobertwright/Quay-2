@@ -72,6 +72,7 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
     linkTicket: (terminal, ticket) => void calls.push(`link ${terminal.id} #${ticket}`),
     readTerminal: async (id) => (calls.push(`read ${id}`), fakes.terminal === undefined ? SPARE : fakes.terminal),
     submitPrompt: async (id, prompt) => void (calls.push(`type ${id}`), prompts.push(prompt)),
+    markReviewed: (pr) => void calls.push(`reviewed #${pr.number}`),
   };
   const pipelineOf = (cards: readonly ImplementCard[]): ProjectsPipeline => ({
     laneOf: () => null,

@@ -1,10 +1,12 @@
-// Unit tests for the action card model (#1109): `actionCards` turns a snapshot of the Projects
-// panel's reads into each project's action cards. Only the Implement ticket card exists so far.
+// Unit tests for the action card model (#1109, #1113): `actionCards` turns a snapshot of the
+// Projects panel's reads into each project's action cards, Implement ticket and Review changes, and
+// the card store with what went pruned.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { GithubIssue } from "../github/types.ts";
-import { ticket } from "../../test-support/actionCards.ts";
-import { actionCards, asOfText, drawnFrom, type CardTerminal, type ProjectSnapshot } from "./actionCards.ts";
+import { pullRequest, reviewCard as reviewCardFixture, ticket } from "../../test-support/actionCards.ts";
+import { actionCards, asOfText, drawnFrom, type CardSnapshot, type CardTerminal, type ImplementCard, type ProjectSnapshot } from "./actionCards.ts";
+import type { CardStore, ReviewedRecord } from "./cardStore.ts";
 
 const MIN = 60_000;
 const NOW = Date.UTC(2026, 11, 5, 12, 0, 0);
@@ -17,6 +19,9 @@ const project = (ready: GithubIssue[], over: Partial<ProjectSnapshot> = {}): Pro
   readyToStart: { tickets: ready, readAt: NOW - 3 * MIN },
   ...over,
 });
+
+/** The Implement ticket cards `actionCards` gives for `snapshot`. */
+const implementCards = (snapshot: CardSnapshot) => ({ cards: actionCards(snapshot).cards.filter((c): c is ImplementCard => c.type === "implement") });
 
 const numbers = (projects: ProjectSnapshot[]) => actionCards({ projects, now: NOW }).cards.map((c) => `${c.projectPath} #${c.number}`);
 
@@ -59,7 +64,7 @@ test("a ticket whose URL does not name its repository and number is passed over"
 });
 
 const cardFor = (title: string, number = 1109) =>
-  actionCards({ projects: [project([issue(number, ["ready-for-agent"], { title })])], now: NOW }).cards[0];
+  implementCards({ projects: [project([issue(number, ["ready-for-agent"], { title })])], now: NOW }).cards[0];
 
 test("the card's why line names the ticket as next on Ready to start for an agent", () => {
   assert.equal(cardFor("Anything").why, "#1109 is next on Ready to start for an agent");
@@ -80,9 +85,18 @@ test("a card's age reads as of how long ago its data was read", () => {
 });
 
 test("a card's drawn data is every field but when it was read, so a field added later counts too", () => {
-  const [card] = actionCards({ projects: [project([issue(7, ["ready-for-agent"])])], now: NOW }).cards;
+  const [card] = implementCards({ projects: [project([issue(7, ["ready-for-agent"])])], now: NOW }).cards;
   assert.equal(drawnFrom({ ...card, readAt: card.readAt + 5 * MIN }), drawnFrom(card));
   for (const changed of [{ projectPath: "E:/beta" }, { repo: "owner/other" }, { number: 8 }, { title: "Ticket 7, renamed" }, { url: "https://github.com/owner/repo/issues/8" }, { why: "another reason" }, { branch: "feat/7-other" }, { unknown: "a field added later" }]) {
+    assert.notEqual(drawnFrom({ ...card, ...changed }), drawnFrom(card), JSON.stringify(changed));
+  }
+});
+
+test("a Review card's drawn data leaves out when it was read, its why line and its target line, which change as its terminal waits", () => {
+  const card = reviewCardFixture(40);
+  const later = { readAt: card.readAt + 5 * MIN, why: "PR #40 ready for review · claude-3 idle 9m", noTarget: "claude-3 is waiting on you" };
+  assert.equal(drawnFrom({ ...card, ...later }), drawnFrom(card));
+  for (const changed of [{ number: 41 }, { headSha: "b".repeat(40) }, { url: "https://github.com/owner/other/pull/40" }, { lane: { ...card.lane, id: "t9" } }, { unknown: "a field added later" }]) {
     assert.notEqual(drawnFrom({ ...card, ...changed }), drawnFrom(card), JSON.stringify(changed));
   }
 });
@@ -102,7 +116,7 @@ const terminal = (id: string, over: Partial<CardTerminal> = {}): CardTerminal =>
 });
 
 const targetsOf = (terminals: CardTerminal[]) =>
-  actionCards({ projects: [project([issue(7, ["ready-for-agent"])], { terminals })], now: NOW }).cards[0].idleTerminals;
+  implementCards({ projects: [project([issue(7, ["ready-for-agent"])], { terminals })], now: NOW }).cards[0].idleTerminals;
 
 test("the card offers each idle agent terminal of its project whose link is empty, by name and folder, in the order given", () => {
   const offered = targetsOf([
@@ -120,10 +134,147 @@ test("the card offers each idle agent terminal of its project whose link is empt
     { id: "h", name: "codex-main", folder: "E:/alpha" },
   ]);
   assert.deepEqual(targetsOf([]), []);
-  assert.deepEqual(actionCards({ projects: [project([issue(7, ["ready-for-agent"])])], now: NOW }).cards[0].idleTerminals, []);
+  assert.deepEqual(implementCards({ projects: [project([issue(7, ["ready-for-agent"])])], now: NOW }).cards[0].idleTerminals, []);
 });
 
 test("the terminals a card offers are not data it was drawn from, so a terminal going idle or busy keeps the card's edits", () => {
-  const [card] = actionCards({ projects: [project([issue(7, ["ready-for-agent"])], { terminals: [terminal("a")] })], now: NOW }).cards;
+  const [card] = implementCards({ projects: [project([issue(7, ["ready-for-agent"])], { terminals: [terminal("a")] })], now: NOW }).cards;
   assert.equal(drawnFrom({ ...card, idleTerminals: [] }), drawnFrom(card));
+});
+
+const SHA = "a".repeat(40);
+
+/** A lane terminal's link: ticket #573 set an hour before `NOW`, pull request #574 set `prAt`. */
+const laneLink = (pr = 574, prAt = NOW - 10 * MIN, ticketNumber = 573) => ({
+  ticket: { repo: null, number: ticketNumber, source: "launch", pinned: false, at: NOW - 60 * MIN } as const,
+  pull_request: { repo: null, number: pr, source: "branch", pinned: false, at: prAt } as const,
+  candidates: [],
+});
+
+/** An idle Claude Code lane terminal, idle for three minutes, holding #573 and pull request #574 as read two minutes before `NOW`. */
+const lane = (id: string, over: Partial<CardTerminal> = {}): CardTerminal =>
+  terminal(id, { status_since: NOW - 3 * MIN, link: laneLink(), pullRequest: { read: pullRequest(574), readAt: NOW - 2 * MIN }, ...over });
+
+const reviewsOf = (terminals: CardTerminal[], over: Partial<CardSnapshot> = {}) =>
+  actionCards({ projects: [project([], { terminals })], now: NOW, ...over }).cards.filter((c) => c.type === "review");
+
+test("a lane whose terminal holds a ticket and an open pull request and has been idle for a minute gets a Review card", () => {
+  const cards = reviewsOf([lane("a")]);
+  assert.equal(cards.length, 1);
+  const [card] = cards;
+  assert.equal(card.type, "review");
+  assert.equal(card.number, 574);
+  assert.equal(card.repo, "owner/repo");
+  assert.equal(card.url, "https://github.com/owner/repo/pull/574");
+  assert.equal(card.headSha, SHA);
+  assert.equal(card.projectPath, "E:/alpha");
+  assert.equal(card.readAt, NOW - 2 * MIN);
+  assert.deepEqual(card.lane, { id: "a", name: "claude-a", folder: "E:/alpha/.worktrees/a", ticket: { repo: null, number: 573 }, pullRequest: { repo: null, number: 574 } });
+  assert.equal(card.noTarget, null);
+});
+
+test("the why line names the pull request, the terminal's state and how long it held, the diff size and the checks in the lane's words", () => {
+  const why = (over: Partial<CardTerminal>) => reviewsOf([lane("a", over)])[0].why;
+  assert.equal(why({}), "PR #574 ready for review · claude-a idle 3m · +120 −30 in 6 files · checks passing");
+  const read = (pr: Parameters<typeof pullRequest>[1]) => ({ pullRequest: { read: pullRequest(574, pr), readAt: NOW } });
+  assert.equal(why({ claude_status: "waiting", status_since: NOW - 2 * 60 * MIN, ...read({ additions: 1, deletions: 0, changedFiles: 1, checks: { failing: 1, pending: 0, skipped: 0, passing: 3 } }) }), "PR #574 ready for review · claude-a waiting 2h · +1 −0 in 1 file · checks failing");
+  assert.equal(why({ claude_status: "exited", ...read({ checks: { failing: 0, pending: 2, skipped: 0, passing: 0 } }) }), "PR #574 ready for review · claude-a exited 3m · +120 −30 in 6 files · checks running");
+  assert.equal(why(read({ checks: { failing: 0, pending: 0, skipped: 0, passing: 0 } })), "PR #574 ready for review · claude-a idle 3m · +120 −30 in 6 files · no checks");
+});
+
+test("a lane gets a Review card only once its terminal has been idle, waiting or exited for 60 seconds by status_since", () => {
+  const count = (over: Partial<CardTerminal>) => reviewsOf([lane("a", over)]).length;
+  assert.equal(count({ status_since: NOW - 60_000 }), 1);
+  assert.equal(count({ status_since: NOW - 59_999 }), 0);
+  assert.equal(count({ claude_status: "waiting" }), 1);
+  assert.equal(count({ claude_status: "exited" }), 1);
+  for (const status of ["working", "starting", "unknown"] as const) assert.equal(count({ claude_status: status }), 0, status);
+  assert.equal(count({ status_since: undefined }), 0);
+});
+
+test("an archon lane, a lane with no ticket slot, and a pull request that is not open or is draft get no Review card", () => {
+  const count = (over: Partial<CardTerminal>) => reviewsOf([lane("a", over)]).length;
+  assert.equal(count({ run_kind: "archon" }), 0);
+  assert.equal(count({ link: { ...laneLink(), ticket: null } }), 0);
+  assert.equal(count({ link: { ...laneLink(), pull_request: null } }), 0);
+  assert.equal(count({ pullRequest: null }), 0);
+  for (const state of ["MERGED", "CLOSED"] as const) assert.equal(count({ pullRequest: { read: pullRequest(574, { state }), readAt: NOW } }), 0, state);
+  assert.equal(count({ pullRequest: { read: pullRequest(574, { isDraft: true }), readAt: NOW } }), 0);
+  assert.equal(count({ pullRequest: { read: pullRequest(575), readAt: NOW } }), 0);
+  assert.equal(count({ pullRequest: { read: pullRequest(574, { url: "javascript:alert(1)" }), readAt: NOW } }), 0);
+});
+
+test("no Review card while GitHub shows the pull request approved or with changes requested, and failing checks still show it", () => {
+  const count = (pr: Parameters<typeof pullRequest>[1]) => reviewsOf([lane("a", { pullRequest: { read: pullRequest(574, pr), readAt: NOW } })]).length;
+  assert.equal(count({ reviewDecision: "APPROVED" }), 0);
+  assert.equal(count({ reviewDecision: "CHANGES_REQUESTED" }), 0);
+  assert.equal(count({ reviewDecision: "REVIEW_REQUIRED" }), 1);
+  assert.equal(count({ checks: { failing: 3, pending: 0, skipped: 0, passing: 0 } }), 1);
+});
+
+test("one Review card per pull request: it goes with the terminal whose pull_request slot was set most recently, and none while that one works", () => {
+  const older = lane("a", { link: laneLink(574, NOW - 10 * MIN) });
+  const newer = lane("b", { link: laneLink(574, NOW - 5 * MIN) });
+  assert.deepEqual(reviewsOf([older, newer]).map((c) => c.lane.id), ["b"]);
+  assert.deepEqual(reviewsOf([newer, older]).map((c) => c.lane.id), ["b"]);
+  assert.deepEqual(reviewsOf([older, { ...newer, claude_status: "working" }]).map((c) => c.lane.id), []);
+  const other = lane("c", { link: laneLink(580, NOW - MIN, 579), pullRequest: { read: pullRequest(580), readAt: NOW } });
+  assert.deepEqual(reviewsOf([older, other]).map((c) => `${c.lane.id} #${c.number}`), ["a #574", "c #580"]);
+  const elsewhere = actionCards({ projects: [project([], { terminals: [newer] }), project([], { projectPath: "E:/beta", terminals: [{ ...older, project_path: "E:/beta" }] })], now: NOW });
+  assert.deepEqual(elsewhere.cards.map((c) => `${c.projectPath} ${c.type}`), ["E:/alpha review"]);
+});
+
+test("a lane whose terminal is not an idle Claude Code terminal gets the Review card with no target, saying why", () => {
+  const noTarget = (over: Partial<CardTerminal>) => reviewsOf([lane("a", over)])[0].noTarget;
+  assert.equal(noTarget({}), null);
+  assert.equal(noTarget({ claude_status: "waiting" }), "claude-a is waiting on you, so the review has no terminal to run in yet");
+  assert.equal(noTarget({ claude_status: "exited" }), "claude-a has exited, so the review has no terminal to run in yet");
+  assert.equal(noTarget({ name: "codex-a", run_kind: "codex" }), "codex-a doesn't run Claude Code, so the review has no terminal to run in yet");
+  assert.equal(noTarget({ name: "codex-a", run_kind: "codex", claude_status: "waiting" }), "codex-a doesn't run Claude Code, so the review has no terminal to run in yet");
+});
+
+const reviewed = (number: number, headSha: string, at: number, repo = "owner/repo"): ReviewedRecord => ({ repo, number, headSha, at });
+
+test("no Review card once a review was sent from a card at the pull request's head, and the card is back when new commits move it", () => {
+  const store = (headSha: string): CardStore => ({ reviewed: [reviewed(574, headSha, NOW - MIN)] });
+  assert.equal(reviewsOf([lane("a")], { store: store(SHA) }).length, 0);
+  assert.equal(reviewsOf([lane("a", { pullRequest: { read: pullRequest(574, { headRefOid: "b".repeat(40) }), readAt: NOW } })], { store: store(SHA) }).length, 1);
+  assert.equal(reviewsOf([lane("a")], { store: { reviewed: [reviewed(574, SHA, NOW - MIN, "owner/other")] } }).length, 1);
+  assert.equal(reviewsOf([lane("a")], { store: { reviewed: [reviewed(574, SHA, NOW - MIN, "Owner/Repo")] } }).length, 0);
+});
+
+const DAY = 24 * 60 * MIN;
+const storeAfter = (terminals: CardTerminal[], store: CardStore) => actionCards({ projects: [project([], { terminals })], now: NOW, store }).store;
+const read574 = (over: Parameters<typeof pullRequest>[1]) => lane("a", { pullRequest: { read: pullRequest(574, over), readAt: NOW } });
+
+test("a reviewed record is pruned when its pull request reads merged, closed or at another head, and kept while it reads open at its head", () => {
+  const store: CardStore = { reviewed: [reviewed(574, SHA, NOW - MIN)] };
+  assert.deepEqual(storeAfter([read574({ state: "MERGED" })], store).reviewed, []);
+  assert.deepEqual(storeAfter([read574({ state: "CLOSED" })], store).reviewed, []);
+  assert.deepEqual(storeAfter([read574({ headRefOid: "b".repeat(40) })], store).reviewed, []);
+  assert.equal(storeAfter([read574({})], store) === store, true);
+  assert.equal(storeAfter([read574({ isDraft: true })], store) === store, true);
+  assert.equal(storeAfter([lane("a", { claude_status: "working", pullRequest: { read: pullRequest(574, { state: "MERGED" }), readAt: NOW } })], store).reviewed.length, 0);
+});
+
+test("reviewed records whose pull request Quay no longer reads are kept for 30 days and at most 500, oldest dropped first", () => {
+  const aged = { reviewed: [reviewed(1, SHA, NOW - 30 * DAY), reviewed(2, SHA, NOW - 30 * DAY - 1), reviewed(574, SHA, NOW - 40 * DAY)] };
+  assert.deepEqual(storeAfter([read574({})], aged).reviewed.map((r) => r.number), [1, 574]);
+  const many = { reviewed: Array.from({ length: 502 }, (_, i) => reviewed(1000 + i, SHA, NOW - (502 - i) * MIN)) };
+  const kept = storeAfter([], many).reviewed.map((r) => r.number);
+  assert.equal(kept.length, 500);
+  assert.deepEqual([kept[0], kept[499]], [1002, 1501]);
+  const withRead = { reviewed: [...many.reviewed, reviewed(574, SHA, NOW - 600 * MIN)] };
+  assert.equal(storeAfter([read574({})], withRead).reviewed.some((r) => r.number === 574), true);
+  const small = { reviewed: [reviewed(1, SHA, NOW - DAY)] };
+  assert.equal(storeAfter([], small) === small, true);
+});
+
+test("the model says when a lane short of its 60 seconds will qualify, so the panel draws again then without new data", () => {
+  const wakeAt = (terminals: CardTerminal[]) => actionCards({ projects: [project([], { terminals })], now: NOW }).wakeAt;
+  assert.equal(wakeAt([lane("a", { status_since: NOW - 20_000 }), lane("b", { link: laneLink(580, NOW, 579), pullRequest: { read: pullRequest(580), readAt: NOW }, status_since: NOW - 50_000 })]), NOW + 10_000);
+  assert.equal(wakeAt([lane("a")]), null);
+  assert.equal(wakeAt([lane("a", { status_since: NOW - 20_000, claude_status: "working" })]), null);
+  assert.equal(wakeAt([lane("a", { status_since: NOW - 20_000, run_kind: "archon" })]), null);
+  assert.equal(wakeAt([]), null);
 });

@@ -1,10 +1,10 @@
-// Unit tests for the action card send flow (#1109): `sendCard` against in-memory fakes for every
+// Unit tests for the action card send flow (#1109, #1113): `sendCard` against in-memory fakes for every
 // port, so the order of its steps and what it leaves undone after a refusal are visible.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { TerminalInfo } from "../terminal/types.ts";
-import { implementCard } from "../../test-support/actionCards.ts";
-import { sendCard, type BranchUse, type IdleTerminalTarget, type NewWorktreeTarget, type SendPorts } from "./sendCard.ts";
+import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
+import { implementCard, reviewCard } from "../../test-support/actionCards.ts";
+import { sendCard, type BranchUse, type IdleTerminalTarget, type LaneTerminalTarget, type NewWorktreeTarget, type SendPorts } from "./sendCard.ts";
 
 const CARD = implementCard(1109, { title: "Tracer", branch: "feat/1109-tracer" });
 
@@ -23,6 +23,8 @@ interface Fakes {
   /** The terminal the terminal read finds, null when it finds none, or the read's error. */
   terminal?: TerminalInfo | null | Error;
   submit?: Error;
+  /** The error typing `/clear` meets; `submit` is the error any other prompt meets. */
+  clear?: Error;
 }
 
 /** Ports that record each call, in order, and answer as `fakes` says. */
@@ -42,7 +44,11 @@ function ports(fakes: Fakes = {}): { ports: SendPorts; calls: string[] } {
       ),
       linkTicket: (terminal, ticket) => void calls.push(`link ${terminal.id} #${ticket}`),
       readTerminal: (id) => (calls.push(`read ${id}`), answer(fakes.terminal, IDLE)),
-      submitPrompt: (terminalId, prompt) => (calls.push(`type ${terminalId} ${prompt}`), answer(fakes.submit, undefined)),
+      submitPrompt: (terminalId, prompt) => (
+        calls.push(`type ${terminalId} ${prompt}`),
+        answer(prompt === "/clear" ? fakes.clear : fakes.submit, undefined)
+      ),
+      markReviewed: (pr) => void calls.push(`reviewed ${pr.repo}#${pr.number} ${pr.headSha.slice(0, 7)}`),
     },
   };
 }
@@ -219,4 +225,81 @@ test("a refused send to an idle terminal never tries another target: no folder c
     assert.equal((await sendCard(CARD, AT_IDLE, "the prompt", p)).kind, "refused");
     assert.deepEqual(calls.filter((c) => !ONLY_CHECKS.test(c)), [], JSON.stringify(fakes));
   }
+});
+
+const REVIEW = reviewCard(574);
+const LANE_TARGET: LaneTerminalTarget = { kind: "lane_terminal", terminalId: "t3", name: "claude-3", folder: "E:/alpha/.worktrees/feat-574" };
+
+/** The Review card's lane link: ticket #573 and pull request #574. */
+const LANE_LINK: TerminalLink = {
+  ticket: { repo: null, number: 573, source: "launch", pinned: false, at: 1 },
+  pull_request: { repo: null, number: 574, source: "branch", pinned: false, at: 2 },
+  candidates: [],
+};
+
+/** The Review card's lane terminal as the read finds it: still idle in its folder, holding ticket #573 and pull request #574. */
+const LANE = { id: "t3", name: "claude-3", project_path: "E:/alpha/.worktrees/feat-574", run_kind: "claude", claude_status: "idle", link: LANE_LINK } as TerminalInfo;
+
+test("a Review send to the lane's own terminal re-reads it, types /clear, then the prompt as one line, then records the pull request reviewed at its head", async () => {
+  const { ports: p, calls } = ports({ terminal: LANE });
+  const outcome = await sendCard(REVIEW, LANE_TARGET, "/code-review\n574", p);
+  assert.deepEqual(outcome, { kind: "sent", target: "claude-3" });
+  assert.deepEqual(calls, ["read t3", "type t3 /clear", "type t3 /code-review 574", "reviewed owner/repo#574 aaaaaaa"]);
+});
+
+test("a lane terminal that is gone, can't be read, or no longer runs Claude Code refuses as gone, typing and recording nothing", async () => {
+  for (const [terminal, message] of [
+    [null, "The terminal claude-3 is gone, so nothing was sent"],
+    [new Error("list_terminals failed"), "The terminal claude-3 is gone, so nothing was sent"],
+    [{ ...LANE, run_kind: "codex" }, "claude-3 no longer runs Claude Code, so nothing was sent"],
+    [{ ...LANE, project_path: "E:/alpha/.worktrees/other" }, "claude-3 is no longer in E:/alpha/.worktrees/feat-574, so nothing was sent"],
+  ] as const) {
+    const { ports: p, calls } = ports({ terminal });
+    assert.deepEqual(await sendCard(REVIEW, LANE_TARGET, "/code-review 574", p), { kind: "refused", reason: "target_gone", message, focus: "target" });
+    assert.deepEqual(calls, ["read t3"]);
+  }
+});
+
+test("a lane terminal that is no longer idle, or whose link no longer holds the card's ticket and pull request, refuses as busy", async () => {
+  const busy = "claude-3 is no longer idle, so nothing was sent";
+  const moved = "claude-3 no longer holds #573 and PR #574, so nothing was sent";
+  for (const [terminal, message] of [
+    [{ ...LANE, claude_status: "working" }, busy],
+    [{ ...LANE, claude_status: "waiting" }, busy],
+    [{ ...LANE, claude_status: "exited" }, busy],
+    [{ ...LANE, link: { ...LANE_LINK, ticket: { ...LANE_LINK.ticket!, number: 580 } } }, moved],
+    [{ ...LANE, link: { ...LANE_LINK, pull_request: { ...LANE_LINK.pull_request!, number: 581 } } }, moved],
+    [{ ...LANE, link: { ...LANE_LINK, pull_request: { ...LANE_LINK.pull_request!, repo: "other/tool" } } }, moved],
+    [{ ...LANE, link: { ...LANE_LINK, pull_request: null } }, moved],
+    [{ ...LANE, link: null }, moved],
+  ] as const) {
+    const { ports: p, calls } = ports({ terminal });
+    assert.deepEqual(await sendCard(REVIEW, LANE_TARGET, "/code-review 574", p), { kind: "refused", reason: "target_busy", message, focus: "target" });
+    assert.deepEqual(calls, ["read t3"]);
+  }
+});
+
+test("a lane terminal that can't take /clear or the prompt refuses and records no review", async () => {
+  const cleared = ports({ terminal: LANE, clear: new Error("pty closed") });
+  assert.deepEqual(await sendCard(REVIEW, LANE_TARGET, "/code-review 574", cleared.ports), {
+    kind: "refused",
+    reason: "spawn_failed",
+    message: "Couldn't type /clear into claude-3 (pty closed), so nothing was sent",
+    focus: "target",
+  });
+  assert.deepEqual(cleared.calls, ["read t3", "type t3 /clear"]);
+  const typed = ports({ terminal: LANE, submit: new Error("pty closed") });
+  assert.deepEqual(await sendCard(REVIEW, LANE_TARGET, "/code-review 574", typed.ports), {
+    kind: "refused",
+    reason: "spawn_failed",
+    message: "Couldn't type the prompt into claude-3 after /clear (pty closed), so nothing was sent",
+    focus: "target",
+  });
+  assert.deepEqual(typed.calls, ["read t3", "type t3 /clear", "type t3 /code-review 574"]);
+});
+
+test("a refused Review send never tries another target: no folder check, fetch, worktree, link or other terminal follows", async () => {
+  const { ports: p, calls } = ports({ terminal: { ...LANE, claude_status: "working" } });
+  await sendCard(REVIEW, LANE_TARGET, "/code-review 574", p);
+  assert.deepEqual(calls, ["read t3"]);
 });

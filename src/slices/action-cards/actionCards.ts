@@ -1,9 +1,12 @@
-// The action card model (#1109): which action cards the Projects panel shows, worked out from one
-// snapshot of what the panel has read, so every rule is in one pure function.
+// The action card model (#1109, #1113): which action cards the Projects panel shows, worked out from
+// one snapshot of what the panel has read, so every rule is in one pure function.
 
-import type { GithubIssue } from "../github/types.ts";
-import { isAgentRunKind, type TerminalInfo } from "../terminal/types.ts";
-import { formatTimeAgo } from "../../lib/dates.ts";
+import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
+import { isAgentRunKind, type LinkRef, type TerminalInfo } from "../terminal/types.ts";
+import { formatLargestUnit, formatTimeAgo } from "../../lib/dates.ts";
+import { checksText } from "../github/checks.ts";
+import { repoKey } from "../github/repos.ts";
+import { EMPTY_CARD_STORE, REPO, SHA, isReviewed, pruneCardStore, type CardStore, type ReadPullRequest } from "./cardStore.ts";
 
 /** What the model reads about one project. */
 export interface ProjectSnapshot {
@@ -17,8 +20,14 @@ export interface ProjectSnapshot {
   terminals?: readonly CardTerminal[];
 }
 
-/** What the model reads about a terminal. */
-export type CardTerminal = Pick<TerminalInfo, "id" | "name" | "project_path" | "run_kind" | "claude_status" | "link">;
+/** What the model reads about a terminal: the terminal, and its lane's pull request as last read. */
+export type CardTerminal = Pick<TerminalInfo, "id" | "name" | "project_path" | "run_kind" | "claude_status" | "status_since" | "link"> & {
+  /**
+   * The pull request the terminal's lane last read, with when that read started in epoch ms;
+   * absent or null while it is unread or the terminal has no lane.
+   */
+  pullRequest?: { read: PullRequestReadiness; readAt: number } | null;
+};
 
 /** An existing terminal an Implement card can send to. */
 export interface IdleTerminal {
@@ -31,6 +40,8 @@ export interface IdleTerminal {
 /** Everything `actionCards` reads. */
 export interface CardSnapshot {
   projects: readonly ProjectSnapshot[];
+  /** The card store as last read; empty when absent. */
+  store?: CardStore;
   now: number;
 }
 
@@ -57,24 +68,72 @@ export interface ImplementCard {
   idleTerminals: readonly IdleTerminal[];
 }
 
+/** The lane terminal a Review card was drawn for, as the card names it to the send. */
+export interface LaneTerminal {
+  id: string;
+  name: string;
+  /** The terminal's project path when the card was drawn: the folder the card names. */
+  folder: string;
+  /** The ticket and pull request its link held when the card was drawn. */
+  ticket: LinkRef;
+  pullRequest: LinkRef;
+}
+
+/** A Review changes card: review an open pull request whose lane's terminal has stopped working. */
+export interface ReviewCard {
+  type: "review";
+  projectPath: string;
+  /** `owner/name` of the pull request's repository. */
+  repo: string;
+  /** The pull request's number. */
+  number: number;
+  /** The pull request's page, an `https` URL that names its repository and number. */
+  url: string;
+  /** The pull request's head commit when the card was drawn: the review is recorded against it. */
+  headSha: string;
+  /** When the pull request the card was drawn from was read, in epoch ms. */
+  readAt: number;
+  /** Why the card appeared, in one line. */
+  why: string;
+  lane: LaneTerminal;
+  /**
+   * Why the lane's terminal can't take the review, so the card has no target yet and can't run;
+   * null when it is an idle Claude Code terminal, the card's default target.
+   */
+  noTarget: string | null;
+}
+
+/** An action card: Implement ticket or Review changes. */
+export type ActionCard = ImplementCard | ReviewCard;
+
 /**
- * What `card` was drawn from: every field but `readAt` and `idleTerminals`, so a field added to
- * `ImplementCard` counts without anyone listing it. Two draws that give the same value say the same
- * thing; a draw that gives another value is a redraw, which drops prompt edits. The terminals on
- * offer come and go as they work, which changes the Send to list but is not a redraw.
+ * What `card` was drawn from: every field but `readAt` and those that change while the same card
+ * stands, so a field added to a card counts without anyone listing it. Two draws that give the same
+ * value say the same thing; a draw that gives another value is a redraw, which drops prompt edits.
+ * An Implement card's terminals on offer come and go as they work, which changes its Send to list
+ * but is not a redraw; a Review card's why line counts its terminal's idle time, and its target line
+ * follows its terminal's state, so neither is a redraw either.
  */
-export function drawnFrom(card: ImplementCard): string {
+export function drawnFrom(card: ActionCard): string {
+  if (card.type === "review") {
+    const { readAt: _readAt, why: _why, noTarget: _noTarget, ...drawn } = card;
+    return JSON.stringify(drawn);
+  }
   const { readAt: _readAt, idleTerminals: _idleTerminals, ...drawn } = card;
   return JSON.stringify(drawn);
 }
-
-/** An action card. Only the Implement ticket card exists so far. */
-export type ActionCard = ImplementCard;
 
 /** What `actionCards` works out. */
 export interface ActionCards {
   /** Each project's cards, in project order. */
   cards: ActionCard[];
+  /** The card store with the records whose subject went pruned: the snapshot's own store when nothing changed. */
+  store: CardStore;
+  /**
+   * When a lane that qualifies but for its 60 seconds reaches them, the earliest first, in epoch
+   * ms: the model gives another answer then without new data. Null when no lane waits.
+   */
+  wakeAt: number | null;
 }
 
 /** A GitHub issue URL, `https://<host>/<owner>/<name>/issues/<number>`. */
@@ -167,6 +226,128 @@ function implementCard(project: ProjectSnapshot): ImplementCard | null {
   return card;
 }
 
+/** A GitHub pull request URL, `https://<host>/<owner>/<name>/pull/<number>`. */
+const PULL_URL = /^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/([1-9][0-9]*)$/;
+
+/** How long a lane's terminal must have stopped working before its Review card appears, in ms. */
+export const REVIEW_SETTLE_MS = 60_000;
+
+/** The terminal states that count as not working. */
+const STOPPED: ReadonlySet<string> = new Set(["idle", "waiting", "exited"]);
+
+/**
+ * A Review card's why line: "PR #574 ready for review · claude-3 idle 3m · +120 −30 in 6 files ·
+ * checks passing", with the terminal's state and how long it has held, and the lane's words for checks.
+ */
+function reviewWhy(read: PullRequestReadiness, terminal: CardTerminal, since: number, now: number): string {
+  const files = read.changedFiles === 1 ? "1 file" : `${read.changedFiles} files`;
+  return [
+    `PR #${read.number} ready for review`,
+    `${terminal.name} ${terminal.claude_status} ${formatLargestUnit(now - since)}`,
+    `+${read.additions} −${read.deletions} in ${files}`,
+    checksText(read.checks),
+  ].join(" · ");
+}
+
+/** Why a lane's terminal can't take its Review card's review: it doesn't run Claude Code, or it isn't idle. */
+export type ReviewBlocker = "not_claude" | "not_idle";
+
+/**
+ * Why a Review card can't send to its lane's `terminal`, or null when it can: an idle Claude Code
+ * terminal, since `/code-review` is Claude Code's. The card offers the terminal only when this
+ * passes, and the send checks it again.
+ */
+export function reviewBlocker(terminal: Pick<CardTerminal, "run_kind" | "claude_status">): ReviewBlocker | null {
+  if (terminal.run_kind !== "claude") return "not_claude";
+  if (terminal.claude_status !== "idle") return "not_idle";
+  return null;
+}
+
+/** The line a Review card shows in place of a target when its lane's terminal can't take the review, or null when it can. */
+function noTargetText(terminal: CardTerminal): string | null {
+  const blocker = reviewBlocker(terminal);
+  if (blocker === null) return null;
+  const state =
+    blocker === "not_claude" ? "doesn't run Claude Code" : terminal.claude_status === "exited" ? "has exited" : "is waiting on you";
+  return `${terminal.name} ${state}, so the review has no terminal to run in yet`;
+}
+
+/** A pull request's key: its repository, without case as GitHub matches it, and its number. */
+const pullRequestKey = (repo: string, number: number) => `${repoKey(repo)}#${number}`;
+
+/** The lane of `terminal`: its ticket slot, its pull request slot and that pull request as read; null when any is missing. */
+function laneOf(terminal: CardTerminal) {
+  const ticket = terminal.link?.ticket;
+  const prSlot = terminal.link?.pull_request;
+  const pr = terminal.pullRequest;
+  if (!ticket || !prSlot || !pr || pr.read.number !== prSlot.number) return null;
+  return { ticket, prSlot, pr };
+}
+
+/**
+ * The terminal each pull request's Review card may go with: of the lane terminals holding it, the
+ * one whose pull request slot was set most recently, the first listed on a tie.
+ */
+function newestHolders(projects: readonly ProjectSnapshot[]): Map<string, CardTerminal> {
+  const holders = new Map<string, CardTerminal>();
+  for (const terminal of projects.flatMap((p) => p.terminals ?? [])) {
+    const lane = laneOf(terminal);
+    if (!lane) continue;
+    const key = pullRequestKey(lane.pr.read.repo, lane.pr.read.number);
+    const held = holders.get(key);
+    if (!held || lane.prSlot.at > (laneOf(held)?.prSlot.at ?? -Infinity)) holders.set(key, terminal);
+  }
+  return holders;
+}
+
+/** What a lane's Review card rules give: the card, or the time a lane that qualifies but for its 60 seconds reaches them. */
+type LaneReview = { kind: "card"; card: ReviewCard } | { kind: "wait"; wakeAt: number };
+
+/**
+ * The Review card for the lane of `terminal` in `project`, the time its lane reaches its 60
+ * seconds, or null when it gets no card. Only the pull request's newest holder in `holders` gets one.
+ */
+function reviewCard(
+  project: ProjectSnapshot,
+  terminal: CardTerminal,
+  holders: ReadonlyMap<string, CardTerminal>,
+  store: CardStore,
+  now: number,
+): LaneReview | null {
+  const lane = laneOf(terminal);
+  if (!lane) return null;
+  const { ticket, prSlot, pr } = lane;
+  if (holders.get(pullRequestKey(pr.read.repo, pr.read.number)) !== terminal) return null;
+  const { read } = pr;
+  if (terminal.run_kind === "archon" || read.state !== "OPEN" || read.isDraft) return null;
+  if (read.reviewDecision === "APPROVED" || read.reviewDecision === "CHANGES_REQUESTED") return null;
+  const urlMatch = PULL_URL.exec(read.url);
+  if (!urlMatch || Number(urlMatch[1]) !== read.number || !REPO.test(read.repo) || !SHA.test(read.headRefOid)) return null;
+  if (isReviewed(store, { repo: read.repo, number: read.number, headSha: read.headRefOid })) return null;
+  const since = terminal.status_since;
+  if (since === undefined || !STOPPED.has(terminal.claude_status)) return null;
+  if (now - since < REVIEW_SETTLE_MS) return { kind: "wait", wakeAt: since + REVIEW_SETTLE_MS };
+  const card: ReviewCard = {
+    type: "review",
+    projectPath: project.projectPath,
+    repo: read.repo,
+    number: read.number,
+    url: read.url,
+    headSha: read.headRefOid,
+    readAt: pr.readAt,
+    why: reviewWhy(read, terminal, since, now),
+    lane: {
+      id: terminal.id,
+      name: terminal.name,
+      folder: terminal.project_path,
+      ticket: { repo: ticket.repo, number: ticket.number },
+      pullRequest: { repo: prSlot.repo, number: prSlot.number },
+    },
+    noTarget: noTargetText(terminal),
+  };
+  return { kind: "card", card };
+}
+
 /**
  * The action cards for `snapshot`.
  *
@@ -174,13 +355,38 @@ function implementCard(project: ProjectSnapshot): ImplementCard | null {
  * to start that has the `ready-for-agent` label, no `wayfinder:*` label, no sub-issues, and a URL
  * that names its repository. The caller gives Ready to start as the panel lists it, and the model only picks from it.
  * The card offers the project's idle agent terminals whose link is empty as targets besides a new worktree.
+ *
+ * **Review changes:** a lane gets one when its terminal holds a ticket slot and a pull request
+ * slot, that pull request reads open and not draft with an `https` URL that names it, the terminal
+ * has been idle, waiting or exited for `REVIEW_SETTLE_MS` by `status_since`, and its run kind is not
+ * `archon`. GitHub's `APPROVED` or `CHANGES_REQUESTED`, or a review sent from a card at the pull
+ * request's head, hides it. A pull request held by two lane terminals is decided by the one whose
+ * pull request slot was set most recently: the card goes with it, or nowhere while it doesn't
+ * qualify. The card's default target is its lane's terminal when that is an idle Claude Code
+ * terminal; otherwise it says why it has none.
+ *
+ * The card store comes back pruned: a reviewed record goes once its pull request reads merged,
+ * closed or at another head, and records whose pull request no terminal's lane reads are bounded.
  */
 export function actionCards(snapshot: CardSnapshot): ActionCards {
-  const cards = snapshot.projects.flatMap((project) => {
+  const holders = newestHolders(snapshot.projects);
+  const store = snapshot.store ?? EMPTY_CARD_STORE;
+  const wakes: number[] = [];
+  const cards = snapshot.projects.flatMap((project): ActionCard[] => {
     const card = implementCard(project);
-    return card ? [card] : [];
+    const reviews = (project.terminals ?? []).flatMap((terminal): ReviewCard[] => {
+      const review = reviewCard(project, terminal, holders, store, snapshot.now);
+      if (review?.kind === "wait") wakes.push(review.wakeAt);
+      return review?.kind === "card" ? [review.card] : [];
+    });
+    return [...(card ? [card] : []), ...reviews];
   });
-  return { cards };
+  const reads: ReadPullRequest[] = snapshot.projects.flatMap((p) =>
+    (p.terminals ?? []).flatMap(({ pullRequest: pr }) =>
+      pr ? [{ repo: pr.read.repo, number: pr.read.number, open: pr.read.state === "OPEN", headSha: pr.read.headRefOid }] : [],
+    ),
+  );
+  return { cards, store: pruneCardStore(store, reads, snapshot.now), wakeAt: wakes.length ? Math.min(...wakes) : null };
 }
 
 /** A card's age, from when its data was read: "as of just now", "as of 3 min ago". */

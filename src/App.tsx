@@ -12,6 +12,7 @@ import { AttentionSurfaces } from "./slices/attention/AttentionSurfaces";
 import { ProjectsPanel } from "./slices/rail/ProjectsPanel";
 import { useProjectsPipeline, type PipelineMoves } from "./slices/rail/useProjectsPipeline";
 import { appCardPorts } from "./slices/action-cards/cardPorts";
+import { useCardStore } from "./slices/action-cards/useCardStore";
 import { ModuleBar } from "./slices/shell/ModuleBar";
 import { TerminalStatusList } from "./slices/shell/TerminalStatusList";
 import { waitingTerminals, nextWaitingTerminal, prevWaitingTerminal, statusRows, terminalDot, waitsOnYou } from "./slices/shell/terminalStatus";
@@ -912,10 +913,11 @@ export function App() {
     inFront(setActiveTerminalId)(id);
   };
   // An action card's send creates its worktree and links its terminal through the app's own
-  // worktree creation and launch link, and reads a terminal's link as the app holds it; these
-  // change on every render, so the ports call the latest.
-  const cardMoves = useRef({ createWorktree, recordLaunch, linking });
-  cardMoves.current = { createWorktree, recordLaunch, linking };
+  // worktree creation and launch link, reads a terminal's link as the app holds it, and records a
+  // sent review in the card store; these change on every render, so the ports call the latest.
+  const cardStore = useCardStore(window.localStorage);
+  const cardMoves = useRef({ createWorktree, recordLaunch, linking, markReviewed: cardStore.markReviewed });
+  cardMoves.current = { createWorktree, recordLaunch, linking, markReviewed: cardStore.markReviewed };
   const cardPorts = useMemo(
     () =>
       appCardPorts({
@@ -927,6 +929,7 @@ export function App() {
         },
         recordLaunch: (terminal, ticket) => cardMoves.current.recordLaunch(terminal, ticket),
         linkOf: (terminal) => cardMoves.current.linking.linkOf(terminal),
+        markReviewed: (pr) => cardMoves.current.markReviewed(pr),
       }),
     []
   );
@@ -969,7 +972,8 @@ export function App() {
     projectWorktrees,
     linking,
     isWaiting,
-    pipelineMoves
+    pipelineMoves,
+    cardStore
   );
   pipelineReload.current = reloadPipeline;
   const showCompanionView = (terminalId: string, view: CompanionViewId, entryId?: string) => {

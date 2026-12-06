@@ -1,9 +1,11 @@
-// The action card send flow (#1109, #1112): one function from Send to sent or refused, with every step
+// The action card send flow (#1109, #1112, #1113): one function from Send to sent or refused, with every step
 // that leaves the process behind a port, so its order and its refusals are tested with fakes.
 
-import type { TerminalInfo } from "../terminal/types.ts";
+import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import { isSamePath } from "../../utils/paths.ts";
-import { ticketBlocker, type ImplementCard } from "./actionCards.ts";
+import { sameRepo } from "../github/repos.ts";
+import { reviewBlocker, ticketBlocker, type ActionCard, type ImplementCard, type LaneTerminal, type ReviewCard } from "./actionCards.ts";
+import type { ReviewedPullRequest } from "./cardStore.ts";
 import { ORIGIN, onOrigin, type NewBranch } from "./newBranch.ts";
 
 /** A new worktree on a new branch made from `origin/<base>`, with a new Claude Code terminal. */
@@ -38,8 +40,21 @@ export interface IdleTerminalTarget extends NewBranch {
   folder: string;
 }
 
-/** Where a card sends: a new worktree, or an existing idle terminal. */
-export type CardTarget = NewWorktreeTarget | IdleTerminalTarget;
+/** A Review card's lane terminal, the card's default target, as the card drew it. */
+export interface LaneTerminalTarget {
+  kind: "lane_terminal";
+  terminalId: string;
+  /** The terminal's name, as the card drew it. */
+  name: string;
+  /** The terminal's project path when the card was drawn: the folder the card named. */
+  folder: string;
+}
+
+/** Where a card sends: a new worktree or an existing idle terminal for an Implement card, the lane's own terminal for a Review card. */
+export type CardTarget = TicketTarget | LaneTerminalTarget;
+
+/** Where an Implement card sends: a new worktree, or an existing idle terminal. */
+export type TicketTarget = NewWorktreeTarget | IdleTerminalTarget;
 
 /** How a branch name stands in a repository: free, used by a local branch or a worktree, or not a valid branch name. */
 export type BranchUse = "free" | "taken" | "invalid";
@@ -60,6 +75,8 @@ export interface SendPorts {
   readTerminal: (terminalId: string) => Promise<TerminalInfo | null>;
   /** Types `prompt` into the terminal `terminalId` and presses Enter, through the app's prompt-submit path. */
   submitPrompt: (terminalId: string, prompt: string) => Promise<void>;
+  /** Records in the card store that a review of `pr` was sent at its head, so its Review card stays away until new commits arrive. */
+  markReviewed: (pr: ReviewedPullRequest) => void;
 }
 
 /** What an action card reads and does outside the panel: the send's ports, and the default branch a new worktree is made from. */
@@ -73,7 +90,9 @@ export interface CardPorts extends SendPorts {
  * (spec #1108), so a send names the nearest one: a branch name git refuses is `branch_taken`, since
  * the operator fixes it the same way; a branch check that can't run is `target_gone`, since the
  * repository can't be read; a terminal that left the folder the card named or no longer runs an
- * agent is `target_gone`, since the target the card offered is no longer there; and a prompt that can't be typed is
+ * agent, or for a review no longer runs Claude Code, is `target_gone`, since the target the card
+ * offered is no longer there; a lane terminal whose link no longer holds the card's ticket and pull
+ * request is `target_busy`, since it took up other work; and a prompt that can't be typed is
  * `spawn_failed`, since the terminal didn't take it.
  */
 export type RefuseReason = "branch_taken" | "target_busy" | "target_gone" | "fetch_failed" | "spawn_failed";
@@ -97,7 +116,15 @@ function oneLine(prompt: string): string {
 
 /**
  * Sends `card`'s `prompt`, possibly edited, to `target` as one line: each run of line breaks
- * becomes one space. For a new worktree it checks that the project folder holds its repository and
+ * becomes one space.
+ *
+ * **Review changes** goes to the lane's own terminal. The send reads the terminal again and checks,
+ * with no settle wait, that it is still there, still runs Claude Code, is still idle, is still in
+ * the folder the card named, and still holds the card's ticket and pull request; then it types
+ * `/clear`, then the prompt, through the prompt-submit path, and records the pull request at the
+ * card's head as reviewed.
+ *
+ * **Implement ticket:** for a new worktree it checks that the project folder holds its repository and
  * that the branch is free, fetches `origin <base>`, creates the worktree from `origin/<base>` with a
  * Claude Code terminal named `wt-<branch>` that gets the prompt, and links that terminal to the
  * ticket. For an existing terminal it reads the terminal again and checks, with no settle wait,
@@ -106,7 +133,13 @@ function oneLine(prompt: string): string {
  * path and links the terminal to the ticket, fetching and creating nothing. A failed check or fetch
  * creates and sends nothing and never picks another target.
  */
-export async function sendCard(card: ImplementCard, target: CardTarget, prompt: string, ports: SendPorts): Promise<SendOutcome> {
+export function sendCard(card: ReviewCard, target: LaneTerminalTarget, prompt: string, ports: SendPorts): Promise<SendOutcome>;
+export function sendCard(card: ImplementCard, target: TicketTarget, prompt: string, ports: SendPorts): Promise<SendOutcome>;
+export async function sendCard(card: ActionCard, target: CardTarget, prompt: string, ports: SendPorts): Promise<SendOutcome> {
+  if (card.type === "review" || target.kind === "lane_terminal") {
+    if (card.type !== "review" || target.kind !== "lane_terminal") throw new Error("Only a Review card sends to a lane terminal, and only there");
+    return sendToLaneTerminal(card, target, prompt, ports);
+  }
   if (target.kind === "idle_terminal") return sendToIdleTerminal(card, target, prompt, ports);
   const { projectPath, branch, base } = target;
 
@@ -162,6 +195,42 @@ async function sendToIdleTerminal(card: ImplementCard, target: IdleTerminalTarge
     return refused("spawn_failed", `Couldn't type the prompt into ${name} (${errorText(err)})`);
   }
   ports.linkTicket(terminal, card.number);
+  return { kind: "sent", target: terminal.name };
+}
+
+/** Whether `held` names the same ticket or pull request as `ref`. */
+function sameRef(held: LinkRef | null | undefined, ref: LinkRef): boolean {
+  return !!held && held.number === ref.number && sameRepo(held.repo, ref.repo);
+}
+
+/** Whether `link` still holds the ticket and the pull request the card's `lane` held when it was drawn. */
+function holdsLane(link: TerminalLink | null | undefined, lane: LaneTerminal): boolean {
+  return sameRef(link?.ticket, lane.ticket) && sameRef(link?.pull_request, lane.pullRequest);
+}
+
+/** The Review send to the lane's own terminal: the re-check, then `/clear` and the prompt typed, and the review recorded. */
+async function sendToLaneTerminal(card: ReviewCard, target: LaneTerminalTarget, prompt: string, ports: SendPorts): Promise<SendOutcome> {
+  const { terminalId, name, folder } = target;
+  const terminal = await ports.readTerminal(terminalId).catch(() => null);
+  if (!terminal) return refused("target_gone", `The terminal ${name} is gone`);
+  const blocker = reviewBlocker(terminal);
+  if (blocker === "not_claude") return refused("target_gone", `${name} no longer runs Claude Code`);
+  if (blocker === "not_idle") return refused("target_busy", `${name} is no longer idle`);
+  if (!isSamePath(terminal.project_path, folder)) return refused("target_gone", `${name} is no longer in ${folder}`);
+  if (!holdsLane(terminal.link, card.lane)) {
+    return refused("target_busy", `${name} no longer holds #${card.lane.ticket.number} and PR #${card.lane.pullRequest.number}`);
+  }
+  try {
+    await ports.submitPrompt(terminalId, "/clear");
+  } catch (err) {
+    return refused("spawn_failed", `Couldn't type /clear into ${name} (${errorText(err)})`);
+  }
+  try {
+    await ports.submitPrompt(terminalId, oneLine(prompt));
+  } catch (err) {
+    return refused("spawn_failed", `Couldn't type the prompt into ${name} after /clear (${errorText(err)})`);
+  }
+  ports.markReviewed({ repo: card.repo, number: card.number, headSha: card.headSha });
   return { kind: "sent", target: terminal.name };
 }
 

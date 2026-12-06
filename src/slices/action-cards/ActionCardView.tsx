@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { asOfText, drawnFrom, type ImplementCard } from "./actionCards.ts";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { GithubLink } from "../companion/TicketCellDetail.tsx";
+import { asOfText, drawnFrom, type ImplementCard, type ReviewCard } from "./actionCards.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 import { onOrigin } from "./newBranch.ts";
-import { sendCard, type CardPorts, type CardTarget } from "./sendCard.ts";
+import { sendCard, type CardPorts, type CardTarget, type TicketTarget } from "./sendCard.ts";
 
 /** How often the card's age is drawn again, in ms. */
 const AGE_TICK_MS = 30_000;
@@ -66,6 +67,133 @@ function useNow(): number {
   return now;
 }
 
+/** Whether the view is still drawn, for a send that settles after it may have gone. */
+function useMounted(): RefObject<boolean> {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return mounted;
+}
+
+/**
+ * Focus moves the card asks for: `moveFocus(key)` focuses `refs[key]` once the render it was asked
+ * in is drawn, so it can go to an element that render draws, such as Send when the confirm row opens.
+ */
+function useFocusMove<K extends string>(refs: Record<K, RefObject<HTMLElement | null>>): (key: K) => void {
+  const [focus, setFocus] = useState<K | null>(null);
+  useEffect(() => {
+    if (focus === null) return;
+    refs[focus].current?.focus();
+    setFocus(null);
+  }, [focus, refs]);
+  return setFocus;
+}
+
+/**
+ * The prompt a card sends: `built`, or the operator's edit of it. The edit lives only in this view:
+ * a refused send keeps it, and a redraw of the card, a new `drawn`, or its going away drops it.
+ */
+function useEditablePrompt<P extends string | null>(built: P, drawn: string) {
+  const [editing, setEditing] = useState(false);
+  /** The prompt as the operator edited it, or null while it is the one the card builds. */
+  const [edited, setEdited] = useState<string | null>(null);
+  const [editedFor, setEditedFor] = useState(drawn);
+  if (editedFor !== drawn) {
+    setEditedFor(drawn);
+    setEdited(null);
+    setEditing(false);
+  }
+  // An edit exists only once there is a prompt to edit, so `prompt` is null only when `built` is.
+  const prompt = (built === null ? null : (edited ?? built)) as P;
+  return { prompt, editing, setEditing, setEdited };
+}
+
+/** The card's prompt: a two-line preview, or while `editing` a labelled, resizable editor with "Sent as one line." under it. */
+function PromptField({
+  id,
+  prompt,
+  editing,
+  editorRef,
+  onEdit,
+}: {
+  id: string;
+  prompt: string;
+  editing: boolean;
+  editorRef: RefObject<HTMLTextAreaElement | null>;
+  onEdit: (text: string) => void;
+}) {
+  const noteId = `${id}-note`;
+  if (!editing) {
+    return (
+      <p id={id} data-card-prompt title={prompt} className="mt-1 line-clamp-2 break-words text-[#8b949e]">
+        {prompt}
+      </p>
+    );
+  }
+  return (
+    <div className="mt-1">
+      <label htmlFor={id} className="block text-[#8b949e]">
+        Prompt
+      </label>
+      <textarea
+        id={id}
+        ref={editorRef}
+        data-card-editor
+        spellCheck={false}
+        value={prompt}
+        aria-describedby={noteId}
+        onChange={(e) => onEdit(e.target.value)}
+        className="block w-full min-h-[110px] resize-y px-1 py-0.5 rounded border border-[#30363d] bg-[#0d1117] text-[11px] leading-snug text-[#c9d1d9]"
+      />
+      <p id={noteId} className="text-[10px] text-[#8b949e]">
+        Sent as one line.
+      </p>
+    </div>
+  );
+}
+
+/** The Edit prompt toggle, which opens and closes the editor `controls` names. */
+function EditPromptButton({ controls, editing, disabled, onToggle }: { controls: string; editing: boolean; disabled: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" disabled={disabled} aria-expanded={editing} aria-controls={controls} onClick={onToggle} className={SECONDARY}>
+      Edit prompt
+    </button>
+  );
+}
+
+/** The confirm row: what Send will do, then Send and Back. */
+function ConfirmRow({
+  children,
+  sendRef,
+  sending,
+  onSend,
+  onBack,
+}: {
+  children: ReactNode;
+  sendRef: RefObject<HTMLButtonElement | null>;
+  sending: boolean;
+  onSend: () => void;
+  onBack: () => void;
+}) {
+  return (
+    <div data-card-confirm className="mt-1">
+      {children}
+      <div className="mt-1 flex gap-1">
+        <button type="button" ref={sendRef} disabled={sending} onClick={onSend} className={PRIMARY}>
+          Send
+        </button>
+        <button type="button" disabled={sending} onClick={onBack} className={SECONDARY}>
+          Back
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * An Implement ticket action card, drawn directly under its Ready to start row: its type and number
  * with its age, why it appeared, the Send to list, the Branch field, a two-line prompt preview,
@@ -85,7 +213,6 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
   const targetId = `${ids}-target`;
   const branchId = `${ids}-branch`;
   const promptId = `${ids}-prompt`;
-  const promptNoteId = `${ids}-prompt-note`;
   const now = useNow();
   const defaultBranch = useDefaultBranch(card.projectPath, ports.defaultBranch);
   const base = defaultBranch.state === "read" ? defaultBranch.base : null;
@@ -96,7 +223,14 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
   const targetKind: CardTarget["kind"] = offered ? "idle_terminal" : "new_worktree";
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
-  const [focus, setFocus] = useState<"send" | "run" | "branch" | "target" | "editor" | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const runRef = useRef<HTMLButtonElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
+  const branchRef = useRef<HTMLInputElement>(null);
+  const targetRef = useRef<HTMLSelectElement>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const mounted = useMounted();
+  const moveFocus = useFocusMove({ send: sendRef, run: runRef, branch: branchRef, target: targetRef, editor: editorRef });
   // The confirm row was opened for the chosen terminal, so it closes with it: left open, its Send
   // would go to the new worktree, a target the operator never confirmed. A send in flight settles
   // the row itself.
@@ -104,50 +238,18 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
     setChosen(null);
     if (confirming && !sending) {
       setConfirming(false);
-      setFocus("target");
+      moveFocus("target");
     }
   }
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  /** The prompt as the operator edited it, or null while it is the one the card builds. */
-  const [edited, setEdited] = useState<string | null>(null);
-  const drawn = drawnFrom(card);
-  const [editedFor, setEditedFor] = useState(drawn);
-  if (editedFor !== drawn) {
-    setEditedFor(drawn);
-    setEdited(null);
-    setEditing(false);
-  }
-  const runRef = useRef<HTMLButtonElement>(null);
-  const sendRef = useRef<HTMLButtonElement>(null);
-  const branchRef = useRef<HTMLInputElement>(null);
-  const targetRef = useRef<HTMLSelectElement>(null);
-  const editorRef = useRef<HTMLTextAreaElement>(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  // Focus moves once the element it goes to is drawn: Send when the confirm row opens, Run on Back,
-  // the editor when Edit prompt opens it.
-  useEffect(() => {
-    if (focus === null) return;
-    const target = { send: sendRef, run: runRef, branch: branchRef, target: targetRef, editor: editorRef }[focus].current;
-    target?.focus();
-    setFocus(null);
-  }, [focus, confirming, editing]);
 
   const branch = branchText.trim();
   const built = base === null ? null : cardPrompt(card, { branch, base }, targetKind);
-  const prompt = built === null ? null : (edited ?? built);
+  const { prompt, editing, setEditing, setEdited } = useEditablePrompt(built, drawnFrom(card));
 
   const send = async () => {
     if (base === null || prompt === null) return;
     setSending(true);
-    const target: CardTarget = offered
+    const target: TicketTarget = offered
       ? { kind: "idle_terminal", terminalId: offered.id, name: offered.name, folder: offered.folder, branch, base }
       : { kind: "new_worktree", projectPath: card.projectPath, branch, base };
     const outcome = await sendCard(card, target, prompt, ports);
@@ -164,7 +266,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
     }
     setRefusal(outcome.message);
     setChosen(null);
-    setFocus(outcome.focus);
+    moveFocus(outcome.focus);
   };
 
   return (
@@ -225,36 +327,20 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
         />
       </div>
       <BaseLine branch={defaultBranch} target={targetKind} />
-      {prompt !== null &&
-        (editing ? (
-          <div className="mt-1">
-            <label htmlFor={promptId} className="block text-[#8b949e]">
-              Prompt
-            </label>
-            <textarea
-              id={promptId}
-              ref={editorRef}
-              data-card-editor
-              spellCheck={false}
-              value={prompt}
-              aria-describedby={promptNoteId}
-              onChange={(e) => setEdited(e.target.value)}
-              className="block w-full min-h-[110px] resize-y px-1 py-0.5 rounded border border-[#30363d] bg-[#0d1117] text-[11px] leading-snug text-[#c9d1d9]"
-            />
-            <p id={promptNoteId} className="text-[10px] text-[#8b949e]">
-              Sent as one line.
-            </p>
-          </div>
-        ) : (
-          <p id={promptId} data-card-prompt title={prompt} className="mt-1 line-clamp-2 break-words text-[#8b949e]">
-            {prompt}
-          </p>
-        ))}
+      {prompt !== null && <PromptField id={promptId} prompt={prompt} editing={editing} editorRef={editorRef} onEdit={setEdited} />}
       <p role="alert" data-card-alert className="text-[#f85149]">
         {refusal}
       </p>
       {confirming && base !== null ? (
-        <div data-card-confirm className="mt-1">
+        <ConfirmRow
+          sendRef={sendRef}
+          sending={sending}
+          onSend={() => void send()}
+          onBack={() => {
+            setConfirming(false);
+            moveFocus("run");
+          }}
+        >
           {offered ? (
             <p>
               Checks that {offered.name} is still idle in {offered.folder} and holds no ticket or pull request, and that no branch or worktree
@@ -266,23 +352,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
               to the ticket.
             </p>
           )}
-          <div className="mt-1 flex gap-1">
-            <button type="button" ref={sendRef} disabled={sending} onClick={() => void send()} className={PRIMARY}>
-              Send
-            </button>
-            <button
-              type="button"
-              disabled={sending}
-              onClick={() => {
-                setConfirming(false);
-                setFocus("run");
-              }}
-              className={SECONDARY}
-            >
-              Back
-            </button>
-          </div>
-        </div>
+        </ConfirmRow>
       ) : (
         <div className="mt-1 flex gap-1">
           <button
@@ -292,25 +362,165 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
             aria-describedby={prompt === null ? undefined : promptId}
             onClick={() => {
               setConfirming(true);
-              setFocus("send");
+              moveFocus("send");
             }}
             className={PRIMARY}
           >
             {offered ? `Run in ${offered.name}` : "Start in new worktree"}
           </button>
+          <EditPromptButton
+            controls={promptId}
+            editing={editing}
+            disabled={prompt === null}
+            onToggle={() => {
+              setEditing(!editing);
+              if (!editing) moveFocus("editor");
+            }}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * A Review changes action card, drawn directly under its lane: its type and number with its age,
+ * why it appeared with a link to the pull request, the Send to list with the lane's own terminal,
+ * a two-line prompt preview, Run in the terminal, which opens the confirm row with Send and Back,
+ * and Edit prompt, which opens an editor in place of the preview. When the lane's terminal can't
+ * take the review the list has no terminal, the card says why, and Run is disabled. The edits live
+ * only in this view: a refused send keeps them, and a redraw of the card, such as at a new head, or
+ * its going away drops them. A refused send shows one alert line and moves focus to the Send to
+ * list; a sent one is reported through `onSent`, since the card goes once the review is recorded.
+ */
+export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; ports: CardPorts; onSent: (text: string) => void }) {
+  const ids = useId();
+  const headingId = `${ids}-heading`;
+  const targetId = `${ids}-target`;
+  const noTargetId = `${ids}-no-target`;
+  const promptId = `${ids}-prompt`;
+  const now = useNow();
+  const { lane } = card;
+  const { prompt, editing, setEditing, setEdited } = useEditablePrompt(cardPrompt(card), drawnFrom(card));
+  const [confirming, setConfirming] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const runRef = useRef<HTMLButtonElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
+  const targetRef = useRef<HTMLSelectElement>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const mounted = useMounted();
+  const moveFocus = useFocusMove({ send: sendRef, run: runRef, target: targetRef, editor: editorRef });
+  // A card whose terminal can no longer take the review has nothing to confirm.
+  if (confirming && card.noTarget !== null) setConfirming(false);
+
+  const send = async (text: string) => {
+    setSending(true);
+    const outcome = await sendCard(card, { kind: "lane_terminal", terminalId: lane.id, name: lane.name, folder: lane.folder }, text, ports);
+    if (!mounted.current) {
+      if (outcome.kind === "sent") onSent(`Sent to ${outcome.target}`);
+      return;
+    }
+    setSending(false);
+    setConfirming(false);
+    if (outcome.kind === "sent") {
+      setRefusal(null);
+      onSent(`Sent to ${outcome.target}`);
+      return;
+    }
+    setRefusal(outcome.message);
+    moveFocus("target");
+  };
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      data-action-card={card.number}
+      data-card-type="review"
+      className="mt-0.5 mb-1 px-1.5 py-1 rounded border border-[#30363d] bg-[#161b22] text-[11px] text-[#c9d1d9]"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <h5 id={headingId} className="font-semibold text-white">
+          Review changes #{card.number}
+        </h5>
+        <span data-card-age className="shrink-0 text-[10px] text-[#8b949e]">
+          {asOfText(card.readAt, now)}
+        </span>
+      </div>
+      <p className="text-[#8b949e]">
+        <span data-card-why>{card.why}</span>{" "}
+        <GithubLink url={card.url}>Open PR #{card.number}</GithubLink>
+      </p>
+      <div className="mt-1 flex items-center gap-1">
+        <label htmlFor={targetId} className="shrink-0 text-[#8b949e]">
+          Send to
+        </label>
+        <select
+          id={targetId}
+          ref={targetRef}
+          disabled={card.noTarget !== null}
+          aria-describedby={card.noTarget === null ? undefined : noTargetId}
+          value={card.noTarget === null ? lane.id : ""}
+          onChange={() => setConfirming(false)}
+          className="min-w-0 flex-1 h-6 rounded border border-[#30363d] bg-[#0d1117] text-[11px] text-[#c9d1d9] disabled:opacity-50"
+        >
+          {card.noTarget === null ? (
+            <option value={lane.id}>
+              {lane.name} in {lane.folder}
+            </option>
+          ) : (
+            <option value="">No terminal yet</option>
+          )}
+        </select>
+      </div>
+      {card.noTarget !== null && (
+        <p id={noTargetId} data-card-no-target className="text-[10px] text-[#8b949e]">
+          {card.noTarget}
+        </p>
+      )}
+      <PromptField id={promptId} prompt={prompt} editing={editing} editorRef={editorRef} onEdit={setEdited} />
+      <p role="alert" data-card-alert className="text-[#f85149]">
+        {refusal}
+      </p>
+      {confirming ? (
+        <ConfirmRow
+          sendRef={sendRef}
+          sending={sending}
+          onSend={() => void send(prompt)}
+          onBack={() => {
+            setConfirming(false);
+            moveFocus("run");
+          }}
+        >
+          <p>
+            Checks that {lane.name} is still idle in {lane.folder} and holds #{lane.ticket.number} and PR #{lane.pullRequest.number}, types{" "}
+            <code>/clear</code> then the prompt, and records PR #{card.number} at its head as reviewed.
+          </p>
+        </ConfirmRow>
+      ) : (
+        <div className="mt-1 flex gap-1">
           <button
             type="button"
-            disabled={prompt === null}
-            aria-expanded={editing}
-            aria-controls={promptId}
+            ref={runRef}
+            disabled={card.noTarget !== null}
+            aria-describedby={card.noTarget === null ? promptId : noTargetId}
             onClick={() => {
-              setEditing(!editing);
-              if (!editing) setFocus("editor");
+              setConfirming(true);
+              moveFocus("send");
             }}
-            className={SECONDARY}
+            className={PRIMARY}
           >
-            Edit prompt
+            Run in {lane.name}
           </button>
+          <EditPromptButton
+            controls={promptId}
+            editing={editing}
+            disabled={false}
+            onToggle={() => {
+              setEditing(!editing);
+              if (!editing) moveFocus("editor");
+            }}
+          />
         </div>
       )}
     </section>

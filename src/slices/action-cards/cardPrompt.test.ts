@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ImplementCard } from "./actionCards.ts";
-import { implementCard } from "../../test-support/actionCards.ts";
+import { implementCard, reviewCard } from "../../test-support/actionCards.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 
 const card = (over: Partial<ImplementCard> = {}): ImplementCard =>
@@ -48,4 +48,13 @@ test("for an existing terminal the prompt tells the agent to fetch the base and 
       'Then commit, push the branch, and open a pull request against `master` whose body includes "Closes #1109". ' +
       "Stop once the pull request is open and give its URL. Do not merge it.",
   );
+});
+
+test("the Review prompt is /code-review and the pull request's number, and nothing else", () => {
+  assert.equal(cardPrompt(reviewCard(574)), "/code-review 574");
+});
+
+test("the Review prompt names a pull request in another repository by its URL", () => {
+  const elsewhere = reviewCard(12, { repo: "other/tool", url: "https://github.com/other/tool/pull/12" });
+  assert.equal(cardPrompt({ ...elsewhere, lane: { ...elsewhere.lane, pullRequest: { repo: "other/tool", number: 12 } } }), "/code-review https://github.com/other/tool/pull/12");
 });

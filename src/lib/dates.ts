@@ -32,6 +32,15 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
+/** A duration as its largest whole unit: "0m", "5m", "3h", "2d"; less than none reads as "0m". */
+export function formatLargestUnit(ms: number): string {
+  const min = Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 60_000)) : 0;
+  if (min < 60) return `${min}m`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
 /** A clock that has run for a time, e.g. "04:12" or "1:04:12"; less than none reads as none. */
 export function formatRunClock(ms: number): string {
   const totalSec = Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 1000)) : 0;
