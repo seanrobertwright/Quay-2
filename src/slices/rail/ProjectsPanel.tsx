@@ -780,7 +780,7 @@ const LaneFor = ({
   const lane = pipeline.laneOf(terminal);
   const drawn = laneCardOf(terminal, pipeline);
   const dismissal = useRowDismissal(pipeline);
-  const opening = useCardOpening(drawn?.card, dismissal.undone?.key);
+  const opening = useCardOpening(drawn?.card, dismissal.lastDismissed?.key);
   return lane ? (
     <>
       <LaneView

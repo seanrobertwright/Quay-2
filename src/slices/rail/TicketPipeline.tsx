@@ -57,10 +57,10 @@ export interface ProjectsPipeline {
 /** What a row's dismissal gives: the card dismissed there while its dismissal stands, and the moves that dismiss a card and undo it. */
 export interface RowDismissal {
   /** The card the operator last dismissed on the row, while the pipeline still lists it dismissed; null otherwise. */
-  undone: DismissedCard | null;
+  lastDismissed: DismissedCard | null;
   /** Dismisses `card` and shows its Undo on the row; absent when the pipeline can't dismiss. */
   dismiss?: (card: ActionCard) => void;
-  /** Deletes the dismissal `undone` shows, and its Undo goes. */
+  /** Deletes the dismissal `lastDismissed` shows, and its Undo goes. */
   undo: () => void;
 }
 
@@ -85,8 +85,26 @@ export function useRowDismissal(pipeline: ProjectsPipeline): RowDismissal {
     if (dismissed) onRestore?.(dismissed);
     setDismissed(null);
   }, [dismissed, onRestore]);
-  return { undone: stands ? dismissed : null, dismiss: onDismiss ? dismiss : undefined, undo };
+  return { lastDismissed: stands ? dismissed : null, dismiss: onDismiss ? dismiss : undefined, undo };
 }
+
+/** The card last dismissed on the row when it is an Implement ticket card; null otherwise. */
+const implementDismissed = (dismissal: RowDismissal | undefined): DismissedCard | null =>
+  dismissal?.lastDismissed?.key.type === "implement" ? dismissal.lastDismissed : null;
+
+/**
+ * "Dismissed. Undo" for `card`, the card last dismissed on the row. Undo deletes its dismissal and,
+ * through `opening`, brings the card back in full with focus on it.
+ */
+const RowUndo = ({ card, dismissal, opening }: { card: DismissedCard; dismissal?: RowDismissal; opening: CardOpening }) => (
+  <DismissedLine
+    card={card}
+    onUndo={() => {
+      dismissal?.undo();
+      opening.openChip();
+    }}
+  />
+);
 
 const STEP_TONE: Record<LaneStepTone, string> = {
   done: "bg-[#3fb950]",
@@ -264,8 +282,9 @@ const ListedTicket = ({
   const ports = pipeline.cardPorts;
   // No card is drawn, open or as a chip, without the ports it sends through.
   const drawn = card && ports && reports ? { card, ports, reports } : null;
-  const undone = dismissal?.undone?.key.type === "implement" && dismissal.undone.key.number === issue.number ? dismissal.undone : null;
-  const opening = useCardOpening(drawn?.card, undone?.key);
+  const rowDismissed = implementDismissed(dismissal);
+  const lastDismissed = rowDismissed?.key.number === issue.number ? rowDismissed : null;
+  const opening = useCardOpening(drawn?.card, lastDismissed?.key);
   const dismiss = dismissal?.dismiss;
   return (
     <li data-ticket={issue.number} className="min-w-0">
@@ -305,15 +324,7 @@ const ListedTicket = ({
           {...drawn.reports}
         />
       )}
-      {undone && !drawn && (
-        <DismissedLine
-          card={undone}
-          onUndo={() => {
-            dismissal?.undo();
-            opening.openChip();
-          }}
-        />
-      )}
+      {lastDismissed && !drawn && <RowUndo card={lastDismissed} dismissal={dismissal} opening={opening} />}
     </li>
   );
 };
@@ -359,9 +370,9 @@ const ListSection = ({
   const extraRows: { number: number; title: string; card?: ImplementCard }[] = ports
     ? ticketCards.filter((card) => !isShown(card.number)).map((card) => ({ number: card.number, title: card.title, card }))
     : [];
-  const undone = dismissal?.undone?.key.type === "implement" ? dismissal.undone : null;
-  if (ports && undone && !isShown(undone.key.number) && !extraRows.some((row) => row.number === undone.key.number)) {
-    extraRows.push({ number: undone.key.number, title: undone.title ?? "" });
+  const lastDismissed = implementDismissed(dismissal);
+  if (ports && lastDismissed && !isShown(lastDismissed.key.number) && !extraRows.some((row) => row.number === lastDismissed.key.number)) {
+    extraRows.push({ number: lastDismissed.key.number, title: lastDismissed.title ?? "" });
   }
   return (
     <section aria-label={name} className="mt-1">
@@ -413,8 +424,8 @@ const ListSection = ({
   );
 };
 
-/** How long "Sent to <target>" stays after an action card's send, in ms. */
-const SENT_LINE_MS = 10_000;
+/** How long the polite status line ("Sent to <target>", "... dismissed", "... restored") stays, in ms. */
+const STATUS_LINE_MS = 10_000;
 
 /** One timer at a time: `start` replaces the one pending, and unmounting clears it. Both functions are stable. */
 function useTimer(): { start: (run: () => void, ms: number) => void; clear: () => void } {
@@ -436,15 +447,15 @@ function useTimer(): { start: (run: () => void, ms: number) => void; clear: () =
 
 /**
  * The polite line under a project's pipeline or a lane: where a sent action card sent, which card
- * was dismissed or restored. It outlives the card and clears after `SENT_LINE_MS`.
+ * was dismissed or restored. It outlives the card and clears after `STATUS_LINE_MS`.
  */
-function useSentLine(): { text: string; show: (text: string) => void } {
+function useStatusLine(): { text: string; show: (text: string) => void } {
   const [text, setText] = useState("");
   const { start } = useTimer();
   const show = useCallback(
     (next: string) => {
       setText(next);
-      start(() => setText(""), SENT_LINE_MS);
+      start(() => setText(""), STATUS_LINE_MS);
     },
     [start],
   );
@@ -538,10 +549,10 @@ const announcedDismiss = (dismissal: RowDismissal | undefined, announce: (text: 
  * card back in full with focus on it.
  */
 export const LaneCard = ({ drawn, opening, dismissal }: { drawn: LaneCardToDraw | null; opening: CardOpening; dismissal?: RowDismissal }) => {
-  const sent = useSentLine();
+  const status = useStatusLine();
   const gone = useGoneLine();
-  const dismiss = announcedDismiss(dismissal, sent.show);
-  const undone = dismissal?.undone ?? null;
+  const dismiss = announcedDismiss(dismissal, status.show);
+  const lastDismissed = dismissal?.lastDismissed ?? null;
   return (
     <div className="ml-5 mr-1">
       {drawn && opening.open && (
@@ -550,22 +561,14 @@ export const LaneCard = ({ drawn, opening, dismissal }: { drawn: LaneCardToDraw 
           ports={drawn.ports}
           takeFocus={opening.openedFromChip}
           onDismiss={dismiss ? () => dismiss(drawn.card) : undefined}
-          onSent={sent.show}
+          onSent={status.show}
           onGone={gone.show}
         />
       )}
-      {undone && !drawn && (
-        <DismissedLine
-          card={undone}
-          onUndo={() => {
-            dismissal?.undo();
-            opening.openChip();
-          }}
-        />
-      )}
+      {lastDismissed && !drawn && <RowUndo card={lastDismissed} dismissal={dismissal} opening={opening} />}
       <GoneLine line={gone} />
       <p role="status" aria-live="polite" className="px-1 text-[11px] text-[#3fb950]">
-        {sent.text}
+        {status.text}
       </p>
     </div>
   );
@@ -587,7 +590,7 @@ export const PipelineSection = ({
   projectName?: string;
   pipeline: ProjectsPipeline;
 }) => {
-  const sent = useSentLine();
+  const status = useStatusLine();
   const gone = useGoneLine();
   const dismissal = useRowDismissal(pipeline);
   const statusRef = useRef<HTMLParagraphElement>(null);
@@ -606,9 +609,9 @@ export const PipelineSection = ({
         ready
         pipeline={pipeline}
         cards={pipeline.cardsOf?.(projectPath)}
-        onSent={sent.show}
+        onSent={status.show}
         onGone={gone.show}
-        dismissal={{ ...dismissal, dismiss: announcedDismiss(dismissal, sent.show) }}
+        dismissal={{ ...dismissal, dismiss: announcedDismiss(dismissal, status.show) }}
         headerAction={
           refresh && (
             <RefreshButton
@@ -628,13 +631,13 @@ export const PipelineSection = ({
           dismissed={pipeline.dismissedOf?.(projectPath) ?? []}
           onRestore={(card) => {
             onRestore(card);
-            sent.show(`${cardName(card.key)} restored`);
+            status.show(`${cardName(card.key)} restored`);
           }}
           onEmptied={() => statusRef.current?.focus()}
         />
       )}
       <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className="px-1 text-[11px] text-[#3fb950]">
-        {sent.text}
+        {status.text}
       </p>
     </div>
   );
