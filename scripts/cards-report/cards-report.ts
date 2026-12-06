@@ -334,12 +334,13 @@ function qualityOf(lines: CardEventLine[]): CardQuality {
   };
 }
 
+/** `of` each card type's lines among `lines`. */
+function byType<T>(lines: CardEventLine[], of: (typed: CardEventLine[]) => T): Record<CardType, T> {
+  return Object.fromEntries(CARD_TYPES.map((cardType) => [cardType, of(lines.filter((line) => line.cardType === cardType))])) as Record<CardType, T>;
+}
+
 function funnelOf(lines: CardEventLine[]): Record<CardType, Record<CardEvent, number>> {
-  const ofType = (cardType: CardType) => {
-    const typed = lines.filter((line) => line.cardType === cardType);
-    return Object.fromEntries(CARD_EVENTS.map((event) => [event, cardsWith(typed, event)])) as Record<CardEvent, number>;
-  };
-  return { implement: ofType('implement'), review: ofType('review') };
+  return byType(lines, (typed) => Object.fromEntries(CARD_EVENTS.map((event) => [event, cardsWith(typed, event)])) as Record<CardEvent, number>);
 }
 
 /** `event`'s lines among `lines` counted by reason and card type, for each of `reasons` seen. */
@@ -348,17 +349,16 @@ function byReason(lines: CardEventLine[], event: 'refused' | 'gone', reasons: re
   for (const reason of reasons) {
     const of = lines.filter((line) => line.event === event && line.reason === reason);
     if (of.length === 0) continue;
-    counts[reason] = { implement: of.filter((line) => line.cardType === 'implement').length, review: of.filter((line) => line.cardType === 'review').length };
+    counts[reason] = byType(of, (typed) => typed.length);
   }
   return counts;
 }
 
 function endingsOf(lines: CardEventLine[]): Endings {
-  const dismissed = (cardType: CardType) => cardsWith(lines.filter((line) => line.cardType === cardType), 'dismissed');
   return {
     refused: byReason(lines, 'refused', REFUSE_REASONS),
     gone: byReason(lines, 'gone', GONE_REASONS),
-    dismissed: { implement: dismissed('implement'), review: dismissed('review') },
+    dismissed: byType(lines, (typed) => cardsWith(typed, 'dismissed')),
   };
 }
 
