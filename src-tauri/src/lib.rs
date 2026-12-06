@@ -1,6 +1,6 @@
 pub mod atomic_file;
 pub mod dates;
-pub mod day_files;
+pub mod day_record;
 pub mod slices;
 pub mod spawn;
 #[cfg(test)]

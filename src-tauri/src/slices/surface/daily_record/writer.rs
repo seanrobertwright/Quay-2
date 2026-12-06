@@ -1,23 +1,18 @@
-//! The thread that writes the surface record.
+//! How the surface record's thread writes each event.
 
 use std::collections::HashMap;
-use std::io::Write;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::Receiver;
-use std::sync::Arc;
 
 use serde::Serialize;
 
 use super::super::place::Place;
 use super::super::plain_line::plain_line;
 use super::super::typing::TerminalName;
-use super::{Entry, Event, Message, MOST_NAMED};
+use super::{About, Event, Item, MOST_NAMED};
 use crate::dates;
-use crate::day_files::DayFiles;
+use crate::day_record::{DayFiles, DayWriter};
 
 /// How many days are kept, the one being written among them.
-const DAYS_KEPT: i64 = 30;
+pub(super) const DAYS_KEPT: i64 = 30;
 
 /// How long after a surface's update its next one may be written, in milliseconds.
 const UPDATE_EVERY: i64 = 60_000;
@@ -40,41 +35,20 @@ struct Line<'a> {
 }
 
 pub(super) struct Writer {
-    files: DayFiles,
     named: Named,
     /// What each terminal that has not closed was last called.
     names: HashMap<String, TerminalName>,
     /// When each surface's last update was written, by its terminal and id. Those that hold none back any
     /// more go as the next update is written.
     updated: HashMap<(String, Option<String>), i64>,
-    lost: Arc<AtomicU64>,
 }
 
 impl Writer {
-    pub(super) fn new(folder: PathBuf, named: Named, lost: Arc<AtomicU64>) -> Self {
-        let files = DayFiles::new(folder, "surfaces", DAYS_KEPT, "surface record");
-        Self { files, named, names: HashMap::new(), updated: HashMap::new(), lost }
+    pub(super) fn new(named: Named) -> Self {
+        Self { named, names: HashMap::new(), updated: HashMap::new() }
     }
 
-    /// Writes what comes until nothing more can. `now` is when it starts, in milliseconds since the epoch.
-    pub(super) fn run(mut self, messages: &Receiver<Message>, now: i64) {
-        self.files.sort_out(dates::utc_day(now));
-        while let Ok(message) = messages.recv() {
-            match message {
-                Message::Entry(entry) => self.write(&entry),
-                Message::Closed(terminal_id) => drop(self.names.remove(&terminal_id)),
-                // One that waits no longer is not told
-                Message::Finish(written) => drop(written.send(())),
-            }
-            let lost = self.lost.swap(0, Ordering::Relaxed);
-            if lost > 0 {
-                tracing::error!("{lost} lines of the surface record were lost: too many waited to be written");
-            }
-        }
-    }
-
-    fn write(&mut self, entry: &Entry) {
-        let Entry { at, about, event } = entry;
+    fn happened(&mut self, files: &DayFiles, at: i64, about: &About, event: &Event) {
         let is_update = matches!(event, Event::Updated);
         let of = (about.terminal_id.clone(), about.surface_id.clone());
         // A clock that was set back holds none back
@@ -82,20 +56,19 @@ impl Writer {
         if is_update && self.updated.get(&of).is_some_and(|last| holds_back(*last)) {
             return;
         }
-        self.files.sort_out(dates::utc_day(*at));
-        match self.append(entry) {
+        match self.append(files, at, about, event) {
             Ok(()) if is_update => {
                 self.updated.retain(|_, last| holds_back(*last));
-                self.updated.insert(of, *at);
+                self.updated.insert(of, at);
             }
             Ok(()) => {}
             Err(e) => {
-                tracing::error!("A line of the surface record could not be written in {}: {e}", self.files.folder().display());
+                tracing::error!("A line of the surface record could not be written in {}: {e}", files.folder().display());
             }
         }
     }
 
-    fn append(&mut self, Entry { at, about, event }: &Entry) -> std::io::Result<()> {
+    fn append(&mut self, files: &DayFiles, at: i64, about: &About, event: &Event) -> std::io::Result<()> {
         // One that has just closed is still named, by what it was called before
         if let Some(name) = (self.named)(&about.terminal_id) {
             self.names.insert(about.terminal_id.clone(), name);
@@ -103,7 +76,7 @@ impl Writer {
         let name = self.names.get(&about.terminal_id);
         let terminal = name.map(|name| plain_line(&name.name, MOST_NAMED));
         let line = Line {
-            time: dates::format_timestamp(*at),
+            time: dates::format_timestamp(at),
             event,
             terminal_id: &about.terminal_id,
             terminal: terminal.as_deref(),
@@ -113,10 +86,17 @@ impl Writer {
             title: about.title.as_deref(),
             place: about.place,
         };
-        let mut line = serde_json::to_string(&line)?;
-        line.push('\n');
-        std::fs::create_dir_all(self.files.folder())?;
-        let path = self.files.path(dates::utc_day(*at));
-        std::fs::OpenOptions::new().create(true).append(true).open(path)?.write_all(line.as_bytes())
+        files.append(dates::utc_day(at), &line)
+    }
+}
+
+impl DayWriter for Writer {
+    type Item = Item;
+
+    fn write(&mut self, files: &DayFiles, at: i64, item: Item) {
+        match item {
+            Item::Happened(about, event) => self.happened(files, at, &about, &event),
+            Item::Closed(terminal_id) => drop(self.names.remove(&terminal_id)),
+        }
     }
 }
