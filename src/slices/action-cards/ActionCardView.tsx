@@ -223,17 +223,6 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
   const targetKind: CardTarget["kind"] = offered ? "idle_terminal" : "new_worktree";
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
-  const [focus, setFocus] = useState<"send" | "run" | "branch" | "target" | "editor" | null>(null);
-  // The confirm row was opened for the chosen terminal, so it closes with it: left open, its Send
-  // would go to the new worktree, a target the operator never confirmed. A send in flight settles
-  // the row itself.
-  if (chosen !== null && !offered) {
-    setChosen(null);
-    if (confirming && !sending) {
-      setConfirming(false);
-      setFocus("target");
-    }
-  }
   const [refusal, setRefusal] = useState<string | null>(null);
   const runRef = useRef<HTMLButtonElement>(null);
   const sendRef = useRef<HTMLButtonElement>(null);
@@ -242,6 +231,16 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const mounted = useMounted();
   const moveFocus = useFocusMove({ send: sendRef, run: runRef, branch: branchRef, target: targetRef, editor: editorRef });
+  // The confirm row was opened for the chosen terminal, so it closes with it: left open, its Send
+  // would go to the new worktree, a target the operator never confirmed. A send in flight settles
+  // the row itself.
+  if (chosen !== null && !offered) {
+    setChosen(null);
+    if (confirming && !sending) {
+      setConfirming(false);
+      moveFocus("target");
+    }
+  }
 
   const branch = branchText.trim();
   const built = base === null ? null : cardPrompt(card, { branch, base }, targetKind);
