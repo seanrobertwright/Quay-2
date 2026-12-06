@@ -13,6 +13,10 @@ pub struct Project {
     pub env_vars: HashMap<String, String>,
     #[serde(default)]
     pub default_flags: Option<String>,
+    /// Whether the project is a hidden project: kept in Quay, with its views and its place in the
+    /// project order, but out of the Projects panel until the operator shows it again.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 /// A project as the workspace commands return it: with whether its folder can be used, worked out

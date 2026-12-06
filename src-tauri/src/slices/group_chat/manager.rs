@@ -324,6 +324,17 @@ impl RoomManager {
         self.inner.unreadable.lock().clone()
     }
 
+    /// The folder of each live room: Running, Paused or At the gate.
+    pub fn live_room_folders(&self) -> Vec<String> {
+        self.inner
+            .rooms
+            .lock()
+            .values()
+            .filter(|room| !room.state.status.is_final())
+            .map(|room| room.state.folder.clone())
+            .collect()
+    }
+
     /// Every open room, oldest first.
     pub fn rooms(&self) -> Vec<RoomView> {
         let mut rooms: Vec<RoomView> = self.inner.rooms.lock().values().cloned().collect();

@@ -66,6 +66,9 @@ pub struct PersistedProject {
     pub env_vars: Option<HashMap<String, String>>,
     #[serde(default)]
     pub default_flags: Option<String>,
+    /// Missing in files written before hidden projects, and left out while false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 /// The directory Quay keeps all its data in: workspaces, terminal sessions, the token
@@ -144,12 +147,14 @@ fn read_workspaces(file: &Path) -> Option<Workspaces> {
             last_viewed_terminal: None,
             env_vars: p.env_vars.unwrap_or_default(),
             default_flags: p.default_flags,
+            hidden: p.hidden,
         })
         .collect();
+    // Quay never opens a hidden project at launch, even one saved as the active project.
     let active_project = persisted
         .active_project
-        .filter(|act| projects.iter().any(|p| &p.path == act))
-        .or_else(|| projects.first().map(|p| p.path.clone()));
+        .filter(|act| projects.iter().any(|p| &p.path == act && !p.hidden))
+        .or_else(|| projects.iter().find(|p| !p.hidden).map(|p| p.path.clone()));
     let recent = persisted.recent.unwrap_or_else(|| {
         recents::seed(
             projects.iter().map(|p| (p.path.as_str(), p.name.as_str())),
@@ -173,6 +178,42 @@ fn new_project(path: &str, fallback_name: &str) -> Project {
         last_viewed_terminal: None,
         env_vars: HashMap::new(),
         default_flags: None,
+        hidden: false,
+    }
+}
+
+/// How many of `paths` are one of `folders` or sit inside one, compared as `normalize_path` does.
+pub fn count_within(paths: impl IntoIterator<Item = String>, folders: &[String]) -> usize {
+    let roots: Vec<String> = folders.iter().map(|f| normalize_path(f)).collect();
+    paths
+        .into_iter()
+        .filter(|path| {
+            let path = normalize_path(path);
+            roots.iter().any(|root| path == *root || path.starts_with(&format!("{root}/")))
+        })
+        .count()
+}
+
+/// What runs in a project's folders: its running terminals, which have a live PTY session, and its
+/// live rooms, which are Running, Paused or At the gate. Either keeps the project from being hidden.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RunningWork {
+    pub terminals: usize,
+    pub rooms: usize,
+}
+
+impl RunningWork {
+    /// What runs, in words: "2 running terminals, 1 live Group chat". Empty when nothing does.
+    pub fn words(&self) -> String {
+        let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let mut parts = Vec::new();
+        if self.terminals > 0 {
+            parts.push(plural(self.terminals, "running terminal", "running terminals"));
+        }
+        if self.rooms > 0 {
+            parts.push(plural(self.rooms, "live Group chat", "live Group chats"));
+        }
+        parts.join(", ")
     }
 }
 
@@ -225,6 +266,7 @@ impl Workspaces {
                         Some(p.env_vars.clone())
                     },
                     default_flags: p.default_flags.clone(),
+                    hidden: p.hidden,
                 })
                 .collect(),
             views: self.views.clone(),
@@ -352,6 +394,35 @@ impl WorkspaceManager {
     pub fn reorder_projects(&self, order: &[String]) -> Result<Vec<Project>, String> {
         self.change(|state| {
             state.projects = reordered(&state.projects, order)?;
+            Ok(state.projects.clone())
+        })
+    }
+
+    /// Hides (`hidden` true) or shows the project at `path`, saves it, and returns every project.
+    /// Hiding first asks `probe` what runs in the project's folder and in each of `worktrees`, with
+    /// the workspace state locked, and refuses, naming what runs, when anything does. Showing never
+    /// asks. A refused or failed change leaves the project as it was.
+    pub fn set_project_hidden(
+        &self,
+        path: &str,
+        hidden: bool,
+        worktrees: &[String],
+        probe: impl FnOnce(&[String]) -> RunningWork,
+    ) -> Result<Vec<Project>, String> {
+        self.change(|state| {
+            let project = state
+                .projects
+                .iter_mut()
+                .find(|p| p.path == path)
+                .ok_or_else(|| format!("Project not found: {}", path))?;
+            if hidden && !project.hidden {
+                let folders: Vec<String> = std::iter::once(path.to_string()).chain(worktrees.iter().cloned()).collect();
+                let running = probe(&folders);
+                if running != RunningWork::default() {
+                    return Err(format!("Can't hide {} while it has {}.", project.name, running.words()));
+                }
+            }
+            project.hidden = hidden;
             Ok(state.projects.clone())
         })
     }
@@ -486,12 +557,14 @@ mod tests {
                     name: "TestApp".to_string(),
                     env_vars: None,
                     default_flags: None,
+                    hidden: false,
                 },
                 PersistedProject {
                     path: "C:\\Projects\\AnotherApp".to_string(),
                     name: "AnotherApp".to_string(),
                     env_vars: None,
                     default_flags: None,
+                    hidden: false,
                 },
             ],
             views: HashMap::new(),
@@ -723,6 +796,170 @@ mod tests {
 
         assert!(result.is_err());
         assert_eq!(paths(&manager.list_projects()), vec!["C:\\A", "C:\\B"]);
+    }
+
+    /// A probe that finds nothing running anywhere.
+    fn nothing_runs(_: &[String]) -> RunningWork {
+        RunningWork::default()
+    }
+
+    /// A probe that finds `work` only when it is asked about `folder`.
+    fn runs_in(folder: &'static str, work: RunningWork) -> impl Fn(&[String]) -> RunningWork {
+        move |folders| if folders.iter().any(|f| f == folder) { work } else { RunningWork::default() }
+    }
+
+    fn hidden_paths(projects: &[Project]) -> Vec<&str> {
+        projects.iter().filter(|p| p.hidden).map(|p| p.path.as_str()).collect()
+    }
+
+    #[test]
+    fn hiding_a_project_saves_the_flag_and_keeps_its_views_settings_and_place() {
+        let file = test_file("hide");
+        let manager = manager_at(file.clone(), &["C:\\A", "C:\\B", "C:\\C"]);
+        manager.update_project_settings("C:\\B", HashMap::new(), Some("--verbose".to_string())).unwrap();
+        manager.save_project_view("C:\\B", ProjectView::default());
+
+        let returned = manager.set_project_hidden("C:\\B", true, &[], nothing_runs).unwrap();
+
+        assert_eq!(paths(&returned), vec!["C:\\A", "C:\\B", "C:\\C"]);
+        assert_eq!(hidden_paths(&returned), vec!["C:\\B"]);
+        assert_eq!(returned[1].default_flags.as_deref(), Some("--verbose"));
+        assert!(manager.get_project_views().contains_key("C:\\B"));
+        let reloaded = WorkspaceManager::load(file);
+        assert_eq!(hidden_paths(&reloaded.list_projects()), vec!["C:\\B"]);
+    }
+
+    #[test]
+    fn the_probe_is_asked_about_the_project_folder_and_each_worktree() {
+        let manager = manager_with(&["C:\\A"]);
+        let asked = std::cell::RefCell::new(Vec::new());
+
+        manager
+            .set_project_hidden("C:\\A", true, &order(&["D:\\wt\\one", "D:\\wt\\two"]), |folders| {
+                asked.borrow_mut().extend_from_slice(folders);
+                RunningWork::default()
+            })
+            .unwrap();
+
+        assert_eq!(asked.into_inner(), order(&["C:\\A", "D:\\wt\\one", "D:\\wt\\two"]));
+    }
+
+    #[test]
+    fn hiding_a_project_with_running_work_is_refused_naming_it_and_nothing_is_written() {
+        let cases = [
+            ("terminals only", "C:\\A", RunningWork { terminals: 2, rooms: 0 }, "2 running terminals"),
+            ("rooms only", "C:\\A", RunningWork { terminals: 0, rooms: 1 }, "1 live Group chat"),
+            ("both", "C:\\A", RunningWork { terminals: 1, rooms: 2 }, "1 running terminal, 2 live Group chats"),
+            ("work in a worktree", "D:\\wt\\one", RunningWork { terminals: 1, rooms: 0 }, "1 running terminal"),
+        ];
+        for (what, folder, work, says) in cases {
+            let file = test_file("hide-refused");
+            let manager = manager_at(file.clone(), &["C:\\A", "C:\\B"]);
+
+            let refusal = manager
+                .set_project_hidden("C:\\A", true, &order(&["D:\\wt\\one"]), runs_in(folder, work))
+                .expect_err(what);
+
+            assert!(refusal.contains(says), "{what}: {refusal}");
+            assert!(hidden_paths(&manager.list_projects()).is_empty(), "{what}");
+            assert!(!file.exists(), "{what}: refusing wrote the workspaces file");
+        }
+    }
+
+    #[test]
+    fn showing_a_project_clears_the_flag_without_asking_the_probe() {
+        let manager = manager_with(&["C:\\A", "C:\\B"]);
+        manager.set_project_hidden("C:\\A", true, &[], nothing_runs).unwrap();
+
+        let returned = manager
+            .set_project_hidden("C:\\A", false, &[], |_| panic!("showing asked the probe"))
+            .unwrap();
+
+        assert!(hidden_paths(&returned).is_empty());
+        assert!(hidden_paths(&manager.list_projects()).is_empty());
+    }
+
+    #[test]
+    fn hiding_or_showing_an_unknown_project_is_an_error() {
+        let manager = manager_with(&["C:\\A"]);
+
+        assert!(manager.set_project_hidden("C:\\X", true, &[], nothing_runs).is_err());
+        assert!(manager.set_project_hidden("C:\\X", false, &[], nothing_runs).is_err());
+    }
+
+    #[test]
+    fn a_hide_or_show_that_cannot_be_saved_is_an_error_and_leaves_the_flag_as_it_was() {
+        let manager = manager_that_cannot_save(&["C:\\A"]);
+
+        assert!(manager.set_project_hidden("C:\\A", true, &[], nothing_runs).is_err());
+        assert!(hidden_paths(&manager.list_projects()).is_empty());
+
+        manager.state.lock().projects[0].hidden = true;
+        assert!(manager.set_project_hidden("C:\\A", false, &[], nothing_runs).is_err());
+        assert_eq!(hidden_paths(&manager.list_projects()), vec!["C:\\A"]);
+    }
+
+    #[test]
+    fn reordering_still_takes_every_project_hidden_ones_included() {
+        let manager = manager_with(&["C:\\A", "C:\\H", "C:\\B"]);
+        manager.set_project_hidden("C:\\H", true, &[], nothing_runs).unwrap();
+
+        assert!(manager.reorder_projects(&order(&["C:\\B", "C:\\A"])).is_err(), "an order without the hidden project");
+        let returned = manager.reorder_projects(&order(&["C:\\B", "C:\\A", "C:\\H"])).unwrap();
+
+        assert_eq!(paths(&returned), vec!["C:\\B", "C:\\A", "C:\\H"]);
+        assert_eq!(hidden_paths(&returned), vec!["C:\\H"]);
+    }
+
+    #[test]
+    fn a_workspaces_file_without_the_hidden_flag_loads_every_project_as_not_hidden() {
+        let file = test_file("no-hidden");
+        write_old_workspaces(&file, &["C:\\A", "C:\\B"]);
+
+        let manager = WorkspaceManager::load(file);
+
+        assert_eq!(paths(&manager.list_projects()), vec!["C:\\A", "C:\\B"]);
+        assert!(hidden_paths(&manager.list_projects()).is_empty());
+    }
+
+    /// A workspaces file at `file` holding projects at `paths`, those in `hidden` hidden, with
+    /// `active` saved as the active project.
+    fn write_hidden_workspaces(file: &Path, paths: &[&str], hidden: &[&str], active: &str) {
+        let projects: Vec<serde_json::Value> = paths
+            .iter()
+            .map(|p| serde_json::json!({ "path": p, "name": p, "hidden": hidden.contains(p) }))
+            .collect();
+        let json = serde_json::json!({ "active_project": active, "projects": projects });
+        std::fs::write(file, serde_json::to_string(&json).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn at_launch_a_hidden_saved_active_project_gives_way_to_the_first_visible_one() {
+        let file = test_file("launch-hidden");
+        write_hidden_workspaces(&file, &["C:\\H1", "C:\\A", "C:\\H2", "C:\\B"], &["C:\\H1", "C:\\H2"], "C:\\H2");
+
+        let manager = WorkspaceManager::load(file);
+
+        assert_eq!(manager.get_active_project().as_deref(), Some("C:\\A"));
+    }
+
+    #[test]
+    fn at_launch_with_every_project_hidden_no_project_is_active() {
+        let file = test_file("launch-all-hidden");
+        write_hidden_workspaces(&file, &["C:\\A", "C:\\B"], &["C:\\A", "C:\\B"], "C:\\A");
+
+        let manager = WorkspaceManager::load(file);
+
+        assert_eq!(manager.get_active_project(), None);
+        assert_eq!(paths(&manager.list_projects()), vec!["C:\\A", "C:\\B"], "no project is dropped");
+    }
+
+    #[test]
+    fn running_work_counts_what_is_in_a_folder_or_inside_one() {
+        let folders = order(&["C:\\Repos\\Quay", "D:\\wt\\one"]);
+        let paths = order(&["c:/repos/quay", "C:\\Repos\\Quay\\.wt\\x", "D:\\wt\\one\\", "C:\\Repos\\Quay-2", "E:\\Other"]);
+
+        assert_eq!(count_within(paths, &folders), 3);
     }
 
     #[test]

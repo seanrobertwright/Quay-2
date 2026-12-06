@@ -24,7 +24,8 @@ import { focusTerminal } from "../terminal/terminalRequests";
 import { removeWorktreeSafely, WorktreeRemovalResult } from "./worktreeRemoval";
 import { stopRoomsIn } from "../group-chat/groupChatApi";
 import { projectFolders, removeProjectSafely } from "./projectRemoval";
-import { isUsable, launchProject } from "./projectFolder";
+import { isUsable } from "./projectFolder";
+import { launchProject, projectToOpen } from "./projectVisibility.ts";
 import { createCtrlBKeyHandler, type CtrlBActions } from "./ctrlBPrefix";
 import { useCtrlBPrefix } from "./useCtrlBPrefix";
 import { taskTitle } from "./taskTitle";
@@ -522,11 +523,29 @@ export function useWorkspace() {
 
     if (projectRefusal && isSamePath(projectRefusal.path, path)) setProjectRefusal(null);
     if (isSamePath(activeProject, path)) {
-      const next = launchProject(updated, null);
+      const next = projectToOpen(updated);
       enterProject(next.path, terminals.filter((t) => !projectTerms.includes(t)));
       setNoProjectReason(next.reason);
     }
     return true;
+  };
+
+  /**
+   * Hides (`hidden` true) or shows the project at `path`. Hiding the selected project, or the
+   * project of the selected worktree, opens the first visible project whose folder can be used, or
+   * leaves the stage empty and says why. Showing never changes the selection. Rejects with the
+   * backend's words when the change is refused or can't be saved, and the project stays as it was.
+   */
+  const setProjectHidden = async (path: string, hidden: boolean): Promise<void> => {
+    const updated = await invoke<Project[]>("set_project_hidden", { path, hidden });
+    setProjects(updated);
+    if (!hidden) return;
+    const folders = projectFolders(path, projectWorktrees[path] ?? []);
+    if (folders.some((folder) => isSubpathOf(activeProject, folder))) {
+      const next = projectToOpen(updated);
+      enterProject(next.path, terminals);
+      setNoProjectReason(next.reason);
+    }
   };
 
   /**
@@ -1554,6 +1573,7 @@ export function useWorkspace() {
     adoptTerminal,
     addProject,
     removeProject,
+    setProjectHidden,
     reorderProjects,
     renameTerminal,
     spawnTerminal,

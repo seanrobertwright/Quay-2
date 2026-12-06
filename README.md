@@ -126,6 +126,7 @@ flowchart LR
   - 2x2 Quad Grid Layout (`Ctrl+Shift+B G`)
   - Zoom Active Pane (`Ctrl+Shift+B Z`)
 - Put your projects in the order you want: drag a project's row in the Projects panel, or press `Alt+Up` or `Alt+Down` on it. Quay keeps the order between launches.
+- Take a project you aren't working on out of the Projects panel with **Hide project** in its menu. Quay keeps its views, settings and place in the order, and it stays hidden between launches. A project with a running terminal or a live Group chat, in its folder or one of its worktrees, can't be hidden: the item is off and says what runs. While any project is hidden, an "N hidden" line at the bottom of the project list opens a list of them, each with **Show**, which puts the project back where it was without switching to it. Moving and dragging go by the projects you can see, and a hidden project moves with the project above it.
 - **1-Click Multi-Agent Swarms** (`Ctrl+Shift+B S`):
   <!-- BEGIN GENERATED: builtin-swarm-presets. `pnpm docs:presets` writes this list from BUILTIN_SWARM_PRESETS in src/slices/orchestrator/swarmTypes.ts, and `pnpm docs:build` runs it first. Edit the presets there, not this list. -->
   - *Dev & Watcher* (`lead-dev`, `build-watcher`): Claude Code paired with an active PowerShell terminal running build watchers or tests.

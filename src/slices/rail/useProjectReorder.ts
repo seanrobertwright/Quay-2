@@ -35,8 +35,9 @@ interface Press {
 }
 
 interface Options {
+  /** The projects the list shows, in order. */
   projects: readonly Project[];
-  /** Saves a new project order. Without it, nothing can be reordered. */
+  /** Saves a new order of `projects`. Without it, nothing can be reordered. */
   onReorder?: (order: string[]) => Promise<void>;
 }
 
@@ -181,7 +182,18 @@ export function useProjectReorder({ projects, onReorder }: Options) {
     },
   });
 
-  return { listRef, drag, canReorder, headerProps, moveBy, announcement, error, dismissError: () => setError(null) };
+  return {
+    listRef,
+    drag,
+    canReorder,
+    headerProps,
+    moveBy,
+    announcement,
+    /** Says `text` in the panel's announcement region, in place of the last move's place. */
+    announce: setAnnouncement,
+    error,
+    dismissError: () => setError(null),
+  };
 }
 
 const headers = (list: HTMLElement | null) => [...(list?.querySelectorAll<HTMLElement>("[data-project-header]") ?? [])];
