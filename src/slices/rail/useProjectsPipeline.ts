@@ -154,12 +154,12 @@ export function useProjectsPipeline(
   const rereadCard = useCallback(
     async (card: ActionCard): Promise<CardReread> => {
       const read = await rereadRepo(card.projectPath);
-      const { terminals: now, linking: links, rootOf: rootNow, laneLocations: lanes } = latest.current;
+      const { terminals: terminalsNow, linking: links, rootOf: rootNow, laneLocations: lanes } = latest.current;
       if (card.type === "implement") {
         if (!read.tickets) throw new Error(`Could not read the tickets of ${card.projectPath}`);
         const { open, closed, viewer } = read.tickets;
         const ticket = open.find((i) => i.number === card.number) ?? closed.find((i) => i.number === card.number) ?? null;
-        const holder = now.find((t) => {
+        const holder = terminalsNow.find((t) => {
           const slot = links.linkOf(t)?.ticket;
           return slot?.repo === null && slot.number === card.number && isSamePath(rootNow(t), card.projectPath);
         });

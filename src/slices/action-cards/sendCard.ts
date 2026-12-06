@@ -221,12 +221,12 @@ export async function sendCard(card: ActionCard, target: CardTarget, prompt: str
     if (card.type !== "review" || !isReviewTarget(target)) {
       throw new Error("Only a Review card sends to its lane terminal or a new terminal in its folder, and only there");
     }
-    const stale = await recheck(card, ports);
-    if (stale) return stale;
+    const stopped = await recheck(card, ports);
+    if (stopped) return stopped;
     return target.kind === "lane_terminal" ? sendToLaneTerminal(card, target, prompt, ports) : sendToNewTerminal(card, target, prompt, ports);
   }
-  const stale = await recheck(card, ports);
-  if (stale) return stale;
+  const stopped = await recheck(card, ports);
+  if (stopped) return stopped;
   if (target.kind === "idle_terminal") return sendToIdleTerminal(card, target, prompt, ports);
   const { projectPath, branch, base } = target;
 
@@ -289,14 +289,15 @@ function pullRequestGone(card: ReviewCard, pr: PullRequestReadiness | null): str
 async function recheck(card: ActionCard, ports: SendPorts): Promise<SendOutcome | null> {
   const subject = card.type === "implement" ? `#${card.number}` : `PR #${card.number}`;
   const reread = await ports.rereadRepo(card).catch(() => null);
-  if (!reread || reread.type !== card.type) return refused("fetch_failed", `Couldn't read ${subject} from GitHub`);
-  if (reread.type === "implement") {
+  const unread = refused("fetch_failed", `Couldn't read ${subject} from GitHub`);
+  if (card.type === "implement") {
+    if (reread?.type !== "implement") return unread;
     const gone = ticketGone(card.number, reread);
     if (gone) return refused("no_longer_qualifies", gone);
-    if (card.type === "implement" && reread.ticket && reread.ticket.title !== card.title) return changed(`${subject}'s title changed`);
+    if (reread.ticket && reread.ticket.title !== card.title) return changed(`${subject}'s title changed`);
     return null;
   }
-  if (card.type !== "review") return null;
+  if (reread?.type !== "review") return unread;
   const gone = pullRequestGone(card, reread.pullRequest);
   if (gone) return refused("no_longer_qualifies", gone);
   if (reread.pullRequest && reread.pullRequest.headRefOid !== card.headSha) return changed(`${subject} has new commits`);
