@@ -277,6 +277,12 @@ the oldest dropped first. An entry Quay can't read, or one of an unknown version
 a warning in the app's developer console; the worst it costs is that a card shows again. An entry
 written before Quay kept dismissals still reads, with its reviews and no dismissals.
 
+The same entry keeps each card that has been shown, with the id the card record names it by and
+when it was first shown, so the card keeps that id across a restart. A shown card's record goes
+when the card ends, or with its subject as above, and records whose subject the panel no longer
+reads are bounded the same way. An entry written before Quay kept shown cards still reads, with its
+reviews and dismissals and no shown cards.
+
 ## At most 10 open at once
 
 So the panel stays readable on a busy day, at most 10 action cards are open at once, across all
@@ -403,5 +409,17 @@ you confirm the card again. As with any redraw, your prompt edits are dropped.
 ## What Quay records
 
 Quay keeps the [card record](../guide/surfaces.md#the-card-record), a daily file of what becomes
-of action cards, without their titles, prompts, branch names or folders. For now it records each
-ticket a terminal is linked to, and whether an action card's send linked it.
+of action cards, without their titles, prompts, branch names or folders. It records each card from
+when it is first shown to its end: when you open its chip, edit its prompt, click **Run**, send it,
+or dismiss, undo or restore it, each send Quay refuses and why, and each card that goes away on its
+own, and why. It also records each ticket a terminal is linked to, and whether an action card's
+send linked it.
+
+Each card keeps one id from when it is first shown, so a card that comes back after a restart, or
+after a read that hid it for a while, is the same card and is not recorded as shown again. A card
+is recorded as gone only when Quay sees why: a terminal now holds its ticket, a read shows its pull
+request merged, closed, a draft, at a new head commit or with a review decision, its lane's
+terminal is working again, or its lane's terminal is closed. A read that fails records nothing. A
+card you sent, dismissed or reviewed is not recorded as gone. An Implement ticket card whose ticket
+leaves Ready to start another way, such as being closed or assigned to someone else, ends with no
+gone line, since none of the reasons fits.
