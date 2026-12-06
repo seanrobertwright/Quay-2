@@ -204,7 +204,7 @@ test('every number is split by the rules version: a card by its own `shown`, any
     cardLine('dismissed', 1, '06T10:00:00.000'),
   ];
   const { all, byRules } = cardReport(lines, [], WINDOW);
-  assert.deepEqual(byRules.map(({ rules }) => rules), ['1', '2', 'unknown']);
+  assert.deepEqual(byRules.map(({ rules }) => rules), [1, 2, 'unknown']);
   const [one, two, unknown] = byRules.map(({ section }) => section);
   assert.deepEqual([one.adoption.linked, one.adoption.viaCard, one.dispatch.sends, one.quality.shown, one.quality.dismissed], [1, 1, 1, 1, 1]);
   assert.deepEqual([two.adoption.linked, two.adoption.viaCard, two.dispatch.sends, two.quality.shown, two.quality.dismissed], [1, 0, 0, 1, 1]);

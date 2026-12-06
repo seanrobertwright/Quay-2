@@ -137,7 +137,7 @@ export interface CardReport {
    * lines go with the version its `shown` line carries; any other line, `linked` among them, with the
    * version of the last `shown` before it, or `unknown` when there was none in the window.
    */
-  byRules: { rules: string; section: ReportSection }[];
+  byRules: { rules: RulesVersion; section: ReportSection }[];
   /** `/ask-sean` uses in each ISO week of the window and the 8 weeks before it, oldest first. */
   askSean: AskSeanWeek[];
 }
@@ -383,24 +383,25 @@ function sectionOf(lines: RecordLine[]): ReportSection {
   };
 }
 
-const UNKNOWN_RULES = 'unknown';
+/** A version of the eligibility rules, or `unknown` for lines with no version shown before them. */
+export type RulesVersion = number | 'unknown';
 
 /** `lines`, which are in time order, grouped by the version of the rules each goes with. */
-function byRulesOf(lines: RecordLine[]): { rules: string; section: ReportSection }[] {
-  const cardRules = new Map<string, string>();
+function byRulesOf(lines: RecordLine[]): { rules: RulesVersion; section: ReportSection }[] {
+  const cardRules = new Map<string, number>();
   for (const line of lines) {
-    if (line.event === 'shown' && !cardRules.has(line.cardId)) cardRules.set(line.cardId, String(line.rules));
+    if (line.event === 'shown' && line.rules !== undefined && !cardRules.has(line.cardId)) cardRules.set(line.cardId, line.rules);
   }
-  const groups = new Map<string, RecordLine[]>();
-  let inForce = UNKNOWN_RULES;
+  const groups = new Map<RulesVersion, RecordLine[]>();
+  let inForce: RulesVersion = 'unknown';
   for (const line of lines) {
-    if (line.event === 'shown') inForce = String(line.rules);
+    if (line.event === 'shown' && line.rules !== undefined) inForce = line.rules;
     const rules = (line.event !== 'linked' && cardRules.get(line.cardId)) || inForce;
     const group = groups.get(rules);
     if (group) group.push(line);
     else groups.set(rules, [line]);
   }
-  const order = (rules: string) => (rules === UNKNOWN_RULES ? Infinity : Number(rules));
+  const order = (rules: RulesVersion) => (rules === 'unknown' ? Infinity : rules);
   return [...groups.keys()].sort((a, b) => order(a) - order(b)).map((rules) => ({ rules, section: sectionOf(groups.get(rules) ?? []) }));
 }
 
