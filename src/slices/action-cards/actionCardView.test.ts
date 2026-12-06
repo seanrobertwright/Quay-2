@@ -2,7 +2,7 @@
 // Component tests for the Implement ticket action card (#1109) in the real `ProjectsPanel`: where
 // it is drawn, the confirm row and its focus moves, and what a send or a refusal shows. The card's
 // ports are in-memory fakes, so the real `sendCard` runs and nothing out of process is reached.
-import { fakeInvoke } from "../../test-support/dom.ts";
+import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -12,12 +12,13 @@ import type { Project } from "../workspace/types.ts";
 import type { ProjectsPipeline } from "../rail/TicketPipeline.tsx";
 import { implementCard, ticket as issue } from "../../test-support/actionCards.ts";
 import type { BranchUse, CardPorts } from "./sendCard.ts";
+import type { ImplementCard } from "./actionCards.ts";
 
 const { ProjectsPanel } = await import("../rail/ProjectsPanel.tsx");
 
 const ALPHA: Project = { path: "E:/alpha", name: "alpha", terminal_ids: [] };
 
-const card = (number: number) => implementCard(number, { projectPath: ALPHA.path, readAt: Date.now() - 3 * 60_000 });
+const card = (number: number, over: Partial<ImplementCard> = {}) => implementCard(number, { projectPath: ALPHA.path, readAt: Date.now() - 3 * 60_000, ...over });
 
 const TERMINAL = { id: "t9", name: "wt-2-ticket-2" } as TerminalInfo;
 
@@ -33,9 +34,21 @@ afterEach(() => {
 /** Lets the fake ports' promises settle and React draw what they changed. */
 const settle = () => act(async () => {});
 
-async function render(cardNumber: number, fakes: { branch?: BranchUse; fetchFails?: boolean; defaultBranchFails?: boolean } = {}) {
+/** How the fake ports answer. A test may change `fetchFails` between sends. */
+interface Fakes {
+  branch?: BranchUse;
+  fetchFails?: boolean;
+  defaultBranchFails?: boolean;
+}
+
+/**
+ * Draws the panel with `card(cardNumber)` under its row. `calls` lists each port step, `prompts`
+ * each prompt a new terminal got, and `redraw` draws the panel again with `cards` instead.
+ */
+async function render(cardNumber: number, fakes: Fakes = {}) {
   fakeInvoke(async () => null);
   const calls: string[] = [];
+  const prompts: string[] = [];
   const ports: CardPorts = {
     defaultBranch: async () => {
       if (fakes.defaultBranchFails) throw new Error("not a git repository");
@@ -47,10 +60,10 @@ async function render(cardNumber: number, fakes: { branch?: BranchUse; fetchFail
       calls.push(`fetch ${branch}`);
       if (fakes.fetchFails) throw new Error("Could not resolve host");
     },
-    createWorktree: async (_repo, request) => (calls.push(`create ${request.branch} ${request.startPoint}`), TERMINAL),
+    createWorktree: async (_repo, request) => (calls.push(`create ${request.branch} ${request.startPoint}`), prompts.push(request.prompt), TERMINAL),
     linkTicket: (terminal, ticket) => void calls.push(`link ${terminal.id} #${ticket}`),
   };
-  const pipeline: ProjectsPipeline = {
+  const pipelineOf = (cards: readonly ImplementCard[]): ProjectsPipeline => ({
     laneOf: () => null,
     listsOf: () => ({
       lists: { ready: { shown: [issue(1), issue(2), issue(3)], more: 6 }, blocked: { shown: [], more: 0 }, mergedToday: 0 },
@@ -61,14 +74,14 @@ async function render(cardNumber: number, fakes: { branch?: BranchUse; fetchFail
     onClose: () => {},
     start: { implement: () => {}, triage: () => {}, newWorktree: () => {} },
     onMore: () => {},
-    cardsOf: () => [card(cardNumber)],
+    cardsOf: () => cards,
     cardPorts: ports,
-  };
+  });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   mounted = { root, container };
-  act(() =>
+  const draw = (cards: readonly ImplementCard[]) =>
     root.render(
       createElement(ProjectsPanel, {
         projects: [ALPHA],
@@ -83,12 +96,16 @@ async function render(cardNumber: number, fakes: { branch?: BranchUse; fetchFail
         onSelectProject: () => {},
         onAddProject: () => {},
         onRemoveProject: () => {},
-        pipeline,
+        pipeline: pipelineOf(cards),
       }),
-    ),
-  );
+    );
+  act(() => draw([card(cardNumber)]));
   await settle();
-  return { container, calls };
+  const redraw = async (cards: readonly ImplementCard[]) => {
+    act(() => draw(cards));
+    await settle();
+  };
+  return { container, calls, prompts, redraw };
 }
 
 const buttonNamed = (scope: HTMLElement, name: string) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
@@ -175,4 +192,95 @@ test("a default branch that can't be read keeps Start disabled and says so, inst
   assert.equal(section.querySelector("[data-card-base]")?.textContent, "Couldn't read the default branch, so the card can't start");
   assert.equal(section.textContent?.includes("origin/master"), false);
   assert.equal(buttonNamed(section, "Start in new worktree")?.disabled, true);
+});
+
+/** The card's Edit prompt toggle. */
+const editToggle = (section: HTMLElement) => buttonNamed(section, "Edit prompt")!;
+
+/** Opens the card's prompt editor, types `text` into it and closes it again. */
+function editPrompt(section: HTMLElement, text: string) {
+  act(() => editToggle(section).click());
+  act(() => typeInto(section.querySelector("textarea")!, text));
+  act(() => editToggle(section).click());
+}
+
+/** Clicks Start in new worktree, then Send, and lets the send settle. */
+async function startAndSend(container: HTMLElement) {
+  act(() => buttonNamed(cardIn(container), "Start in new worktree")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+}
+
+const EDITED = "Implement #2.\n\nKeep the diff small.\r\nDo not merge.";
+
+test("Edit prompt is a toggle that opens a labelled, resizable editor in place, with the prompt in it and \"Sent as one line.\" under it", async () => {
+  const { container } = await render(2);
+  const section = cardIn(container);
+  const built = section.querySelector("[data-card-prompt]")!.textContent;
+  const toggle = editToggle(section);
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(section.querySelector("textarea") === null, true);
+  act(() => toggle.click());
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  const editor = section.querySelector("textarea")!;
+  assert.equal(toggle.getAttribute("aria-controls"), editor.id);
+  assert.equal(labelOf(container, editor), "Prompt");
+  assert.equal(editor.value, built);
+  assert.equal(editor.classList.contains("resize-y"), true);
+  assert.equal(document.getElementById(editor.getAttribute("aria-describedby")!)?.textContent, "Sent as one line.");
+  assert.equal(document.activeElement === editor, true, "focus moves into the editor");
+  act(() => toggle.click());
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(section.querySelector("textarea") === null, true);
+  assert.equal(document.getElementById(toggle.getAttribute("aria-controls")!)?.hasAttribute("data-card-prompt"), true);
+});
+
+test("the preview shows the edited prompt, and Send sends it with each run of line breaks as one space", async () => {
+  const { container, prompts } = await render(2);
+  editPrompt(cardIn(container), EDITED);
+  assert.equal(cardIn(container).querySelector("[data-card-prompt]")?.textContent, EDITED);
+  await startAndSend(container);
+  assert.deepEqual(prompts, ["Implement #2. Keep the diff small. Do not merge."]);
+});
+
+test("a blank prompt can't be started", async () => {
+  const { container } = await render(2);
+  editPrompt(cardIn(container), " \n ");
+  assert.equal(buttonNamed(cardIn(container), "Start in new worktree")?.disabled, true);
+});
+
+test("a failed check keeps the edits, and the next Send sends them without retyping", async () => {
+  const fakes: Fakes = { fetchFails: true };
+  const { container, prompts } = await render(2, fakes);
+  editPrompt(cardIn(container), EDITED);
+  await startAndSend(container);
+  assert.equal(cardIn(container).querySelector("[role='alert']")?.textContent, "Couldn't fetch origin, so nothing was sent");
+  assert.equal(cardIn(container).querySelector("[data-card-prompt]")?.textContent, EDITED);
+  fakes.fetchFails = false;
+  await startAndSend(container);
+  assert.deepEqual(prompts, ["Implement #2. Keep the diff small. Do not merge."]);
+});
+
+test("a later read of the same card keeps the edits", async () => {
+  const { container, redraw } = await render(2);
+  editPrompt(cardIn(container), EDITED);
+  await redraw([card(2)]);
+  assert.equal(cardIn(container).querySelector("[data-card-prompt]")?.textContent, EDITED);
+});
+
+test("a card that redraws with changed data, or goes away and comes back, drops its edits, and nothing about them is stored", async () => {
+  const storage = window.localStorage;
+  const stored = () => Array.from({ length: storage.length }, (_, i) => storage.key(i)!).sort().map((k) => `${k}=${storage.getItem(k)}`);
+  const before = stored();
+  const { container, redraw } = await render(2);
+  editPrompt(cardIn(container), EDITED);
+  assert.equal(stored().some((entry) => entry.includes("Keep the diff small")), false);
+  await redraw([card(2, { title: "Ticket 2, renamed" })]);
+  assert.match(cardIn(container).querySelector("[data-card-prompt]")?.textContent ?? "", /^Quay hands you ticket #2 .*titled "Ticket 2, renamed"/);
+  editPrompt(cardIn(container), EDITED);
+  await redraw([]);
+  assert.equal(container.querySelector("[data-action-card]") === null, true);
+  await redraw([card(2)]);
+  assert.match(cardIn(container).querySelector("[data-card-prompt]")?.textContent ?? "", /^Quay hands you ticket #2 /);
+  assert.deepEqual(stored(), before);
 });

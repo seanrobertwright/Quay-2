@@ -53,6 +53,14 @@ function BaseLine({ branch }: { branch: DefaultBranch }) {
   );
 }
 
+/**
+ * What `card` was drawn from, apart from when it was read. Two draws of the card that give the same
+ * value say the same thing; a draw that gives another value is a redraw, which drops prompt edits.
+ */
+function drawnFrom(card: ImplementCard): string {
+  return JSON.stringify([card.projectPath, card.repo, card.number, card.title, card.url, card.why, card.branch]);
+}
+
 /** The time now, drawn again every `AGE_TICK_MS`. */
 function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -65,10 +73,12 @@ function useNow(): number {
 
 /**
  * An Implement ticket action card, drawn directly under its Ready to start row: its type and number
- * with its age, why it appeared, the Send to list, the Branch field, a two-line prompt preview and
- * Start in new worktree, which opens the confirm row with Send and Back. A refused send shows one
- * alert line and moves focus to the field to fix; a sent one is reported through `onSent`, since
- * the card goes once the link takes hold.
+ * with its age, why it appeared, the Send to list, the Branch field, a two-line prompt preview,
+ * Start in new worktree, which opens the confirm row with Send and Back, and Edit prompt, which
+ * opens an editor in place of the preview. The edits live only in this view: a refused send keeps
+ * them, and a redraw of the card or its going away drops them. A refused send shows one alert line
+ * and moves focus to the field to fix; a sent one is reported through `onSent`, since the card goes
+ * once the link takes hold.
  */
 export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard; ports: CardPorts; onSent: (text: string) => void }) {
   const ids = useId();
@@ -76,6 +86,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
   const targetId = `${ids}-target`;
   const branchId = `${ids}-branch`;
   const promptId = `${ids}-prompt`;
+  const promptNoteId = `${ids}-prompt-note`;
   const now = useNow();
   const defaultBranch = useDefaultBranch(card.projectPath, ports.defaultBranch);
   const base = defaultBranch.state === "read" ? defaultBranch.base : null;
@@ -83,11 +94,22 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [focus, setFocus] = useState<"send" | "run" | "branch" | "target" | null>(null);
+  const [editing, setEditing] = useState(false);
+  /** The prompt as the operator edited it, or null while it is the one the card builds. */
+  const [edited, setEdited] = useState<string | null>(null);
+  const drawn = drawnFrom(card);
+  const [editedFor, setEditedFor] = useState(drawn);
+  if (editedFor !== drawn) {
+    setEditedFor(drawn);
+    setEdited(null);
+    setEditing(false);
+  }
+  const [focus, setFocus] = useState<"send" | "run" | "branch" | "target" | "editor" | null>(null);
   const runRef = useRef<HTMLButtonElement>(null);
   const sendRef = useRef<HTMLButtonElement>(null);
   const branchRef = useRef<HTMLInputElement>(null);
   const targetRef = useRef<HTMLSelectElement>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -96,16 +118,18 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
     };
   }, []);
 
-  // Focus moves once the element it goes to is drawn: Send when the confirm row opens, Run on Back.
+  // Focus moves once the element it goes to is drawn: Send when the confirm row opens, Run on Back,
+  // the editor when Edit prompt opens it.
   useEffect(() => {
     if (focus === null) return;
-    const target = { send: sendRef, run: runRef, branch: branchRef, target: targetRef }[focus].current;
+    const target = { send: sendRef, run: runRef, branch: branchRef, target: targetRef, editor: editorRef }[focus].current;
     target?.focus();
     setFocus(null);
-  }, [focus, confirming]);
+  }, [focus, confirming, editing]);
 
   const branch = branchText.trim();
-  const prompt = base === null ? null : cardPrompt(card, { branch, base });
+  const built = base === null ? null : cardPrompt(card, { branch, base });
+  const prompt = built === null ? null : (edited ?? built);
 
   const send = async () => {
     if (base === null || prompt === null) return;
@@ -174,11 +198,34 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
         />
       </div>
       <BaseLine branch={defaultBranch} />
-      {prompt !== null && (
-        <p id={promptId} data-card-prompt title={prompt} className="mt-1 line-clamp-2 break-words text-[#8b949e]">
-          {prompt}
-        </p>
-      )}
+      {prompt !== null &&
+        (editing ? (
+          <div className="mt-1">
+            <label htmlFor={promptId} className="block text-[#8b949e]">
+              Prompt
+            </label>
+            <textarea
+              id={promptId}
+              ref={editorRef}
+              data-card-editor
+              spellCheck={false}
+              value={prompt}
+              aria-describedby={promptNoteId}
+              onChange={(e) => {
+                setEdited(e.target.value);
+                setConfirming(false);
+              }}
+              className="block w-full min-h-[110px] resize-y px-1 py-0.5 rounded border border-[#30363d] bg-[#0d1117] text-[11px] leading-snug text-[#c9d1d9]"
+            />
+            <p id={promptNoteId} className="text-[10px] text-[#8b949e]">
+              Sent as one line.
+            </p>
+          </div>
+        ) : (
+          <p id={promptId} data-card-prompt title={prompt} className="mt-1 line-clamp-2 break-words text-[#8b949e]">
+            {prompt}
+          </p>
+        ))}
       <p role="alert" data-card-alert className="text-[#f85149]">
         {refusal}
       </p>
@@ -210,7 +257,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
           <button
             type="button"
             ref={runRef}
-            disabled={prompt === null || branch === ""}
+            disabled={prompt === null || prompt.trim() === "" || branch === ""}
             aria-describedby={prompt === null ? undefined : promptId}
             onClick={() => {
               setConfirming(true);
@@ -219,6 +266,19 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
             className={PRIMARY}
           >
             Start in new worktree
+          </button>
+          <button
+            type="button"
+            disabled={prompt === null}
+            aria-expanded={editing}
+            aria-controls={promptId}
+            onClick={() => {
+              setEditing(!editing);
+              if (!editing) setFocus("editor");
+            }}
+            className={SECONDARY}
+          >
+            Edit prompt
           </button>
         </div>
       )}
