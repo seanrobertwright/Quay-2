@@ -110,5 +110,5 @@ test("a worktree or terminal that fails to start links nothing and says why", as
     message: "Couldn't create the worktree and start Claude Code (Git worktree add failed: already exists), so nothing was sent",
     focus: "target",
   });
-  assert.equal(calls.at(-1), "create E:/alpha feat/1109-tracer origin/master the prompt");
+  assert.equal(calls[calls.length - 1], "create E:/alpha feat/1109-tracer origin/master the prompt");
 });
