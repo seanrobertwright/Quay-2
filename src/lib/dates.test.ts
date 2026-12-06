@@ -17,6 +17,8 @@ import {
   daysBetweenDateStamps,
   isDateStamp,
   isoDigits,
+  isoWeekOf,
+  parseDateStamp,
 } from "./dates.ts";
 
 test("a UTC timestamp reads as its moment, with or without fractional seconds", () => {
@@ -157,4 +159,20 @@ test("isoDigits reads the digits of an ISO 8601 date, time, or both as they are 
   for (const [text, digits] of cases) assert.deepEqual(isoDigits(text), digits, text);
   const none = ["", "T", "2026-02-30", "2026-13-01", "0000-01-01", "2026-10-21T", "24:00", "14:60", "14:06:60", "2026-10-21T14:06+25:00", "2026-10-21Z", "tomorrow", " 14:06", "14:06\n", "12026-10-21"];
   for (const text of none) assert.equal(isoDigits(text), null, JSON.stringify(text));
+});
+
+test("parseDateStamp reads a date stamp as its UTC midnight, and no other text", () => {
+  assert.equal(parseDateStamp("2026-12-06"), parseUtcTimestamp("2026-12-06T00:00:00Z"));
+  assert.equal(parseDateStamp("1970-01-02"), 86_400_000);
+  for (const text of ["2026-02-30", "2026-12-6", "2026-12-06T00:00:00Z", ""]) assert.equal(parseDateStamp(text), null, text);
+});
+
+test("isoWeekOf names the ISO week a moment falls in, in UTC, and the Monday it starts", () => {
+  const at = (text: string) => parseUtcTimestamp(text) as number;
+  assert.deepEqual(isoWeekOf(at("2026-12-06T23:59:59Z")), { week: "2026-W49", start: "2026-11-30" });
+  assert.deepEqual(isoWeekOf(at("2026-11-30T00:00:00Z")), { week: "2026-W49", start: "2026-11-30" });
+  assert.deepEqual(isoWeekOf(at("2027-01-01T12:00:00Z")), { week: "2026-W53", start: "2026-12-28" });
+  assert.deepEqual(isoWeekOf(at("2021-01-03T12:00:00Z")), { week: "2020-W53", start: "2020-12-28" });
+  assert.deepEqual(isoWeekOf(at("2024-12-30T00:00:00Z")), { week: "2025-W01", start: "2024-12-30" });
+  assert.deepEqual(isoWeekOf(at("1970-01-01T00:00:00Z")), { week: "1970-W01", start: "1969-12-29" });
 });

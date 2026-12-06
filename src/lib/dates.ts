@@ -114,6 +114,31 @@ function utcDay(text: string): number | null {
  */
 export const isDateStamp = (text: string): boolean => utcDay(text) !== null;
 
+/**
+ * The UTC midnight of a calendar date written "YYYY-MM-DD", in milliseconds since the epoch. Null
+ * for any other text, as `isDateStamp` reads it.
+ */
+export const parseDateStamp = (text: string): number | null => utcDay(text);
+
+/** An ISO 8601 week: its name, such as "2026-W49", and the date of the Monday it starts on, such as "2026-11-30". */
+export interface IsoWeek {
+  week: string;
+  start: string;
+}
+
+/** The ISO 8601 week a moment falls in, in UTC, the same on every machine. */
+export function isoWeekOf(ms: number): IsoWeek {
+  const day = Math.floor(ms / 86_400_000);
+  // The epoch's day was a Thursday, the fourth day of an ISO week
+  const monday = day - (((day + 3) % 7) + 7) % 7;
+  const thursday = new Date((monday + 3) * 86_400_000);
+  const year = thursday.getUTCFullYear();
+  // A week is its Thursday's year's, and numbered by how many Thursdays of that year came before
+  const newYear = new Date(0).setUTCFullYear(year, 0, 1) / 86_400_000;
+  const week = Math.floor((monday + 3 - newYear) / 7) + 1;
+  return { week: `${String(year).padStart(4, "0")}-W${pad2(week)}`, start: formatUtcDateStamp(monday * 86_400_000) };
+}
+
 /** The digits of an ISO 8601 text, as they are written. */
 export interface IsoDigits {
   /** "YYYY-MM-DD", or null where the text is a time alone. */
