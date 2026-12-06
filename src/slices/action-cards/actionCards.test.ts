@@ -1,6 +1,7 @@
-// Unit tests for the action card model (#1109, #1113, #1115): `actionCards` turns a snapshot of the
-// Projects panel's reads into each project's action cards, Implement ticket and Review changes, each
-// with whether its data is stale, and the card store with what went pruned.
+// Unit tests for the action card model (#1109, #1113, #1115, #1116): `actionCards` turns a snapshot
+// of the Projects panel's reads into each project's action cards, Implement ticket and Review
+// changes, each with whether it starts open and whether its data is stale, and the card store with
+// what went pruned.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { GithubIssue } from "../github/types.ts";
@@ -308,4 +309,53 @@ test("whether a card is stale is not data it was drawn from, so going stale keep
   assert.equal(drawnFrom({ ...card, stale: !card.stale }), drawnFrom(card));
   const review = reviewCardFixture(40);
   assert.equal(drawnFrom({ ...review, stale: !review.stale }), drawnFrom(review));
+});
+
+/** `E:/p<i>`, a project whose Ready to start holds one ready-for-agent ticket, `#<100 + i>`. */
+const readyProject = (i: number, over: Partial<ProjectSnapshot> = {}) => project([issue(100 + i, ["ready-for-agent"])], { projectPath: `E:/p${i}`, ...over });
+/** Each card of `snapshot` as `<type> #<number>`, with ` open` when it starts open. */
+const opened = (snapshot: CardSnapshot) => actionCards(snapshot).cards.map((c) => `${c.type} #${c.number}${c.open ? " open" : ""}`);
+
+test("at most 10 cards start open across all projects, Implement cards in project order, and every other card is closed", () => {
+  const projects = Array.from({ length: 12 }, (_, i) => readyProject(i));
+  assert.deepEqual(opened({ projects, now: NOW }), [
+    ...Array.from({ length: 10 }, (_, i) => `implement #${100 + i} open`),
+    "implement #110",
+    "implement #111",
+  ]);
+  assert.deepEqual(opened({ projects: projects.slice(0, 3), now: NOW }), ["implement #100 open", "implement #101 open", "implement #102 open"]);
+});
+
+/** `E:/p<i>`'s lane terminal `r<i>`, holding pull request `#<500 + i>` and stopped `idleMin` minutes before `NOW`. */
+const reviewLane = (i: number, idleMin: number) =>
+  lane(`r${i}`, { project_path: `E:/p${i}`, status_since: NOW - idleMin * MIN, link: laneLink(500 + i, NOW - 10 * MIN, 400 + i), pullRequest: { read: pullRequest(500 + i), readAt: NOW } });
+
+test("Review cards take the open slots before Implement cards, the one whose terminal has not been working longest first", () => {
+  // Ten projects with an Implement card each; four of them also have a lane waiting on review, idle 3, 30, 2 and 90 minutes.
+  const idle: Record<number, number> = { 2: 3, 5: 30, 7: 2, 9: 90 };
+  const projects = Array.from({ length: 10 }, (_, i) => readyProject(i, { terminals: idle[i] ? [reviewLane(i, idle[i])] : [] }));
+  const cards = actionCards({ projects, now: NOW }).cards;
+  const open = cards.filter((c) => c.open).map((c) => `${c.type} #${c.number}`);
+  assert.deepEqual(open.filter((c) => c.startsWith("review")).sort(), ["review #502", "review #505", "review #507", "review #509"]);
+  assert.deepEqual(open.filter((c) => c.startsWith("implement")), ["implement #100", "implement #101", "implement #102", "implement #103", "implement #104", "implement #105"]);
+  // With only three slots' worth of room past seven reviews, the reviews that waited longest keep theirs.
+  const busy = Array.from({ length: 12 }, (_, i) => readyProject(i, { terminals: [reviewLane(i, 2 + ((i * 7) % 12))] }));
+  const reviewsOpen = actionCards({ projects: busy, now: NOW }).cards.filter((c) => c.open);
+  assert.equal(reviewsOpen.length, 10);
+  assert.equal(reviewsOpen.every((c) => c.type === "review"), true);
+  const closedReviews = actionCards({ projects: busy, now: NOW }).cards.filter((c) => c.type === "review" && !c.open).map((c) => c.number);
+  // Idle minutes are 2 + (i * 7 mod 12): i = 0 has 2 and i = 7 has 3, the two shortest waits.
+  assert.deepEqual(closedReviews.sort(), [500, 507]);
+});
+
+test("Review cards whose terminals stopped at the same time keep project order for the last open slot", () => {
+  const projects = Array.from({ length: 11 }, (_, i) => project([], { projectPath: `E:/p${i}`, terminals: [reviewLane(i, 5)] }));
+  assert.deepEqual(actionCards({ projects, now: NOW }).cards.filter((c) => !c.open).map((c) => c.number), [510]);
+});
+
+test("whether a card starts open is not data it was drawn from, so a card moving in or out of the open slots keeps its edits", () => {
+  const [card] = implementCards({ projects: [project([issue(7, ["ready-for-agent"])])], now: NOW }).cards;
+  assert.equal(drawnFrom({ ...card, open: !card.open }), drawnFrom(card));
+  const review = reviewCardFixture(40);
+  assert.equal(drawnFrom({ ...review, open: !review.open }), drawnFrom(review));
 });

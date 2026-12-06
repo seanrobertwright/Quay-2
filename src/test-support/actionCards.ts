@@ -21,7 +21,7 @@ export const ticket = (number: number, over: Partial<GithubIssue> = {}): GithubI
   ...over,
 });
 
-/** The Implement ticket card for `ticket(number)` in the project `E:/alpha`, read at epoch 0 and drawn as fresh, offering no existing terminal. */
+/** The Implement ticket card for `ticket(number)` in the project `E:/alpha`, read at epoch 0 and drawn as fresh and open, offering no existing terminal. */
 export const implementCard = (number: number, over: Partial<ImplementCard> = {}): ImplementCard => ({
   type: "implement",
   projectPath: "E:/alpha",
@@ -31,6 +31,7 @@ export const implementCard = (number: number, over: Partial<ImplementCard> = {})
   url: `https://github.com/owner/repo/issues/${number}`,
   readAt: 0,
   stale: false,
+  open: true,
   why: `#${number} is next on Ready to start for an agent`,
   branch: `feat/${number}-ticket-${number}`,
   idleTerminals: [],
@@ -64,7 +65,7 @@ export const pullRequest = (number: number, over: Partial<PullRequestReadiness> 
 });
 
 /**
- * The Review changes card for `pullRequest(number)` in the project `E:/alpha`, read at epoch 0 and drawn as fresh, on
+ * The Review changes card for `pullRequest(number)` in the project `E:/alpha`, read at epoch 0 and drawn as fresh and open, on
  * the lane of the idle Claude Code terminal `claude-3` in `E:/alpha/.worktrees/feat-<number>`, which holds ticket #573.
  */
 export const reviewCard = (number: number, over: Partial<ReviewCard> = {}): ReviewCard => ({
@@ -76,6 +77,7 @@ export const reviewCard = (number: number, over: Partial<ReviewCard> = {}): Revi
   headSha: "a".repeat(40),
   readAt: 0,
   stale: false,
+  open: true,
   why: `PR #${number} ready for review · claude-3 idle 3m · +120 −30 in 6 files · checks passing`,
   lane: {
     id: "t3",
