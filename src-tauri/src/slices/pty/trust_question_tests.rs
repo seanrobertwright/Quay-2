@@ -51,12 +51,40 @@ struct Pane {
     reads: Cell<usize>,
 }
 
-impl Pane {
-    fn launch(manager: &PtyManager, id: &str, run_kind: RunKind) -> Self {
-        Self::launch_sized(manager, id, run_kind, 30, 110)
+/// A pane's size, in character cells.
+#[derive(Clone, Copy)]
+struct PaneSize {
+    rows: u16,
+    cols: u16,
+}
+
+/// The size the fixtures were captured at.
+const CAPTURED_SIZE: PaneSize = PaneSize { rows: 30, cols: 110 };
+
+/// Too short for Claude's whole trust dialog: its header scrolls off.
+const SHORT_SIZE: PaneSize = PaneSize { rows: 12, cols: 110 };
+
+/// The terminal a test opens a pane on, and the pane's size.
+struct PaneSpec<'a> {
+    id: &'a str,
+    run_kind: RunKind,
+    size: PaneSize,
+}
+
+impl<'a> PaneSpec<'a> {
+    /// A pane on terminal `id`, running `run_kind`'s CLI, at the size the fixtures were captured at.
+    fn new(id: &'a str, run_kind: RunKind) -> Self {
+        Self { id, run_kind, size: CAPTURED_SIZE }
     }
 
-    fn launch_sized(manager: &PtyManager, id: &str, run_kind: RunKind, rows: u16, cols: u16) -> Self {
+    fn sized(self, size: PaneSize) -> Self {
+        Self { size, ..self }
+    }
+}
+
+impl Pane {
+    fn launch(manager: &PtyManager, spec: PaneSpec) -> Self {
+        let PaneSpec { id, run_kind, size } = spec;
         let launch = manager.begin_launch(id, run_kind);
         manager.insert_launched(&launch, terminal(id, run_kind));
         manager.open_test_input(id);
@@ -68,11 +96,11 @@ impl Pane {
             }
         });
         let hook = manager.trust_question_hook(run_kind, &launch, events);
-        Self { launch, screen: ScreenRecorder::new(rows, cols), hook, sent, reads: Cell::new(0) }
+        Self { launch, screen: ScreenRecorder::new(size.rows, size.cols), hook, sent, reads: Cell::new(0) }
     }
 
-    fn resize(&mut self, rows: u16, cols: u16) {
-        self.screen.resize(rows, cols);
+    fn resize(&mut self, size: PaneSize) {
+        self.screen.resize(size.rows, size.cols);
     }
 
     fn print(&mut self, text: &str) {
@@ -98,7 +126,7 @@ fn a_claude_terminal_waits_on_the_operator_while_its_trust_question_shows() {
     let moved = Arc::new(Mutex::new(Vec::new()));
     let log = moved.clone();
     manager.set_status_watcher(move |id| log.lock().push(id.to_string()));
-    let mut pane = Pane::launch(&manager, "term-trust-claude", RunKind::Claude);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-claude", RunKind::Claude));
 
     pane.print(&output_of(CLAUDE));
     assert_eq!(status_of(&manager, "term-trust-claude"), ClaudeStatus::Waiting);
@@ -116,7 +144,7 @@ fn a_claude_terminal_waits_on_the_operator_while_its_trust_question_shows() {
 #[test]
 fn a_codex_terminal_waits_while_its_trust_question_shows_and_is_ready_after() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-codex", RunKind::Codex);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-codex", RunKind::Codex));
     manager.note_first_output(&pane.launch, std::time::Instant::now());
     manager.apply_first_output_status(&pane.launch);
     assert_eq!(status_of(&manager, "term-trust-codex"), ClaudeStatus::Idle);
@@ -132,7 +160,7 @@ fn a_codex_terminal_waits_while_its_trust_question_shows_and_is_ready_after() {
 #[test]
 fn a_pig_terminal_waits_while_its_trust_question_shows() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-pig", RunKind::Pig);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-pig", RunKind::Pig));
 
     pane.print(&output_of(PIG));
     assert_eq!(status_of(&manager, "term-trust-pig"), ClaudeStatus::Waiting);
@@ -144,7 +172,7 @@ fn a_pig_terminal_waits_while_its_trust_question_shows() {
 #[test]
 fn a_status_set_while_the_question_shows_is_the_one_shown_once_it_goes() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-under", RunKind::Claude);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-under", RunKind::Claude));
     pane.print(&output_of(CLAUDE));
 
     manager.apply_plugin_event("term-trust-under", "session.started");
@@ -157,7 +185,7 @@ fn a_status_set_while_the_question_shows_is_the_one_shown_once_it_goes() {
 #[test]
 fn a_terminal_whose_cli_exits_at_the_question_shows_exited() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-exit", RunKind::Claude);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-exit", RunKind::Claude));
     pane.print(&output_of(CLAUDE));
 
     manager.exit_launch(&pane.launch, Some(1));
@@ -184,7 +212,7 @@ fn a_question_shown_before_the_terminal_is_listed_shows_once_it_is() {
 #[test]
 fn the_questions_words_quoted_in_a_reply_are_not_the_question() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-quoted", RunKind::Claude);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-quoted", RunKind::Claude));
 
     pane.print(
         "It shows Accessing workspace: and asks No, exit or Yes, I trust this folder, then Enter to confirm \u{00b7} Esc to cancel.\r\n",
@@ -209,7 +237,7 @@ fn quay_reads_the_trust_question_of_claude_codex_and_pig_alone() {
 #[test]
 fn a_plugin_event_that_leaves_the_status_as_it_was_leaves_the_one_under_the_question() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-heard", RunKind::Claude);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-heard", RunKind::Claude));
     pane.print(&output_of(CLAUDE));
 
     // Hearing the plugin moves a Starting terminal to Idle, whatever the event
@@ -222,7 +250,10 @@ fn a_plugin_event_that_leaves_the_status_as_it_was_leaves_the_one_under_the_ques
 #[test]
 fn a_short_claude_pane_still_waits_when_the_trust_question_header_scrolls_off() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch_sized(&manager, "term-trust-claude-short", RunKind::Claude, 12, 110);
+    let mut pane = Pane::launch(
+        &manager,
+        PaneSpec::new("term-trust-claude-short", RunKind::Claude).sized(SHORT_SIZE),
+    );
 
     pane.print(&output_of(CLAUDE));
     assert!(!pane.screen.visible_text().contains("Accessing workspace:"));
@@ -235,12 +266,12 @@ fn a_short_claude_pane_still_waits_when_the_trust_question_header_scrolls_off() 
 #[test]
 fn a_claude_pane_resized_shorter_stays_waiting_when_the_dialog_redraws() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-claude-resized", RunKind::Claude);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-claude-resized", RunKind::Claude));
 
     pane.print(&output_of(CLAUDE));
     assert_eq!(status_of(&manager, "term-trust-claude-resized"), ClaudeStatus::Waiting);
 
-    pane.resize(12, 110);
+    pane.resize(SHORT_SIZE);
     pane.print("\r\n  No, exit\r\n\u{276f} Yes, I trust this folder\r\n\r\nEnter to confirm \u{00b7} Esc to cancel\r\n");
     assert!(!pane.screen.visible_text().contains("Accessing workspace:"));
     assert_eq!(status_of(&manager, "term-trust-claude-resized"), ClaudeStatus::Waiting);
@@ -278,7 +309,7 @@ fn print_split(pane: &mut Pane, output: &str) {
 #[test]
 fn a_codex_terminal_waits_when_every_trust_of_its_question_is_split_across_chunks() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-codex-split", RunKind::Codex);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-codex-split", RunKind::Codex));
     manager.note_first_output(&pane.launch, std::time::Instant::now());
     manager.apply_first_output_status(&pane.launch);
 
@@ -289,7 +320,7 @@ fn a_codex_terminal_waits_when_every_trust_of_its_question_is_split_across_chunk
 #[test]
 fn a_claude_terminal_waits_when_every_trust_of_its_question_is_split_across_chunks() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-claude-split", RunKind::Claude);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-claude-split", RunKind::Claude));
 
     print_split(&mut pane, &output_of(CLAUDE));
     assert_eq!(status_of(&manager, "term-trust-claude-split"), ClaudeStatus::Waiting);
@@ -298,16 +329,54 @@ fn a_claude_terminal_waits_when_every_trust_of_its_question_is_split_across_chun
 #[test]
 fn a_pig_terminal_waits_when_every_trust_of_its_question_is_split_across_chunks() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-pig-split", RunKind::Pig);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-pig-split", RunKind::Pig));
 
     print_split(&mut pane, &output_of(PIG));
     assert_eq!(status_of(&manager, "term-trust-pig-split"), ClaudeStatus::Waiting);
 }
 
+/// A Claude pane of `size` shown its dialog up to the footer's `Enter` in one read, then the rest
+/// one character per read, as ConPTY may hand the dialog's last line over. No read after the split prints `trust`, so a hook that read the screen only after a
+/// chunk with that word in it never saw the finished dialog.
+fn a_claude_pane_waits_once_its_footer_arrives_after_the_choices(size: PaneSize) {
+    let id = "term-trust-claude-footer";
+    let manager = PtyManager::new();
+    let mut pane = Pane::launch(&manager, PaneSpec::new(id, RunKind::Claude).sized(size));
+    let output = output_of(CLAUDE);
+    let footer = output.find("Enter").expect("the fixture shows no footer");
+    let (choices, rest) = output.split_at(footer);
+    assert!(!rest.to_ascii_lowercase().contains("trust"));
+
+    pane.print(choices);
+    // The choices without the footer are not the question
+    assert_eq!(status_of(&manager, id), ClaudeStatus::Starting);
+    assert!(pane.sent.lock().is_empty());
+
+    for read in rest.chars() {
+        pane.print(&read.to_string());
+    }
+    assert_eq!(status_of(&manager, id), ClaudeStatus::Waiting);
+    assert_eq!(*pane.sent.lock(), ["waiting"]);
+
+    pane.print(CLAUDE_SESSION);
+    assert_eq!(status_of(&manager, id), ClaudeStatus::Starting);
+    assert_eq!(*pane.sent.lock(), ["waiting", "starting"]);
+}
+
+#[test]
+fn a_claude_terminal_waits_when_its_trust_question_footer_arrives_in_later_reads() {
+    a_claude_pane_waits_once_its_footer_arrives_after_the_choices(CAPTURED_SIZE);
+}
+
+#[test]
+fn a_short_claude_terminal_waits_when_its_trust_question_footer_arrives_in_later_reads() {
+    a_claude_pane_waits_once_its_footer_arrives_after_the_choices(SHORT_SIZE);
+}
+
 #[test]
 fn a_claude_terminal_stops_reading_its_screen_once_a_turn_starts() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-claude-turned", RunKind::Claude);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-claude-turned", RunKind::Claude));
     pane.print(&output_of(CLAUDE));
     pane.print(CLAUDE_SESSION);
     assert!(pane.reads.get() > 0);
@@ -324,7 +393,7 @@ fn a_claude_terminal_stops_reading_its_screen_once_a_turn_starts() {
 #[test]
 fn a_codex_terminal_stops_reading_its_screen_once_its_output_reports_a_turn() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-codex-turned", RunKind::Codex);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-codex-turned", RunKind::Codex));
     pane.print(&output_of(CODEX));
     pane.print("\x1b[2J\x1b[H\u{203a} Ask Codex to do anything\r\n");
 
@@ -339,7 +408,7 @@ fn a_codex_terminal_stops_reading_its_screen_once_its_output_reports_a_turn() {
 #[test]
 fn a_terminal_keeps_reading_its_screen_while_no_turn_has_started() {
     let manager = PtyManager::new();
-    let mut pane = Pane::launch(&manager, "term-trust-unturned", RunKind::Claude);
+    let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-unturned", RunKind::Claude));
     // The plugin can be heard while the question shows; that is no turn
     manager.apply_plugin_event("term-trust-unturned", "session.started");
     pane.print(CLAUDE_SESSION);
