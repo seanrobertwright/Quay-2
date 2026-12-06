@@ -3,8 +3,8 @@
 
 import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import { isAgentRunKind, type LinkRef, type TerminalInfo } from "../terminal/types.ts";
-import { formatTimeAgo } from "../../lib/dates.ts";
-import { checksText, stepAge } from "../rail/ticketLane.ts";
+import { formatLargestUnit, formatTimeAgo } from "../../lib/dates.ts";
+import { checksText } from "../github/checks.ts";
 import { EMPTY_CARD_STORE, REPO, SHA, isReviewed, pruneCardStore, type CardStore, type ReadPullRequest } from "./cardStore.ts";
 
 /** What the model reads about one project. */
@@ -236,7 +236,7 @@ function reviewWhy(read: PullRequestReadiness, terminal: CardTerminal, since: nu
   const files = read.changedFiles === 1 ? "1 file" : `${read.changedFiles} files`;
   return [
     `PR #${read.number} ready for review`,
-    `${terminal.name} ${terminal.claude_status} ${stepAge(now - since)}`,
+    `${terminal.name} ${terminal.claude_status} ${formatLargestUnit(now - since)}`,
     `+${read.additions} −${read.deletions} in ${files}`,
     checksText(read.checks),
   ].join(" · ");

@@ -1,5 +1,6 @@
 import type { GithubIssue, GithubIssueRef, PullRequestReadiness } from "../github/types.ts";
-import { parseUtcTimestamp, startOfLocalDay } from "../../lib/dates.ts";
+import { formatLargestUnit, parseUtcTimestamp, startOfLocalDay } from "../../lib/dates.ts";
+import { checksText } from "../github/checks.ts";
 import type { LinkRef, TerminalLink } from "../terminal/types.ts";
 import { readiness } from "../companion/readiness.ts";
 
@@ -55,23 +56,6 @@ export interface TicketLane {
   canMerge: boolean;
 }
 
-/** The checks of a pull request in words, from its counts. A Review card's why line uses the same words. */
-export function checksText({ failing, pending, passing }: PullRequestReadiness["checks"]): string {
-  if (failing > 0) return "checks failing";
-  if (pending > 0) return "checks running";
-  if (passing > 0) return "checks passing";
-  return "no checks";
-}
-
-/** A duration as its largest whole unit: "0m", "5m", "3h", "2d". */
-export function stepAge(ms: number): string {
-  const min = Math.max(0, Math.floor(ms / 60_000));
-  if (min < 60) return `${min}m`;
-  const hours = Math.floor(min / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
-}
-
 /**
  * The lane a terminal row shows, or null for a plain shell, whose ticket slot is empty.
  *
@@ -120,7 +104,7 @@ export function ticketLane({ link, ticket, pullRequest, waiting, now }: LaneInpu
     needsYou,
     blocker,
     assignee: ticket?.assignee ?? null,
-    age: stepAge(now - since),
+    age: formatLargestUnit(now - since),
     canMerge,
   };
 }

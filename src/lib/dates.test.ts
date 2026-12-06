@@ -5,6 +5,7 @@ import {
   formatLocalDateTimeInput,
   formatUtcDateTime,
   formatUtcTimestamp,
+  formatLargestUnit,
   formatRunClock,
   formatTimeAgo,
   formatTimeWaited,
@@ -100,6 +101,19 @@ test("formatTimeAgo reads the time waited as ago, except one that is just now", 
     [-60_000, "just now"],
   ];
   for (const [ago, said] of cases) assert.equal(formatTimeAgo(1_000_000, 1_000_000 + ago), said);
+});
+
+test("formatLargestUnit reads a duration as its largest whole unit, and never less than none", () => {
+  const cases: [number, string][] = [
+    [0, "0m"],
+    [59_999, "0m"],
+    [5 * 60_000, "5m"],
+    [3 * 3_600_000 + 59 * 60_000, "3h"],
+    [2 * 86_400_000 + 5 * 3_600_000, "2d"],
+    [-5_000, "0m"],
+    [Number.NaN, "0m"],
+  ];
+  for (const [ms, said] of cases) assert.equal(formatLargestUnit(ms), said);
 });
 
 test("formatRunClock reads minutes and seconds, with hours from the first, and never less than none", () => {
