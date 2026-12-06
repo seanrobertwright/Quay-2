@@ -97,14 +97,14 @@ export interface ReviewCard {
   why: string;
   lane: LaneTerminal;
   /** The card's one target, which follows its lane terminal's state. */
-  target: ReviewTarget;
+  target: ReviewCardTarget;
 }
 
 /**
  * Where a Review card sends: the lane's own terminal when it is an idle Claude Code terminal, else
  * a new Claude Code terminal in the lane terminal's folder, with the line that says why.
  */
-export type ReviewTarget = { kind: "lane_terminal" } | { kind: "new_terminal_in_folder"; because: string };
+export type ReviewCardTarget = { kind: "lane_terminal" } | { kind: "new_terminal_in_folder"; because: string };
 
 /** An action card: Implement ticket or Review changes. */
 export type ActionCard = ImplementCard | ReviewCard;
@@ -267,7 +267,7 @@ export function reviewBlocker(terminal: Pick<CardTerminal, "run_kind" | "claude_
 }
 
 /** A Review card's target: its lane's `terminal` when that can take the review, else a new Claude Code terminal in its folder, saying why. */
-function reviewTarget(terminal: CardTerminal): ReviewTarget {
+function reviewTarget(terminal: CardTerminal): ReviewCardTarget {
   const blocker = reviewBlocker(terminal);
   if (blocker === null) return { kind: "lane_terminal" };
   const state =

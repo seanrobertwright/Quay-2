@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { GithubLink } from "../companion/TicketCellDetail.tsx";
-import { asOfText, drawnFrom, type ImplementCard, type ReviewCard } from "./actionCards.ts";
+import { asOfText, drawnFrom, type ImplementCard, type ReviewCard, type ReviewCardTarget } from "./actionCards.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 import { onOrigin } from "./newBranch.ts";
-import { sendCard, type CardPorts, type CardTarget, type ReviewTarget, type TicketTarget } from "./sendCard.ts";
+import { reviewSendTarget, sendCard, type CardPorts, type CardTarget, type TicketTarget } from "./sendCard.ts";
 
 /** How often the card's age is drawn again, in ms. */
 const AGE_TICK_MS = 30_000;
@@ -383,6 +383,30 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
   );
 }
 
+/** What a Review card draws for each of its targets: the Send to option, the run button and the confirm row's text. */
+const REVIEW_TARGET_VIEW: Record<ReviewCardTarget["kind"], { option: (card: ReviewCard) => ReactNode; run: (card: ReviewCard) => string; confirm: (card: ReviewCard) => ReactNode }> = {
+  lane_terminal: {
+    option: ({ lane }) => `${lane.name} in ${lane.folder}`,
+    run: ({ lane }) => `Run in ${lane.name}`,
+    confirm: ({ lane, number }) => (
+      <p>
+        Checks that {lane.name} is still idle in {lane.folder} and holds #{lane.ticket.number} and PR #{lane.pullRequest.number}, types{" "}
+        <code>/clear</code> then the prompt, and records PR #{number} at its head as reviewed.
+      </p>
+    ),
+  },
+  new_terminal_in_folder: {
+    option: ({ lane }) => `New Claude Code terminal in ${lane.folder}`,
+    run: () => "Start in new terminal",
+    confirm: ({ lane, number }) => (
+      <p>
+        Checks that {lane.folder} is still there, starts Claude Code in it with the prompt, links it to #{lane.ticket.number} and PR #
+        {lane.pullRequest.number}, and records PR #{number} at its head as reviewed.
+      </p>
+    ),
+  },
+};
+
 /**
  * A Review changes action card, drawn directly under its lane: its type and number with its age,
  * why it appeared with a link to the pull request, the Send to list with the card's one target, a
@@ -403,11 +427,12 @@ export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; port
   const becauseId = `${ids}-because`;
   const promptId = `${ids}-prompt`;
   const now = useNow();
-  const { lane } = card;
-  const inFolder = card.target.kind === "new_terminal_in_folder";
+  const view = REVIEW_TARGET_VIEW[card.target.kind];
+  /** Why the review starts in a new terminal, or null when it goes to the lane's own. */
+  const because = card.target.kind === "new_terminal_in_folder" ? card.target.because : null;
   const { prompt, editing, setEditing, setEdited } = useEditablePrompt(cardPrompt(card), drawnFrom(card));
   /** The target the confirm row was opened for, or null while it is closed. */
-  const [confirming, setConfirming] = useState<ReviewTarget["kind"] | null>(null);
+  const [confirming, setConfirming] = useState<ReviewCardTarget["kind"] | null>(null);
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const runRef = useRef<HTMLButtonElement>(null);
@@ -424,10 +449,7 @@ export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; port
 
   const send = async (text: string) => {
     setSending(true);
-    const target: ReviewTarget = inFolder
-      ? { kind: "new_terminal_in_folder", folder: lane.folder }
-      : { kind: "lane_terminal", terminalId: lane.id, name: lane.name, folder: lane.folder };
-    const outcome = await sendCard(card, target, text, ports);
+    const outcome = await sendCard(card, reviewSendTarget(card), text, ports);
     if (!mounted.current) {
       if (outcome.kind === "sent") onSent(`Sent to ${outcome.target}`);
       return;
@@ -469,23 +491,17 @@ export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; port
         <select
           id={targetId}
           ref={targetRef}
-          aria-describedby={inFolder ? becauseId : undefined}
+          aria-describedby={because !== null ? becauseId : undefined}
           value={card.target.kind}
           onChange={() => setConfirming(null)}
           className="min-w-0 flex-1 h-6 rounded border border-[#30363d] bg-[#0d1117] text-[11px] text-[#c9d1d9]"
         >
-          {inFolder ? (
-            <option value="new_terminal_in_folder">New Claude Code terminal in {lane.folder}</option>
-          ) : (
-            <option value="lane_terminal">
-              {lane.name} in {lane.folder}
-            </option>
-          )}
+          <option value={card.target.kind}>{view.option(card)}</option>
         </select>
       </div>
-      {card.target.kind === "new_terminal_in_folder" && (
+      {because !== null && (
         <p id={becauseId} data-card-because className="text-[10px] text-[#8b949e]">
-          {card.target.because}
+          {because}
         </p>
       )}
       <PromptField id={promptId} prompt={prompt} editing={editing} editorRef={editorRef} onEdit={setEdited} />
@@ -502,17 +518,7 @@ export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; port
             moveFocus("run");
           }}
         >
-          {confirming === "new_terminal_in_folder" ? (
-            <p>
-              Checks that {lane.folder} is still there, starts Claude Code in it with the prompt, links it to #{lane.ticket.number} and PR #
-              {lane.pullRequest.number}, and records PR #{card.number} at its head as reviewed.
-            </p>
-          ) : (
-            <p>
-              Checks that {lane.name} is still idle in {lane.folder} and holds #{lane.ticket.number} and PR #{lane.pullRequest.number}, types{" "}
-              <code>/clear</code> then the prompt, and records PR #{card.number} at its head as reviewed.
-            </p>
-          )}
+          {REVIEW_TARGET_VIEW[confirming].confirm(card)}
         </ConfirmRow>
       ) : (
         <div className="mt-1 flex gap-1">
@@ -526,7 +532,7 @@ export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; port
             }}
             className={PRIMARY}
           >
-            {inFolder ? "Start in new terminal" : `Run in ${lane.name}`}
+            {view.run(card)}
           </button>
           <EditPromptButton
             controls={promptId}

@@ -60,6 +60,19 @@ export interface NewTerminalInFolderTarget {
 /** Where a Review card sends: the lane's own terminal, or a new Claude Code terminal in its folder. */
 export type ReviewTarget = LaneTerminalTarget | NewTerminalInFolderTarget;
 
+/** Whether `target` is one a Review card sends to. */
+function isReviewTarget(target: CardTarget): target is ReviewTarget {
+  return target.kind === "lane_terminal" || target.kind === "new_terminal_in_folder";
+}
+
+/** Where `card` sends: its one target, as the card model chose it, with the lane terminal's id, name and folder as the card drew them. */
+export function reviewSendTarget(card: ReviewCard): ReviewTarget {
+  const { lane } = card;
+  return card.target.kind === "new_terminal_in_folder"
+    ? { kind: "new_terminal_in_folder", folder: lane.folder }
+    : { kind: "lane_terminal", terminalId: lane.id, name: lane.name, folder: lane.folder };
+}
+
 /**
  * Where a card sends: a new worktree or an existing idle terminal for an Implement card, the lane's
  * own terminal or a new terminal in its folder for a Review card.
@@ -165,8 +178,8 @@ function oneLine(prompt: string): string {
 export function sendCard(card: ReviewCard, target: ReviewTarget, prompt: string, ports: SendPorts): Promise<SendOutcome>;
 export function sendCard(card: ImplementCard, target: TicketTarget, prompt: string, ports: SendPorts): Promise<SendOutcome>;
 export async function sendCard(card: ActionCard, target: CardTarget, prompt: string, ports: SendPorts): Promise<SendOutcome> {
-  if (card.type === "review" || target.kind === "lane_terminal" || target.kind === "new_terminal_in_folder") {
-    if (card.type !== "review" || (target.kind !== "lane_terminal" && target.kind !== "new_terminal_in_folder")) {
+  if (card.type === "review" || isReviewTarget(target)) {
+    if (card.type !== "review" || !isReviewTarget(target)) {
       throw new Error("Only a Review card sends to its lane terminal or a new terminal in its folder, and only there");
     }
     return target.kind === "lane_terminal" ? sendToLaneTerminal(card, target, prompt, ports) : sendToNewTerminal(card, target, prompt, ports);
