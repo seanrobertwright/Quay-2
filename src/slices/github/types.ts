@@ -32,6 +32,8 @@ export interface GithubIssue {
   blockedBy: GithubIssueRef[];
   /** GitHub's count of open blockers; can exceed `blockedBy.length`. */
   openBlockerCount: number;
+  /** GitHub's count of the ticket's sub-issues, read for open tickets; absent or zero reads as none. */
+  subIssueCount?: number;
   /** GitHub's ISO 8601 UTC timestamp of the close; null while open. */
   closedAt?: string | null;
   /** Why it was closed (`COMPLETED`, `NOT_PLANNED`, `DUPLICATE`), or `REOPENED`; null when GitHub gives none. */

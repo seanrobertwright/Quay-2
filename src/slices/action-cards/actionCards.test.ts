@@ -37,6 +37,12 @@ test("a Wayfinder ticket gets no Implement card even with ready-for-agent, and t
   assert.deepEqual(numbers([project([issue(4, ["ready-for-agent", "wayfinder:map"]), issue(9, ["Ready-For-Agent"])])]), ["E:/alpha #9"]);
 });
 
+test("a ticket with sub-issues gets no Implement card, and the card goes to the next eligible ticket", () => {
+  const open = [issue(2, ["ready-for-agent"], { subIssueCount: 4 }), issue(3, ["ready-for-agent"], { subIssueCount: 0 }), issue(5, ["ready-for-agent"])];
+  assert.deepEqual(numbers([project(open)]), ["E:/alpha #3"]);
+  assert.deepEqual(numbers([project([issue(2, ["ready-for-agent"], { subIssueCount: 1 })])]), []);
+});
+
 test("a project with no qualifying ticket, or whose tickets are unread, gets no card; each other project gets its own", () => {
   const cards = numbers([
     project([issue(5, ["ready-for-agent"])], { projectPath: "E:/alpha" }),
