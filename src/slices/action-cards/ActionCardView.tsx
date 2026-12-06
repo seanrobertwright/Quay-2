@@ -92,20 +92,23 @@ interface SendReports {
   onGone: (text: string) => void;
 }
 
+/** An outcome the card shows itself: a refusal that leaves the card standing, or a change. */
+type ShownOutcome = Exclude<SendOutcome, { kind: "sent" }>;
+
 /**
  * Reports `outcome` through `reports` when it outlives the card: a send, or a card that no longer
- * qualifies. Returns whether it did, so the view draws nothing more for it.
+ * qualifies. Returns the outcome the card shows itself instead, or null when it reported it.
  */
-function reportOutcome(outcome: SendOutcome, { onSent, onGone }: SendReports): boolean {
+function reportOutcome(outcome: SendOutcome, { onSent, onGone }: SendReports): ShownOutcome | null {
   if (outcome.kind === "sent") {
     onSent(`Sent to ${outcome.target}`);
-    return true;
+    return null;
   }
   if (outcome.kind === "refused" && outcome.reason === "no_longer_qualifies") {
     onGone(outcome.message);
-    return true;
+    return null;
   }
-  return false;
+  return outcome;
 }
 
 /** Whether the view is still drawn, for a send that settles after it may have gone. */
@@ -296,24 +299,18 @@ export function ImplementCardView({ card, ports, ...reports }: { card: Implement
     const target: TicketTarget = offered
       ? { kind: "idle_terminal", terminalId: offered.id, name: offered.name, folder: offered.folder, branch, base }
       : { kind: "new_worktree", projectPath: card.projectPath, branch, base };
-    const outcome = await sendCard(card, target, prompt, ports);
-    if (!mounted.current) {
-      reportOutcome(outcome, reports);
-      return;
-    }
+    const shown = reportOutcome(await sendCard(card, target, prompt, ports), reports);
+    if (!mounted.current) return;
     setSending(false);
     setConfirming(false);
-    if (reportOutcome(outcome, reports) || outcome.kind === "sent") {
-      setRefusal(null);
-      return;
-    }
-    setRefusal(outcome.message);
-    if (outcome.kind === "changed") {
+    setRefusal(shown?.message ?? null);
+    if (!shown) return;
+    if (shown.kind === "changed") {
       moveFocus("run");
       return;
     }
     setChosen(null);
-    moveFocus(outcome.focus);
+    moveFocus(shown.focus);
   };
 
   return (
@@ -497,19 +494,12 @@ export function ReviewCardView({ card, ports, ...reports }: { card: ReviewCard; 
 
   const send = async (text: string) => {
     setSending(true);
-    const outcome = await sendCard(card, reviewSendTarget(card), text, ports);
-    if (!mounted.current) {
-      reportOutcome(outcome, reports);
-      return;
-    }
+    const shown = reportOutcome(await sendCard(card, reviewSendTarget(card), text, ports), reports);
+    if (!mounted.current) return;
     setSending(false);
     setConfirming(null);
-    if (reportOutcome(outcome, reports) || outcome.kind === "sent") {
-      setRefusal(null);
-      return;
-    }
-    setRefusal(outcome.message);
-    moveFocus(outcome.kind === "changed" ? "run" : "target");
+    setRefusal(shown?.message ?? null);
+    if (shown) moveFocus(shown.kind === "changed" ? "run" : "target");
   };
 
   return (
