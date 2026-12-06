@@ -2,8 +2,8 @@
 // port, so the order of its steps and what it leaves undone after a refusal are visible.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";
-import { implementCard, reviewCard } from "../../test-support/actionCards.ts";
+import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
+import { implementCard, recordingLinkPorts, reviewCard } from "../../test-support/actionCards.ts";
 import {
   sendCard,
   type BranchUse,
@@ -37,9 +37,6 @@ interface Fakes {
   clear?: Error;
 }
 
-/** A ticket or pull request as a call records it: `#N`, or `owner/name#N` in another repository. */
-const refText = (ref: number | LinkRef) => (typeof ref === "number" ? `#${ref}` : `${ref.repo ?? ""}#${ref.number}`);
-
 /** Ports that record each call, in order, and answer as `fakes` says. */
 function ports(fakes: Fakes = {}): { ports: SendPorts; calls: string[] } {
   const calls: string[] = [];
@@ -59,13 +56,12 @@ function ports(fakes: Fakes = {}): { ports: SendPorts; calls: string[] } {
         calls.push(`spawn ${folder} ${request.name} ${request.prompt}`),
         answer(fakes.spawn, { ...TERMINAL, id: "t8", project_path: folder, name: request.name })
       ),
-      linkTicket: (terminal, ticket, pr) => void calls.push(`link ${terminal.id} ${refText(ticket)}${pr ? ` PR ${refText(pr)}` : ""}`),
       readTerminal: (id) => (calls.push(`read ${id}`), answer(fakes.terminal, IDLE)),
       submitPrompt: (terminalId, prompt) => (
         calls.push(`type ${terminalId} ${prompt}`),
         answer(prompt === "/clear" ? fakes.clear : fakes.submit, undefined)
       ),
-      markReviewed: (pr) => void calls.push(`reviewed ${pr.repo}#${pr.number} ${pr.headSha.slice(0, 7)}`),
+      ...recordingLinkPorts(calls),
     },
   };
 }

@@ -9,11 +9,11 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";
+import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { ProjectsPipeline } from "../rail/TicketPipeline.tsx";
 import type { TicketLane } from "../rail/ticketLane.ts";
-import { reviewCard } from "../../test-support/actionCards.ts";
+import { recordingLinkPorts, reviewCard } from "../../test-support/actionCards.ts";
 import type { CardPorts } from "./sendCard.ts";
 import type { ReviewCard } from "./actionCards.ts";
 
@@ -84,9 +84,6 @@ interface Fakes {
   folder?: boolean;
 }
 
-/** A ticket or pull request as a call records it: `#N`, or `owner/name#N` in another repository. */
-const refText = (ref: number | LinkRef) => (typeof ref === "number" ? `#${ref}` : `${ref.repo ?? ""}#${ref.number}`);
-
 /** Draws the panel with the lane's Review card under it. `calls` lists each port step. */
 async function render(fakes: Fakes = {}) {
   fakeInvoke(async () => null);
@@ -104,10 +101,9 @@ async function render(fakes: Fakes = {}) {
       calls.push(`spawn ${folder} ${request.name} ${request.prompt}`),
       { ...LANE_TERMINAL, id: "t8", name: request.name, project_path: folder, link: null }
     ),
-    linkTicket: (terminal, ticket, pr) => void calls.push(`link ${terminal.id} ${refText(ticket)}${pr ? ` PR ${refText(pr)}` : ""}`),
     readTerminal: async (id) => (calls.push(`read ${id}`), fakes.terminal === undefined ? { ...LANE_TERMINAL, project_path: FOLDER } : fakes.terminal),
     submitPrompt: async (id, prompt) => void calls.push(`type ${id} ${prompt}`),
-    markReviewed: (pr) => void calls.push(`reviewed ${pr.repo}#${pr.number} ${pr.headSha.slice(0, 7)}`),
+    ...recordingLinkPorts(calls),
   };
   let laneCard: ReviewCard | null = fakes.card === undefined ? card() : fakes.card;
   const pipeline = (): ProjectsPipeline => ({

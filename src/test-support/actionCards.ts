@@ -1,8 +1,11 @@
 // Fixtures for the action card tests: an open ticket as GitHub lists it, the Implement ticket
 // card drawn for it, a lane's pull request as read, and the Review changes card drawn for it, so
-// each test file builds them the same way.
+// each test file builds them the same way; and the port fakes that record a link or a review in a
+// call list, so each test file records them the same way.
 import type { GithubIssue, PullRequestReadiness } from "../slices/github/types.ts";
 import type { ImplementCard, ReviewCard } from "../slices/action-cards/actionCards.ts";
+import type { SendPorts } from "../slices/action-cards/sendCard.ts";
+import type { LinkRef } from "../slices/terminal/types.ts";
 
 /** Open ticket `number` in `owner/repo`, titled "Ticket <number>", with no labels, assignees or blockers. */
 export const ticket = (number: number, over: Partial<GithubIssue> = {}): GithubIssue => ({
@@ -81,4 +84,16 @@ export const reviewCard = (number: number, over: Partial<ReviewCard> = {}): Revi
   },
   target: { kind: "lane_terminal" },
   ...over,
+});
+
+/** A ticket or pull request as a call records it: `#N`, or `owner/name#N` in another repository. */
+const refText = (ref: number | LinkRef) => (typeof ref === "number" ? `#${ref}` : `${ref.repo ?? ""}#${ref.number}`);
+
+/**
+ * The `linkTicket` and `markReviewed` ports, recording each call in `calls`: `link <terminal id>
+ * <ticket>`, then ` PR <pull request>` when one is given, and `reviewed <repo>#<number> <short head>`.
+ */
+export const recordingLinkPorts = (calls: string[]): Pick<SendPorts, "linkTicket" | "markReviewed"> => ({
+  linkTicket: (terminal, ticket, pr) => void calls.push(`link ${terminal.id} ${refText(ticket)}${pr ? ` PR ${refText(pr)}` : ""}`),
+  markReviewed: (pr) => void calls.push(`reviewed ${pr.repo}#${pr.number} ${pr.headSha.slice(0, 7)}`),
 });
