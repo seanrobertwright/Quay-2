@@ -7,40 +7,17 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { GithubIssue } from "../github/types.ts";
 import type { TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { ProjectsPipeline } from "../rail/TicketPipeline.tsx";
-import type { ImplementCard } from "./actionCards.ts";
+import { implementCard, ticket as issue } from "../../test-support/actionCards.ts";
 import type { BranchUse, CardPorts } from "./sendCard.ts";
 
 const { ProjectsPanel } = await import("../rail/ProjectsPanel.tsx");
 
 const ALPHA: Project = { path: "E:/alpha", name: "alpha", terminal_ids: [] };
 
-const issue = (number: number): GithubIssue => ({
-  number,
-  title: `Ticket ${number}`,
-  state: "OPEN",
-  labels: [],
-  assignees: [],
-  updatedAt: "2026-12-05T10:00:00Z",
-  url: `https://github.com/owner/repo/issues/${number}`,
-  blockedBy: [],
-  openBlockerCount: 0,
-});
-
-const card = (number: number): ImplementCard => ({
-  type: "implement",
-  projectPath: ALPHA.path,
-  repo: "owner/repo",
-  number,
-  title: `Ticket ${number}`,
-  url: `https://github.com/owner/repo/issues/${number}`,
-  readAt: Date.now() - 3 * 60_000,
-  why: `#${number} is next on Ready to start for an agent`,
-  branch: `feat/${number}-ticket-${number}`,
-});
+const card = (number: number) => implementCard(number, { projectPath: ALPHA.path, readAt: Date.now() - 3 * 60_000 });
 
 const TERMINAL = { id: "t9", name: "wt-2-ticket-2" } as TerminalInfo;
 

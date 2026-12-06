@@ -3,20 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { TerminalInfo } from "../terminal/types.ts";
-import type { ImplementCard } from "./actionCards.ts";
+import { implementCard } from "../../test-support/actionCards.ts";
 import { sendCard, type BranchUse, type NewWorktreeTarget, type SendPorts } from "./sendCard.ts";
 
-const CARD: ImplementCard = {
-  type: "implement",
-  projectPath: "E:/alpha",
-  repo: "owner/repo",
-  number: 1109,
-  title: "Tracer",
-  url: "https://github.com/owner/repo/issues/1109",
-  readAt: 0,
-  why: "#1109 is next on Ready to start for an agent",
-  branch: "feat/1109-tracer",
-};
+const CARD = implementCard(1109, { title: "Tracer", branch: "feat/1109-tracer" });
 
 const TARGET: NewWorktreeTarget = { kind: "new_worktree", projectPath: "E:/alpha", branch: "feat/1109-tracer", base: "master" };
 

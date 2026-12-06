@@ -2,20 +2,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ImplementCard } from "./actionCards.ts";
+import { implementCard } from "../../test-support/actionCards.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 
-const card = (over: Partial<ImplementCard> = {}): ImplementCard => ({
-  type: "implement",
-  projectPath: "E:/Projects/Quay2",
-  repo: "seanrobertwright/Quay-2",
-  number: 1109,
-  title: "Tracer: an Implement ticket card starts a ticket in a new worktree",
-  url: "https://github.com/seanrobertwright/Quay-2/issues/1109",
-  readAt: 0,
-  why: "#1109 is next on Ready to start for an agent",
-  branch: "feat/1109-tracer-an-implement-ticket-card-starts-a",
-  ...over,
-});
+const card = (over: Partial<ImplementCard> = {}): ImplementCard =>
+  implementCard(1109, {
+    projectPath: "E:/Projects/Quay2",
+    repo: "seanrobertwright/Quay-2",
+    title: "Tracer: an Implement ticket card starts a ticket in a new worktree",
+    url: "https://github.com/seanrobertwright/Quay-2/issues/1109",
+    branch: "feat/1109-tracer-an-implement-ticket-card-starts-a",
+    ...over,
+  });
 
 test("the Implement prompt names the ticket, its repository and URL, the branch and its base, and how to finish", () => {
   assert.equal(

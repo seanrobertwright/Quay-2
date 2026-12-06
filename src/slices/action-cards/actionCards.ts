@@ -2,17 +2,16 @@
 // snapshot of what the panel has read, so every rule is in one pure function.
 
 import type { GithubIssue } from "../github/types.ts";
-import type { RepoTickets } from "../rail/pipelineReads.ts";
-import { readyToStart } from "../rail/ticketLane.ts";
 import { formatTimeAgo } from "../../lib/dates.ts";
 
 /** What the model reads about one project. */
 export interface ProjectSnapshot {
   projectPath: string;
-  /** The project's tickets as the pipeline last read them, or null while they are unread. */
-  tickets: RepoTickets | null;
-  /** The numbers of the project's own tickets a terminal holds, which are not on Ready to start. */
-  linked: ReadonlySet<number>;
+  /**
+   * The project's Ready to start as the pipeline last read it, every ticket and not only the rows
+   * shown, with when that read started in epoch ms; null while the project's tickets are unread.
+   */
+  readyToStart: { tickets: readonly GithubIssue[]; readAt: number } | null;
 }
 
 /** Everything `actionCards` reads. */
@@ -94,12 +93,13 @@ function forAgent(issue: GithubIssue): boolean {
 
 /** The project's Implement card, or null when no ticket on its Ready to start qualifies. */
 function implementCard(project: ProjectSnapshot): ImplementCard | null {
-  const read = project.tickets;
+  const read = project.readyToStart;
   if (!read) return null;
-  for (const issue of readyToStart({ open: read.open, viewer: read.viewer, linked: project.linked })) {
+  let card: ImplementCard | null = null;
+  for (const issue of read.tickets) {
     const repo = forAgent(issue) ? repoOf(issue) : null;
-    if (!repo) continue;
-    return {
+    if (!repo || (card && card.number < issue.number)) continue;
+    card = {
       type: "implement",
       projectPath: project.projectPath,
       repo,
@@ -111,7 +111,7 @@ function implementCard(project: ProjectSnapshot): ImplementCard | null {
       branch: branchFor(issue.number, issue.title),
     };
   }
-  return null;
+  return card;
 }
 
 /**
@@ -119,7 +119,7 @@ function implementCard(project: ProjectSnapshot): ImplementCard | null {
  *
  * **Implement ticket:** each project gets at most one, for the lowest-numbered ticket on its Ready
  * to start that has the `ready-for-agent` label, no `wayfinder:*` label, and a URL that names its
- * repository. Ready to start itself is not filtered.
+ * repository. The caller gives Ready to start as the panel lists it, and the model only picks from it.
  */
 export function actionCards(snapshot: CardSnapshot): ActionCards {
   const cards = snapshot.projects.flatMap((project) => {

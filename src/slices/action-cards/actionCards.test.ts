@@ -3,44 +3,24 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { GithubIssue } from "../github/types.ts";
-import type { RepoTickets } from "../rail/pipelineReads.ts";
+import { ticket } from "../../test-support/actionCards.ts";
 import { actionCards, asOfText, type ProjectSnapshot } from "./actionCards.ts";
 
 const MIN = 60_000;
 const NOW = Date.UTC(2026, 11, 5, 12, 0, 0);
 
-const issue = (number: number, labels: string[], over: Partial<GithubIssue> = {}): GithubIssue => ({
-  number,
-  title: `Ticket ${number}`,
-  state: "OPEN",
-  labels: labels.map((name) => ({ name })),
-  assignees: [],
-  updatedAt: "2026-12-05T10:00:00Z",
-  url: `https://github.com/owner/repo/issues/${number}`,
-  blockedBy: [],
-  openBlockerCount: 0,
-  ...over,
-});
+const issue = (number: number, labels: string[], over: Partial<GithubIssue> = {}): GithubIssue => ticket(number, { labels: labels.map((name) => ({ name })), ...over });
 
-const tickets = (open: GithubIssue[], over: Partial<RepoTickets> = {}): RepoTickets => ({
-  open,
-  openComplete: true,
-  closed: [],
-  viewer: "me",
-  readAt: NOW - 3 * MIN,
-  ...over,
-});
-
-const project = (open: GithubIssue[], over: Partial<ProjectSnapshot> = {}): ProjectSnapshot => ({
+/** A project whose Ready to start lists `ready`, read three minutes before `NOW`. */
+const project = (ready: GithubIssue[], over: Partial<ProjectSnapshot> = {}): ProjectSnapshot => ({
   projectPath: "E:/alpha",
-  tickets: tickets(open),
-  linked: new Set(),
+  readyToStart: { tickets: ready, readAt: NOW - 3 * MIN },
   ...over,
 });
 
 const numbers = (projects: ProjectSnapshot[]) => actionCards({ projects, now: NOW }).cards.map((c) => `${c.projectPath} #${c.number}`);
 
-test("a project's Implement card goes to the lowest-numbered ready-for-agent ticket on Ready to start", () => {
+test("a project's Implement card goes to the lowest-numbered ready-for-agent ticket on Ready to start, whatever order it is given in", () => {
   const { cards } = actionCards({ projects: [project([issue(12, ["ready-for-agent"]), issue(7, ["ready-for-agent"]), issue(3, [])])], now: NOW });
   assert.equal(cards.length, 1);
   const [card] = cards;
@@ -57,21 +37,11 @@ test("a Wayfinder ticket gets no Implement card even with ready-for-agent, and t
   assert.deepEqual(numbers([project([issue(4, ["ready-for-agent", "wayfinder:map"]), issue(9, ["Ready-For-Agent"])])]), ["E:/alpha #9"]);
 });
 
-test("only tickets on Ready to start qualify: not a blocked one, one a terminal holds, or one assigned to someone else", () => {
-  const open = [
-    issue(1, ["ready-for-agent"], { openBlockerCount: 1 }),
-    issue(2, ["ready-for-agent"]),
-    issue(3, ["ready-for-agent"], { assignees: [{ login: "someone-else" }] }),
-    issue(4, ["ready-for-agent"], { assignees: [{ login: "Me" }] }),
-  ];
-  assert.deepEqual(numbers([project(open, { linked: new Set([2]) })]), ["E:/alpha #4"]);
-});
-
 test("a project with no qualifying ticket, or whose tickets are unread, gets no card; each other project gets its own", () => {
   const cards = numbers([
     project([issue(5, ["ready-for-agent"])], { projectPath: "E:/alpha" }),
     project([issue(6, [])], { projectPath: "E:/beta" }),
-    { projectPath: "E:/gamma", tickets: null, linked: new Set() },
+    { projectPath: "E:/gamma", readyToStart: null },
     project([issue(8, ["ready-for-agent"]), issue(2, ["ready-for-agent"])], { projectPath: "E:/delta" }),
   ]);
   assert.deepEqual(cards, ["E:/alpha #5", "E:/delta #2"]);

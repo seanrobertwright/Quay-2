@@ -9,7 +9,7 @@ import type { CloseReason } from "../companion/ticketStatus.ts";
 import { closeTicket } from "../companion/closeTicket.ts";
 import { terminalRepository } from "../companion/terminalRepository.ts";
 import { isSamePath } from "../../utils/paths.ts";
-import { blockerRef, pipelineLists, ticketLane, type LaneInput } from "./ticketLane.ts";
+import { blockerRef, pipelineLists, readyToStart, ticketLane, type LaneInput } from "./ticketLane.ts";
 import { pullRequestKey, usePipelineReads, type RepoTickets } from "./pipelineReads.ts";
 import type { ProjectsPipeline } from "./TicketPipeline.tsx";
 import { showNotice } from "../overlay/confirmPrompt.ts";
@@ -88,7 +88,13 @@ export function useProjectsPipeline(
   const cards = useMemo(
     () =>
       actionCards({
-        projects: projects.map((p) => ({ projectPath: p.path, tickets: ticketsAt(tickets, p.path) ?? null, linked: linkedIn(p.path) })),
+        projects: projects.map((p) => {
+          const read = ticketsAt(tickets, p.path);
+          return {
+            projectPath: p.path,
+            readyToStart: read ? { tickets: readyToStart({ open: read.open, viewer: read.viewer, linked: linkedIn(p.path) }), readAt: read.readAt } : null,
+          };
+        }),
         now: Date.now(),
       }).cards,
     [projects, tickets, linkedIn],

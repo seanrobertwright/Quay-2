@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import { formatUtcTimestamp, startOfLocalDay } from "../../lib/dates.ts";
 import type { LinkSlot, TerminalLink } from "../terminal/types.ts";
-import { blockerRef, moreLabel, pipelineLists, ticketLane, type LaneInput } from "./ticketLane.ts";
+import { blockerRef, moreLabel, pipelineLists, readyToStart, ticketLane, type LaneInput } from "./ticketLane.ts";
 
 const MIN = 60_000;
 const NOW = Date.UTC(2026, 10, 15, 12, 0, 0);
@@ -180,6 +180,14 @@ test("Ready to start and Blocked list the operator's and unassigned open tickets
   assert.equal(lists.blocked.more, 0);
   assert.equal(moreLabel(lists.ready.more, true), "+1");
   assert.equal(moreLabel(2, false), "+2 or more");
+});
+
+test("readyToStart is Ready to start before its cap: no blocked ticket, none a terminal holds, none assigned to someone else", () => {
+  const open = [issue(9), issue(8, { assignees: [{ login: "someone" }] }), issue(7, { assignees: [{ login: "You" }] }), issue(6), issue(5), issue(4), issue(3, blockedBy(1))];
+  assert.deepEqual(
+    readyToStart({ open, viewer: "you", linked: new Set([6]) }).map((i) => i.number),
+    [4, 5, 7, 9],
+  );
 });
 
 test("Merged today counts tickets closed as completed since local midnight that no terminal holds", () => {
