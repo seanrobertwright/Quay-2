@@ -13,8 +13,8 @@ import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { ProjectsPipeline } from "../rail/TicketPipeline.tsx";
 import type { TicketLane } from "../rail/ticketLane.ts";
-import { recordingLinkPorts, reviewCard } from "../../test-support/actionCards.ts";
-import type { CardPorts } from "./sendCard.ts";
+import { pullRequest, recordingLinkPorts, reviewCard } from "../../test-support/actionCards.ts";
+import type { CardPorts, CardReread } from "./sendCard.ts";
 import type { ReviewCard } from "./actionCards.ts";
 
 const { ProjectsPanel } = await import("../rail/ProjectsPanel.tsx");
@@ -82,6 +82,10 @@ interface Fakes {
   card?: ReviewCard | null;
   /** Whether the folder check finds the folder; true when absent. */
   folder?: boolean;
+  /** What the re-read finds; the card's own pull request at its head when absent. */
+  reread?: CardReread;
+  /** The card the panel draws under the lane once the re-read lands, as the pipeline would from the new read; unchanged when absent. */
+  afterReread?: ReviewCard | null;
 }
 
 /** Draws the panel with the lane's Review card under it. `calls` lists each port step. */
@@ -89,6 +93,15 @@ async function render(fakes: Fakes = {}) {
   fakeInvoke(async () => null);
   const calls: string[] = [];
   const ports: CardPorts = {
+    rereadRepo: async (read) => {
+      if (fakes.afterReread !== undefined) {
+        laneCard = fakes.afterReread;
+        act(draw);
+      }
+      if (fakes.reread) return fakes.reread;
+      if (read.type !== "review") throw new Error("not for a ticket");
+      return { type: "review", pullRequest: pullRequest(read.number, { headRefOid: read.headSha }) };
+    },
     defaultBranch: async () => "main",
     repoExists: async (path) => (calls.push(`folder ${path}`), fakes.folder ?? true),
     branchUse: async () => "free",
@@ -315,4 +328,37 @@ test("a target that changes while the confirm row is open closes the row and mov
   assert.equal(document.activeElement === section.querySelector("select"), true);
   assert.equal(section.querySelector("[data-card-prompt]")?.textContent, EDITED);
   assert.deepEqual(calls, []);
+});
+
+test("a Review card that no longer qualifies at Send goes, leaving one alert line under the lane that takes focus and fades once the operator moves on", async () => {
+  const { container, calls } = await render({ reread: { type: "review", pullRequest: pullRequest(574, { state: "MERGED" }) }, afterReread: null });
+  act(() => buttonNamed(cardIn(container), "Run in claude-3")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, []);
+  assert.equal(container.querySelector("[data-action-card]") === null, true);
+  const line = container.querySelector<HTMLElement>("[data-card-gone]")!;
+  assert.equal(line.getAttribute("role"), "alert");
+  assert.equal(line.textContent, "PR #574 was merged, so nothing was sent");
+  assert.equal(document.activeElement === line, true);
+  act(() => line.blur());
+  await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  assert.equal(container.querySelector("[data-card-gone]")?.textContent, "");
+});
+
+test("a Review card whose pull request has new commits by Send redraws at the new head, says so, and asks to be confirmed again", async () => {
+  const head = "b".repeat(40);
+  const { container, calls } = await render({
+    reread: { type: "review", pullRequest: pullRequest(574, { headRefOid: head }) },
+    afterReread: card({ headSha: head, why: "PR #574 ready for review · claude-3 idle 4m · +130 −30 in 7 files · checks running" }),
+  });
+  act(() => buttonNamed(cardIn(container), "Run in claude-3")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, []);
+  const section = cardIn(container);
+  assert.deepEqual([...section.querySelectorAll("[role='alert']")].map((a) => a.textContent), ["PR #574 has new commits, so nothing was sent. Check the card and send again"]);
+  assert.match(section.querySelector("[data-card-why]")?.textContent ?? "", /\+130 −30 in 7 files · checks running$/);
+  assert.equal(section.querySelector("[data-card-confirm]") === null, true);
+  assert.equal(document.activeElement?.textContent, "Run in claude-3");
 });

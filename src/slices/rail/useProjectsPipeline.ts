@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import type { LinkRef, TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
@@ -13,13 +13,18 @@ import { blockerRef, pipelineLists, readyToStart, ticketLane, type LaneInput } f
 import { pullRequestKey, usePipelineReads, type RepoTickets } from "./pipelineReads.ts";
 import type { ProjectsPipeline } from "./TicketPipeline.tsx";
 import { showNotice } from "../overlay/confirmPrompt.ts";
-import { actionCards, type ReviewCard } from "../action-cards/actionCards.ts";
+import { actionCards, type ActionCard, type ReviewCard } from "../action-cards/actionCards.ts";
 import type { CardStoreState } from "../action-cards/useCardStore.ts";
+import type { AppCardPorts } from "../action-cards/cardPorts.ts";
+import type { CardReread } from "../action-cards/sendCard.ts";
+import { sameRepo } from "../github/repos.ts";
 
 /** The moves the app makes for the pipeline, beyond what it reads. */
-export type PipelineMoves = Omit<ProjectsPipeline, "laneOf" | "listsOf" | "onClose" | "onMerge" | "onRefresh" | "isRefreshing" | "cardsOf" | "laneCardOf"> & {
+export type PipelineMoves = Omit<ProjectsPipeline, "laneOf" | "listsOf" | "onClose" | "onMerge" | "onRefresh" | "isRefreshing" | "cardsOf" | "laneCardOf" | "cardPorts"> & {
   /** Merges the lane terminal's pull request, as read for its lane. */
   onMerge: (terminal: TerminalInfo, at: PullRequestLocation, pr: PullRequestReadiness) => void;
+  /** What the action cards read and do outside the panel, but for the re-read of a card's repository, which the pipeline adds. */
+  cardPorts?: AppCardPorts;
 };
 
 /** The Projects panel's ticket pipeline, with the pull request each lane terminal's lane read. */
@@ -51,7 +56,9 @@ function laneTicket(issue: GithubIssue | undefined): LaneInput["ticket"] {
  * cards come from `actionCards` over the same reads and `cardStore`, worked out again when a lane
  * reaches its 60 seconds, when a card's data turns stale, and each minute while a Review card
  * shows its terminal's idle time; the
- * store `actionCards` prunes replaces the stored one.
+ * store `actionCards` prunes replaces the stored one. GitHub is read again whenever `panelOpen`
+ * turns true, and a card's send re-reads its repository through the pipeline's one-repository
+ * reload, so the panel draws from that read too.
  */
 export function useProjectsPipeline(
   terminals: readonly TerminalInfo[],
@@ -61,6 +68,7 @@ export function useProjectsPipeline(
   waiting: (terminal: TerminalInfo) => boolean,
   moves: PipelineMoves,
   cardStore: CardStoreState,
+  panelOpen: boolean,
 ): ProjectsPipelineState {
   const rootOf = useCallback(
     (terminal: TerminalInfo) => terminalRepository(terminal, projects, projectWorktrees).path,
@@ -77,7 +85,7 @@ export function useProjectsPipeline(
     [terminals, linking, rootOf],
   );
   const repoPaths = useMemo(() => projects.map((p) => p.path), [projects]);
-  const { tickets, readiness, readinessReadAt, reload, reloadRepo, isRefreshing } = usePipelineReads(repoPaths, laneLocations);
+  const { tickets, readiness, readinessReadAt, reload, reloadRepo, rereadRepo, isRefreshing } = usePipelineReads(repoPaths, laneLocations, panelOpen);
 
   // The numbers of the project's own tickets a terminal holds, which show as lanes instead.
   const linkedIn = useCallback(
@@ -137,6 +145,37 @@ export function useProjectsPipeline(
     if (cardModel.store !== heldCardStore) replaceCardStore(cardModel.store);
   }, [cardModel.store, heldCardStore, replaceCardStore]);
 
+  // What a card's re-read checks after its read lands: the terminals, their links and the lanes as
+  // they stand then, not as they stood when Send was clicked.
+  const latest = useRef({ terminals, linking, rootOf, laneLocations });
+  useEffect(() => {
+    latest.current = { terminals, linking, rootOf, laneLocations };
+  }, [terminals, linking, rootOf, laneLocations]);
+  const rereadCard = useCallback(
+    async (card: ActionCard): Promise<CardReread> => {
+      const read = await rereadRepo(card.projectPath);
+      const { terminals: now, linking: links, rootOf: rootNow, laneLocations: lanes } = latest.current;
+      if (card.type === "implement") {
+        if (!read.tickets) throw new Error(`Could not read the tickets of ${card.projectPath}`);
+        const { open, closed, viewer } = read.tickets;
+        const ticket = open.find((i) => i.number === card.number) ?? closed.find((i) => i.number === card.number) ?? null;
+        const holder = now.find((t) => {
+          const slot = links.linkOf(t)?.ticket;
+          return slot?.repo === null && slot.number === card.number && isSamePath(rootNow(t), card.projectPath);
+        });
+        return { type: "implement", ticket, viewer, linkedTo: holder?.name ?? null };
+      }
+      const held = card.lane.pullRequest;
+      const lane = lanes.find((l) => l.terminalId === card.lane.id && l.number === held.number && (l.repo === held.repo || (!!l.repo && !!held.repo && sameRepo(l.repo, held.repo))));
+      if (!lane) return { type: "review", pullRequest: null };
+      const pr = read.pullRequests.find((p) => pullRequestKey(p.location) === pullRequestKey(lane));
+      if (!pr) throw new Error(`Could not read pull request #${card.number}`);
+      return { type: "review", pullRequest: pr.read };
+    },
+    [rereadRepo],
+  );
+  const cardPorts = useMemo(() => (moves.cardPorts ? { ...moves.cardPorts, rereadRepo: rereadCard } : undefined), [moves.cardPorts, rereadCard]);
+
   const pipeline = useMemo<ProjectsPipeline>(() => {
     const locationOf = (terminal: TerminalInfo) => laneLocations.find((l) => l.terminalId === terminal.id) ?? null;
     const readOf = (terminal: TerminalInfo) => {
@@ -180,9 +219,9 @@ export function useProjectsPipeline(
       isRefreshing,
       cardsOf: (projectPath) => cards.filter((card) => isSamePath(card.projectPath, projectPath)),
       laneCardOf: (terminal) => cards.find((card): card is ReviewCard => card.type === "review" && card.lane.id === terminal.id) ?? null,
-      cardPorts: moves.cardPorts,
+      cardPorts,
     };
-  }, [laneLocations, readiness, tickets, linking, rootOf, waiting, moves, reload, reloadRepo, isRefreshing, linkedIn, cards]);
+  }, [laneLocations, readiness, tickets, linking, rootOf, waiting, moves, reload, reloadRepo, isRefreshing, linkedIn, cards, cardPorts]);
 
   return { pipeline, reload };
 }

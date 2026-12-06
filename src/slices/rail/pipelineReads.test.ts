@@ -159,3 +159,107 @@ test("each lane pull request's read records when it started, and a failed read k
     container.remove();
   }
 });
+
+test("the pipeline reads GitHub again when the Projects panel opens, and not when it stays open or closes", async () => {
+  const { act, createElement } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { usePipelineReads } = await import("./pipelineReads.ts");
+
+  const calls: [string, Record<string, unknown>][] = [];
+  fakeInvoke(async (cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === "get_github_viewer") return "you";
+    if (cmd === "list_github_issues") return { items: [], endCursor: null, hasNextPage: false };
+    if (cmd === "get_github_pr_readiness") return { number: args.number, state: "OPEN" };
+    throw new Error(cmd);
+  });
+  const Harness = ({ open }: { open: boolean }) => {
+    usePipelineReads(["E:/alpha", "E:/beta"], [{ repoPath: "E:/alpha", repo: null, number: 10 }], open);
+    return null;
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const settle = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+  /** The repositories whose open tickets were read, and the pull requests read, since the last look. */
+  const reads = () => {
+    const seen = calls.flatMap(([cmd, args]) =>
+      cmd === "list_github_issues" && args.state === "open" ? [`${args.repoPath}`] : cmd === "get_github_pr_readiness" ? [`#${args.number}`] : [],
+    );
+    calls.length = 0;
+    return seen.sort();
+  };
+  try {
+    act(() => root.render(createElement(Harness, { open: true })));
+    await settle();
+    assert.deepEqual(reads(), ["#10", "E:/alpha", "E:/beta"], "one read when it mounts open");
+    act(() => root.render(createElement(Harness, { open: true })));
+    await settle();
+    assert.deepEqual(reads(), []);
+    act(() => root.render(createElement(Harness, { open: false })));
+    await settle();
+    assert.deepEqual(reads(), []);
+    act(() => root.render(createElement(Harness, { open: true })));
+    await settle();
+    assert.deepEqual(reads(), ["#10", "E:/alpha", "E:/beta"], "a read when it opens");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+test("rereadRepo re-reads one repository and its lanes' pull requests, keeps what it read, and resolves to it once every read settles", async () => {
+  const { act, createElement } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { usePipelineReads, pullRequestKey } = await import("./pipelineReads.ts");
+
+  let title = "Before";
+  let failTickets = false;
+  const calls: [string, Record<string, unknown>][] = [];
+  fakeInvoke(async (cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === "get_github_viewer") return "you";
+    if (cmd === "list_github_issues") {
+      if (failTickets) throw new Error("gh failed");
+      return { items: args.state === "open" ? [{ ...issue(7), title }] : [], endCursor: null, hasNextPage: false };
+    }
+    if (cmd === "get_github_pr_readiness") return { number: args.number, state: "OPEN", headRefOid: title };
+    throw new Error(cmd);
+  });
+  const alphaPr = { repoPath: "E:/alpha", repo: null, number: 10 };
+  let api: ReturnType<typeof usePipelineReads> | null = null;
+  const Harness = () => {
+    api = usePipelineReads(["E:/alpha", "E:/beta"], [alphaPr, { repoPath: "E:/beta", repo: null, number: 20 }]);
+    return null;
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const settle = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+  try {
+    act(() => root.render(createElement(Harness)));
+    await settle();
+    calls.length = 0;
+    title = "After";
+    let reread: Awaited<ReturnType<ReturnType<typeof usePipelineReads>["rereadRepo"]>> | null = null;
+    await act(async () => {
+      reread = await api!.rereadRepo("e:/alpha/");
+    });
+    assert.equal(reread!.tickets?.open[0].title, "After");
+    assert.deepEqual(reread!.pullRequests.map((p) => `${p.location.number} ${p.read.headRefOid}`), ["10 After"]);
+    assert.equal(calls.some(([, args]) => args.repoPath === "E:/beta"), false, "beta was not re-read");
+    assert.equal(api!.tickets["E:/alpha"]?.open[0].title, "After", "the panel draws from the new read, under its own spelling of the path");
+    assert.equal(Object.keys(api!.tickets).length, 2);
+    assert.equal(api!.readiness[pullRequestKey(alphaPr)]?.headRefOid, "After");
+
+    failTickets = true;
+    await act(async () => {
+      reread = await api!.rereadRepo("E:/alpha");
+    });
+    assert.equal(reread!.tickets, null);
+    assert.equal(reread!.pullRequests.length, 1);
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});

@@ -3,10 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
-import { implementCard, recordingLinkPorts, reviewCard } from "../../test-support/actionCards.ts";
+import { implementCard, pullRequest, recordingLinkPorts, reviewCard, ticket } from "../../test-support/actionCards.ts";
 import {
   sendCard,
   type BranchUse,
+  type CardReread,
   type IdleTerminalTarget,
   type LaneTerminalTarget,
   type NewTerminalInFolderTarget,
@@ -24,6 +25,8 @@ const TERMINAL = { id: "t9", project_path: "E:/alpha/.worktrees/feat-1109-tracer
 const IDLE = { id: "t4", name: "claude-4", project_path: "E:/alpha/.worktrees/spare", run_kind: "claude", claude_status: "idle", link: null } as TerminalInfo;
 
 interface Fakes {
+  /** What the re-read of the card's repository finds, or its error; the card's own ticket or pull request, unchanged, when absent. */
+  reread?: CardReread | Error;
   folder?: boolean | Error;
   branch?: BranchUse | Error;
   fetch?: Error;
@@ -45,6 +48,15 @@ function ports(fakes: Fakes = {}): { ports: SendPorts; calls: string[] } {
   return {
     calls,
     ports: {
+      rereadRepo: (card) => (
+        calls.push(`reread ${card.type} #${card.number}`),
+        answer<CardReread>(
+          fakes.reread,
+          card.type === "implement"
+            ? { type: "implement", ticket: ticket(card.number, { title: card.title, labels: [{ name: "ready-for-agent" }] }), viewer: "you", linkedTo: null }
+            : { type: "review", pullRequest: pullRequest(card.number, { headRefOid: card.headSha }) },
+        )
+      ),
       repoExists: (path) => (calls.push(`folder ${path}`), answer(fakes.folder, true)),
       branchUse: (repoPath, branch) => (calls.push(`branch ${repoPath} ${branch}`), answer(fakes.branch, "free")),
       fetchBranch: (repoPath, branch) => (calls.push(`fetch ${repoPath} ${branch}`), answer(fakes.fetch, undefined)),
@@ -70,8 +82,7 @@ test("a send to a new worktree checks the folder and the branch, fetches, create
   const { ports: p, calls } = ports();
   const outcome = await sendCard(CARD, TARGET, "the prompt", p);
   assert.deepEqual(outcome, { kind: "sent", target: "wt-feat/1109-tracer" });
-  assert.deepEqual(calls, [
-    "folder E:/alpha",
+  assert.deepEqual(calls, ["reread implement #1109", "folder E:/alpha",
     "branch E:/alpha feat/1109-tracer",
     "fetch E:/alpha master",
     "create E:/alpha feat/1109-tracer origin/master wt-feat/1109-tracer the prompt",
@@ -88,14 +99,14 @@ test("a taken branch refuses before the fetch: nothing is created or linked, and
     message: "The branch feat/1109-tracer is already used by a branch or a worktree, so nothing was sent",
     focus: "branch",
   });
-  assert.deepEqual(calls, ["folder E:/alpha", "branch E:/alpha feat/1109-tracer"]);
+  assert.deepEqual(calls, ["reread implement #1109", "folder E:/alpha", "branch E:/alpha feat/1109-tracer"]);
 });
 
 test("a branch name git refuses is refused the same way, with focus on the Branch field", async () => {
   const { ports: p, calls } = ports({ branch: "invalid" });
   const outcome = await sendCard(CARD, { ...TARGET, branch: "feat/a..b" }, "the prompt", p);
   assert.deepEqual(outcome, { kind: "refused", reason: "branch_taken", message: "feat/a..b isn't a valid branch name, so nothing was sent", focus: "branch" });
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
 
 test("a missing project folder refuses before the branch is checked, with focus on the Send to list", async () => {
@@ -103,7 +114,7 @@ test("a missing project folder refuses before the branch is checked, with focus 
     const { ports: p, calls } = ports({ folder });
     const outcome = await sendCard(CARD, TARGET, "the prompt", p);
     assert.deepEqual(outcome, { kind: "refused", reason: "target_gone", message: "The project folder E:/alpha is gone, so nothing was sent", focus: "target" });
-    assert.deepEqual(calls, ["folder E:/alpha"]);
+    assert.deepEqual(calls, ["reread implement #1109", "folder E:/alpha"]);
   }
 });
 
@@ -111,14 +122,14 @@ test("a branch that can't be checked refuses without fetching", async () => {
   const { ports: p, calls } = ports({ branch: new Error("git failed") });
   const outcome = await sendCard(CARD, TARGET, "the prompt", p);
   assert.deepEqual(outcome, { kind: "refused", reason: "target_gone", message: "Couldn't check the branch feat/1109-tracer, so nothing was sent", focus: "target" });
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
 
 test("a failed fetch stops the send: no worktree, no terminal, no link", async () => {
   const { ports: p, calls } = ports({ fetch: new Error("Could not resolve host") });
   const outcome = await sendCard(CARD, TARGET, "the prompt", p);
   assert.deepEqual(outcome, { kind: "refused", reason: "fetch_failed", message: "Couldn't fetch origin, so nothing was sent", focus: "target" });
-  assert.deepEqual(calls, ["folder E:/alpha", "branch E:/alpha feat/1109-tracer", "fetch E:/alpha master"]);
+  assert.deepEqual(calls, ["reread implement #1109", "folder E:/alpha", "branch E:/alpha feat/1109-tracer", "fetch E:/alpha master"]);
 });
 
 test("a worktree or terminal that fails to start links nothing and says why", async () => {
@@ -136,7 +147,7 @@ test("a worktree or terminal that fails to start links nothing and says why", as
 test("each run of line breaks in an edited prompt reaches the new terminal as one space, so the prompt is one line", async () => {
   const { ports: p, calls } = ports();
   await sendCard(CARD, TARGET, "Implement it.\nThen stop.\r\n\r\nDo not merge.\r\rDone", p);
-  assert.equal(calls[3], "create E:/alpha feat/1109-tracer origin/master wt-feat/1109-tracer Implement it. Then stop. Do not merge. Done");
+  assert.equal(calls[4], "create E:/alpha feat/1109-tracer origin/master wt-feat/1109-tracer Implement it. Then stop. Do not merge. Done");
 });
 
 const AT_IDLE: IdleTerminalTarget = { kind: "idle_terminal", terminalId: "t4", name: "claude-4", folder: "E:/alpha/.worktrees/spare", branch: "feat/1109-tracer", base: "master" };
@@ -145,18 +156,18 @@ test("a send to an idle terminal re-reads it, checks the branch in its folder, t
   const { ports: p, calls } = ports();
   const outcome = await sendCard(CARD, AT_IDLE, "Implement it.\r\n\nDo not merge.", p);
   assert.deepEqual(outcome, { kind: "sent", target: "claude-4" });
-  assert.deepEqual(calls, ["read t4", "branch E:/alpha/.worktrees/spare feat/1109-tracer", "type t4 Implement it. Do not merge.", "link t4 #1109"]);
+  assert.deepEqual(calls, ["reread implement #1109", "read t4", "branch E:/alpha/.worktrees/spare feat/1109-tracer", "type t4 Implement it. Do not merge.", "link t4 #1109"]);
 });
 
 /** The calls a refused send to `AT_IDLE` may make: the re-check reads, never a fetch, a worktree, a prompt or a link. */
-const ONLY_CHECKS = /^(read|branch) /;
+const ONLY_CHECKS = /^(reread|read|branch) /;
 
 test("a terminal that is gone, or terminals that can't be read, refuse after the read, with focus on the Send to list", async () => {
   for (const terminal of [null, new Error("backend gone")]) {
     const { ports: p, calls } = ports({ terminal });
     const outcome = await sendCard(CARD, AT_IDLE, "the prompt", p);
     assert.deepEqual(outcome, { kind: "refused", reason: "target_gone", message: "The terminal claude-4 is gone, so nothing was sent", focus: "target" });
-    assert.deepEqual(calls, ["read t4"]);
+    assert.deepEqual(calls, ["reread implement #1109", "read t4"]);
   }
 });
 
@@ -165,7 +176,7 @@ test("a terminal that is no longer idle refuses with no settle wait, whatever it
     const { ports: p, calls } = ports({ terminal: { ...IDLE, claude_status } });
     const outcome = await sendCard(CARD, AT_IDLE, "the prompt", p);
     assert.deepEqual(outcome, { kind: "refused", reason: "target_busy", message: "claude-4 is no longer idle, so nothing was sent", focus: "target" }, claude_status);
-    assert.deepEqual(calls, ["read t4"]);
+    assert.deepEqual(calls, ["reread implement #1109", "read t4"]);
   }
 });
 
@@ -177,7 +188,7 @@ test("a terminal whose project path is no longer the folder the card named refus
     message: "claude-4 is no longer in E:/alpha/.worktrees/spare, so nothing was sent",
     focus: "target",
   });
-  assert.deepEqual(moved.calls, ["read t4"]);
+  assert.deepEqual(moved.calls, ["reread implement #1109", "read t4"]);
   const same = ports({ terminal: { ...IDLE, project_path: "e:/alpha/.worktrees/spare/" } });
   assert.equal((await sendCard(CARD, AT_IDLE, "the prompt", same.ports)).kind, "sent");
 });
@@ -188,7 +199,7 @@ test("a terminal whose link is no longer empty refuses, for a ticket slot or a p
     const { ports: p, calls } = ports({ terminal: { ...IDLE, link } });
     const outcome = await sendCard(CARD, AT_IDLE, "the prompt", p);
     assert.deepEqual(outcome, { kind: "refused", reason: "target_busy", message: "claude-4 now holds a ticket or a pull request, so nothing was sent", focus: "target" });
-    assert.deepEqual(calls, ["read t4"]);
+    assert.deepEqual(calls, ["reread implement #1109", "read t4"]);
   }
   const empty = ports({ terminal: { ...IDLE, link: { ticket: null, pull_request: null, candidates: [] } } });
   assert.equal((await sendCard(CARD, AT_IDLE, "the prompt", empty.ports)).kind, "sent");
@@ -202,7 +213,7 @@ test("a terminal that no longer runs an agent refuses, as the Send to list would
     message: "claude-4 no longer runs an agent, so nothing was sent",
     focus: "target",
   });
-  assert.deepEqual(calls, ["read t4"]);
+  assert.deepEqual(calls, ["reread implement #1109", "read t4"]);
 });
 
 test("a taken or invalid branch refuses an idle terminal with focus on the Branch field, and a branch that can't be checked refuses too", async () => {
@@ -215,7 +226,7 @@ test("a taken or invalid branch refuses an idle terminal with focus on the Branc
     const { ports: p, calls } = ports({ branch });
     const outcome = await sendCard(CARD, AT_IDLE, "the prompt", p);
     assert.equal(outcome.kind === "refused" && outcome.message === message && outcome.focus === focus, true, message);
-    assert.deepEqual(calls, ["read t4", "branch E:/alpha/.worktrees/spare feat/1109-tracer"]);
+    assert.deepEqual(calls, ["reread implement #1109", "read t4", "branch E:/alpha/.worktrees/spare feat/1109-tracer"]);
   }
 });
 
@@ -257,7 +268,7 @@ test("a Review send to the lane's own terminal re-reads it, types /clear, then t
   const { ports: p, calls } = ports({ terminal: LANE });
   const outcome = await sendCard(REVIEW, LANE_TARGET, "/code-review\n574", p);
   assert.deepEqual(outcome, { kind: "sent", target: "claude-3" });
-  assert.deepEqual(calls, ["read t3", "type t3 /clear", "type t3 /code-review 574", "reviewed owner/repo#574 aaaaaaa"]);
+  assert.deepEqual(calls, ["reread review #574", "read t3", "type t3 /clear", "type t3 /code-review 574", "reviewed owner/repo#574 aaaaaaa"]);
 });
 
 test("a lane terminal that is gone, can't be read, or no longer runs Claude Code refuses as gone, typing and recording nothing", async () => {
@@ -269,7 +280,7 @@ test("a lane terminal that is gone, can't be read, or no longer runs Claude Code
   ] as const) {
     const { ports: p, calls } = ports({ terminal });
     assert.deepEqual(await sendCard(REVIEW, LANE_TARGET, "/code-review 574", p), { kind: "refused", reason: "target_gone", message, focus: "target" });
-    assert.deepEqual(calls, ["read t3"]);
+    assert.deepEqual(calls, ["reread review #574", "read t3"]);
   }
 });
 
@@ -288,7 +299,7 @@ test("a lane terminal that is no longer idle, or whose link no longer holds the 
   ] as const) {
     const { ports: p, calls } = ports({ terminal });
     assert.deepEqual(await sendCard(REVIEW, LANE_TARGET, "/code-review 574", p), { kind: "refused", reason: "target_busy", message, focus: "target" });
-    assert.deepEqual(calls, ["read t3"]);
+    assert.deepEqual(calls, ["reread review #574", "read t3"]);
   }
 });
 
@@ -300,7 +311,7 @@ test("a lane terminal that can't take /clear or the prompt refuses and records n
     message: "Couldn't type /clear into claude-3 (pty closed), so nothing was sent",
     focus: "target",
   });
-  assert.deepEqual(cleared.calls, ["read t3", "type t3 /clear"]);
+  assert.deepEqual(cleared.calls, ["reread review #574", "read t3", "type t3 /clear"]);
   const typed = ports({ terminal: LANE, submit: new Error("pty closed") });
   assert.deepEqual(await sendCard(REVIEW, LANE_TARGET, "/code-review 574", typed.ports), {
     kind: "refused",
@@ -308,13 +319,13 @@ test("a lane terminal that can't take /clear or the prompt refuses and records n
     message: "Couldn't type the prompt into claude-3 after /clear (pty closed), so nothing was sent",
     focus: "target",
   });
-  assert.deepEqual(typed.calls, ["read t3", "type t3 /clear", "type t3 /code-review 574"]);
+  assert.deepEqual(typed.calls, ["reread review #574", "read t3", "type t3 /clear", "type t3 /code-review 574"]);
 });
 
 test("a refused Review send never tries another target: no folder check, fetch, worktree, link or other terminal follows", async () => {
   const { ports: p, calls } = ports({ terminal: { ...LANE, claude_status: "working" } });
   await sendCard(REVIEW, LANE_TARGET, "/code-review 574", p);
-  assert.deepEqual(calls, ["read t3"]);
+  assert.deepEqual(calls, ["reread review #574", "read t3"]);
 });
 
 const IN_FOLDER: NewTerminalInFolderTarget = { kind: "new_terminal_in_folder", folder: "E:/alpha/.worktrees/feat-574" };
@@ -323,8 +334,7 @@ test("a Review send to a new terminal checks the folder, starts Claude Code ther
   const { ports: p, calls } = ports();
   const outcome = await sendCard(REVIEW, IN_FOLDER, "/code-review\n\n574", p);
   assert.deepEqual(outcome, { kind: "sent", target: "review-574" });
-  assert.deepEqual(calls, [
-    "folder E:/alpha/.worktrees/feat-574",
+  assert.deepEqual(calls, ["reread review #574", "folder E:/alpha/.worktrees/feat-574",
     "spawn E:/alpha/.worktrees/feat-574 review-574 /code-review 574",
     "link t8 #573 PR #574",
     "reviewed owner/repo#574 aaaaaaa",
@@ -340,7 +350,7 @@ test("a new terminal's folder that is gone refuses before anything starts: no te
       message: "The folder E:/alpha/.worktrees/feat-574 is gone, so nothing was sent",
       focus: "target",
     });
-    assert.deepEqual(calls, ["folder E:/alpha/.worktrees/feat-574"]);
+    assert.deepEqual(calls, ["reread review #574", "folder E:/alpha/.worktrees/feat-574"]);
   }
 });
 
@@ -352,18 +362,128 @@ test("a new terminal that fails to start links nothing, records no review and sa
     message: "Couldn't start Claude Code in E:/alpha/.worktrees/feat-574 (claude not found), so nothing was sent",
     focus: "target",
   });
-  assert.deepEqual(calls, ["folder E:/alpha/.worktrees/feat-574", "spawn E:/alpha/.worktrees/feat-574 review-574 /code-review 574"]);
+  assert.deepEqual(calls, ["reread review #574", "folder E:/alpha/.worktrees/feat-574", "spawn E:/alpha/.worktrees/feat-574 review-574 /code-review 574"]);
 });
 
 test("a new terminal keeps the repository of a ticket or pull request in another repository when it links them", async () => {
   const card = reviewCard(574, { lane: { ...REVIEW.lane, ticket: { repo: "owner/tickets", number: 12 } } });
   const { ports: p, calls } = ports();
   await sendCard(card, IN_FOLDER, "/code-review 574", p);
-  assert.equal(calls[2], "link t8 owner/tickets#12 PR #574");
+  assert.equal(calls[3], "link t8 owner/tickets#12 PR #574");
 });
 
 test("only a Review card sends to a new terminal in a folder", async () => {
   const { ports: p, calls } = ports();
   await assert.rejects(sendCard(CARD as never, IN_FOLDER as never, "the prompt", p));
   assert.deepEqual(calls, []);
+});
+
+/** The re-read of an Implement card's repository finding ticket #1109, ready for an agent, changed by `over`. */
+const rereadTicket = (over: Parameters<typeof ticket>[1] = {}, more: Partial<Extract<CardReread, { type: "implement" }>> = {}): CardReread => ({
+  type: "implement",
+  ticket: ticket(1109, { title: "Tracer", labels: [{ name: "ready-for-agent" }], ...over }),
+  viewer: "you",
+  linkedTo: null,
+  ...more,
+});
+
+test("every send re-reads the card's repository first, before any check of the target", async () => {
+  for (const [card, target, first] of [
+    [CARD, TARGET, "folder E:/alpha"],
+    [CARD, AT_IDLE, "read t4"],
+    [REVIEW, LANE_TARGET, "read t3"],
+    [REVIEW, IN_FOLDER, "folder E:/alpha/.worktrees/feat-574"],
+  ] as const) {
+    const { ports: p, calls } = ports({ terminal: card.type === "review" ? LANE : undefined });
+    const outcome = await sendCard(card as never, target as never, "the prompt", p);
+    assert.equal(outcome.kind, "sent", target.kind);
+    assert.deepEqual(calls.slice(0, 2), [`reread ${card.type} #${card.number}`, first], target.kind);
+  }
+});
+
+test("an Implement card that no longer qualifies at the re-read sends nothing and says why, for each rule", async () => {
+  const cases: [CardReread, string][] = [
+    [rereadTicket({ state: "CLOSED" }), "#1109 was closed, so nothing was sent"],
+    [rereadTicket({}, { ticket: null }), "#1109 is no longer open, so nothing was sent"],
+    [rereadTicket({ assignees: [{ login: "someone" }] }), "#1109 is now assigned to someone, so nothing was sent"],
+    [rereadTicket({ openBlockerCount: 1 }), "#1109 is now blocked, so nothing was sent"],
+    [rereadTicket({ blockedBy: [{ number: 40, repoNwo: "", state: "OPEN" } as never] }), "#1109 is now blocked, so nothing was sent"],
+    [rereadTicket({}, { linkedTo: "claude-7" }), "#1109 is now linked to claude-7, so nothing was sent"],
+    [rereadTicket({ labels: [] }), "#1109 no longer has the ready-for-agent label, so nothing was sent"],
+    [rereadTicket({ labels: [{ name: "ready-for-agent" }, { name: "wayfinder:map" }] }), "#1109 is now a Wayfinder ticket, so nothing was sent"],
+    [rereadTicket({ subIssueCount: 2 }), "#1109 now has sub-issues, so nothing was sent"],
+  ];
+  for (const target of [TARGET, AT_IDLE]) {
+    for (const [reread, message] of cases) {
+      const { ports: p, calls } = ports({ reread });
+      assert.deepEqual(await sendCard(CARD, target, "the prompt", p), { kind: "refused", reason: "no_longer_qualifies", message, focus: "target" }, message);
+      assert.deepEqual(calls, ["reread implement #1109"], message);
+    }
+  }
+});
+
+test("an Implement card's ticket assigned to the operator, in any case, still qualifies", async () => {
+  const { ports: p } = ports({ reread: rereadTicket({ assignees: [{ login: "You" }] }) });
+  assert.equal((await sendCard(CARD, TARGET, "the prompt", p)).kind, "sent");
+  const unknown = ports({ reread: rereadTicket({ assignees: [{ login: "you" }] }, { viewer: null }) });
+  assert.equal((await sendCard(CARD, TARGET, "the prompt", unknown.ports)).kind, "refused");
+});
+
+test("an Implement card whose ticket was renamed still qualifies but changed: nothing is sent and the operator confirms again", async () => {
+  for (const target of [TARGET, AT_IDLE]) {
+    const { ports: p, calls } = ports({ reread: rereadTicket({ title: "Tracer, renamed" }) });
+    assert.deepEqual(await sendCard(CARD, target, "the prompt", p), {
+      kind: "changed",
+      message: "#1109's title changed, so nothing was sent. Check the card and send again",
+    });
+    assert.deepEqual(calls, ["reread implement #1109"]);
+  }
+});
+
+test("a Review card that no longer qualifies at the re-read sends nothing and says why, for each rule", async () => {
+  const cases: [CardReread, string][] = [
+    [{ type: "review", pullRequest: pullRequest(574, { state: "MERGED" }) }, "PR #574 was merged, so nothing was sent"],
+    [{ type: "review", pullRequest: pullRequest(574, { state: "CLOSED" }) }, "PR #574 was closed, so nothing was sent"],
+    [{ type: "review", pullRequest: pullRequest(574, { isDraft: true }) }, "PR #574 is now a draft, so nothing was sent"],
+    [{ type: "review", pullRequest: pullRequest(574, { reviewDecision: "APPROVED" }) }, "PR #574 was approved, so nothing was sent"],
+    [{ type: "review", pullRequest: pullRequest(574, { reviewDecision: "CHANGES_REQUESTED" }) }, "PR #574 has changes requested, so nothing was sent"],
+    [{ type: "review", pullRequest: null }, "PR #574 is no longer on claude-3's lane, so nothing was sent"],
+  ];
+  for (const target of [LANE_TARGET, IN_FOLDER]) {
+    for (const [reread, message] of cases) {
+      const { ports: p, calls } = ports({ reread, terminal: LANE });
+      assert.deepEqual(await sendCard(REVIEW, target, "/code-review 574", p), { kind: "refused", reason: "no_longer_qualifies", message, focus: "target" }, message);
+      assert.deepEqual(calls, ["reread review #574"], message);
+    }
+  }
+});
+
+test("a Review card whose pull request moved its head still qualifies but changed: nothing is typed, started or recorded", async () => {
+  for (const target of [LANE_TARGET, IN_FOLDER]) {
+    const { ports: p, calls } = ports({ reread: { type: "review", pullRequest: pullRequest(574, { headRefOid: "b".repeat(40) }) }, terminal: LANE });
+    assert.deepEqual(await sendCard(REVIEW, target, "/code-review 574", p), {
+      kind: "changed",
+      message: "PR #574 has new commits, so nothing was sent. Check the card and send again",
+    });
+    assert.deepEqual(calls, ["reread review #574"]);
+  }
+});
+
+test("checks or a review comment that change without a new head leave a Review card as it was, so it sends", async () => {
+  const reread: CardReread = { type: "review", pullRequest: pullRequest(574, { checks: { failing: 1, pending: 0, skipped: 0, passing: 3 }, reviewDecision: "REVIEW_REQUIRED" }) };
+  const { ports: p } = ports({ reread, terminal: LANE });
+  assert.equal((await sendCard(REVIEW, LANE_TARGET, "/code-review 574", p)).kind, "sent");
+});
+
+test("a re-read that fails sends nothing and checks no target", async () => {
+  for (const [card, target, message] of [
+    [CARD, TARGET, "Couldn't read #1109 from GitHub, so nothing was sent"],
+    [CARD, AT_IDLE, "Couldn't read #1109 from GitHub, so nothing was sent"],
+    [REVIEW, LANE_TARGET, "Couldn't read PR #574 from GitHub, so nothing was sent"],
+    [REVIEW, IN_FOLDER, "Couldn't read PR #574 from GitHub, so nothing was sent"],
+  ] as const) {
+    const { ports: p, calls } = ports({ reread: new Error("gh: HTTP 502") });
+    assert.deepEqual(await sendCard(card as never, target as never, "the prompt", p), { kind: "refused", reason: "fetch_failed", message, focus: "target" });
+    assert.equal(calls.length, 1, target.kind);
+  }
 });

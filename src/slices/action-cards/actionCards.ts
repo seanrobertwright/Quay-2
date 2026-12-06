@@ -192,15 +192,24 @@ function branchFor(number: number, title: string): string {
 /** The label that says an agent can take a ticket. */
 export const READY_FOR_AGENT = "ready-for-agent";
 
+/** Why an agent can't take a ticket: it has sub-issues, a `wayfinder:*` label, or no `ready-for-agent` label. */
+export type AgentBlocker = "sub_issues" | "wayfinder" | "no_label";
+
 /**
- * Whether an agent can take `issue`: it has `ready-for-agent`, no `wayfinder:*` label and no
- * sub-issues. GitHub matches label names without case.
+ * Why an agent can't take `issue`, or null when it can: it has `ready-for-agent`, no `wayfinder:*`
+ * label and no sub-issues. GitHub matches label names without case. The card model draws an
+ * Implement card only for a ticket this passes, and the send checks it again.
  */
-function forAgent(issue: GithubIssue): boolean {
-  if ((issue.subIssueCount ?? 0) > 0) return false;
+export function agentBlocker(issue: Pick<GithubIssue, "labels" | "subIssueCount">): AgentBlocker | null {
+  if ((issue.subIssueCount ?? 0) > 0) return "sub_issues";
   const names = issue.labels.map((l) => l.name.toLowerCase());
-  return names.includes(READY_FOR_AGENT) && !names.some((n) => n.startsWith("wayfinder:"));
+  if (names.some((n) => n.startsWith("wayfinder:"))) return "wayfinder";
+  if (!names.includes(READY_FOR_AGENT)) return "no_label";
+  return null;
 }
+
+/** Whether an agent can take `issue`: see `agentBlocker`. */
+const forAgent = (issue: GithubIssue): boolean => agentBlocker(issue) === null;
 
 /** Why a terminal can't take an Implement card's ticket: it runs no agent, it isn't idle, or its link holds a ticket or a pull request. */
 export type TicketBlocker = "not_agent" | "not_idle" | "linked";

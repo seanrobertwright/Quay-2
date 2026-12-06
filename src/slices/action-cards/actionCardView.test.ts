@@ -11,7 +11,7 @@ import type { TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { ProjectsPipeline } from "../rail/TicketPipeline.tsx";
 import { implementCard, ticket as issue } from "../../test-support/actionCards.ts";
-import type { BranchUse, CardPorts } from "./sendCard.ts";
+import type { BranchUse, CardPorts, CardReread } from "./sendCard.ts";
 import type { ImplementCard } from "./actionCards.ts";
 
 const { ProjectsPanel } = await import("../rail/ProjectsPanel.tsx");
@@ -43,6 +43,10 @@ interface Fakes {
   terminal?: TerminalInfo | null;
   /** The card drawn under its row, instead of `card(cardNumber)`. */
   card?: ImplementCard;
+  /** What the re-read finds; the card's own ticket, ready for an agent and unchanged, when absent. */
+  reread?: CardReread;
+  /** The cards the panel draws once the re-read lands, as the pipeline would from the new read; unchanged when absent. */
+  afterReread?: readonly ImplementCard[];
 }
 
 /** The idle terminal a card offers, as the backend reports it. */
@@ -58,6 +62,12 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
   const calls: string[] = [];
   const prompts: string[] = [];
   const ports: CardPorts = {
+    rereadRepo: async (read) => {
+      if (fakes.afterReread) act(() => draw(fakes.afterReread!));
+      if (fakes.reread) return fakes.reread;
+      if (read.type !== "implement") throw new Error("not for a review");
+      return { type: "implement", ticket: issue(read.number, { title: read.title, labels: [{ name: "ready-for-agent" }] }), viewer: "you", linkedTo: null };
+    },
     defaultBranch: async () => {
       if (fakes.defaultBranchFails) throw new Error("not a git repository");
       return "main";
@@ -406,4 +416,38 @@ test("a chosen terminal that leaves the offer while the confirm row is open clos
   assert.notEqual(buttonNamed(section, "Start in new worktree"), undefined);
   assert.equal(document.activeElement === section.querySelector("select"), true);
   assert.deepEqual(calls, []);
+});
+
+test("a card that no longer qualifies at Send goes, leaving one alert line in its place that takes focus and fades once the operator moves on", async () => {
+  const { container, calls } = await render(2, {
+    reread: { type: "implement", ticket: issue(2, { state: "CLOSED", labels: [{ name: "ready-for-agent" }] }), viewer: "you", linkedTo: null },
+    afterReread: [],
+  });
+  await startAndSend(container);
+  assert.deepEqual(calls, []);
+  assert.equal(container.querySelector("[data-action-card]") === null, true);
+  const line = container.querySelector<HTMLElement>("[data-pipeline] [data-card-gone]")!;
+  assert.equal(line.getAttribute("role"), "alert");
+  assert.equal(line.textContent, "#2 was closed, so nothing was sent");
+  assert.equal(document.activeElement === line, true, "focus goes to the line, not to the page");
+  act(() => line.blur());
+  assert.equal(line.hasAttribute("data-fading"), true);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  assert.equal(container.querySelector("[data-pipeline] [data-card-gone]")?.textContent, "");
+});
+
+test("a card whose ticket was renamed by Send redraws from the new read, says what changed, and asks to be confirmed again", async () => {
+  const renamed = card(2, { title: "Ticket 2, renamed" });
+  const { container, calls } = await render(2, {
+    reread: { type: "implement", ticket: issue(2, { title: "Ticket 2, renamed", labels: [{ name: "ready-for-agent" }] }), viewer: "you", linkedTo: null },
+    afterReread: [renamed],
+  });
+  editPrompt(cardIn(container), EDITED);
+  await startAndSend(container);
+  assert.deepEqual(calls, []);
+  const section = cardIn(container);
+  assert.deepEqual([...section.querySelectorAll("[role='alert']")].map((a) => a.textContent), ["#2's title changed, so nothing was sent. Check the card and send again"]);
+  assert.match(section.querySelector("[data-card-prompt]")?.textContent ?? "", /titled "Ticket 2, renamed"/);
+  assert.equal(section.querySelector("[data-card-confirm]") === null, true);
+  assert.equal(document.activeElement?.textContent, "Start in new worktree");
 });
