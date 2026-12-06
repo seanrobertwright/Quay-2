@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { GithubLink } from "../companion/TicketCellDetail.tsx";
-import { asOfText, drawnFrom, type ImplementCard, type ReviewCard, type ReviewCardTarget } from "./actionCards.ts";
+import { asOfText, drawnFrom, type ActionCard, type ImplementCard, type ReviewCard, type ReviewCardTarget } from "./actionCards.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 import { onOrigin } from "./newBranch.ts";
 import { reviewSendTarget, sendCard, type CardPorts, type CardTarget, type TicketTarget } from "./sendCard.ts";
@@ -65,6 +65,23 @@ function useNow(): number {
     return () => clearInterval(timer);
   }, []);
   return now;
+}
+
+/**
+ * A card's age, "as of 3 min ago", drawn in the warning colour once the card model says its data is
+ * stale, with a title that says why.
+ */
+function CardAge({ card, now }: { card: ActionCard; now: number }) {
+  return (
+    <span
+      data-card-age
+      data-stale={card.stale ? "" : undefined}
+      title={card.stale ? "Read more than 10 minutes ago" : undefined}
+      className={`shrink-0 text-[10px] ${card.stale ? "text-[#d29922]" : "text-[#8b949e]"}`}
+    >
+      {asOfText(card.readAt, now)}
+    </span>
+  );
 }
 
 /** Whether the view is still drawn, for a send that settles after it may have gone. */
@@ -279,9 +296,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
         <h5 id={headingId} className="font-semibold text-white">
           Implement ticket #{card.number}
         </h5>
-        <span data-card-age className="shrink-0 text-[10px] text-[#8b949e]">
-          {asOfText(card.readAt, now)}
-        </span>
+        <CardAge card={card} now={now} />
       </div>
       <p data-card-why className="text-[#8b949e]">
         {card.why}
@@ -476,9 +491,7 @@ export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; port
         <h5 id={headingId} className="font-semibold text-white">
           Review changes #{card.number}
         </h5>
-        <span data-card-age className="shrink-0 text-[10px] text-[#8b949e]">
-          {asOfText(card.readAt, now)}
-        </span>
+        <CardAge card={card} now={now} />
       </div>
       <p className="text-[#8b949e]">
         <span data-card-why>{card.why}</span>{" "}

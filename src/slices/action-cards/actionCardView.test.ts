@@ -150,6 +150,16 @@ test("the card is a section named by its type and number, drawn in its ticket's 
   assert.equal(implement !== undefined && !section.contains(implement), true, "the row keeps its own Implement button, outside the card");
 });
 
+test("a card whose data is stale draws its age in the warning colour, and a fresh one does not", async () => {
+  const fresh = await render(2);
+  assert.equal(cardIn(fresh.container).querySelector("[data-card-age]")?.hasAttribute("data-stale"), false);
+  await fresh.redraw([card(2, { readAt: Date.now() - 11.5 * 60_000, stale: true })]);
+  const age = cardIn(fresh.container).querySelector<HTMLElement>("[data-card-age]")!;
+  assert.equal(age.textContent, "as of 11 min ago");
+  assert.equal(age.hasAttribute("data-stale"), true);
+  assert.equal(age.classList.contains("text-[#d29922]"), true);
+});
+
 test("a card whose ticket is past the three rows shown gets its row after them, before the +N link", async () => {
   const { container } = await render(9);
   const ready = container.querySelector<HTMLElement>("[aria-label='Ready to start']")!;

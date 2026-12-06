@@ -49,7 +49,8 @@ function laneTicket(issue: GithubIssue | undefined): LaneInput["ticket"] {
  * and its pull request as read, and each project's Ready to start, Blocked and Merged today. Close
  * closes the ticket and reads GitHub again; the other moves are the app's. Each project's action
  * cards come from `actionCards` over the same reads and `cardStore`, worked out again when a lane
- * reaches its 60 seconds and each minute while a Review card shows its terminal's idle time; the
+ * reaches its 60 seconds, when a card's data turns stale, and each minute while a Review card
+ * shows its terminal's idle time; the
  * store `actionCards` prunes replaces the stored one.
  */
 export function useProjectsPipeline(
@@ -117,17 +118,18 @@ export function useProjectsPipeline(
     // `cardTick` asks for the cards again with a later `now`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects, tickets, linkedIn, terminals, linking, rootOf, laneLocations, readiness, readinessReadAt, cardStore.store, cardTick]);
-  const { cards, wakeAt } = cardModel;
+  const { cards, wakeAt, staleAt } = cardModel;
   const showsReview = cards.some((card) => card.type === "review");
 
-  // Work the cards out again when a lane reaches its 60 seconds, and each minute while a Review
-  // card's why line counts its terminal's idle time.
+  // Work the cards out again when a lane reaches its 60 seconds, when a card's data passes 10
+  // minutes and its age turns the warning colour, and each minute while a Review card's why line
+  // counts its terminal's idle time.
   useEffect(() => {
-    const at = Math.min(wakeAt ?? Infinity, showsReview ? Date.now() + 60_000 : Infinity);
+    const at = Math.min(wakeAt ?? Infinity, staleAt ?? Infinity, showsReview ? Date.now() + 60_000 : Infinity);
     if (at === Infinity) return;
     const timer = setTimeout(() => setCardTick((t) => t + 1), Math.max(0, at - Date.now()));
     return () => clearTimeout(timer);
-  }, [wakeAt, showsReview, cardTick]);
+  }, [wakeAt, staleAt, showsReview, cardTick]);
 
   // The store `actionCards` pruned replaces the stored one; an unchanged store is the same object.
   const { replace: replaceCardStore, store: heldCardStore } = cardStore;

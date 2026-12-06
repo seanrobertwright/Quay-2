@@ -282,3 +282,30 @@ test("the model says when a lane short of its 60 seconds will qualify, so the pa
   assert.equal(wakeAt([lane("a", { status_since: NOW - 20_000, run_kind: "archon" })]), null);
   assert.equal(wakeAt([]), null);
 });
+
+test("a card whose data is more than 10 minutes old is stale, so it is drawn in the warning colour; a failed read only lets it grow", () => {
+  const staleAt = (readAt: number) => implementCards({ projects: [project([issue(7, ["ready-for-agent"])], { readyToStart: { tickets: [issue(7, ["ready-for-agent"])], readAt } })], now: NOW }).cards[0].stale;
+  assert.equal(staleAt(NOW - 3 * MIN), false);
+  assert.equal(staleAt(NOW - 10 * MIN), false);
+  assert.equal(staleAt(NOW - 10 * MIN - 1), true);
+  assert.equal(staleAt(NOW - 99 * MIN), true);
+  const [review] = reviewsOf([lane("a", { pullRequest: { read: pullRequest(574), readAt: NOW - 11 * MIN } })]);
+  assert.equal(review.stale, true);
+  assert.equal(reviewsOf([lane("a")])[0].stale, false);
+});
+
+test("the model says when the first fresh card's data passes 10 minutes, so the panel draws it in the warning colour then without new data", () => {
+  const staleAt = (projects: ProjectSnapshot[]) => actionCards({ projects, now: NOW }).staleAt;
+  const ready = [issue(7, ["ready-for-agent"])];
+  assert.equal(staleAt([project(ready, { terminals: [lane("a")] })]), NOW - 3 * MIN + 10 * MIN + 1);
+  assert.equal(staleAt([project([], { terminals: [lane("a")] })]), NOW - 2 * MIN + 10 * MIN + 1);
+  assert.equal(staleAt([project(ready, { readyToStart: { tickets: ready, readAt: NOW - 11 * MIN } })]), null);
+  assert.equal(staleAt([project([])]), null);
+});
+
+test("whether a card is stale is not data it was drawn from, so going stale keeps the card's edits", () => {
+  const [card] = implementCards({ projects: [project([issue(7, ["ready-for-agent"])])], now: NOW }).cards;
+  assert.equal(drawnFrom({ ...card, stale: !card.stale }), drawnFrom(card));
+  const review = reviewCardFixture(40);
+  assert.equal(drawnFrom({ ...review, stale: !review.stale }), drawnFrom(review));
+});
