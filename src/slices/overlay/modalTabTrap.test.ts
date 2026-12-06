@@ -89,6 +89,7 @@ const MODALS: { name: string; element: () => ReactElement }[] = [
         projects: [],
         onAddProject: async () => {},
         onSelectProject: noop,
+        onShowProject: async () => {},
       }),
   },
   {

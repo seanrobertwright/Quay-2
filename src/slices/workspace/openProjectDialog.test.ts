@@ -8,6 +8,7 @@ import { afterEach, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { ListedProject } from "./projectVisibility.ts";
 
 const { OpenProjectDialog } = await import("./OpenProjectDialog.tsx");
 
@@ -57,9 +58,15 @@ afterEach(() => {
  * Renders the open dialog over the fake disk. Recent holds one project in another folder only
  * when `withRecent` is set, since the browser starts beside the first recent project.
  */
-async function renderDialog({ withRecent = false, addFails = "" } = {}) {
+async function renderDialog({
+  withRecent = false,
+  addFails = "",
+  projects = [] as ListedProject[],
+  showFails = "",
+} = {}) {
   const added: string[] = [];
   const selected: string[] = [];
+  const shown: string[] = [];
   let closed = 0;
   fakeInvoke(async (command, args) => {
     const path = String(args?.path ?? "");
@@ -87,13 +94,17 @@ async function renderDialog({ withRecent = false, addFails = "" } = {}) {
       onClose: () => {
         closed += 1;
       },
-      projects: [],
+      projects,
       onAddProject: async (path: string) => {
         if (addFails) throw addFails;
         added.push(path);
       },
       onSelectProject: (path: string) => {
         selected.push(path);
+      },
+      onShowProject: async (path: string) => {
+        if (showFails) throw showFails;
+        shown.push(path);
       },
     });
   const container = document.createElement("div");
@@ -102,7 +113,7 @@ async function renderDialog({ withRecent = false, addFails = "" } = {}) {
   mounted = { root, container };
   await act(async () => root.render(element()));
   await settle();
-  return { container, added, selected, closed: () => closed };
+  return { container, added, selected, shown, closed: () => closed };
 }
 
 /**
@@ -205,5 +216,66 @@ test("double-clicking a Recent entry still opens it", async () => {
   assert.ok(recent, "the recent project is in the sidebar");
   await doubleClick(recent);
   assert.deepEqual(dialog.added, [RECENT]);
+  assert.equal(dialog.closed(), 1);
+});
+
+test("a folder that is a hidden project is marked Hidden in Quay, Open shows it", async () => {
+  const dialog = await renderDialog({ projects: [{ path: REPO, hidden: true }] });
+  await act(async () => folder(dialog.container, "repo").click());
+  await settle();
+  assert.match(text(dialog.container), /Hidden in Quay, Open shows it/);
+  assert.doesNotMatch(text(dialog.container), /Already in Quay/);
+});
+
+test("a folder that is a visible project is still marked Already in Quay, Open switches to it", async () => {
+  const dialog = await renderDialog({ projects: [{ path: REPO }] });
+  await act(async () => folder(dialog.container, "repo").click());
+  await settle();
+  assert.match(text(dialog.container), /Already in Quay, Open switches to it/);
+  await act(async () => button(dialog.container, /^Open$/)!.click());
+  assert.deepEqual(dialog.selected, [REPO]);
+  assert.deepEqual(dialog.shown, [], "a visible project is not shown again");
+  assert.deepEqual(dialog.added, []);
+  assert.equal(dialog.closed(), 1);
+});
+
+test("Open on a hidden project's folder shows the project, then switches to it", async () => {
+  const dialog = await renderDialog({ projects: [{ path: REPO, hidden: true }] });
+  await act(async () => folder(dialog.container, "repo").click());
+  await settle();
+  await act(async () => button(dialog.container, /^Open$/)!.click());
+  await settle();
+  assert.deepEqual(dialog.shown, [REPO], "the project is shown");
+  assert.deepEqual(dialog.selected, [REPO], "then switched to");
+  assert.deepEqual(dialog.added, [], "no new project is added");
+  assert.equal(dialog.closed(), 1);
+});
+
+test("when a hidden project can't be shown, the dialog stays open, says why and does not switch", async () => {
+  const dialog = await renderDialog({
+    projects: [{ path: REPO, hidden: true }],
+    showFails: "Couldn't save your projects to workspaces.json: disk full",
+  });
+  await act(async () => folder(dialog.container, "repo").click());
+  await settle();
+  await act(async () => button(dialog.container, /^Open$/)!.click());
+  await settle();
+  assert.match(text(dialog.container), /Couldn't save your projects to workspaces\.json: disk full/);
+  assert.deepEqual(dialog.selected, [], "no switch");
+  assert.equal(dialog.closed(), 0, "the dialog stays open");
+});
+
+test("Recent still lists a hidden project, and picking it shows the project, then switches to it", async () => {
+  const dialog = await renderDialog({ withRecent: true, projects: [{ path: RECENT, hidden: true }] });
+  const aside = dialog.container.querySelector("aside") as HTMLElement;
+  const recent = button(aside, /^recent-repo/);
+  assert.ok(recent, "the hidden project is in Recent");
+  await act(async () => recent.click());
+  await settle();
+  assert.match(text(dialog.container), /Hidden in Quay, Open shows it/, "a single click gives the same verdict");
+  await doubleClick(recent);
+  assert.deepEqual(dialog.shown, [RECENT]);
+  assert.deepEqual(dialog.selected, [RECENT]);
+  assert.deepEqual(dialog.added, []);
   assert.equal(dialog.closed(), 1);
 });

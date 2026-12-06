@@ -11,6 +11,7 @@ import {
   completionTarget,
   filterCompletions,
   joinPath,
+  knownProjectPath,
   parentPath,
   pinnedRoots,
   splitPath,
@@ -95,6 +96,14 @@ test("only an existing folder can be opened", () => {
   assert.equal(canOpen({ kind: "empty" }), false);
   assert.equal(canOpen({ kind: "plain" }), true);
   assert.equal(canOpen({ kind: "added", projectPath: "C:\\a" }), true);
+});
+
+test("only a verdict for a project already in Quay names that project", () => {
+  assert.equal(knownProjectPath({ kind: "added", projectPath: "C:\\a" }), "C:\\a");
+  assert.equal(knownProjectPath({ kind: "hidden", projectPath: "C:\\b" }), "C:\\b");
+  assert.equal(knownProjectPath({ kind: "git", branch: "master" }), null);
+  assert.equal(knownProjectPath({ kind: "plain" }), null);
+  assert.equal(knownProjectPath({ kind: "missing" }), null);
 });
 
 test("cleanOpenPath drops a trailing slash but keeps a drive root", () => {
