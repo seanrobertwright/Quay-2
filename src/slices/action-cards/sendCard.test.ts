@@ -10,7 +10,7 @@ const CARD = implementCard(1109, { title: "Tracer", branch: "feat/1109-tracer" }
 
 const TARGET: NewWorktreeTarget = { kind: "new_worktree", projectPath: "E:/alpha", branch: "feat/1109-tracer", base: "master" };
 
-const TERMINAL = { id: "t9", name: "wt-1109-tracer", project_path: "E:/alpha/.worktrees/feat-1109-tracer" } as TerminalInfo;
+const TERMINAL = { id: "t9", project_path: "E:/alpha/.worktrees/feat-1109-tracer" } as TerminalInfo;
 
 interface Fakes {
   folder?: boolean | Error;
@@ -27,24 +27,27 @@ function ports(fakes: Fakes = {}): { ports: SendPorts; calls: string[] } {
   return {
     calls,
     ports: {
-      folderExists: (path) => (calls.push(`folder ${path}`), answer(fakes.folder, true)),
+      repoExists: (path) => (calls.push(`folder ${path}`), answer(fakes.folder, true)),
       branchUse: (repoPath, branch) => (calls.push(`branch ${repoPath} ${branch}`), answer(fakes.branch, "free")),
       fetchBranch: (repoPath, branch) => (calls.push(`fetch ${repoPath} ${branch}`), answer(fakes.fetch, undefined)),
-      createWorktree: (repoPath, request) => (calls.push(`create ${repoPath} ${request.branch} ${request.base} ${request.prompt}`), answer(fakes.create, TERMINAL)),
+      createWorktree: (repoPath, request) => (
+        calls.push(`create ${repoPath} ${request.branch} ${request.startPoint} ${request.terminalName} ${request.prompt}`),
+        answer(fakes.create, { ...TERMINAL, name: request.terminalName })
+      ),
       linkTicket: (terminal, ticket) => void calls.push(`link ${terminal.id} #${ticket}`),
     },
   };
 }
 
-test("a send to a new worktree checks the folder and the branch, fetches, creates from origin, then links the ticket", async () => {
+test("a send to a new worktree checks the folder and the branch, fetches, creates from origin with a terminal named wt-<branch>, then links the ticket", async () => {
   const { ports: p, calls } = ports();
   const outcome = await sendCard(CARD, TARGET, "the prompt", p);
-  assert.deepEqual(outcome, { kind: "sent", target: "wt-1109-tracer" });
+  assert.deepEqual(outcome, { kind: "sent", target: "wt-feat/1109-tracer" });
   assert.deepEqual(calls, [
     "folder E:/alpha",
     "branch E:/alpha feat/1109-tracer",
     "fetch E:/alpha master",
-    "create E:/alpha feat/1109-tracer origin/master the prompt",
+    "create E:/alpha feat/1109-tracer origin/master wt-feat/1109-tracer the prompt",
     "link t9 #1109",
   ]);
 });
@@ -100,5 +103,5 @@ test("a worktree or terminal that fails to start links nothing and says why", as
     message: "Couldn't create the worktree and start Claude Code (Git worktree add failed: already exists), so nothing was sent",
     focus: "target",
   });
-  assert.equal(calls[calls.length - 1], "create E:/alpha feat/1109-tracer origin/master the prompt");
+  assert.equal(calls[calls.length - 1], "create E:/alpha feat/1109-tracer origin/master wt-feat/1109-tracer the prompt");
 });

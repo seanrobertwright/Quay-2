@@ -58,7 +58,8 @@ When you click **Send**, Quay:
    it as a branch name;
 3. fetches the default branch from `origin`;
 4. creates the worktree on the new branch from `origin/<default>`, in the project's `.worktrees`
-   folder, with a Claude Code terminal that gets the prompt when it starts;
+   folder, with a Claude Code terminal named `wt-<branch>`, such as `wt-feat/1109-tracer`, that
+   gets the prompt when it starts;
 5. links that terminal to the ticket, so the card and the ticket's Ready to start row go at once.
 
 If a check or the fetch fails, nothing is created and nothing is sent, and Quay never tries

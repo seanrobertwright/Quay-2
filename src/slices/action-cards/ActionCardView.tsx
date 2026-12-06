@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { asOfText, type ImplementCard } from "./actionCards.ts";
 import { cardPrompt } from "./cardPrompt.ts";
+import { onOrigin } from "./newBranch.ts";
 import { sendCard, type CardPorts } from "./sendCard.ts";
 
 /** How often the card's age is drawn again, in ms. */
@@ -149,7 +150,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
         />
       </div>
       <p data-card-base className="text-[10px] text-[#8b949e]">
-        from <code>origin/{base}</code>, fetched just before sending
+        from <code>{onOrigin(base)}</code>, fetched just before sending
       </p>
       <p id={promptId} data-card-prompt title={prompt} className="mt-1 line-clamp-2 break-words text-[#8b949e]">
         {prompt}
@@ -160,7 +161,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
       {confirming ? (
         <div data-card-confirm className="mt-1">
           <p>
-            Fetches <code>origin/{base}</code>, creates the branch <code>{branch}</code>, starts Claude Code with the prompt and links it
+            Fetches <code>{onOrigin(base)}</code>, creates the branch <code>{branch}</code>, starts Claude Code with the prompt and links it
             to the ticket.
           </p>
           <div className="mt-1 flex gap-1">

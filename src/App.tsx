@@ -918,8 +918,12 @@ export function App() {
   const cardPorts = useMemo(
     () =>
       appCardPorts({
-        createWorktree: async (repoPath, branch, base, prompt) =>
-          (await cardMoves.current.createWorktree(repoPath, branch, true, base, true, prompt)).terminal,
+        createWorktree: async (repoPath, { branch, startPoint, terminalName, prompt }) => {
+          const newBranch = true;
+          const launchClaude = true;
+          const created = await cardMoves.current.createWorktree(repoPath, branch, newBranch, startPoint, launchClaude, { terminalName, prompt });
+          return created.terminal;
+        },
         recordLaunch: (terminal, ticket) => cardMoves.current.recordLaunch(terminal, ticket),
       }),
     []

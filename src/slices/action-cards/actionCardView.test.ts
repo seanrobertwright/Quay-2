@@ -38,13 +38,13 @@ async function render(cardNumber: number, fakes: { branch?: BranchUse; fetchFail
   const calls: string[] = [];
   const ports: CardPorts = {
     defaultBranch: async () => "main",
-    folderExists: async () => true,
+    repoExists: async () => true,
     branchUse: async () => fakes.branch ?? "free",
     fetchBranch: async (_repo, branch) => {
       calls.push(`fetch ${branch}`);
       if (fakes.fetchFails) throw new Error("Could not resolve host");
     },
-    createWorktree: async (_repo, request) => (calls.push(`create ${request.branch} ${request.base}`), TERMINAL),
+    createWorktree: async (_repo, request) => (calls.push(`create ${request.branch} ${request.startPoint}`), TERMINAL),
     linkTicket: (terminal, ticket) => void calls.push(`link ${terminal.id} #${ticket}`),
   };
   const pipeline: ProjectsPipeline = {

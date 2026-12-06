@@ -3,14 +3,14 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { TerminalInfo } from "../terminal/types.ts";
-import type { BranchUse, CardPorts } from "./sendCard.ts";
+import type { BranchUse, CardPorts, WorktreeRequest } from "./sendCard.ts";
 
 const BRANCH_USES: readonly BranchUse[] = ["free", "taken", "invalid"];
 
 /** What the app gives the card ports. */
 export interface AppCardMoves {
-  /** Creates a worktree on the new `branch` from `base` with a Claude Code terminal that gets `prompt`; resolves to the terminal, or null when none started. */
-  createWorktree: (repoPath: string, branch: string, base: string, prompt: string) => Promise<TerminalInfo | null>;
+  /** Creates the worktree `request` names with its Claude Code terminal; resolves to the terminal, or null when none started. */
+  createWorktree: (repoPath: string, request: WorktreeRequest) => Promise<TerminalInfo | null>;
   /** Records `ticket` as the launch fact of `terminal`, which fills its ticket slot. */
   recordLaunch: (terminal: TerminalInfo, ticket: number) => void;
 }
@@ -23,7 +23,7 @@ export function appCardPorts(moves: AppCardMoves): CardPorts {
       if (typeof branch !== "string" || branch.trim() === "") throw new Error(`git_default_branch gave ${JSON.stringify(branch)}`);
       return branch;
     },
-    folderExists: async (path) => (await invoke("is_git_repo", { projectPath: path })) === true,
+    repoExists: async (path) => (await invoke("is_git_repo", { projectPath: path })) === true,
     branchUse: async (repoPath, branch) => {
       const use: unknown = await invoke("git_branch_use", { repoPath, branch });
       const known = BRANCH_USES.find((u) => u === use);
@@ -34,7 +34,7 @@ export function appCardPorts(moves: AppCardMoves): CardPorts {
       await invoke("git_fetch_branch", { repoPath, branch });
     },
     createWorktree: async (repoPath, request) => {
-      const terminal = await moves.createWorktree(repoPath, request.branch, request.base, request.prompt);
+      const terminal = await moves.createWorktree(repoPath, request);
       if (!terminal) throw new Error("no terminal started");
       return terminal;
     },

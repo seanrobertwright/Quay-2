@@ -3,15 +3,25 @@
 
 import type { TerminalInfo } from "../terminal/types.ts";
 import type { ImplementCard } from "./actionCards.ts";
+import { ORIGIN, onOrigin, type NewBranch } from "./newBranch.ts";
 
 /** A new worktree on a new branch made from `origin/<base>`, with a new Claude Code terminal. */
-export interface NewWorktreeTarget {
+export interface NewWorktreeTarget extends NewBranch {
   kind: "new_worktree";
   /** The project folder the worktree is made in. */
   projectPath: string;
+}
+
+/** A worktree to create on a new branch, with the Claude Code terminal started in it. */
+export interface WorktreeRequest {
+  /** The new branch. */
   branch: string;
-  /** The default branch, such as `master`, without `origin/`. */
-  base: string;
+  /** What the branch is made from, as git names it: `origin/master`. */
+  startPoint: string;
+  /** The terminal's name: `wt-<branch>`. */
+  terminalName: string;
+  /** The terminal's initial prompt. */
+  prompt: string;
 }
 
 /** Where a card sends. Only a new worktree exists so far. */
@@ -22,18 +32,14 @@ export type BranchUse = "free" | "taken" | "invalid";
 
 /** The out-of-process steps of a send. */
 export interface SendPorts {
-  /** Whether `path` is a folder that holds a git repository. */
-  folderExists: (path: string) => Promise<boolean>;
+  /** Whether `path` is a folder that holds a git repository: false when it is gone or holds none. */
+  repoExists: (path: string) => Promise<boolean>;
   /** How `branch` stands in the repository at `repoPath`. */
   branchUse: (repoPath: string, branch: string) => Promise<BranchUse>;
   /** Fetches the branch `branch` from `origin`; rejects when the fetch fails. */
   fetchBranch: (repoPath: string, branch: string) => Promise<void>;
-  /**
-   * Creates a worktree of the repository at `repoPath` on the new branch `request.branch` made from
-   * `request.base`, with a Claude Code terminal that gets `request.prompt` as its initial prompt.
-   * Resolves to that terminal.
-   */
-  createWorktree: (repoPath: string, request: { branch: string; base: string; prompt: string }) => Promise<TerminalInfo>;
+  /** Creates the worktree `request` names in the repository at `repoPath`, with its Claude Code terminal. Resolves to that terminal. */
+  createWorktree: (repoPath: string, request: WorktreeRequest) => Promise<TerminalInfo>;
   /** Fills `terminal`'s ticket slot with `ticket` from a launch signal. */
   linkTicket: (terminal: TerminalInfo, ticket: number) => void;
 }
@@ -44,7 +50,12 @@ export interface CardPorts extends SendPorts {
   defaultBranch: (repoPath: string) => Promise<string>;
 }
 
-/** Why a send stopped, as the card record will name it. */
+/**
+ * Why a send stopped, as the card record will name it. The record's reasons are a closed set
+ * (spec #1108), so a send names the nearest one: a branch name git refuses is `branch_taken`, since
+ * the operator fixes it the same way, and a branch check that can't run is `target_gone`, since the
+ * repository can't be read.
+ */
 export type RefuseReason = "branch_taken" | "target_gone" | "fetch_failed" | "spawn_failed";
 
 /** What a send did. */
@@ -60,9 +71,10 @@ export type SendOutcome =
     };
 
 /**
- * Sends `card`'s `prompt` to `target`. For a new worktree it checks that the project folder exists
- * and that the branch is free, fetches `origin <base>`, creates the worktree from `origin/<base>`
- * with a Claude Code terminal that gets the prompt, and links that terminal to the ticket. A failed
+ * Sends `card`'s `prompt` to `target`. For a new worktree it checks that the project folder holds
+ * its repository and that the branch is free, fetches `origin <base>`, creates the worktree from
+ * `origin/<base>` with a Claude Code terminal named `wt-<branch>` that gets the prompt, and links
+ * that terminal to the ticket. A failed
  * check or fetch creates and sends nothing and never picks another target.
  */
 export async function sendCard(card: ImplementCard, target: CardTarget, prompt: string, ports: SendPorts): Promise<SendOutcome> {
@@ -74,7 +86,7 @@ export async function sendCard(card: ImplementCard, target: CardTarget, prompt: 
     focus,
   });
 
-  if (!(await ports.folderExists(projectPath).catch(() => false))) return refused("target_gone", `The project folder ${projectPath} is gone`);
+  if (!(await ports.repoExists(projectPath).catch(() => false))) return refused("target_gone", `The project folder ${projectPath} is gone`);
   const use = await ports.branchUse(projectPath, branch).catch(() => null);
   if (use === null) return refused("target_gone", `Couldn't check the branch ${branch}`);
   if (use === "taken") return refused("branch_taken", `The branch ${branch} is already used by a branch or a worktree`, "branch");
@@ -83,12 +95,12 @@ export async function sendCard(card: ImplementCard, target: CardTarget, prompt: 
   try {
     await ports.fetchBranch(projectPath, base);
   } catch {
-    return refused("fetch_failed", "Couldn't fetch origin");
+    return refused("fetch_failed", `Couldn't fetch ${ORIGIN}`);
   }
 
   let terminal: TerminalInfo;
   try {
-    terminal = await ports.createWorktree(projectPath, { branch, base: `origin/${base}`, prompt });
+    terminal = await ports.createWorktree(projectPath, { branch, startPoint: onOrigin(base), terminalName: `wt-${branch}`, prompt });
   } catch (err) {
     return refused("spawn_failed", `Couldn't create the worktree and start Claude Code (${errorText(err)})`);
   }
