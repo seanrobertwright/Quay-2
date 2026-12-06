@@ -85,8 +85,12 @@ function branchFor(number: number, title: string): string {
 /** The label that says an agent can take a ticket. */
 export const READY_FOR_AGENT = "ready-for-agent";
 
-/** Whether an agent can take `issue`: it has `ready-for-agent` and no `wayfinder:*` label. GitHub matches label names without case. */
+/**
+ * Whether an agent can take `issue`: it has `ready-for-agent`, no `wayfinder:*` label and no
+ * sub-issues. GitHub matches label names without case.
+ */
 function forAgent(issue: GithubIssue): boolean {
+  if ((issue.subIssueCount ?? 0) > 0) return false;
   const names = issue.labels.map((l) => l.name.toLowerCase());
   return names.includes(READY_FOR_AGENT) && !names.some((n) => n.startsWith("wayfinder:"));
 }
@@ -118,8 +122,8 @@ function implementCard(project: ProjectSnapshot): ImplementCard | null {
  * The action cards for `snapshot`.
  *
  * **Implement ticket:** each project gets at most one, for the lowest-numbered ticket on its Ready
- * to start that has the `ready-for-agent` label, no `wayfinder:*` label, and a URL that names its
- * repository. The caller gives Ready to start as the panel lists it, and the model only picks from it.
+ * to start that has the `ready-for-agent` label, no `wayfinder:*` label, no sub-issues, and a URL
+ * that names its repository. The caller gives Ready to start as the panel lists it, and the model only picks from it.
  */
 export function actionCards(snapshot: CardSnapshot): ActionCards {
   const cards = snapshot.projects.flatMap((project) => {

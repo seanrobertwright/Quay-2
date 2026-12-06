@@ -48,6 +48,10 @@ pub struct GithubIssue {
     /// when the issue has more blockers than one query page returns.
     #[serde(rename = "openBlockerCount", default)]
     pub open_blocker_count: u32,
+    /// GitHub's count of this issue's sub-issues, read with its blockers for open issues; zero
+    /// for a closed issue and when GitHub gives none.
+    #[serde(rename = "subIssueCount", default)]
+    pub sub_issue_count: u32,
     /// When it was closed; None while open.
     #[serde(rename = "closedAt", default)]
     pub closed_at: Option<String>,

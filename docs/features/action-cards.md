@@ -10,12 +10,18 @@ worktree with a new Claude Code terminal.
 ## When an Implement ticket card appears
 
 Each project gets at most one Implement ticket card. It goes under the lowest-numbered ticket on
-the project's **Ready to start** list that has the `ready-for-agent` label and no `wayfinder:*`
-label. Ready to start lists the same tickets it always did; the labels decide only which ticket
-gets the card.
+the project's **Ready to start** list that has the `ready-for-agent` label, no `wayfinder:*`
+label and no sub-issues. Ready to start lists the same tickets it always did; the labels and
+sub-issues decide only which ticket gets the card.
+
+A ticket split into GitHub sub-issues is an umbrella for them, so it never gets the card, even
+with `ready-for-agent`. The card goes to the next ticket that qualifies, and the umbrella keeps
+its row on Ready to start. Quay counts sub-issues when the pipeline reads the project's open
+tickets; when GitHub gives no count, Quay reads it as none. A ticket that lists its parts only in
+its body is not an umbrella to Quay.
 
 Ready to start shows three tickets before its +N link. When the card's ticket is not among those
-three, because the first ones lack the label, Quay shows that ticket's row after them, before the
+three, because the first ones don't qualify, Quay shows that ticket's row after them, before the
 +N link, so the card always sits under its row.
 
 The card goes away once its ticket leaves Ready to start, for example once a terminal is linked to

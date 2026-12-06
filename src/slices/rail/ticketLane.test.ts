@@ -190,6 +190,12 @@ test("readyToStart is Ready to start before its cap: no blocked ticket, none a t
   );
 });
 
+test("Ready to start still lists a ticket with sub-issues: only its Implement card skips it", () => {
+  const open = [issue(4, { subIssueCount: 3 }), issue(5)];
+  assert.deepEqual(readyToStart({ open, viewer: "you", linked: new Set() }).map((i) => i.number), [4, 5]);
+  assert.deepEqual(numbers(pipelineLists({ open, openComplete: true, closed: [], viewer: "you", linked: new Set(), now: NOW }).ready), [4, 5]);
+});
+
 test("Merged today counts tickets closed as completed since local midnight that no terminal holds", () => {
   const midnight = startOfLocalDay(NOW);
   const iso = formatUtcTimestamp;
