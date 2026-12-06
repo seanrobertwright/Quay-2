@@ -1,5 +1,6 @@
-// The action card model (#1109, #1113): which action cards the Projects panel shows, worked out from
-// one snapshot of what the panel has read, so every rule is in one pure function.
+// The action card model (#1109, #1113, #1115): which action cards the Projects panel shows, and
+// whether each one's data is stale, worked out from one snapshot of what the panel has read, so
+// every rule is in one pure function.
 
 import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import { isAgentRunKind, type LinkRef, type TerminalInfo } from "../terminal/types.ts";

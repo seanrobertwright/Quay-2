@@ -1,6 +1,7 @@
 /// <reference types="node" />
-// Component tests for the Implement ticket action card (#1109) in the real `ProjectsPanel`: where
-// it is drawn, the confirm row and its focus moves, and what a send or a refusal shows. The card's
+// Component tests for the Implement ticket action card (#1109, #1115) in the real `ProjectsPanel`:
+// where it is drawn, its age, the confirm row and its focus moves, and what a send, a refusal, or a
+// card that changed or no longer qualifies at Send shows. The card's
 // ports are in-memory fakes, so the real `sendCard` runs and nothing out of process is reached.
 import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";

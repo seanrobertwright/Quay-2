@@ -1,5 +1,6 @@
-// The action card send flow (#1109, #1112, #1113, #1114): one function from Send to sent or refused, with every step
-// that leaves the process behind a port, so its order and its refusals are tested with fakes.
+// The action card send flow (#1109, #1112, #1113, #1114, #1115): one function from Send to sent,
+// refused or changed, with every step that leaves the process behind a port, so its order and its
+// refusals are tested with fakes.
 
 import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import type { LinkRef, TerminalInfo, TerminalLink } from "../terminal/types.ts";

@@ -1,7 +1,7 @@
 /// <reference types="node" />
-// Component tests for the Review changes action card (#1113, #1114) in the real `ProjectsPanel`: where it
-// is drawn, what it says, the confirm row and its focus moves, Edit prompt, and what a send or a
-// refusal shows.
+// Component tests for the Review changes action card (#1113, #1114, #1115) in the real
+// `ProjectsPanel`: where it is drawn, what it says, the confirm row and its focus moves, Edit prompt,
+// and what a send, a refusal, or a card that changed or no longer qualifies at Send shows.
 // The card's ports are in-memory fakes, so the real `sendCard` runs and nothing out of process is
 // reached.
 import { fakeInvoke, typeInto } from "../../test-support/dom.ts";

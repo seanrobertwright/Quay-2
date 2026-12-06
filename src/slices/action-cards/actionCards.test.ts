@@ -1,6 +1,6 @@
-// Unit tests for the action card model (#1109, #1113): `actionCards` turns a snapshot of the
-// Projects panel's reads into each project's action cards, Implement ticket and Review changes, and
-// the card store with what went pruned.
+// Unit tests for the action card model (#1109, #1113, #1115): `actionCards` turns a snapshot of the
+// Projects panel's reads into each project's action cards, Implement ticket and Review changes, each
+// with whether its data is stale, and the card store with what went pruned.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { GithubIssue } from "../github/types.ts";

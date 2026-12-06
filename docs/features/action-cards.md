@@ -37,7 +37,8 @@ it.
 From top to bottom:
 
 1. **Implement ticket #N**, with how old the card's data is on the right, such as "as of 3 min ago".
-   The age counts from the panel's last read of the project's tickets.
+   The age counts from the panel's last read of the project's tickets that landed. See
+   [How fresh a card is](#how-fresh-a-card-is).
 2. Why the card appeared: "#N is next on Ready to start for an agent".
 3. A **Send to** list: a new worktree with Claude Code first, then each terminal the card can use
    instead, by name and folder. See [Choosing where it runs](#choosing-where-it-runs).
@@ -107,19 +108,22 @@ focus to the button that opened it.
 
 When you click **Send**, Quay:
 
-1. checks that the project folder still holds a git repository;
-2. checks that no local branch and no worktree already uses the branch name, and that git accepts
+1. reads the ticket from GitHub again and checks that the card still qualifies (see
+   [Checked again on Send](#checked-again-on-send));
+2. checks that the project folder still holds a git repository;
+3. checks that no local branch and no worktree already uses the branch name, and that git accepts
    it as a branch name;
-3. fetches the default branch from `origin`;
-4. creates the worktree on the new branch from `origin/<default>`, in the project's `.worktrees`
+4. fetches the default branch from `origin`;
+5. creates the worktree on the new branch from `origin/<default>`, in the project's `.worktrees`
    folder, with a Claude Code terminal named `wt-<branch>`, such as `wt-feat/1109-tracer`, that
    gets the prompt, as one line, when it starts;
-5. links that terminal to the ticket, so the card and the ticket's Ready to start row go at once.
+6. links that terminal to the ticket, so the card and the ticket's Ready to start row go at once.
 
 ### To an existing terminal
 
-When you click **Send**, Quay reads the terminal again and checks, without waiting for it to
-settle, that:
+When you click **Send**, Quay first reads the ticket from GitHub again and checks that the card
+still qualifies (see [Checked again on Send](#checked-again-on-send)). Then it reads the terminal
+again and checks, without waiting for it to settle, that:
 
 1. it still exists and runs an agent;
 2. it is still idle;
@@ -135,7 +139,8 @@ the base and create the branch.
 ### When a send is refused
 
 If a check or the fetch fails, nothing is created and nothing is sent, and Quay never tries
-another target instead. The card shows one alert line that names what failed, such as "Couldn't
+another target instead. A card that no longer qualifies, or whose data changed, is handled as
+[Checked again on Send](#checked-again-on-send) says. The card shows one alert line that names what failed, such as "Couldn't
 fetch origin, so nothing was sent" or "claude-4 is no longer idle, so nothing was sent", and the
 Send to list goes back to the new worktree. When the branch name is the problem, focus moves to
 the Branch field; otherwise it moves to the Send to list. Your prompt edits stay.
@@ -173,7 +178,8 @@ A terminal that holds a pull request but no ticket has no lane, so it gets no ca
 From top to bottom:
 
 1. **Review changes #N**, where N is the pull request's number, with how old the card's data is on
-   the right. The age counts from the panel's last read of the pull request.
+   the right. The age counts from the panel's last read of the pull request that landed. See
+   [How fresh a card is](#how-fresh-a-card-is).
 2. Why the card appeared, such as "PR #574 ready for review · claude-3 idle 3m · +120 −30 in
    6 files · checks passing": the terminal's state and how long it has held, the size of the diff,
    and the checks in the same words the lane uses. **Open PR #N** opens the pull request in your
@@ -213,8 +219,9 @@ the button that opened it.
 
 #### To the lane's own terminal
 
-When you click **Send**, Quay reads the terminal again and checks, without waiting for it to
-settle, that:
+When you click **Send**, Quay first reads the pull request from GitHub again and checks that the
+card still qualifies (see [Checked again on Send](#checked-again-on-send)). Then it reads the
+terminal again and checks, without waiting for it to settle, that:
 
 1. it still exists and runs Claude Code;
 2. it is still idle;
@@ -227,7 +234,9 @@ commit the card was drawn from, so the card goes and stays away until new commit
 
 #### To a new terminal in the folder
 
-When you click **Send**, Quay checks that the folder the card named still holds a git repository.
+When you click **Send**, Quay first reads the pull request from GitHub again and checks that the
+card still qualifies (see [Checked again on Send](#checked-again-on-send)). Then it checks that
+the folder the card named still holds a git repository.
 Then it starts a Claude Code terminal there named `review-<N>`, such as `review-574`, that gets the
 prompt, as one line, when it starts, and links that terminal to the lane's ticket and pull request
 at once, so the new terminal's lane is the same lane. Last, it records the pull request as reviewed
@@ -236,7 +245,9 @@ at the head commit the card was drawn from, as above.
 #### When a review is refused
 
 If a check fails, or the terminal doesn't take what Quay types or doesn't start, nothing more is
-typed or started and no review is recorded, and Quay never tries another target instead. The card
+typed or started and no review is recorded, and Quay never tries another target instead. A card
+that no longer qualifies, or whose pull request has new commits, is handled as
+[Checked again on Send](#checked-again-on-send) says. The card
 shows one alert line that names what failed, such as "claude-3 is no longer idle, so nothing was
 sent" or "The folder E:/alpha/.worktrees/feat-574 is gone, so nothing was sent", and focus moves
 to the Send to list.
@@ -254,3 +265,50 @@ A record goes once the panel reads its pull request as merged, closed or at anot
 Records whose pull request no lane reads any more are kept for 30 days, and at most 500 of them,
 the oldest dropped first. An entry Quay can't read, or one of an unknown version, is discarded with
 a warning in the app's developer console; the worst it costs is that a card shows again.
+
+## How fresh a card is
+
+The Projects panel reads each project's tickets, and the pull request of each lane, from GitHub
+every 120 seconds, and again each time you open the Projects panel. Quay doesn't ask GitHub
+whether anything changed since the last read; each read is a full one.
+
+A card's age, such as "as of 3 min ago", counts from the last of those reads that landed. A read
+that fails changes nothing on the card, so its age keeps growing. Once the card's data is more
+than 10 minutes old, the age turns the warning colour, and hovering over it says it was read more
+than 10 minutes ago. The rest of the card stays as it was.
+
+### Checked again on Send
+
+When you click **Send**, before it checks the terminal or the folder the card sends to, Quay reads
+the card's repository from GitHub again, the same read the project's refresh button makes, and
+checks the card against what it finds.
+
+An Implement ticket card's ticket must still be:
+
+- open;
+- assigned to you or to no one;
+- free of open blockers;
+- linked to no terminal;
+- labelled `ready-for-agent`, with no `wayfinder:*` label and no sub-issues.
+
+A Review changes card's pull request must still be:
+
+- held by the lane's terminal;
+- open, and not draft;
+- without a review decision of approved or changes requested.
+
+**If the card no longer qualifies,** nothing is sent. The card goes, since the panel draws from the
+new read, and one alert line takes its place, such as "#1097 was closed, so nothing was sent" or
+"PR #574 was merged, so nothing was sent". For an Implement ticket card the line sits at the end
+of Ready to start; for a Review changes card it sits under the lane. Focus moves to the line, and once you move on, by clicking elsewhere or moving focus away, it fades.
+
+**If the card still qualifies but its data changed,** nothing is sent either. That is a renamed
+ticket, or new commits on the pull request. The card is drawn again from the new read, such as
+with the new title in its prompt or the new diff size in its why line, and its alert line says
+what changed, such as "#1097's title changed, so nothing was sent. Check the card and send
+again" or "PR #574 has new commits, so nothing was sent. Check the card and send again". Focus
+moves back to **Start in new worktree**, **Run in `<terminal>`** or **Start in new terminal**, so
+you confirm the card again. As with any redraw, your prompt edits are dropped.
+
+**If Quay can't read GitHub,** nothing is sent, and the card's alert line says so, such as
+"Couldn't read #1097 from GitHub, so nothing was sent".

@@ -1,7 +1,8 @@
 /// <reference types="node" />
-// The ticket pipeline's reads of GitHub (#651): open tickets paged up to a cap, closed tickets since
-// local midnight, and the signed-in login. GitHub is reached through Tauri's `invoke`, the
-// out-of-process boundary this test fakes.
+// The ticket pipeline's reads of GitHub (#651, #1115): open tickets paged up to a cap, closed
+// tickets since local midnight, and the signed-in login; when they are read again, including when
+// the Projects panel opens; and the one-repository re-read an action card's send waits on. GitHub
+// is reached through Tauri's `invoke`, the out-of-process boundary this test fakes.
 import { fakeInvoke } from "../../test-support/dom.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";

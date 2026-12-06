@@ -1,5 +1,6 @@
-// Unit tests for the action card send flow (#1109, #1113): `sendCard` against in-memory fakes for every
-// port, so the order of its steps and what it leaves undone after a refusal are visible.
+// Unit tests for the action card send flow (#1109, #1113, #1115): `sendCard` against in-memory fakes
+// for every port, so the order of its steps, from the re-read of the card's repository on, and what
+// it leaves undone after a refusal are visible.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
