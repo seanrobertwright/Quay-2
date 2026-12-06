@@ -254,8 +254,9 @@ export interface CardOpening {
 
 /**
  * Whether `card` is drawn in full: when the card model opened it, or once the operator opens its
- * chip, which then holds while the card stands, however the card model ranks it later. A card that
- * goes, or another card on the same row, starts as the card model ranks it again.
+ * chip, which then holds however the card model ranks it later, for as long as the row that holds
+ * this hook is drawn. A card that goes, or another card on the same row, starts as the card model
+ * ranks it again.
  */
 export function useCardOpening(card: ActionCard | null | undefined): CardOpening {
   const key = card ? chipKey(card) : null;

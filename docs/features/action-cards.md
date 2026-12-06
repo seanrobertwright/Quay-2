@@ -12,6 +12,9 @@ Quay has two kinds of action card:
   for its ticket, in the terminal that did the work, or in a new Claude Code terminal in its folder
   when that terminal can't take it. See [Review changes](#review-changes).
 
+At most 10 action cards are open at once across all projects; each other card waits as a one-line
+chip on its row that opens it. See [At most 10 open at once](#at-most-10-open-at-once).
+
 ## When an Implement ticket card appears
 
 Each project gets at most one Implement ticket card. It goes under the lowest-numbered ticket on
@@ -265,6 +268,31 @@ A record goes once the panel reads its pull request as merged, closed or at anot
 Records whose pull request no lane reads any more are kept for 30 days, and at most 500 of them,
 the oldest dropped first. An entry Quay can't read, or one of an unknown version, is discarded with
 a warning in the app's developer console; the worst it costs is that a card shows again.
+
+## At most 10 open at once
+
+So the panel stays readable on a busy day, at most 10 action cards are open at once, across all
+projects. Quay ranks the cards to decide which ones start open:
+
+1. Review changes cards come before Implement ticket cards, so finished work doesn't wait behind
+   new work.
+2. Review changes cards go by how long their terminal has not been working, counted from when its
+   status last changed, the longest first.
+3. Implement ticket cards follow in the order the panel lists the projects.
+
+Cards that tie keep the order the panel lists them in. The ranking decides only which cards start
+open: every card stays under its own row.
+
+Each other card is a one-line chip on its row instead: **Ready to run** on the ticket's Ready to
+start row, before its **Implement** button, or **Review ready** in the lane's state line. A chip is
+a button. Click it, or press Enter or Space on it, and the card opens in full under its row and
+takes focus. A card you open from its chip stays open however later reads rank it, until it goes
+away or its row is hidden, and you can open as many as you like. A card that goes away and comes
+back starts as the ranking places it again.
+
+The ranking is worked out again each time the cards are, such as after each read, so an open card
+can move past the first 10, for example when a review becomes ready for a lane that has waited
+longer. It then shows as its chip again, and any prompt edits on it are dropped.
 
 ## How fresh a card is
 
