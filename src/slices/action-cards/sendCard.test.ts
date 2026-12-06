@@ -105,3 +105,9 @@ test("a worktree or terminal that fails to start links nothing and says why", as
   });
   assert.equal(calls[calls.length - 1], "create E:/alpha feat/1109-tracer origin/master wt-feat/1109-tracer the prompt");
 });
+
+test("each run of line breaks in an edited prompt reaches the new terminal as one space, so the prompt is one line", async () => {
+  const { ports: p, calls } = ports();
+  await sendCard(CARD, TARGET, "Implement it.\nThen stop.\r\n\r\nDo not merge.\r\rDone", p);
+  assert.equal(calls[3], "create E:/alpha feat/1109-tracer origin/master wt-feat/1109-tracer Implement it. Then stop. Do not merge. Done");
+});

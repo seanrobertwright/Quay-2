@@ -70,12 +70,17 @@ export type SendOutcome =
       focus: "branch" | "target";
     };
 
+/** `prompt` as one line: each run of line breaks becomes one space, so a line break never submits half a prompt. */
+function oneLine(prompt: string): string {
+  return prompt.replace(/[\r\n]+/g, " ");
+}
+
 /**
- * Sends `card`'s `prompt` to `target`. For a new worktree it checks that the project folder holds
- * its repository and that the branch is free, fetches `origin <base>`, creates the worktree from
- * `origin/<base>` with a Claude Code terminal named `wt-<branch>` that gets the prompt, and links
- * that terminal to the ticket. A failed
- * check or fetch creates and sends nothing and never picks another target.
+ * Sends `card`'s `prompt`, possibly edited, to `target` as one line: each run of line breaks
+ * becomes one space. For a new worktree it checks that the project folder holds its repository and
+ * that the branch is free, fetches `origin <base>`, creates the worktree from `origin/<base>` with a
+ * Claude Code terminal named `wt-<branch>` that gets the prompt, and links that terminal to the
+ * ticket. A failed check or fetch creates and sends nothing and never picks another target.
  */
 export async function sendCard(card: ImplementCard, target: CardTarget, prompt: string, ports: SendPorts): Promise<SendOutcome> {
   const { projectPath, branch, base } = target;
@@ -100,7 +105,7 @@ export async function sendCard(card: ImplementCard, target: CardTarget, prompt: 
 
   let terminal: TerminalInfo;
   try {
-    terminal = await ports.createWorktree(projectPath, { branch, startPoint: onOrigin(base), terminalName: `wt-${branch}`, prompt });
+    terminal = await ports.createWorktree(projectPath, { branch, startPoint: onOrigin(base), terminalName: `wt-${branch}`, prompt: oneLine(prompt) });
   } catch (err) {
     return refused("spawn_failed", `Couldn't create the worktree and start Claude Code (${errorText(err)})`);
   }
