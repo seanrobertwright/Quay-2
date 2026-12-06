@@ -125,6 +125,7 @@ mod windows {
         // SAFETY: `name` is a NUL-terminated UTF-16 string that outlives the call.
         let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
         // Read before any other call can change it
+        // SAFETY: no arguments; reads this thread's last-error value.
         let existed = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
         if handle == 0 {
             return Err(io::Error::last_os_error());
@@ -151,35 +152,67 @@ mod windows {
         Ok(())
     }
 
-    fn reset(event: &Handle) {
+    fn reset(event: &Handle) -> io::Result<()> {
         // SAFETY: a live event handle.
-        unsafe { ResetEvent(event.0) };
+        if unsafe { ResetEvent(event.0) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     pub(super) struct Guard {
         stop: Arc<Handle>,
         listener: Option<JoinHandle<()>>,
-        // Dropped after the listener has stopped, so a later launch is never answered by a
-        // process that has let go of the folder.
-        _mutex: Handle,
+        // Closed only after the listener has stopped, so a later launch is never answered by a
+        // process that has let go of the folder. If the listener cannot be stopped, the handle is
+        // left open and the folder stays held until this process exits.
+        mutex: Option<Handle>,
     }
 
     impl Drop for Guard {
         fn drop(&mut self) {
             if let Err(e) = set(&self.stop) {
-                tracing::warn!("The single-instance listener could not be stopped: {e}");
+                tracing::warn!(
+                    "The single-instance listener could not be stopped; the data folder stays held until Quay exits: {e}"
+                );
+                std::mem::forget(self.mutex.take());
                 return;
             }
-            if let Some(listener) = self.listener.take() {
-                let _ = listener.join();
+            if let Some(listener) = self.listener.take()
+                && listener.join().is_err()
+            {
+                tracing::warn!("The single-instance listener panicked");
             }
         }
     }
 
-    /// The name of one of the folder's kernel objects: `instance` (the mutex that marks the
-    /// holder), `show` (a launch's request) or `shown` (the holder's answer).
-    pub(super) fn object_name(key: &str, object: &str) -> Vec<u16> {
+    /// One of the folder's kernel objects.
+    #[derive(Clone, Copy)]
+    pub(super) enum Object {
+        /// The mutex that marks the holder.
+        Instance,
+        /// The event that carries a launch's request to show the window.
+        Show,
+        /// The event that carries the holder's answer.
+        Shown,
+    }
+
+    /// The name of one of the folder's kernel objects in the session's `Local\` namespace.
+    pub(super) fn object_name(key: &str, object: Object) -> Vec<u16> {
+        let object = match object {
+            Object::Instance => "instance",
+            Object::Show => "show",
+            Object::Shown => "shown",
+        };
         wide(&format!(r"Local\Quay2-{key}-{object}"))
+    }
+
+    /// Clears a signal left over from an earlier launch, logging a failure: a stale signal only
+    /// wakes a waiter early, so it is not a reason to start without a guard.
+    fn reset_stale(event: &Handle) {
+        if let Err(e) = reset(event) {
+            tracing::warn!("A single-instance event could not be reset: {e}");
+        }
     }
 
     pub(super) fn claim(
@@ -187,21 +220,21 @@ mod windows {
         relaunch_wait: Duration,
         on_show: Box<dyn Fn() + Send>,
     ) -> io::Result<Claim> {
-        let instance = object_name(key, "instance");
-        let show = event(Some(&object_name(key, "show")))?;
-        let shown = event(Some(&object_name(key, "shown")))?;
+        let instance = object_name(key, Object::Instance);
+        let show = event(Some(&object_name(key, Object::Show)))?;
+        let shown = event(Some(&object_name(key, Object::Shown)))?;
         let deadline = Instant::now() + relaunch_wait;
         loop {
             let (mutex, existed) = mutex(&instance)?;
             if !existed {
                 // A request left by a launch that found no one answering is not this process's
-                reset(&show);
-                reset(&shown);
+                reset_stale(&show);
+                reset_stale(&shown);
                 return Ok(Claim::First(InstanceGuard { _inner: listen(mutex, show, shown, on_show)? }));
             }
             // This process's own handle must not keep the folder held for an exiting holder
             drop(mutex);
-            reset(&shown);
+            reset_stale(&shown);
             // The operator's click gave this process the foreground; let the holder take it.
             // SAFETY: no pointers; a refusal only means the window may flash instead of rising.
             unsafe { AllowSetForegroundWindow(ASFW_ANY) };
@@ -249,7 +282,7 @@ mod windows {
                 }
             }
         })?;
-        Ok(Guard { stop, listener: Some(listener), _mutex: mutex })
+        Ok(Guard { stop, listener: Some(listener), mutex: Some(mutex) })
     }
 }
 
@@ -323,7 +356,7 @@ mod tests {
     /// answers a request to show the window.
     #[cfg(windows)]
     fn hold_without_answering(folder: &Path) -> windows::Handle {
-        windows::mutex(&windows::object_name(&instance_key(folder), "instance")).unwrap().0
+        windows::mutex(&windows::object_name(&instance_key(folder), windows::Object::Instance)).unwrap().0
     }
 
     #[cfg(windows)]
