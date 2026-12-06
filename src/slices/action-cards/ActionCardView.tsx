@@ -143,10 +143,10 @@ function useFocusMove<K extends string>(refs: Record<K, RefObject<HTMLElement | 
 /**
  * The prompt a card sends: `built`, or the operator's edit of it. The edit lives only in this view:
  * a refused send keeps it, and a redraw of the card, a new `drawn`, or its going away drops it.
- * `toggle` opens or closes the editor, and says true when it closed it with the prompt changed since
- * it opened.
+ * `toggle` opens or closes the editor, and calls `onEdited` when it closes it with the prompt changed
+ * since it opened.
  */
-function useEditablePrompt<P extends string | null>(built: P, drawn: string) {
+function useEditablePrompt<P extends string | null>(built: P, drawn: string, onEdited: () => void) {
   const [editing, setEditing] = useState(false);
   /** The prompt when the editor last opened. */
   const [openedWith, setOpenedWith] = useState<string | null>(null);
@@ -160,10 +160,10 @@ function useEditablePrompt<P extends string | null>(built: P, drawn: string) {
   }
   // An edit exists only once there is a prompt to edit, so `prompt` is null only when `built` is.
   const prompt = (built === null ? null : (edited ?? built)) as P;
-  const toggle = (): boolean => {
+  const toggle = () => {
     setEditing(!editing);
     if (!editing) setOpenedWith(prompt);
-    return editing && prompt !== openedWith;
+    else if (prompt !== openedWith) onEdited();
   };
   return { prompt, editing, toggle, setEdited };
 }
@@ -465,7 +465,7 @@ export function ImplementCardView({
 
   const branch = branchText.trim();
   const built = base === null ? null : cardPrompt(card, { branch, base }, targetKind);
-  const { prompt, editing, toggle, setEdited } = useEditablePrompt(built, drawnFrom(card));
+  const { prompt, editing, toggle, setEdited } = useEditablePrompt(built, drawnFrom(card), () => recordPlain(ports, cardKey(card), card.cardId, "edited"));
 
   const send = async () => {
     if (base === null || prompt === null) return;
@@ -592,7 +592,7 @@ export function ImplementCardView({
             editing={editing}
             disabled={prompt === null}
             onToggle={() => {
-              if (toggle()) recordPlain(ports, cardKey(card), card.cardId, "edited");
+              toggle();
               if (!editing) moveFocus("editor");
             }}
           />
@@ -662,7 +662,7 @@ export function ReviewCardView({
   const view = REVIEW_TARGET_VIEW[card.target.kind];
   /** Why the review starts in a new terminal, or null when it goes to the lane's own. */
   const because = card.target.kind === "new_terminal_in_folder" ? card.target.because : null;
-  const { prompt, editing, toggle, setEdited } = useEditablePrompt(cardPrompt(card), drawnFrom(card));
+  const { prompt, editing, toggle, setEdited } = useEditablePrompt(cardPrompt(card), drawnFrom(card), () => recordPlain(ports, cardKey(card), card.cardId, "edited"));
   /** The target the confirm row was opened for, or null while it is closed. */
   const [confirming, setConfirming] = useState<ReviewCardTarget["kind"] | null>(null);
   const [sending, setSending] = useState(false);
@@ -764,7 +764,7 @@ export function ReviewCardView({
             editing={editing}
             disabled={false}
             onToggle={() => {
-              if (toggle()) recordPlain(ports, cardKey(card), card.cardId, "edited");
+              toggle();
               if (!editing) moveFocus("editor");
             }}
           />

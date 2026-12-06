@@ -61,7 +61,7 @@ function laneTicket(issue: GithubIssue | undefined): LaneInput["ticket"] {
  * shows its terminal's idle time; the
  * store `actionCards` gives back replaces the stored one, and the card record lines it gives,
  * `shown` and `gone`, are written once each through the card ports. Only once
- * `terminalsListed`, when Quay has listed its terminals, can a Review card end because its terminal
+ * `terminalsLoaded`, when Quay has listed its terminals, can a Review card end because its terminal
  * closed. Dismiss and Restore change `cardStore`, so the
  * cards are worked out again at once. GitHub is read again whenever `panelOpen`
  * turns true, and a card's send re-reads its repository through the pipeline's one-repository
@@ -76,7 +76,7 @@ export function useProjectsPipeline(
   moves: PipelineMoves,
   cardStore: CardStoreState,
   panelOpen: boolean,
-  terminalsListed: boolean,
+  terminalsLoaded: boolean,
 ): ProjectsPipelineState {
   const rootOf = useCallback(
     (terminal: TerminalInfo) => terminalRepository(terminal, projects, projectWorktrees).path,
@@ -133,12 +133,12 @@ export function useProjectsPipeline(
         };
       }),
       store: cardStore.store,
-      terminalLinks: terminalsListed ? terminals.map((t) => linking.linkOf(t)) : null,
+      terminalLinks: terminalsLoaded ? terminals.map((t) => linking.linkOf(t)) : null,
       now: Date.now(),
     });
     // `cardTick` asks for the cards again with a later `now`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, tickets, linkedIn, terminals, linking, rootOf, laneLocations, readiness, readinessReadAt, cardStore.store, terminalsListed, cardTick]);
+  }, [projects, tickets, linkedIn, terminals, linking, rootOf, laneLocations, readiness, readinessReadAt, cardStore.store, terminalsLoaded, cardTick]);
   const { cards, dismissed, wakeAt, staleAt } = cardModel;
   const showsReview = cards.some((card) => card.type === "review");
 
