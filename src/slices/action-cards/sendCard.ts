@@ -3,7 +3,7 @@
 
 import type { TerminalInfo } from "../terminal/types.ts";
 import { isSamePath } from "../../utils/paths.ts";
-import type { ImplementCard } from "./actionCards.ts";
+import { ticketBlocker, type ImplementCard } from "./actionCards.ts";
 import { ORIGIN, onOrigin, type NewBranch } from "./newBranch.ts";
 
 /** A new worktree on a new branch made from `origin/<base>`, with a new Claude Code terminal. */
@@ -72,8 +72,8 @@ export interface CardPorts extends SendPorts {
  * Why a send stopped, as the card record will name it. The record's reasons are a closed set
  * (spec #1108), so a send names the nearest one: a branch name git refuses is `branch_taken`, since
  * the operator fixes it the same way; a branch check that can't run is `target_gone`, since the
- * repository can't be read; a terminal that left the folder the card named is `target_gone`, since
- * the target the card offered is no longer there; and a prompt that can't be typed is
+ * repository can't be read; a terminal that left the folder the card named or no longer runs an
+ * agent is `target_gone`, since the target the card offered is no longer there; and a prompt that can't be typed is
  * `spawn_failed`, since the terminal didn't take it.
  */
 export type RefuseReason = "branch_taken" | "target_busy" | "target_gone" | "fetch_failed" | "spawn_failed";
@@ -101,8 +101,8 @@ function oneLine(prompt: string): string {
  * that the branch is free, fetches `origin <base>`, creates the worktree from `origin/<base>` with a
  * Claude Code terminal named `wt-<branch>` that gets the prompt, and links that terminal to the
  * ticket. For an existing terminal it reads the terminal again and checks, with no settle wait,
- * that it is still there, still idle, still in the folder the card named and still holds no ticket
- * or pull request, and that the branch is free; then it types the prompt through the prompt-submit
+ * that it is still there, still runs an agent, is still idle, is still in the folder the card named
+ * and still holds no ticket or pull request, and that the branch is free; then it types the prompt through the prompt-submit
  * path and links the terminal to the ticket, fetching and creating nothing. A failed check or fetch
  * creates and sends nothing and never picks another target.
  */
@@ -149,9 +149,11 @@ async function sendToIdleTerminal(card: ImplementCard, target: IdleTerminalTarge
   const { terminalId, name, folder, branch } = target;
   const terminal = await ports.readTerminal(terminalId).catch(() => null);
   if (!terminal) return refused("target_gone", `The terminal ${name} is gone`);
-  if (terminal.claude_status !== "idle") return refused("target_busy", `${name} is no longer idle`);
+  const blocker = ticketBlocker(terminal);
+  if (blocker === "not_agent") return refused("target_gone", `${name} no longer runs an agent`);
+  if (blocker === "not_idle") return refused("target_busy", `${name} is no longer idle`);
   if (!isSamePath(terminal.project_path, folder)) return refused("target_gone", `${name} is no longer in ${folder}`);
-  if (terminal.link?.ticket || terminal.link?.pull_request) return refused("target_busy", `${name} now holds a ticket or a pull request`);
+  if (blocker === "linked") return refused("target_busy", `${name} now holds a ticket or a pull request`);
   const branchRefusal = await checkBranch(ports, folder, branch);
   if (branchRefusal) return branchRefusal;
   try {

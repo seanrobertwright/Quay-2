@@ -125,9 +125,19 @@ function forAgent(issue: GithubIssue): boolean {
   return names.includes(READY_FOR_AGENT) && !names.some((n) => n.startsWith("wayfinder:"));
 }
 
-/** Whether an Implement card can send to `terminal`: an idle agent terminal with no ticket slot and no pull request slot. */
-function takesTicket(terminal: CardTerminal): boolean {
-  return isAgentRunKind(terminal.run_kind) && terminal.claude_status === "idle" && !terminal.link?.ticket && !terminal.link?.pull_request;
+/** Why a terminal can't take an Implement card's ticket: it runs no agent, it isn't idle, or its link holds a ticket or a pull request. */
+export type TicketBlocker = "not_agent" | "not_idle" | "linked";
+
+/**
+ * Why an Implement card can't send to `terminal`, or null when it can: an idle agent terminal with
+ * no ticket slot and no pull request slot. The Send to list offers the terminals this passes, and
+ * the send checks it again.
+ */
+export function ticketBlocker(terminal: CardTerminal): TicketBlocker | null {
+  if (!isAgentRunKind(terminal.run_kind)) return "not_agent";
+  if (terminal.claude_status !== "idle") return "not_idle";
+  if (terminal.link?.ticket || terminal.link?.pull_request) return "linked";
+  return null;
 }
 
 /** The project's Implement card, or null when no ticket on its Ready to start qualifies. */
@@ -152,7 +162,7 @@ function implementCard(project: ProjectSnapshot): ImplementCard | null {
     };
   }
   if (card) {
-    card.idleTerminals = (project.terminals ?? []).filter(takesTicket).map((t) => ({ id: t.id, name: t.name, folder: t.project_path }));
+    card.idleTerminals = (project.terminals ?? []).filter((t) => ticketBlocker(t) === null).map((t) => ({ id: t.id, name: t.name, folder: t.project_path }));
   }
   return card;
 }

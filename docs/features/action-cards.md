@@ -114,7 +114,7 @@ When you click **Send**, Quay:
 When you click **Send**, Quay reads the terminal again and checks, without waiting for it to
 settle, that:
 
-1. it still exists;
+1. it still exists and runs an agent;
 2. it is still idle;
 3. it still works in the folder the card named;
 4. it still holds no ticket and no pull request;

@@ -175,6 +175,17 @@ test("a terminal whose link is no longer empty refuses, for a ticket slot or a p
   assert.equal((await sendCard(CARD, AT_IDLE, "the prompt", empty.ports)).kind, "sent");
 });
 
+test("a terminal that no longer runs an agent refuses, as the Send to list would no longer offer it", async () => {
+  const { ports: p, calls } = ports({ terminal: { ...IDLE, run_kind: "shell" } });
+  assert.deepEqual(await sendCard(CARD, AT_IDLE, "the prompt", p), {
+    kind: "refused",
+    reason: "target_gone",
+    message: "claude-4 no longer runs an agent, so nothing was sent",
+    focus: "target",
+  });
+  assert.deepEqual(calls, ["read t4"]);
+});
+
 test("a taken or invalid branch refuses an idle terminal with focus on the Branch field, and a branch that can't be checked refuses too", async () => {
   const cases: [BranchUse | Error, string, "branch" | "target"][] = [
     ["taken", "The branch feat/1109-tracer is already used by a branch or a worktree, so nothing was sent", "branch"],
