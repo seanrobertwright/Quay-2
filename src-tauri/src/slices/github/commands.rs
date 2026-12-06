@@ -18,20 +18,23 @@ pub(super) fn create_gh_command(dir: &str) -> Command {
 /// Most blockers listed per issue; `issueDependenciesSummary` still reports the full count.
 const BLOCKERS_PER_ISSUE: u32 = 20;
 
-/// Open blockers for one issue, from GitHub's native "blocked by" dependencies.
+/// Open blockers for one issue, from GitHub's native "blocked by" dependencies, and its
+/// sub-issue count.
 #[derive(Debug, Clone, Default)]
 struct BlockerInfo {
     open: Vec<GithubIssueRef>,
     open_count: u32,
+    /// GitHub's `subIssuesSummary.total`; zero when the response has none.
+    sub_issue_count: u32,
 }
 
-/// Builds one GraphQL query that fetches the blockers of every issue in `numbers`,
-/// one aliased `issue(number:)` field per issue.
+/// Builds one GraphQL query that fetches the blockers and sub-issue count of every issue in
+/// `numbers`, one aliased `issue(number:)` field per issue.
 fn build_blocked_by_query(numbers: &[u32]) -> String {
     let mut fields = String::new();
     for n in numbers {
         fields.push_str(&format!(
-            "i{n}: issue(number: {n}) {{ number issueDependenciesSummary {{ blockedBy }} blockedBy(first: {BLOCKERS_PER_ISSUE}) {{ nodes {{ number title state url repository {{ nameWithOwner }} }} }} }} "
+            "i{n}: issue(number: {n}) {{ number subIssuesSummary {{ total }} issueDependenciesSummary {{ blockedBy }} blockedBy(first: {BLOCKERS_PER_ISSUE}) {{ nodes {{ number title state url repository {{ nameWithOwner }} }} }} }} "
         ));
     }
     format!(
@@ -76,14 +79,18 @@ fn parse_blocked_by_response(json: &serde_json::Value) -> HashMap<u32, BlockerIn
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(0);
         let open_count = summary_count.max(open.len() as u32);
-        out.insert(number, BlockerInfo { open, open_count });
+        let sub_issue_count = issue["subIssuesSummary"]["total"]
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(0);
+        out.insert(number, BlockerInfo { open, open_count, sub_issue_count });
     }
     out
 }
 
-/// Looks up open blockers for `numbers` in the repository at `repo_path`. Returns an
-/// empty map (and logs) when the query fails, so issue lists still load on hosts
-/// without issue dependencies.
+/// Looks up open blockers and sub-issue counts for `numbers` in the repository at `repo_path`.
+/// Returns an empty map (and logs) when the query fails, so issue lists still load on hosts
+/// without issue dependencies or sub-issues.
 fn fetch_blocked_by(repo_path: &str, numbers: &[u32]) -> HashMap<u32, BlockerInfo> {
     if numbers.is_empty() {
         return HashMap::new();
@@ -367,7 +374,8 @@ fn parse_viewer(stdout: &[u8]) -> Option<String> {
 
 /// One page of issues. `after` is the previous page's `endCursor`; omit it for the
 /// first page. `since`, a UTC timestamp such as `2026-11-15T05:00:00Z`, keeps only the issues
-/// updated since then. Blockers are looked up in one batched query per page.
+/// updated since then. Open issues' blockers and sub-issue counts are looked up in one batched
+/// query per page.
 #[tauri::command]
 pub async fn list_github_issues(
     repo_path: String,
@@ -399,6 +407,7 @@ pub async fn list_github_issues(
             if let Some(info) = blockers.remove(&issue.number) {
                 issue.blocked_by = info.open;
                 issue.open_blocker_count = info.open_count;
+                issue.sub_issue_count = info.sub_issue_count;
             }
         }
 
@@ -671,6 +680,24 @@ mod tests {
     }
 
     #[test]
+    fn parse_reads_each_issues_sub_issue_count_and_zero_without_one() {
+        assert!(build_blocked_by_query(&[1110]).contains("subIssuesSummary { total }"));
+        let json = serde_json::json!({
+            "data": { "repository": {
+                "i1108": { "number": 1108, "subIssuesSummary": { "total": 13 }, "blockedBy": { "nodes": [] } },
+                "i1110": { "number": 1110, "subIssuesSummary": { "total": 0 }, "blockedBy": { "nodes": [] } },
+                "i1111": { "number": 1111, "subIssuesSummary": null, "blockedBy": { "nodes": [] } },
+                "i1112": { "number": 1112, "blockedBy": { "nodes": [] } }
+            }}
+        });
+        let map = parse_blocked_by_response(&json);
+        assert_eq!(map[&1108].sub_issue_count, 13);
+        assert_eq!(map[&1110].sub_issue_count, 0);
+        assert_eq!(map[&1111].sub_issue_count, 0);
+        assert_eq!(map[&1112].sub_issue_count, 0);
+    }
+
+    #[test]
     fn open_count_uses_summary_when_more_than_one_page() {
         let json = serde_json::json!({
             "data": { "repository": { "i1": {
@@ -782,6 +809,7 @@ mod tests {
         assert_eq!(first.assignees[0].login, "sean");
         assert_eq!(first.author.as_ref().unwrap().login, "sean");
         assert!(first.blocked_by.is_empty());
+        assert_eq!(first.sub_issue_count, 0);
         assert!(page.items[1].author.is_none());
     }
 
