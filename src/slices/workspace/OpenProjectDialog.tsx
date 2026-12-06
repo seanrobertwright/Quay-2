@@ -23,6 +23,7 @@ import {
   completionTarget,
   filterCompletions,
   joinPath,
+  knownProjectPath,
   parentPath,
   pinnedRoots,
   sameFolder,
@@ -31,7 +32,7 @@ import {
   type FolderInfo,
   type Verdict,
 } from "./openProjectPaths.ts";
-import { isHidden } from "./projectVisibility.ts";
+import { isHidden, type ListedProject } from "./projectVisibility.ts";
 
 interface FolderEntry {
   name: string;
@@ -63,7 +64,7 @@ interface Places {
 interface OpenProjectDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  projects: { path: string; hidden?: boolean }[];
+  projects: readonly ListedProject[];
   /** Adds a folder as a new project and switches to it. */
   onAddProject: (path: string) => Promise<void>;
   /** Switches to a project already in Quay. */
@@ -77,6 +78,8 @@ const LOOKUP_DELAY_MS = 120;
 
 function VerdictChip({ verdict }: { verdict: Verdict }) {
   const base = "shrink-0 text-[11px] px-2 py-0.5 rounded-full border whitespace-nowrap";
+  // Both "already a project" chips share one colour.
+  const inQuay = `${base} text-[#d29922] border-[#d29922]/40`;
   switch (verdict.kind) {
     case "empty":
       return null;
@@ -90,10 +93,10 @@ function VerdictChip({ verdict }: { verdict: Verdict }) {
       return <span className={`${base} text-[#f85149] border-[#f85149]/40`}>Folder not found</span>;
     case "added":
       return (
-        <span className={`${base} text-[#d29922] border-[#d29922]/40`}>Already in Quay, Open switches to it</span>
+        <span className={inQuay}>Already in Quay, Open switches to it</span>
       );
     case "hidden":
-      return <span className={`${base} text-[#d29922] border-[#d29922]/40`}>Hidden in Quay, Open shows it</span>;
+      return <span className={inQuay}>Hidden in Quay, Open shows it</span>;
     case "git":
       return (
         <span className={`${base} text-[#3fb950] border-[#3fb950]/40`}>
@@ -290,8 +293,7 @@ export const OpenProjectDialog: React.FC<OpenProjectDialogProps> = ({
     async (path: string, knownVerdict?: Verdict) => {
       const target = cleanOpenPath(path);
       if (!target || isOpening) return;
-      const known =
-        knownVerdict?.kind === "added" || knownVerdict?.kind === "hidden" ? knownVerdict.projectPath : null;
+      const known = knownVerdict ? knownProjectPath(knownVerdict) : null;
       const existing = projects.find((p) => sameFolder(p.path, known ?? target));
       if (existing && !isHidden(existing)) {
         onSelectProject(existing.path);

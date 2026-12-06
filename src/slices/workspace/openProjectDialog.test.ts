@@ -8,6 +8,7 @@ import { afterEach, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { ListedProject } from "./projectVisibility.ts";
 
 const { OpenProjectDialog } = await import("./OpenProjectDialog.tsx");
 
@@ -60,7 +61,7 @@ afterEach(() => {
 async function renderDialog({
   withRecent = false,
   addFails = "",
-  projects = [] as { path: string; hidden?: boolean }[],
+  projects = [] as ListedProject[],
   showFails = "",
 } = {}) {
   const added: string[] = [];

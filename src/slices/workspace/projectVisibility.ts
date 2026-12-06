@@ -7,7 +7,8 @@ import type { TerminalInfo } from "../terminal/types.ts";
 import { isUsable } from "./projectFolder.ts";
 import type { Project } from "./types.ts";
 
-type Listed = Pick<Project, "path" | "hidden">;
+/** The two things the hidden-project rules need from a project: which folder, and whether hidden. */
+export type ListedProject = Pick<Project, "path" | "hidden">;
 
 /** Whether `project` is hidden. A project from an older backend has no flag, and is visible. */
 export function isHidden(project: Pick<Project, "hidden">): boolean {
@@ -31,7 +32,7 @@ export function hiddenProjects<P extends Pick<Project, "hidden">>(projects: read
  * run of hidden projects moves together. Names every project once, for `reorder_projects`. Null
  * when `visibleOrder` is not exactly the visible projects' paths.
  */
-export function anchoredOrder(projects: readonly Listed[], visibleOrder: readonly string[]): string[] | null {
+export function anchoredOrder(projects: readonly ListedProject[], visibleOrder: readonly string[]): string[] | null {
   const visible = visibleProjects(projects).map((p) => p.path);
   if (visibleOrder.length !== visible.length || new Set(visibleOrder).size !== visibleOrder.length) return null;
   if (!visibleOrder.every((path) => visible.includes(path))) return null;
@@ -53,7 +54,7 @@ export function anchoredOrder(projects: readonly Listed[], visibleOrder: readonl
 }
 
 /** Whether the project at `path` is first, and last, among the visible projects. */
-export function visibleEnds(projects: readonly Listed[], path: string): { first: boolean; last: boolean } {
+export function visibleEnds(projects: readonly ListedProject[], path: string): { first: boolean; last: boolean } {
   const visible = visibleProjects(projects);
   return { first: visible[0]?.path === path, last: visible[visible.length - 1]?.path === path };
 }

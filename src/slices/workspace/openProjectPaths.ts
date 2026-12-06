@@ -1,5 +1,5 @@
 import { normalizePath } from "../../utils/paths.ts";
-import { isHidden } from "./projectVisibility.ts";
+import { isHidden, type ListedProject } from "./projectVisibility.ts";
 
 /** Windows paths ignore case, so two spellings of one folder are the same project. */
 export function sameFolder(a: string, b: string): boolean {
@@ -123,17 +123,18 @@ export type Verdict =
  * project already in Quay wins over its git state, since Open switches to it rather than adding;
  * a hidden project gets its own verdict, since Open shows it before switching to it.
  */
-export function verdictFor(
-  input: string,
-  info: FolderInfo | null,
-  projects: { path: string; hidden?: boolean }[]
-): Verdict {
+export function verdictFor(input: string, info: FolderInfo | null, projects: readonly ListedProject[]): Verdict {
   if (!input.trim()) return { kind: "empty" };
   if (!info) return { kind: "checking" };
   if (!info.exists) return { kind: "missing" };
   const added = projects.find((p) => sameFolder(p.path, input));
   if (added) return { kind: isHidden(added) ? "hidden" : "added", projectPath: added.path };
   return info.is_git ? { kind: "git", branch: info.branch } : { kind: "plain" };
+}
+
+/** The project a verdict names when its folder is already in Quay, shown or hidden; otherwise null. */
+export function knownProjectPath(v: Verdict): string | null {
+  return v.kind === "added" || v.kind === "hidden" ? v.projectPath : null;
 }
 
 export function canOpen(v: Verdict): boolean {
