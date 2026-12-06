@@ -378,3 +378,17 @@ test("a chosen terminal that leaves the offer falls back to the new worktree, an
   await redraw([card(2, { idleTerminals: [OFFERED] })]);
   assert.equal(cardIn(container).querySelector("select")?.selectedIndex, 0);
 });
+
+test("a chosen terminal that leaves the offer while the confirm row is open closes the row, so Send can't go to the new worktree unconfirmed", async () => {
+  const { container, calls, redraw } = await render(2, { card: card(2, { idleTerminals: [OFFERED] }) });
+  chooseTarget(cardIn(container), "t4");
+  act(() => buttonNamed(cardIn(container), "Run in claude-4")!.click());
+  assert.equal(document.activeElement?.textContent, "Send");
+  await redraw([card(2)]);
+  const section = cardIn(container);
+  assert.equal(section.querySelector("[data-card-confirm]") === null, true);
+  assert.equal(buttonNamed(section, "Send"), undefined);
+  assert.notEqual(buttonNamed(section, "Start in new worktree"), undefined);
+  assert.equal(document.activeElement === section.querySelector("select"), true);
+  assert.deepEqual(calls, []);
+});

@@ -57,7 +57,9 @@ listed, and neither is one that holds a ticket or a pull request, so two tickets
 session.
 
 The card remembers no choice. If the terminal you chose leaves the list, because it starts working
-or gets a link, the list goes back to the new worktree; so does a send that Quay refuses.
+or gets a link, the list goes back to the new worktree; so does a send that Quay refuses. If the
+confirm row was open for that terminal, it closes and focus moves to **Send to**, so **Send** never
+goes to a target you did not confirm.
 
 ## The prompt
 
