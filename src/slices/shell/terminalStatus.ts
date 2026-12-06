@@ -4,6 +4,7 @@ import type { GitWorktree } from "../git/types.ts";
 import { attentionLevel, type AttentionItem, type AttentionLevel } from "../attention/attentionQueue.ts";
 import { WAITING_ON_YOU } from "../../lib/waiting.ts";
 import { isSamePath, isSubpathOf } from "../../utils/paths.ts";
+import { visibleProjects } from "../workspace/projectVisibility.ts";
 
 /**
  * The five dots of the module bar's terminal status list. `waiting` and `ready` are the two levels
@@ -111,6 +112,9 @@ export interface StatusRow {
  *
  * A terminal in `asking`, the terminals with an attention item waiting on the operator, shows
  * that item's dot (see `terminalDot`) whatever its status.
+ *
+ * A hidden project's terminals, in its folder, inside it or in its worktrees, get no row, and are
+ * not listed under "Other Terminals" either.
  */
 export function statusRows(
   terminals: readonly TerminalInfo[],
@@ -143,7 +147,7 @@ export function statusRows(
     projectName,
     group,
   });
-  for (const project of projects) {
+  for (const project of visibleProjects(projects)) {
     const mine = terminals.filter((t) => owner.get(t.id)?.project === project);
     const inFolder = (path: string) => mine.filter((t) => !owner.get(t.id)?.nested && isSamePath(t.project_path, path));
     for (const t of inFolder(project.path)) rows.push(row(t, project.name, project.path));
