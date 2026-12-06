@@ -260,3 +260,12 @@ test("reviewed records whose pull request Quay no longer reads are kept for 30 d
   const small = { reviewed: [reviewed(1, SHA, NOW - DAY)] };
   assert.equal(storeAfter([], small) === small, true);
 });
+
+test("the model says when a lane short of its 60 seconds will qualify, so the panel draws again then without new data", () => {
+  const wakeAt = (terminals: CardTerminal[]) => actionCards({ projects: [project([], { terminals })], now: NOW }).wakeAt;
+  assert.equal(wakeAt([lane("a", { status_since: NOW - 20_000 }), lane("b", { link: laneLink(580, NOW, 579), pullRequest: { read: pullRequest(580), readAt: NOW }, status_since: NOW - 50_000 })]), NOW + 10_000);
+  assert.equal(wakeAt([lane("a")]), null);
+  assert.equal(wakeAt([lane("a", { status_since: NOW - 20_000, claude_status: "working" })]), null);
+  assert.equal(wakeAt([lane("a", { status_since: NOW - 20_000, run_kind: "archon" })]), null);
+  assert.equal(wakeAt([]), null);
+});

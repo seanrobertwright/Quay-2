@@ -122,6 +122,11 @@ export interface ActionCards {
   cards: ActionCard[];
   /** The card store with the records whose subject went pruned: the snapshot's own store when nothing changed. */
   store: CardStore;
+  /**
+   * When a lane that qualifies but for its 60 seconds reaches them, the earliest first, in epoch
+   * ms: the model gives another answer then without new data. Null when no lane waits.
+   */
+  wakeAt: number | null;
 }
 
 /** A GitHub issue URL, `https://<host>/<owner>/<name>/issues/<number>`. */
@@ -290,7 +295,8 @@ function newestHolders(projects: readonly ProjectSnapshot[]): Map<string, CardTe
 
 /**
  * The Review card for the lane of `terminal` in `project`, or null when it gets none. Only the
- * pull request's newest holder in `holders` gets it.
+ * pull request's newest holder in `holders` gets it. A lane that qualifies but for its 60 seconds
+ * adds the time it reaches them to `wakes`.
  */
 function reviewCard(
   project: ProjectSnapshot,
@@ -298,6 +304,7 @@ function reviewCard(
   holders: ReadonlyMap<string, CardTerminal>,
   store: CardStore,
   now: number,
+  wakes: number[],
 ): ReviewCard | null {
   const lane = laneOf(terminal);
   if (!lane) return null;
@@ -310,7 +317,11 @@ function reviewCard(
   if (!urlMatch || Number(urlMatch[1]) !== read.number || !REPO.test(read.repo) || !SHA.test(read.headRefOid)) return null;
   if (isReviewed(store, { repo: read.repo, number: read.number, headSha: read.headRefOid })) return null;
   const since = terminal.status_since;
-  if (since === undefined || !STOPPED.has(terminal.claude_status) || now - since < REVIEW_SETTLE_MS) return null;
+  if (since === undefined || !STOPPED.has(terminal.claude_status)) return null;
+  if (now - since < REVIEW_SETTLE_MS) {
+    wakes.push(since + REVIEW_SETTLE_MS);
+    return null;
+  }
   return {
     type: "review",
     projectPath: project.projectPath,
@@ -338,13 +349,26 @@ function reviewCard(
  * to start that has the `ready-for-agent` label, no `wayfinder:*` label, no sub-issues, and a URL
  * that names its repository. The caller gives Ready to start as the panel lists it, and the model only picks from it.
  * The card offers the project's idle agent terminals whose link is empty as targets besides a new worktree.
+ *
+ * **Review changes:** a lane gets one when its terminal holds a ticket slot and a pull request
+ * slot, that pull request reads open and not draft with an `https` URL that names it, the terminal
+ * has been idle, waiting or exited for `REVIEW_SETTLE_MS` by `status_since`, and its run kind is not
+ * `archon`. GitHub's `APPROVED` or `CHANGES_REQUESTED`, or a review sent from a card at the pull
+ * request's head, hides it. A pull request held by two lane terminals is decided by the one whose
+ * pull request slot was set most recently: the card goes with it, or nowhere while it doesn't
+ * qualify. The card's default target is its lane's terminal when that is an idle Claude Code
+ * terminal; otherwise it says why it has none.
+ *
+ * The card store comes back pruned: a reviewed record goes once its pull request reads merged,
+ * closed or at another head, and records whose pull request no terminal's lane reads are bounded.
  */
 export function actionCards(snapshot: CardSnapshot): ActionCards {
   const holders = newestHolders(snapshot.projects);
   const store = snapshot.store ?? EMPTY_CARD_STORE;
+  const wakes: number[] = [];
   const cards = snapshot.projects.flatMap((project): ActionCard[] => {
     const card = implementCard(project);
-    const reviews = (project.terminals ?? []).flatMap((terminal) => reviewCard(project, terminal, holders, store, snapshot.now) ?? []);
+    const reviews = (project.terminals ?? []).flatMap((terminal) => reviewCard(project, terminal, holders, store, snapshot.now, wakes) ?? []);
     return [...(card ? [card] : []), ...reviews];
   });
   const reads: ReadPullRequest[] = snapshot.projects.flatMap((p) =>
@@ -352,7 +376,7 @@ export function actionCards(snapshot: CardSnapshot): ActionCards {
       pr ? [{ repo: pr.read.repo, number: pr.read.number, open: pr.read.state === "OPEN", headSha: pr.read.headRefOid }] : [],
     ),
   );
-  return { cards, store: pruneCardStore(store, reads, snapshot.now) };
+  return { cards, store: pruneCardStore(store, reads, snapshot.now), wakeAt: wakes.length ? Math.min(...wakes) : null };
 }
 
 /** A card's age, from when its data was read: "as of just now", "as of 3 min ago". */

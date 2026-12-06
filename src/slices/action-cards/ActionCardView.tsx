@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { asOfText, drawnFrom, type ImplementCard } from "./actionCards.ts";
+import { GithubLink } from "../companion/TicketCellDetail.tsx";
+import { asOfText, drawnFrom, type ImplementCard, type ReviewCard } from "./actionCards.ts";
 import { cardPrompt } from "./cardPrompt.ts";
 import { onOrigin } from "./newBranch.ts";
-import { sendCard, type CardPorts, type CardTarget } from "./sendCard.ts";
+import { sendCard, type CardPorts, type CardTarget, type TicketTarget } from "./sendCard.ts";
 
 /** How often the card's age is drawn again, in ms. */
 const AGE_TICK_MS = 30_000;
@@ -136,7 +137,7 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
   const send = async () => {
     if (base === null || prompt === null) return;
     setSending(true);
-    const target: CardTarget = offered
+    const target: TicketTarget = offered
       ? { kind: "idle_terminal", terminalId: offered.id, name: offered.name, folder: offered.folder, branch, base }
       : { kind: "new_worktree", projectPath: card.projectPath, branch, base };
     const outcome = await sendCard(card, target, prompt, ports);
@@ -299,6 +300,161 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
             className={SECONDARY}
           >
             Edit prompt
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * A Review changes action card, drawn directly under its lane: its type and number with its age,
+ * why it appeared with a link to the pull request, the Send to list with the lane's own terminal,
+ * the prompt, and Run in the terminal, which opens the confirm row with Send and Back. When the
+ * lane's terminal can't take the review the list has no terminal, the card says why, and Run is
+ * disabled. A refused send shows one alert line and moves focus to the Send to list; a sent one is
+ * reported through `onSent`, since the card goes once the review is recorded.
+ */
+export function ReviewCardView({ card, ports, onSent }: { card: ReviewCard; ports: CardPorts; onSent: (text: string) => void }) {
+  const ids = useId();
+  const headingId = `${ids}-heading`;
+  const targetId = `${ids}-target`;
+  const noTargetId = `${ids}-no-target`;
+  const promptId = `${ids}-prompt`;
+  const now = useNow();
+  const { lane } = card;
+  const prompt = cardPrompt(card);
+  const [confirming, setConfirming] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [focus, setFocus] = useState<"send" | "run" | "target" | null>(null);
+  const runRef = useRef<HTMLButtonElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
+  const targetRef = useRef<HTMLSelectElement>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // A card whose terminal can no longer take the review has nothing to confirm.
+  if (confirming && card.noTarget !== null) setConfirming(false);
+
+  // Focus moves once the element it goes to is drawn: Send when the confirm row opens, Run on Back.
+  useEffect(() => {
+    if (focus === null) return;
+    ({ send: sendRef, run: runRef, target: targetRef })[focus].current?.focus();
+    setFocus(null);
+  }, [focus, confirming]);
+
+  const send = async () => {
+    setSending(true);
+    const outcome = await sendCard(card, { kind: "lane_terminal", terminalId: lane.id, name: lane.name, folder: lane.folder }, prompt, ports);
+    if (!mounted.current) {
+      if (outcome.kind === "sent") onSent(`Sent to ${outcome.target}`);
+      return;
+    }
+    setSending(false);
+    setConfirming(false);
+    if (outcome.kind === "sent") {
+      setRefusal(null);
+      onSent(`Sent to ${outcome.target}`);
+      return;
+    }
+    setRefusal(outcome.message);
+    setFocus("target");
+  };
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      data-action-card={card.number}
+      data-card-type="review"
+      className="mt-0.5 mb-1 px-1.5 py-1 rounded border border-[#30363d] bg-[#161b22] text-[11px] text-[#c9d1d9]"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <h5 id={headingId} className="font-semibold text-white">
+          Review changes #{card.number}
+        </h5>
+        <span data-card-age className="shrink-0 text-[10px] text-[#8b949e]">
+          {asOfText(card.readAt, now)}
+        </span>
+      </div>
+      <p className="text-[#8b949e]">
+        <span data-card-why>{card.why}</span>{" "}
+        <GithubLink url={card.url}>Open PR #{card.number}</GithubLink>
+      </p>
+      <div className="mt-1 flex items-center gap-1">
+        <label htmlFor={targetId} className="shrink-0 text-[#8b949e]">
+          Send to
+        </label>
+        <select
+          id={targetId}
+          ref={targetRef}
+          disabled={card.noTarget !== null}
+          aria-describedby={card.noTarget === null ? undefined : noTargetId}
+          value={card.noTarget === null ? lane.id : ""}
+          onChange={() => setConfirming(false)}
+          className="min-w-0 flex-1 h-6 rounded border border-[#30363d] bg-[#0d1117] text-[11px] text-[#c9d1d9] disabled:opacity-50"
+        >
+          {card.noTarget === null ? (
+            <option value={lane.id}>
+              {lane.name} in {lane.folder}
+            </option>
+          ) : (
+            <option value="">No terminal yet</option>
+          )}
+        </select>
+      </div>
+      {card.noTarget !== null && (
+        <p id={noTargetId} data-card-no-target className="text-[10px] text-[#8b949e]">
+          {card.noTarget}
+        </p>
+      )}
+      <p id={promptId} data-card-prompt title={prompt} className="mt-1 line-clamp-2 break-words font-mono text-[#8b949e]">
+        {prompt}
+      </p>
+      <p role="alert" data-card-alert className="text-[#f85149]">
+        {refusal}
+      </p>
+      {confirming ? (
+        <div data-card-confirm className="mt-1">
+          <p>
+            Checks that {lane.name} is still idle in {lane.folder} and holds #{lane.ticket.number} and PR #{lane.pullRequest.number}, types{" "}
+            <code>/clear</code> then the prompt, and records PR #{card.number} at its head as reviewed.
+          </p>
+          <div className="mt-1 flex gap-1">
+            <button type="button" ref={sendRef} disabled={sending} onClick={() => void send()} className={PRIMARY}>
+              Send
+            </button>
+            <button
+              type="button"
+              disabled={sending}
+              onClick={() => {
+                setConfirming(false);
+                setFocus("run");
+              }}
+              className={SECONDARY}
+            >
+              Back
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-1 flex gap-1">
+          <button
+            type="button"
+            ref={runRef}
+            disabled={card.noTarget !== null}
+            aria-describedby={card.noTarget === null ? promptId : noTargetId}
+            onClick={() => {
+              setConfirming(true);
+              setFocus("send");
+            }}
+            className={PRIMARY}
+          >
+            Run in {lane.name}
           </button>
         </div>
       )}

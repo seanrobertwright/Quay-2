@@ -5,9 +5,9 @@ import type { LinkRef, TerminalInfo } from "../terminal/types.ts";
 import { SplitButton } from "../companion/SplitButton.tsx";
 import type { TicketActions, TicketToStart } from "../companion/TicketView.tsx";
 import { CLOSE_REASONS, CLOSE_REASON_TEXT, type CloseReason } from "../companion/ticketStatus.ts";
-import type { ActionCard, ImplementCard } from "../action-cards/actionCards.ts";
+import type { ActionCard, ImplementCard, ReviewCard } from "../action-cards/actionCards.ts";
 import type { CardPorts } from "../action-cards/sendCard.ts";
-import { ImplementCardView } from "../action-cards/ActionCardView.tsx";
+import { ImplementCardView, ReviewCardView } from "../action-cards/ActionCardView.tsx";
 import { blockerRef, moreLabel, type LaneStepTone, type NeedsYou, type PipelineList, type PipelineLists, type TicketLane } from "./ticketLane.ts";
 
 /** What the Projects panel's ticket pipeline reads and does. */
@@ -31,6 +31,8 @@ export interface ProjectsPipeline {
   isRefreshing?: (repoPath: string) => boolean;
   /** The project's action cards, each drawn under its row; none when absent. */
   cardsOf?: (projectPath: string) => readonly ActionCard[];
+  /** The Review changes card drawn under the terminal's lane, or null when it has none; none when absent. */
+  laneCardOf?: (terminal: TerminalInfo) => ReviewCard | null;
   /** What the action cards read and do outside the panel; no card is drawn without them. */
   cardPorts?: CardPorts;
 }
@@ -322,6 +324,24 @@ function useSentLine(): { text: string; show: (text: string) => void } {
   }, []);
   return { text, show };
 }
+
+/**
+ * Under a terminal's lane: its Review changes card when it has one, and the polite line that says
+ * where the card sent, which outlives the card.
+ */
+export const LaneCard = ({ terminal, pipeline }: { terminal: TerminalInfo; pipeline: ProjectsPipeline }) => {
+  const sent = useSentLine();
+  const card = pipeline.laneCardOf?.(terminal) ?? null;
+  const ports = pipeline.cardPorts;
+  return (
+    <div className="ml-5 mr-1">
+      {card && ports && <ReviewCardView card={card} ports={ports} onSent={sent.show} />}
+      <p role="status" aria-live="polite" className="px-1 text-[11px] text-[#3fb950]">
+        {sent.text}
+      </p>
+    </div>
+  );
+};
 
 /**
  * Ready to start and Blocked under a project's terminals, each Ready to start row with its action

@@ -6,7 +6,7 @@ import { folderMark } from "../workspace/projectFolder.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { SurfaceKey } from "../surface/surfaceTypes.ts";
 import { TerminalRow } from "./TerminalRow.tsx";
-import { LaneView, PipelineSection, type ProjectsPipeline } from "./TicketPipeline.tsx";
+import { LaneCard, LaneView, PipelineSection, type ProjectsPipeline } from "./TicketPipeline.tsx";
 
 export type { ProjectsPipeline } from "./TicketPipeline.tsx";
 import {
@@ -760,7 +760,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   );
 };
 
-/** The lane under a terminal row, when the terminal holds a ticket. */
+/** The lane under a terminal row, when the terminal holds a ticket, with its Review changes card. */
 const LaneFor = ({
   terminal,
   isActive,
@@ -773,5 +773,10 @@ const LaneFor = ({
   pipeline: ProjectsPipeline;
 }) => {
   const lane = pipeline.laneOf(terminal);
-  return lane ? <LaneView terminal={terminal} lane={lane} isActive={isActive} onSelect={onSelect} pipeline={pipeline} /> : null;
+  return lane ? (
+    <>
+      <LaneView terminal={terminal} lane={lane} isActive={isActive} onSelect={onSelect} pipeline={pipeline} />
+      <LaneCard terminal={terminal} pipeline={pipeline} />
+    </>
+  ) : null;
 };

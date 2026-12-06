@@ -3,15 +3,10 @@
 // unknown-version entry discarded and logged.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { memoryStorage } from "../companion/fixtures/companionFixtures.ts";
 import { CARD_STORE_KEY, EMPTY_CARD_STORE, markReviewed, readCardStore, writeCardStore } from "./cardStore.ts";
 
 const SHA = "a".repeat(40);
-
-/** A storage held in a map, as `localStorage` holds strings. */
-function memoryStorage(entries: Record<string, string> = {}) {
-  const map = new Map(Object.entries(entries));
-  return { getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => void map.set(key, value), map };
-}
 
 /** A log that keeps each line it is given. */
 function memoryLog() {
@@ -31,8 +26,8 @@ test("a review marked and written reads back from the one versioned entry, keyed
   store = markReviewed(store, { repo: "owner/repo", number: 580, headSha: SHA }, 2000);
   store = markReviewed(store, { repo: "owner/repo", number: 574, headSha: SHA }, 3000);
   writeCardStore(storage, store);
-  assert.deepEqual([...storage.map.keys()], [CARD_STORE_KEY]);
-  assert.deepEqual(JSON.parse(storage.map.get(CARD_STORE_KEY)!), {
+  assert.deepEqual([...storage.data.keys()], [CARD_STORE_KEY]);
+  assert.deepEqual(JSON.parse(storage.data.get(CARD_STORE_KEY)!), {
     version: 1,
     reviewed: [
       { repo: "owner/repo", number: 580, headSha: SHA, at: 2000 },

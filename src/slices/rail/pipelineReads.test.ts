@@ -116,3 +116,46 @@ test("reloadRepo refreshes only the named project's tickets and its lane pull re
     container.remove();
   }
 });
+
+test("each lane pull request's read records when it started, and a failed read keeps the time of the last one that landed", async () => {
+  const { act, createElement } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { usePipelineReads, pullRequestKey } = await import("./pipelineReads.ts");
+
+  let failReadiness = false;
+  fakeInvoke(async (cmd, args) => {
+    if (cmd === "get_github_viewer") return "you";
+    if (cmd === "list_github_issues") return { items: [], endCursor: null, hasNextPage: false };
+    if (cmd === "get_github_pr_readiness") {
+      if (failReadiness) throw new Error("gh failed");
+      return { number: args.number, state: "OPEN" };
+    }
+    throw new Error(cmd);
+  });
+
+  const location = { repoPath: "E:/alpha", repo: null, number: 10 };
+  let api: ReturnType<typeof usePipelineReads> | null = null;
+  const Harness = () => {
+    api = usePipelineReads(["E:/alpha"], [location]);
+    return null;
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const settle = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+  try {
+    const before = Date.now();
+    act(() => root.render(createElement(Harness)));
+    await settle();
+    const readAt = api!.readinessReadAt[pullRequestKey(location)];
+    assert.equal(typeof readAt === "number" && readAt >= before && readAt <= Date.now(), true);
+
+    failReadiness = true;
+    act(() => api!.reloadRepo("E:/alpha"));
+    await settle();
+    assert.equal(api!.readinessReadAt[pullRequestKey(location)], readAt);
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});

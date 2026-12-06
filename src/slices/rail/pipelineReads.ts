@@ -67,7 +67,8 @@ export const pullRequestKey = (location: PullRequestLocation) => `${location.rep
 
 /**
  * Keeps the pipeline's reads: each repository's tickets, and each lane's pull request through
- * `get_github_pr_readiness`, read when the repositories or pull requests change, every
+ * `get_github_pr_readiness` with when its last read that landed started, read when the
+ * repositories or pull requests change, every
  * `PIPELINE_REFRESH_MS`, on `reload` (all repositories), and on `reloadRepo` (one repository and
  * its lanes). A read that a newer one replaced, or that arrives after unmount, is dropped; a
  * failed read keeps what was read before.
@@ -78,12 +79,15 @@ export function usePipelineReads(
 ): {
   tickets: Readonly<Record<string, RepoTickets>>;
   readiness: Readonly<Record<string, PullRequestReadiness>>;
+  /** When the read each entry of `readiness` came from started, in epoch ms, by the same key. */
+  readinessReadAt: Readonly<Record<string, number>>;
   reload: () => void;
   reloadRepo: (repoPath: string) => void;
   isRefreshing: (repoPath: string) => boolean;
 } {
   const [tickets, setTickets] = useState<Readonly<Record<string, RepoTickets>>>({});
   const [readiness, setReadiness] = useState<Readonly<Record<string, PullRequestReadiness>>>({});
+  const [readinessReadAt, setReadinessReadAt] = useState<Readonly<Record<string, number>>>({});
   const [globalGen, setGlobalGen] = useState(0);
   const [repoGens, setRepoGens] = useState<Readonly<Record<string, number>>>({});
   const [inFlight, setInFlight] = useState<Readonly<Record<string, number>>>({});
@@ -158,10 +162,12 @@ export function usePipelineReads(
       const run = (prRunRef.current.get(key) ?? 0) + 1;
       prRunRef.current.set(key, run);
       bumpInFlight(norm, 1);
+      const startedAt = Date.now();
       invoke<PullRequestReadiness>("get_github_pr_readiness", { repoPath: location.repoPath, repo: location.repo, number: location.number })
         .then((pr) => {
           if (mountedRef.current && prRunRef.current.get(key) === run) {
             setReadiness((prev) => ({ ...prev, [key]: pr }));
+            setReadinessReadAt((prev) => ({ ...prev, [key]: startedAt }));
           }
         })
         .catch((err) => console.warn(`Could not read pull request #${location.number}:`, err))
@@ -177,5 +183,5 @@ export function usePipelineReads(
     setRepoGens((prev) => ({ ...prev, [norm]: (prev[norm] ?? 0) + 1 }));
   }, []);
   const isRefreshing = useCallback((repoPath: string) => (inFlight[normalizePath(repoPath)] ?? 0) > 0, [inFlight]);
-  return { tickets, readiness, reload, reloadRepo, isRefreshing };
+  return { tickets, readiness, readinessReadAt, reload, reloadRepo, isRefreshing };
 }

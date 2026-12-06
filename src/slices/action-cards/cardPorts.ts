@@ -1,11 +1,12 @@
-// The action cards' ports in the running app (#1109, #1112): the git steps and the terminal read
-// through their Tauri commands, the prompt through the app's prompt-submit path, and the worktree
-// and the link through the app's own worktree creation and launch link.
+// The action cards' ports in the running app (#1109, #1112, #1113): the git steps and the terminal
+// read through their Tauri commands, the prompt through the app's prompt-submit path, the worktree
+// and the link through the app's own worktree creation and launch link, and a sent review through
+// the app's card store.
 
 import { invoke } from "@tauri-apps/api/core";
 import { submitPromptToTerminal } from "../terminal/submitPrompt.ts";
 import type { TerminalInfo, TerminalLink } from "../terminal/types.ts";
-import type { BranchUse, CardPorts, WorktreeRequest } from "./sendCard.ts";
+import type { BranchUse, CardPorts, ReviewedPullRequest, WorktreeRequest } from "./sendCard.ts";
 
 const BRANCH_USES: readonly BranchUse[] = ["free", "taken", "invalid"];
 
@@ -17,6 +18,8 @@ export interface AppCardMoves {
   recordLaunch: (terminal: TerminalInfo, ticket: number) => void;
   /** The terminal's link as the app holds it, which may be newer than the one the backend last saved. */
   linkOf: (terminal: TerminalInfo) => TerminalLink | null;
+  /** Records in the app's card store that a review of `pr` was sent at its head. */
+  markReviewed: (pr: ReviewedPullRequest) => void;
 }
 
 /** Whether `value` has the fields of a terminal the send reads: its id, name, project path and status. */
@@ -57,5 +60,6 @@ export function appCardPorts(moves: AppCardMoves): CardPorts {
       return found ? { ...found, link: moves.linkOf(found) } : null;
     },
     submitPrompt: (terminalId, prompt) => submitPromptToTerminal(terminalId, prompt),
+    markReviewed: moves.markReviewed,
   };
 }
