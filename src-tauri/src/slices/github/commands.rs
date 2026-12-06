@@ -18,10 +18,10 @@ pub(super) fn create_gh_command(dir: &str) -> Command {
 /// Most blockers listed per issue; `issueDependenciesSummary` still reports the full count.
 const BLOCKERS_PER_ISSUE: u32 = 20;
 
-/// Open blockers for one issue, from GitHub's native "blocked by" dependencies, and its
-/// sub-issue count.
+/// How one issue relates to others: its open blockers, from GitHub's native "blocked by"
+/// dependencies, and its sub-issue count.
 #[derive(Debug, Clone, Default)]
-struct BlockerInfo {
+struct IssueRelations {
     open: Vec<GithubIssueRef>,
     open_count: u32,
     /// GitHub's `subIssuesSummary.total`; zero when the response has none.
@@ -30,7 +30,7 @@ struct BlockerInfo {
 
 /// Builds one GraphQL query that fetches the blockers and sub-issue count of every issue in
 /// `numbers`, one aliased `issue(number:)` field per issue.
-fn build_blocked_by_query(numbers: &[u32]) -> String {
+fn build_issue_relations_query(numbers: &[u32]) -> String {
     let mut fields = String::new();
     for n in numbers {
         fields.push_str(&format!(
@@ -42,9 +42,14 @@ fn build_blocked_by_query(numbers: &[u32]) -> String {
     )
 }
 
-/// Parses the `gh api graphql` response from `build_blocked_by_query`. Aliases that
+/// Reads `value` as a `u32` count; zero when it is missing, null, or out of range.
+fn json_count(value: &serde_json::Value) -> u32 {
+    value.as_u64().and_then(|v| u32::try_from(v).ok()).unwrap_or(0)
+}
+
+/// Parses the `gh api graphql` response from `build_issue_relations_query`. Aliases that
 /// failed to resolve come back as `null` and are skipped.
-fn parse_blocked_by_response(json: &serde_json::Value) -> HashMap<u32, BlockerInfo> {
+fn parse_issue_relations_response(json: &serde_json::Value) -> HashMap<u32, IssueRelations> {
     let mut out = HashMap::new();
     let Some(repo) = json["data"]["repository"].as_object() else {
         return out;
@@ -74,16 +79,10 @@ fn parse_blocked_by_response(json: &serde_json::Value) -> HashMap<u32, BlockerIn
                     .collect()
             })
             .unwrap_or_default();
-        let summary_count = issue["issueDependenciesSummary"]["blockedBy"]
-            .as_u64()
-            .and_then(|v| u32::try_from(v).ok())
-            .unwrap_or(0);
+        let summary_count = json_count(&issue["issueDependenciesSummary"]["blockedBy"]);
         let open_count = summary_count.max(open.len() as u32);
-        let sub_issue_count = issue["subIssuesSummary"]["total"]
-            .as_u64()
-            .and_then(|v| u32::try_from(v).ok())
-            .unwrap_or(0);
-        out.insert(number, BlockerInfo { open, open_count, sub_issue_count });
+        let sub_issue_count = json_count(&issue["subIssuesSummary"]["total"]);
+        out.insert(number, IssueRelations { open, open_count, sub_issue_count });
     }
     out
 }
@@ -91,11 +90,11 @@ fn parse_blocked_by_response(json: &serde_json::Value) -> HashMap<u32, BlockerIn
 /// Looks up open blockers and sub-issue counts for `numbers` in the repository at `repo_path`.
 /// Returns an empty map (and logs) when the query fails, so issue lists still load on hosts
 /// without issue dependencies or sub-issues.
-fn fetch_blocked_by(repo_path: &str, numbers: &[u32]) -> HashMap<u32, BlockerInfo> {
+fn fetch_issue_relations(repo_path: &str, numbers: &[u32]) -> HashMap<u32, IssueRelations> {
     if numbers.is_empty() {
         return HashMap::new();
     }
-    let query = build_blocked_by_query(numbers);
+    let query = build_issue_relations_query(numbers);
     let mut cmd = create_gh_command(repo_path);
     // gh fills {owner} and {repo} from the repository of the working directory.
     cmd.args([
@@ -117,7 +116,7 @@ fn fetch_blocked_by(repo_path: &str, numbers: &[u32]) -> HashMap<u32, BlockerInf
     };
     // A partial error (one alias not found) exits non-zero but still prints `data`.
     match serde_json::from_slice::<serde_json::Value>(&output.stdout) {
-        Ok(json) => parse_blocked_by_response(&json),
+        Ok(json) => parse_issue_relations_response(&json),
         Err(_) => {
             tracing::warn!(
                 "gh api graphql (blockedBy) returned no JSON: {}",
@@ -402,9 +401,9 @@ pub async fn list_github_issues(
             .filter(|i| i.state.eq_ignore_ascii_case("open"))
             .map(|i| i.number)
             .collect();
-        let mut blockers = fetch_blocked_by(&repo_path, &open_numbers);
+        let mut relations = fetch_issue_relations(&repo_path, &open_numbers);
         for issue in issues.iter_mut() {
-            if let Some(info) = blockers.remove(&issue.number) {
+            if let Some(info) = relations.remove(&issue.number) {
                 issue.blocked_by = info.open;
                 issue.open_blocker_count = info.open_count;
                 issue.sub_issue_count = info.sub_issue_count;
@@ -445,7 +444,7 @@ pub async fn get_github_issue(
             .map_err(|e| format!("Failed to parse issue detail JSON: {}", e))?;
 
         if issue.state.eq_ignore_ascii_case("open")
-            && let Some(info) = fetch_blocked_by(&repo_path, &[issue.number]).remove(&issue.number)
+            && let Some(info) = fetch_issue_relations(&repo_path, &[issue.number]).remove(&issue.number)
         {
             issue.blocked_by = info.open;
             issue.open_blocker_count = info.open_count;
@@ -609,7 +608,7 @@ mod tests {
 
     #[test]
     fn query_aliases_every_issue() {
-        let q = build_blocked_by_query(&[12, 7]);
+        let q = build_issue_relations_query(&[12, 7]);
         assert!(q.contains("i12: issue(number: 12)"));
         assert!(q.contains("i7: issue(number: 7)"));
         assert!(q.starts_with("query($owner: String!, $name: String!)"));
@@ -639,7 +638,7 @@ mod tests {
                 "i999": null
             }}
         });
-        let map = parse_blocked_by_response(&json);
+        let map = parse_issue_relations_response(&json);
         let b = &map[&216];
         assert_eq!(b.open_count, 1);
         assert_eq!(b.open.len(), 1);
@@ -660,7 +659,7 @@ mod tests {
             .split(',')
             .map(|n| n.trim().parse().expect("issue numbers must be integers"))
             .collect();
-        let map = fetch_blocked_by(&repo, &numbers);
+        let map = fetch_issue_relations(&repo, &numbers);
         if let Ok(dir) = std::env::var("QUAY_DUMP_DIR") {
             let rt = tokio::runtime::Runtime::new().unwrap();
             let issues = rt
@@ -681,7 +680,7 @@ mod tests {
 
     #[test]
     fn parse_reads_each_issues_sub_issue_count_and_zero_without_one() {
-        assert!(build_blocked_by_query(&[1110]).contains("subIssuesSummary { total }"));
+        assert!(build_issue_relations_query(&[1110]).contains("subIssuesSummary { total }"));
         let json = serde_json::json!({
             "data": { "repository": {
                 "i1108": { "number": 1108, "subIssuesSummary": { "total": 13 }, "blockedBy": { "nodes": [] } },
@@ -690,7 +689,7 @@ mod tests {
                 "i1112": { "number": 1112, "blockedBy": { "nodes": [] } }
             }}
         });
-        let map = parse_blocked_by_response(&json);
+        let map = parse_issue_relations_response(&json);
         assert_eq!(map[&1108].sub_issue_count, 13);
         assert_eq!(map[&1110].sub_issue_count, 0);
         assert_eq!(map[&1111].sub_issue_count, 0);
@@ -709,7 +708,7 @@ mod tests {
                 ]}
             }}}
         });
-        let map = parse_blocked_by_response(&json);
+        let map = parse_issue_relations_response(&json);
         assert_eq!(map[&1].open_count, 30);
         assert_eq!(map[&1].open.len(), 1);
     }
