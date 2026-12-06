@@ -85,8 +85,8 @@ pub async fn set_project_hidden(
 }
 
 /// The folders of the git worktrees of the project at `path`, the main one included; none for a
-/// folder that is not a git repository. An error when git can't list them, since a hide that
-/// can't see a worktree's work must not go ahead.
+/// folder that is not a git repository. An error when git can't list them: a hide that can't see a
+/// worktree's work must not go ahead, and a show for work logs it and checks the folder alone.
 async fn worktree_folders(path: &str) -> Result<Vec<String>, String> {
     let worktrees = crate::slices::git::list_git_worktrees(path.to_string()).await.map_err(|e| {
         format!("Couldn't list the worktrees of {path} to check them for running work: {e}")
@@ -108,13 +108,10 @@ pub async fn show_project_for_work(app: &AppHandle, folder: String) {
         manager
             .show_for_work(&folder, |project| {
                 // Off the async workers, so waiting on git here blocks no other command
-                match tauri::async_runtime::block_on(crate::slices::git::list_git_worktrees(project.to_string())) {
-                    Ok(worktrees) => worktrees.into_iter().map(|wt| wt.path).collect(),
-                    Err(e) => {
-                        tracing::warn!("Couldn't list the worktrees of the hidden project {project}: {e}");
-                        Vec::new()
-                    }
-                }
+                tauri::async_runtime::block_on(worktree_folders(project)).unwrap_or_else(|e| {
+                    tracing::warn!("{e}");
+                    Vec::new()
+                })
             })
             .map_err(|e| format!("Couldn't show the hidden project that owns {folder}: {e}"))
     })
