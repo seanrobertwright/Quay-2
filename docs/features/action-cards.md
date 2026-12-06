@@ -40,7 +40,7 @@ From top to bottom:
    sending". The default branch is the one `origin/HEAD` names, or `master` when it names none.
    If Quay can't read it at all, the line says so and the card can't start.
 5. Two lines of the prompt the new terminal will get.
-6. **Start in new worktree**.
+6. **Start in new worktree** and **Edit prompt**.
 
 The row's own **Implement** button stays beside the ticket and works as it always has.
 
@@ -51,6 +51,27 @@ repository and URL, the branch and the base it was made from, and tells the agen
 ticket with `gh issue view`, run the project's tests and linters, push the branch and open a pull
 request whose body includes `Closes #N`, and stop without merging. The ticket's title is quoted as
 data, so a title can't act as an instruction.
+
+### Editing the prompt
+
+**Edit prompt** opens an editor in place of the two-line preview, labelled **Prompt**, with
+"Sent as one line." under it, and moves focus into it. Drag its corner to make it taller. Click
+**Edit prompt** again to close it; the preview then shows the prompt as you edited it. The button
+carries `aria-expanded` and `aria-controls`, so a screen reader can tell whether the editor is
+open and what the button controls. Typing in the editor closes an open confirm row, so you confirm
+the prompt you will send.
+
+Whatever is in the editor when you click **Send** is what the terminal gets. You can type line
+breaks, but each run of them is sent as one space, so a line break never submits half a prompt.
+Start in new worktree stays disabled while the prompt is blank.
+
+Once you edit the prompt, it no longer follows the **Branch** field: if you change the branch
+afterwards, change the branch named in the prompt too.
+
+Your edits live only on the card on screen. A failed check keeps them, so you can fix what failed
+and click **Send** again without retyping. They are dropped when the card is drawn again from
+changed data, such as a renamed ticket, or when the card goes away. Quay stores nothing about an
+edit.
 
 ## Sending
 
@@ -66,7 +87,7 @@ When you click **Send**, Quay:
 3. fetches the default branch from `origin`;
 4. creates the worktree on the new branch from `origin/<default>`, in the project's `.worktrees`
    folder, with a Claude Code terminal named `wt-<branch>`, such as `wt-feat/1109-tracer`, that
-   gets the prompt when it starts;
+   gets the prompt, as one line, when it starts;
 5. links that terminal to the ticket, so the card and the ticket's Ready to start row go at once.
 
 If a check or the fetch fails, nothing is created and nothing is sent, and Quay never tries
