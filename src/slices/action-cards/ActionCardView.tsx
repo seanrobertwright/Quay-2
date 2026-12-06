@@ -200,7 +200,9 @@ function ConfirmRow({
  * Start in new worktree or Run in the chosen terminal, which opens the confirm row with Send and
  * Back, and Edit prompt, which opens an editor in place of the preview. The Send to list offers the
  * new worktree first, then each terminal the card offers; the choice lives only in this view, and
- * falls back to the new worktree when the chosen terminal leaves the offer or a send is refused.
+ * falls back to the new worktree when the chosen terminal leaves the offer or a send is refused. A
+ * terminal that leaves the offer while its confirm row is open also closes the row and moves focus
+ * to the Send to list, so Send never goes to a target the operator did not confirm.
  * The edits live only in this view: a refused send keeps them, and a redraw of the card or its
  * going away drops them. A refused send shows one alert line and moves focus to the field to fix; a
  * sent one is reported through `onSent`, since the card goes once the link takes hold.
@@ -218,10 +220,20 @@ export function ImplementCardView({ card, ports, onSent }: { card: ImplementCard
   /** The Send to list's choice: an offered terminal's id, or null for the new worktree. */
   const [chosen, setChosen] = useState<string | null>(null);
   const offered = card.idleTerminals.find((t) => t.id === chosen) ?? null;
-  if (chosen !== null && !offered) setChosen(null);
   const targetKind: CardTarget["kind"] = offered ? "idle_terminal" : "new_worktree";
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
+  const [focus, setFocus] = useState<"send" | "run" | "branch" | "target" | "editor" | null>(null);
+  // The confirm row was opened for the chosen terminal, so it closes with it: left open, its Send
+  // would go to the new worktree, a target the operator never confirmed. A send in flight settles
+  // the row itself.
+  if (chosen !== null && !offered) {
+    setChosen(null);
+    if (confirming && !sending) {
+      setConfirming(false);
+      setFocus("target");
+    }
+  }
   const [refusal, setRefusal] = useState<string | null>(null);
   const runRef = useRef<HTMLButtonElement>(null);
   const sendRef = useRef<HTMLButtonElement>(null);
