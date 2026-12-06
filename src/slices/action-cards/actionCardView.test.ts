@@ -1,8 +1,8 @@
 /// <reference types="node" />
-// Component tests for the Implement ticket action card (#1109, #1115, #1116) in the real
+// Component tests for the Implement ticket action card (#1109, #1115, #1116, #1117) in the real
 // `ProjectsPanel`: where it is drawn, its Ready to run chip when it does not start open, its age,
-// the confirm row and its focus moves, and what a send, a refusal, or a card that changed or no
-// longer qualifies at Send shows. The card's ports are in-memory fakes, so the real `sendCard` runs
+// the confirm row and its focus moves, what a send, a refusal, or a card that changed or no longer
+// qualifies at Send shows, and Dismiss with its Undo and the project's "N dismissed" list. The card's ports are in-memory fakes, so the real `sendCard` runs
 // and nothing out of process is reached.
 import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
@@ -14,7 +14,7 @@ import type { Project } from "../workspace/types.ts";
 import type { ProjectsPipeline } from "../rail/TicketPipeline.tsx";
 import { implementCard, ticket as issue } from "../../test-support/actionCards.ts";
 import type { BranchUse, CardPorts, CardReread } from "./sendCard.ts";
-import type { ImplementCard } from "./actionCards.ts";
+import { dismissedCard, type DismissedCard, type ImplementCard } from "./actionCards.ts";
 
 const { ProjectsPanel } = await import("../rail/ProjectsPanel.tsx");
 
@@ -49,6 +49,10 @@ interface Fakes {
   reread?: CardReread;
   /** The cards the panel draws once the re-read lands, as the pipeline would from the new read; unchanged when absent. */
   afterReread?: readonly ImplementCard[];
+  /** The project's dismissed cards when the panel is drawn; none when absent. */
+  dismissed?: readonly DismissedCard[];
+  /** The cards the panel draws once a card is dismissed, as the pipeline would; the others when absent. */
+  afterDismiss?: readonly ImplementCard[];
 }
 
 /** The idle terminal a card offers, as the backend reports it. */
@@ -90,6 +94,9 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
     submitPrompt: async (id, prompt) => void (calls.push(`type ${id}`), prompts.push(prompt)),
     markReviewed: (pr) => void calls.push(`reviewed #${pr.number}`),
   };
+  // The panel's dismissed cards and the cards it draws, which Dismiss and Restore change as the pipeline would.
+  let dismissed: readonly DismissedCard[] = fakes.dismissed ?? [];
+  let drawn: readonly ImplementCard[] = [];
   const pipelineOf = (cards: readonly ImplementCard[]): ProjectsPipeline => ({
     laneOf: () => null,
     listsOf: () => ({
@@ -103,12 +110,24 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
     onMore: () => {},
     cardsOf: () => cards,
     cardPorts: ports,
+    dismissedOf: () => dismissed,
+    onDismiss: (dismissing) => {
+      calls.push(`dismiss #${dismissing.number}`);
+      dismissed = [...dismissed, dismissedCard(dismissing)];
+      draw(fakes.afterDismiss ?? drawn.filter((c) => c !== dismissing));
+    },
+    onRestore: (restoring) => {
+      calls.push(`restore #${restoring.key.number}`);
+      dismissed = dismissed.filter((d) => d !== restoring);
+      draw([card(restoring.key.number)]);
+    },
   });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   mounted = { root, container };
-  const draw = (cards: readonly ImplementCard[]) =>
+  const draw = (cards: readonly ImplementCard[]) => {
+    drawn = cards;
     root.render(
       createElement(ProjectsPanel, {
         projects: [ALPHA],
@@ -126,6 +145,7 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
         pipeline: pipelineOf(cards),
       }),
     );
+  };
   act(() => draw([fakes.card ?? card(cardNumber)]));
   await settle();
   const redraw = async (cards: readonly ImplementCard[]) => {
@@ -460,6 +480,7 @@ test("a card past the cap is a Ready to run chip on its row, a button that opens
   assert.equal(container.querySelector("[data-action-card]") === null, true);
   const chip = buttonNamed(row, "Ready to run")!;
   assert.equal(chip !== undefined, true);
+  assert.equal(buttonNamed(row, "Dismiss") === undefined, true, "a chip has no Dismiss");
   assert.equal(chip.getAttribute("aria-label"), "Ready to run: open Implement ticket #2");
   assert.equal(buttonNamed(row, "Implement") !== undefined, true, "the row keeps its own Implement button");
   assert.equal(buttonNamed(container.querySelector<HTMLElement>("[data-ticket='1']")!, "Ready to run") === undefined, true);
@@ -480,4 +501,84 @@ test("a card that starts open shows no chip and does not take focus", async () =
   const { container } = await render(2);
   assert.equal(buttonNamed(container, "Ready to run") === undefined, true);
   assert.equal(document.activeElement === cardIn(container), false);
+});
+
+/** A dismissed Implement ticket card for `ticket(number)`, as the pipeline lists it. */
+const dismissedTicket = (number: number): DismissedCard => dismissedCard(card(number));
+/** The project's polite line. */
+const politeLine = (container: HTMLElement) => container.querySelector<HTMLElement>("[data-pipeline] [role='status']")!;
+
+test("Dismiss replaces the card with \"Dismissed. Undo\" on its row, says so politely and moves focus to Undo, and the next ticket gets the card", async () => {
+  const { container, calls } = await render(2, { afterDismiss: [card(3)] });
+  const row = container.querySelector<HTMLElement>("[data-ticket='2']")!;
+  act(() => buttonNamed(cardIn(container), "Dismiss")!.click());
+  await settle();
+  assert.deepEqual(calls, ["dismiss #2"], "nothing is sent and no review is recorded");
+  assert.equal(row.querySelector("[data-action-card]") === null, true);
+  assert.equal(row.querySelector("[data-card-dismissed]")?.textContent, "Dismissed. Undo");
+  assert.equal(document.activeElement?.textContent, "Undo");
+  assert.equal(document.activeElement?.getAttribute("aria-label"), "Undo dismissing Implement ticket #2");
+  assert.equal(politeLine(container).getAttribute("aria-live"), "polite");
+  assert.equal(politeLine(container).textContent, "Implement ticket #2 dismissed");
+  assert.equal(container.querySelector("[data-ticket='3']")!.contains(cardIn(container)), true);
+});
+
+test("Undo deletes the dismissal, and the card comes back under its row and takes focus", async () => {
+  const { container, calls } = await render(2, { afterDismiss: [card(3)] });
+  act(() => buttonNamed(cardIn(container), "Dismiss")!.click());
+  await settle();
+  act(() => (document.activeElement as HTMLButtonElement).click());
+  await settle();
+  assert.deepEqual(calls, ["dismiss #2", "restore #2"]);
+  const row = container.querySelector<HTMLElement>("[data-ticket='2']")!;
+  assert.equal(row.querySelector("[data-card-dismissed]") === null, true);
+  assert.equal(row.contains(cardIn(container)), true);
+  assert.equal(document.activeElement === cardIn(container), true);
+});
+
+test("a dismissed ticket past the three rows shown keeps its row while its Undo stands", async () => {
+  const { container } = await render(9, { afterDismiss: [] });
+  act(() => buttonNamed(cardIn(container), "Dismiss")!.click());
+  await settle();
+  const ready = container.querySelector<HTMLElement>("[aria-label='Ready to start']")!;
+  assert.deepEqual([...ready.querySelectorAll("[data-ticket]")].map((r) => r.getAttribute("data-ticket")), ["1", "2", "3", "9"]);
+  assert.equal(ready.querySelector("[data-ticket='9'] [data-card-dismissed]")?.textContent, "Dismissed. Undo");
+  act(() => (document.activeElement as HTMLButtonElement).click());
+  await settle();
+  assert.equal(ready.querySelector("[data-ticket='9']")!.contains(cardIn(container)), true);
+  assert.equal(document.activeElement === cardIn(container), true, "Undo moves focus to the card it brings back");
+});
+
+test("a project with dismissals shows an \"N dismissed\" toggle at the end of its pipeline that lists each with Restore", async () => {
+  const { container, calls } = await render(5, { dismissed: [dismissedTicket(2), dismissedTicket(3)] });
+  const pipeline = container.querySelector<HTMLElement>("[data-pipeline]")!;
+  const toggle = buttonNamed(pipeline, "2 dismissed")!;
+  assert.equal(toggle !== undefined, true);
+  const blocked = pipeline.querySelector("[aria-label='Blocked']")!;
+  assert.equal(blocked.compareDocumentPosition(toggle) === Node.DOCUMENT_POSITION_FOLLOWING, true, "after the lists");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  const list = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+  assert.equal(list.hidden, true);
+  act(() => toggle.click());
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(list.hidden, false);
+  assert.deepEqual([...list.querySelectorAll("li")].map((li) => li.textContent), ["Implement ticket #2 Ticket 2Restore", "Implement ticket #3 Ticket 3Restore"]);
+  const restore = [...list.querySelectorAll("button")];
+  assert.deepEqual(restore.map((b) => b.getAttribute("aria-label")), ["Restore Implement ticket #2", "Restore Implement ticket #3"]);
+  act(() => restore[0].click());
+  await settle();
+  assert.deepEqual(calls, ["restore #2"]);
+  assert.equal(toggle.textContent, "1 dismissed");
+  assert.equal(document.activeElement === toggle, true);
+  assert.equal(politeLine(container).textContent, "Implement ticket #2 restored");
+  act(() => list.querySelector("button")!.click());
+  await settle();
+  assert.equal(buttonNamed(pipeline, "0 dismissed") === undefined && !toggle.isConnected, true, "no toggle without dismissals");
+  assert.equal(document.activeElement === politeLine(container), true);
+  assert.equal(politeLine(container).textContent, "Implement ticket #3 restored");
+});
+
+test("a project without dismissals shows no toggle", async () => {
+  const { container } = await render(2);
+  assert.equal([...container.querySelectorAll("button")].some((b) => /dismissed$/.test(b.textContent ?? "")), false);
 });

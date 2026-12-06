@@ -1,4 +1,4 @@
-// The action card model (#1109, #1113, #1115, #1116): which action cards the Projects panel shows,
+// The action card model (#1109, #1113, #1115, #1116, #1117): which action cards the Projects panel shows,
 // whether each one starts open, and whether each one's data is stale, worked out from one snapshot
 // of what the panel has read, so every rule is in one pure function.
 
@@ -7,7 +7,7 @@ import { isAgentRunKind, type LinkRef, type TerminalInfo } from "../terminal/typ
 import { formatLargestUnit, formatTimeAgo } from "../../lib/dates.ts";
 import { checksText } from "../github/checks.ts";
 import { repoKey } from "../github/repos.ts";
-import { EMPTY_CARD_STORE, REPO, SHA, isReviewed, pruneCardStore, type CardStore, type ReadPullRequest } from "./cardStore.ts";
+import { EMPTY_CARD_STORE, REPO, SHA, cardKeyOf, isDismissed, isReviewed, pruneCardStore, type CardKey, type CardStore, type ReadPullRequest, type ReadReadyToStart } from "./cardStore.ts";
 
 /** What the model reads about one project. */
 export interface ProjectSnapshot {
@@ -15,8 +15,11 @@ export interface ProjectSnapshot {
   /**
    * The project's Ready to start as the pipeline last read it, every ticket and not only the rows
    * shown, with when that read started in epoch ms; null while the project's tickets are unread.
+   * `complete` says the read held every open ticket, and `repo` names the repository it read,
+   * `owner/name`; only a complete read of a known repository says a dismissed ticket left Ready to
+   * start. Both are absent when unknown.
    */
-  readyToStart: { tickets: readonly GithubIssue[]; readAt: number } | null;
+  readyToStart: { tickets: readonly GithubIssue[]; readAt: number; complete?: boolean; repo?: string | null } | null;
   /** The terminals working in the project or one of its worktrees, in the order Quay lists them, each with its link as Quay holds it; none when absent. */
   terminals?: readonly CardTerminal[];
 }
@@ -135,10 +138,35 @@ export function drawnFrom(card: ActionCard): string {
   return JSON.stringify(drawn);
 }
 
+/** The key the card store keeps `card` under: see `CardKey`. */
+export function cardKey(card: ActionCard): CardKey {
+  return cardKeyOf(card);
+}
+
+/** A card the operator dismissed, which would be drawn but for its dismissal. */
+export interface DismissedCard {
+  projectPath: string;
+  /** The key its dismissal is kept under. */
+  key: CardKey;
+  /** An Implement ticket card's ticket title as GitHub gave it, untrusted text; null for Review changes. */
+  title: string | null;
+}
+
+/** The dismissed card `card` leaves in `projectPath` once the operator dismisses it. */
+export function dismissedCard(card: ActionCard): DismissedCard {
+  return { projectPath: card.projectPath, key: cardKey(card), title: card.type === "implement" ? card.title : null };
+}
+
 /** What `actionCards` works out. */
 export interface ActionCards {
   /** Each project's cards, in project order, each saying whether it starts open. */
   cards: ActionCard[];
+  /**
+   * Each project's dismissed cards, in project order: each Implement ticket card whose ticket
+   * would qualify but for its dismissal, lowest number first, then each Review changes card that
+   * would be drawn but for its dismissal. None of them counts toward `CARD_CAP`.
+   */
+  dismissed: DismissedCard[];
   /** The card store with the records whose subject went pruned: the snapshot's own store when nothing changed. */
   store: CardStore;
   /**
@@ -163,7 +191,7 @@ const isStale = (readAt: number, now: number) => now - readAt > CARD_STALE_MS;
 const ISSUE_URL = /^https:\/\/[A-Za-z0-9.-]+\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/issues\/([1-9][0-9]*)$/;
 
 /** `owner/name` of `issue`'s repository, from its URL, or null when the URL is not an issue URL for its number. */
-function repoOf(issue: GithubIssue): string | null {
+export function repoOf(issue: GithubIssue): string | null {
   const match = ISSUE_URL.exec(issue.url);
   if (!match || Number(match[3]) !== issue.number) return null;
   return `${match[1]}/${match[2]}`;
@@ -231,14 +259,24 @@ export function ticketBlocker(terminal: CardTerminal): TicketBlocker | null {
   return null;
 }
 
-/** The project's Implement card, or null when no ticket on its Ready to start qualifies. */
-function implementCard(project: ProjectSnapshot, now: number): ImplementCard | null {
+/**
+ * The project's Implement card, or null when no ticket on its Ready to start qualifies, and the
+ * tickets that would qualify but that `store` holds dismissed, lowest number first.
+ */
+function implementCard(project: ProjectSnapshot, store: CardStore, now: number): { card: ImplementCard | null; dismissed: DismissedCard[] } {
   const read = project.readyToStart;
-  if (!read) return null;
+  if (!read) return { card: null, dismissed: [] };
   let card: ImplementCard | null = null;
+  const dismissed: DismissedCard[] = [];
   for (const issue of read.tickets) {
     const repo = forAgent(issue) ? repoOf(issue) : null;
-    if (!repo || (card && card.number < issue.number)) continue;
+    if (!repo) continue;
+    const key: CardKey = { type: "implement", repo, number: issue.number };
+    if (isDismissed(store, key)) {
+      dismissed.push({ projectPath: project.projectPath, key, title: issue.title });
+      continue;
+    }
+    if (card && card.number < issue.number) continue;
     card = {
       type: "implement",
       projectPath: project.projectPath,
@@ -257,7 +295,7 @@ function implementCard(project: ProjectSnapshot, now: number): ImplementCard | n
   if (card) {
     card.idleTerminals = (project.terminals ?? []).filter((t) => ticketBlocker(t) === null).map((t) => ({ id: t.id, name: t.name, folder: t.project_path }));
   }
-  return card;
+  return { card, dismissed: dismissed.sort((a, b) => a.key.number - b.key.number) };
 }
 
 /** A GitHub pull request URL, `https://<host>/<owner>/<name>/pull/<number>`. */
@@ -335,14 +373,17 @@ function newestHolders(projects: readonly ProjectSnapshot[]): Map<string, CardTe
 }
 
 /**
- * What a lane's Review card rules give: the card with when its terminal stopped working, or the
- * time a lane that qualifies but for its 60 seconds reaches them.
+ * What a lane's Review card rules give: the card with when its terminal stopped working, the card
+ * the operator dismissed at its head, or the time a lane that qualifies but for its 60 seconds
+ * reaches them.
  */
-type LaneReview = { kind: "card"; card: ReviewCard; since: number } | { kind: "wait"; wakeAt: number };
+type LaneReview = { kind: "card"; card: ReviewCard; since: number } | { kind: "dismissed"; card: ReviewCard } | { kind: "wait"; wakeAt: number };
 
 /**
- * The Review card for the lane of `terminal` in `project`, the time its lane reaches its 60
- * seconds, or null when it gets no card. Only the pull request's newest holder in `holders` gets one.
+ * The Review card for the lane of `terminal` in `project`, the card dismissed at its head, the time
+ * its lane reaches its 60 seconds, or null when it gets no card. Only the pull request's newest
+ * holder in `holders` gets one. A card dismissed at its head waits for nothing, since it stays
+ * hidden however long the terminal waits.
  */
 function reviewCard(
   project: ProjectSnapshot,
@@ -361,9 +402,10 @@ function reviewCard(
   const urlMatch = PULL_URL.exec(read.url);
   if (!urlMatch || Number(urlMatch[1]) !== read.number || !REPO.test(read.repo) || !SHA.test(read.headRefOid)) return null;
   if (isReviewed(store, { repo: read.repo, number: read.number, headSha: read.headRefOid })) return null;
+  const dismissed = isDismissed(store, { type: "review", repo: read.repo, number: read.number, headSha: read.headRefOid });
   const since = terminal.status_since;
   if (since === undefined || !STOPPED.has(terminal.claude_status)) return null;
-  if (now - since < REVIEW_SETTLE_MS) return { kind: "wait", wakeAt: since + REVIEW_SETTLE_MS };
+  if (now - since < REVIEW_SETTLE_MS) return dismissed ? null : { kind: "wait", wakeAt: since + REVIEW_SETTLE_MS };
   const card: ReviewCard = {
     type: "review",
     projectPath: project.projectPath,
@@ -384,7 +426,7 @@ function reviewCard(
     },
     target: reviewTarget(terminal),
   };
-  return { kind: "card", card, since };
+  return dismissed ? { kind: "dismissed", card } : { kind: "card", card, since };
 }
 
 /** The most action cards that start open across all projects; every other card starts as a chip on its row. */
@@ -405,14 +447,16 @@ function openRanked(cards: readonly ActionCard[], sinceOf: ReadonlyMap<ActionCar
  *
  * **Implement ticket:** each project gets at most one, for the lowest-numbered ticket on its Ready
  * to start that has the `ready-for-agent` label, no `wayfinder:*` label, no sub-issues, and a URL
- * that names its repository. The caller gives Ready to start as the panel lists it, and the model only picks from it.
+ * that names its repository, and that the operator has not dismissed: a dismissed ticket passes the
+ * card to the next one. The caller gives Ready to start as the panel lists it, and the model only picks from it.
  * The card offers the project's idle agent terminals whose link is empty as targets besides a new worktree.
  *
  * **Review changes:** a lane gets one when its terminal holds a ticket slot and a pull request
  * slot, that pull request reads open and not draft with an `https` URL that names it, the terminal
  * has been idle, waiting or exited for `REVIEW_SETTLE_MS` by `status_since`, and its run kind is not
- * `archon`. GitHub's `APPROVED` or `CHANGES_REQUESTED`, or a review sent from a card at the pull
- * request's head, hides it. A pull request held by two lane terminals is decided by the one whose
+ * `archon`. GitHub's `APPROVED` or `CHANGES_REQUESTED`, a review sent from a card at the pull
+ * request's head, or a dismissal at that head, hides it; new commits that move the head end the
+ * dismissal, and the card comes back once the terminal has again stopped for `REVIEW_SETTLE_MS`. A pull request held by two lane terminals is decided by the one whose
  * pull request slot was set most recently: the card goes with it, or nowhere while it doesn't
  * qualify. The card's one target is its lane's terminal when that is an idle Claude Code terminal,
  * and otherwise a new Claude Code terminal in the lane terminal's folder, with the line that says why.
@@ -426,19 +470,26 @@ function openRanked(cards: readonly ActionCard[], sinceOf: ReadonlyMap<ActionCar
  * A card whose data was read more than `CARD_STALE_MS` before `now` is stale. Its age counts from
  * the last read of its data that landed, so a failed read only lets it grow.
  *
- * The card store comes back pruned: a reviewed record goes once its pull request reads merged,
- * closed or at another head, and records whose pull request no terminal's lane reads are bounded.
+ * **Dismissed cards** come back in `dismissed` instead of `cards`, so none counts toward the cap.
+ *
+ * The card store comes back pruned: a reviewed record, or a Review card's dismissal, goes once its
+ * pull request reads merged, closed or at another head; an Implement ticket card's dismissal goes
+ * once a complete read of its repository's Ready to start no longer lists the ticket; and records
+ * whose subject no read covers are bounded.
  */
 export function actionCards(snapshot: CardSnapshot): ActionCards {
   const holders = newestHolders(snapshot.projects);
   const store = snapshot.store ?? EMPTY_CARD_STORE;
   const wakes: number[] = [];
   const sinceOf = new Map<ActionCard, number>();
+  const dismissed: DismissedCard[] = [];
   const cards = snapshot.projects.flatMap((project): ActionCard[] => {
-    const card = implementCard(project, snapshot.now);
+    const { card, dismissed: dismissedTickets } = implementCard(project, store, snapshot.now);
+    dismissed.push(...dismissedTickets);
     const reviews = (project.terminals ?? []).flatMap((terminal): ReviewCard[] => {
       const review = reviewCard(project, terminal, holders, store, snapshot.now);
       if (review?.kind === "wait") wakes.push(review.wakeAt);
+      if (review?.kind === "dismissed") dismissed.push(dismissedCard(review.card));
       if (review?.kind !== "card") return [];
       sinceOf.set(review.card, review.since);
       return [review.card];
@@ -451,10 +502,14 @@ export function actionCards(snapshot: CardSnapshot): ActionCards {
       pr ? [{ repo: pr.read.repo, number: pr.read.number, open: pr.read.state === "OPEN", headSha: pr.read.headRefOid }] : [],
     ),
   );
+  const lists: ReadReadyToStart[] = snapshot.projects.flatMap(({ readyToStart: read }) =>
+    read?.complete && read.repo ? [{ repo: read.repo, tickets: read.tickets.map((t) => t.number) }] : [],
+  );
   const fresh = cards.filter((card) => !card.stale).map((card) => card.readAt + CARD_STALE_MS + 1);
   return {
     cards,
-    store: pruneCardStore(store, reads, snapshot.now),
+    dismissed,
+    store: pruneCardStore(store, { pullRequests: reads, readyToStart: lists }, snapshot.now),
     wakeAt: wakes.length ? Math.min(...wakes) : null,
     staleAt: fresh.length ? Math.min(...fresh) : null,
   };

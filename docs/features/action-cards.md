@@ -15,12 +15,16 @@ Quay has two kinds of action card:
 At most 10 action cards are open at once across all projects; each other card waits as a one-line
 chip on its row that opens it. See [At most 10 open at once](#at-most-10-open-at-once).
 
+You can dismiss a card you don't want. It stays away until its subject changes, and you can bring
+it back with **Undo** or **Restore**. See [Dismissing a card](#dismissing-a-card).
+
 ## When an Implement ticket card appears
 
 Each project gets at most one Implement ticket card. It goes under the lowest-numbered ticket on
 the project's **Ready to start** list that has the `ready-for-agent` label, no `wayfinder:*`
-label and no sub-issues. Ready to start lists the same tickets it always did; the labels and
-sub-issues decide only which ticket gets the card.
+label and no sub-issues, and whose card you have not dismissed. Ready to start lists the same
+tickets it always did; the labels, sub-issues and dismissals decide only which ticket gets the
+card.
 
 A ticket split into GitHub sub-issues is an umbrella for them, so it never gets the card, even
 with `ready-for-agent`. The card goes to the next ticket that qualifies, and the umbrella keeps
@@ -52,8 +56,8 @@ From top to bottom:
    `master` when it names none. If Quay can't read it at all, the line says so and the card can't
    start.
 5. Two lines of the prompt the terminal will get.
-6. **Start in new worktree**, or **Run in `<terminal>`** when you chose an existing terminal, and
-   **Edit prompt**.
+6. **Start in new worktree**, or **Run in `<terminal>`** when you chose an existing terminal, then
+   **Edit prompt** and **Dismiss**. See [Dismissing a card](#dismissing-a-card).
 
 The row's own **Implement** button stays beside the ticket and works as it always has.
 
@@ -166,7 +170,8 @@ A lane gets the card when all of these hold:
   status last changed, so the card doesn't come and go between an agent's turns;
 - the terminal did not run an Archon workflow, which reviews its own diff;
 - GitHub shows no review decision of approved or changes requested;
-- no review was sent from a card at the pull request's current head commit.
+- no review was sent from a card at the pull request's current head commit;
+- you have not dismissed the card at the pull request's current head commit.
 
 Failing checks don't hide the card: a red pull request still gets looked at.
 
@@ -193,7 +198,8 @@ From top to bottom:
 4. A two-line preview of the prompt: `/code-review` and the pull request's number, or the pull
    request's URL when it is in another repository than the terminal's own. Nothing else is added,
    since any other word would reach `/code-review` as an argument.
-5. **Run in `<terminal>`**, or **Start in new terminal** for a new terminal, then **Edit prompt**.
+5. **Run in `<terminal>`**, or **Start in new terminal** for a new terminal, then **Edit prompt**
+   and **Dismiss**.
 
 **Edit prompt** works as it does on an Implement ticket card (see
 [Editing the prompt](#editing-the-prompt)): whatever you add, such as an argument for
@@ -262,12 +268,14 @@ to screen readers.
 
 Quay keeps the reviews sent from cards in one versioned entry in the app's local storage, so a
 restart doesn't bring a reviewed card back. Each record names the repository, the pull request's
-number and its head commit, with when the review was sent.
+number and its head commit, with when the review was sent. The same entry keeps the cards you
+dismissed; see [Dismissing a card](#dismissing-a-card).
 
 A record goes once the panel reads its pull request as merged, closed or at another head commit.
 Records whose pull request no lane reads any more are kept for 30 days, and at most 500 of them,
 the oldest dropped first. An entry Quay can't read, or one of an unknown version, is discarded with
-a warning in the app's developer console; the worst it costs is that a card shows again.
+a warning in the app's developer console; the worst it costs is that a card shows again. An entry
+written before Quay kept dismissals still reads, with its reviews and no dismissals.
 
 ## At most 10 open at once
 
@@ -281,7 +289,8 @@ projects. Quay ranks the cards to decide which ones start open:
 3. Implement ticket cards follow in the order the panel lists the projects.
 
 Cards that tie keep the order the panel lists them in. The ranking decides only which cards start
-open: every card stays under its own row.
+open: every card stays under its own row. A card you dismissed doesn't count toward the 10, so a
+dismissal frees a slot.
 
 Each other card is a one-line chip on its row instead: **Ready to run** on the ticket's Ready to
 start row, before its **Implement** button, or **Review ready** in the lane's state line. A chip is
@@ -293,6 +302,56 @@ back starts as the ranking places it again.
 The ranking is worked out again each time the cards are, such as after each read, so an open card
 can move past the first 10, for example when a review becomes ready for a lane that has waited
 longer. It then shows as its chip again, and any prompt edits on it are dropped.
+
+## Dismissing a card
+
+**Dismiss** sits on every open card, after **Edit prompt**. A chip has no Dismiss; open the card
+first.
+
+When you click **Dismiss**, the card's place under its row shows "Dismissed." and **Undo**, focus
+moves to Undo, and the line under the project's pipeline, or under the lane for a Review changes
+card, says which card was dismissed, announced politely to screen readers. Nothing is sent, and
+dismissing a Review changes card does not count as reviewing it.
+
+**Undo** brings the card back on the spot, open under its row, and moves focus to it. The Undo
+line stays until you click it, or until the card leaves the project's list of dismissed cards
+(see [Restoring a dismissed card](#restoring-a-dismissed-card)), such as when you restore it
+there. Each project's Ready to start shows one Undo line at a time, so dismissing another
+Implement ticket card in the same project moves it to that card's row. The line itself is not
+kept across a restart; the dismissal is.
+
+### How long a dismissal lasts
+
+A dismissal survives a restart, and lasts until the card's subject changes:
+
+- **Implement ticket:** the card stays away while its ticket stays on Ready to start, and the
+  project's Implement ticket card goes to the next ticket that qualifies. Once the ticket leaves
+  Ready to start, because it is closed, gets an open blocker, is assigned to someone else or is
+  linked to a terminal, Quay deletes the dismissal, so a ticket that comes back can get a card
+  again. Quay only does this after a read of the project's open tickets that held all of them.
+  Removing a ticket's `ready-for-agent` label hides its card but leaves it on Ready to start, so
+  the dismissal stays.
+- **Review changes:** the card stays away while the pull request's head commit stays the same.
+  New commits that move the head end the dismissal, and the card comes back once the terminal has
+  again not been working for 60 seconds. A pull request that merges or closes ends it too.
+
+Dismissals whose subject the panel no longer reads, such as a ticket in a project you removed,
+are kept for 30 days, and at most 500 of them, the oldest dropped first.
+
+### Restoring a dismissed card
+
+Each project with dismissed cards shows "N dismissed" at the end of its pipeline, after Merged
+today. It is a toggle: click it to list the dismissed cards, each by its type and number, with the
+ticket's title for an Implement ticket card, and a **Restore** button. The toggle carries
+`aria-expanded` and `aria-controls`, so a screen reader can tell whether the list is open and what
+the toggle controls.
+
+**Restore**, like Undo, deletes the dismissal, and the card qualifies again on the next evaluation,
+which comes at once. The line under the project's pipeline says which card was restored. Focus
+moves back to the toggle, or to that line when you restored the last one and the toggle goes.
+
+The list holds the cards that would be drawn but for their dismissal. A dismissed Review changes
+card whose terminal is working again leaves the list until the terminal stops for 60 seconds.
 
 ## How fresh a card is
 
