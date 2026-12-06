@@ -38,6 +38,12 @@ export interface SendPorts {
   linkTicket: (terminal: TerminalInfo, ticket: number) => void;
 }
 
+/** What an action card reads and does outside the panel: the send's ports, and the default branch a new worktree is made from. */
+export interface CardPorts extends SendPorts {
+  /** The default branch of the repository at `repoPath`, from `origin/HEAD`, else `master`. */
+  defaultBranch: (repoPath: string) => Promise<string>;
+}
+
 /** Why a send stopped, as the card record will name it. */
 export type RefuseReason = "branch_taken" | "target_gone" | "fetch_failed" | "spawn_failed";
 

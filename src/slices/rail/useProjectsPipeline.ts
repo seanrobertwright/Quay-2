@@ -13,9 +13,10 @@ import { blockerRef, pipelineLists, ticketLane, type LaneInput } from "./ticketL
 import { pullRequestKey, usePipelineReads, type RepoTickets } from "./pipelineReads.ts";
 import type { ProjectsPipeline } from "./TicketPipeline.tsx";
 import { showNotice } from "../overlay/confirmPrompt.ts";
+import { actionCards } from "../action-cards/actionCards.ts";
 
 /** The moves the app makes for the pipeline, beyond what it reads. */
-export type PipelineMoves = Omit<ProjectsPipeline, "laneOf" | "listsOf" | "onClose" | "onMerge" | "onRefresh" | "isRefreshing"> & {
+export type PipelineMoves = Omit<ProjectsPipeline, "laneOf" | "listsOf" | "onClose" | "onMerge" | "onRefresh" | "isRefreshing" | "cardsOf"> & {
   /** Merges the lane terminal's pull request, as read for its lane. */
   onMerge: (terminal: TerminalInfo, at: PullRequestLocation, pr: PullRequestReadiness) => void;
 };
@@ -45,7 +46,8 @@ function laneTicket(issue: GithubIssue | undefined): LaneInput["ticket"] {
 /**
  * The Projects panel's ticket pipeline: each terminal's lane from its link, its ticket as listed
  * and its pull request as read, and each project's Ready to start, Blocked and Merged today. Close
- * closes the ticket and reads GitHub again; the other moves are the app's.
+ * closes the ticket and reads GitHub again; the other moves are the app's. Each project's action
+ * cards come from `actionCards` over the same reads.
  */
 export function useProjectsPipeline(
   terminals: readonly TerminalInfo[],
@@ -72,6 +74,26 @@ export function useProjectsPipeline(
   const repoPaths = useMemo(() => projects.map((p) => p.path), [projects]);
   const { tickets, readiness, reload, reloadRepo, isRefreshing } = usePipelineReads(repoPaths, laneLocations);
 
+  // The numbers of the project's own tickets a terminal holds, which show as lanes instead.
+  const linkedIn = useCallback(
+    (projectPath: string) =>
+      new Set(
+        terminals.flatMap((t) => {
+          const slot = linking.linkOf(t)?.ticket;
+          return slot && slot.repo === null && isSamePath(rootOf(t), projectPath) ? [slot.number] : [];
+        }),
+      ),
+    [terminals, linking, rootOf],
+  );
+  const cards = useMemo(
+    () =>
+      actionCards({
+        projects: projects.map((p) => ({ projectPath: p.path, tickets: ticketsAt(tickets, p.path) ?? null, linked: linkedIn(p.path) })),
+        now: Date.now(),
+      }).cards,
+    [projects, tickets, linkedIn],
+  );
+
   const pipeline = useMemo<ProjectsPipeline>(() => {
     const locationOf = (terminal: TerminalInfo) => laneLocations.find((l) => l.terminalId === terminal.id) ?? null;
     const readOf = (terminal: TerminalInfo) => {
@@ -90,14 +112,8 @@ export function useProjectsPipeline(
       listsOf: (projectPath) => {
         const read = ticketsAt(tickets, projectPath);
         if (!read) return null;
-        const linked = new Set(
-          terminals.flatMap((t) => {
-            const slot = linking.linkOf(t)?.ticket;
-            return slot && slot.repo === null && isSamePath(rootOf(t), projectPath) ? [slot.number] : [];
-          }),
-        );
         return {
-          lists: pipelineLists({ open: read.open, openComplete: read.openComplete, closed: read.closed, viewer: read.viewer, linked, now: Date.now() }),
+          lists: pipelineLists({ open: read.open, openComplete: read.openComplete, closed: read.closed, viewer: read.viewer, linked: linkedIn(projectPath), now: Date.now() }),
           complete: read.openComplete,
         };
       },
@@ -119,8 +135,10 @@ export function useProjectsPipeline(
       onMore: moves.onMore,
       onRefresh: reloadRepo,
       isRefreshing,
+      cardsOf: (projectPath) => cards.filter((card) => isSamePath(card.projectPath, projectPath)),
+      cardPorts: moves.cardPorts,
     };
-  }, [laneLocations, readiness, tickets, terminals, linking, rootOf, waiting, moves, reload, reloadRepo, isRefreshing]);
+  }, [laneLocations, readiness, tickets, linking, rootOf, waiting, moves, reload, reloadRepo, isRefreshing, linkedIn, cards]);
 
   return { pipeline, reload };
 }

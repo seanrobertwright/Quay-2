@@ -11,6 +11,7 @@ import { useAttentionQueue } from "./slices/attention/useAttentionQueue";
 import { AttentionSurfaces } from "./slices/attention/AttentionSurfaces";
 import { ProjectsPanel } from "./slices/rail/ProjectsPanel";
 import { useProjectsPipeline, type PipelineMoves } from "./slices/rail/useProjectsPipeline";
+import { appCardPorts } from "./slices/action-cards/cardPorts";
 import { ModuleBar } from "./slices/shell/ModuleBar";
 import { TerminalStatusList } from "./slices/shell/TerminalStatusList";
 import { waitingTerminals, nextWaitingTerminal, prevWaitingTerminal, statusRows, terminalDot, waitsOnYou } from "./slices/shell/terminalStatus";
@@ -910,6 +911,19 @@ export function App() {
     setCompanionTicket(null);
     inFront(setActiveTerminalId)(id);
   };
+  // An action card's send creates its worktree and links its terminal through the app's own
+  // worktree creation and launch link, which change on every render, so the ports call the latest.
+  const cardMoves = useRef({ createWorktree, recordLaunch });
+  cardMoves.current = { createWorktree, recordLaunch };
+  const cardPorts = useMemo(
+    () =>
+      appCardPorts({
+        createWorktree: async (repoPath, branch, base, prompt) =>
+          (await cardMoves.current.createWorktree(repoPath, branch, true, base, true, prompt)).terminal,
+        recordLaunch: (terminal, ticket) => cardMoves.current.recordLaunch(terminal, ticket),
+      }),
+    []
+  );
   const pipelineMoves = useMemo<PipelineMoves>(
     () => ({
       onOpenTicket: (repoPath, ref) => {
@@ -932,10 +946,11 @@ export function App() {
       },
       start: ticketActions,
       onMore: () => setOpenModule("source-control"),
+      cardPorts,
     }),
     // The setters are stable, and the refs carry the latest merge window and its setting.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ticketActions]
+    [ticketActions, cardPorts]
   );
   const shellPrefsRef = useRef(shellPrefs);
   shellPrefsRef.current = shellPrefs;

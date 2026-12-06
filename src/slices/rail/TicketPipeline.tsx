@@ -1,10 +1,13 @@
-import type { ChangeEvent, ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import type { GithubIssue } from "../github/types.ts";
 import { RefreshButton } from "../github/RefreshButton.tsx";
 import type { LinkRef, TerminalInfo } from "../terminal/types.ts";
 import { SplitButton } from "../companion/SplitButton.tsx";
 import type { TicketActions, TicketToStart } from "../companion/TicketView.tsx";
 import { CLOSE_REASONS, CLOSE_REASON_TEXT, type CloseReason } from "../companion/ticketStatus.ts";
+import type { ActionCard } from "../action-cards/actionCards.ts";
+import type { CardPorts } from "../action-cards/sendCard.ts";
+import { ImplementCardView } from "../action-cards/ActionCardView.tsx";
 import { blockerRef, moreLabel, type LaneStepTone, type NeedsYou, type PipelineList, type PipelineLists, type TicketLane } from "./ticketLane.ts";
 
 /** What the Projects panel's ticket pipeline reads and does. */
@@ -26,6 +29,10 @@ export interface ProjectsPipeline {
   onRefresh?: (repoPath: string) => void;
   /** Whether a refresh for `repoPath` is currently in flight. */
   isRefreshing?: (repoPath: string) => boolean;
+  /** The project's action cards, each drawn under its row; none when absent. */
+  cardsOf?: (projectPath: string) => readonly ActionCard[];
+  /** What the action cards read and do outside the panel; no card is drawn without them. */
+  cardPorts?: CardPorts;
 }
 
 const STEP_TONE: Record<LaneStepTone, string> = {
@@ -171,12 +178,28 @@ const START_ITEMS = [
   { key: "newWorktree", label: "New worktree" },
 ] as const;
 
-/** One ticket in Ready to start or Blocked: its number and title, then Implement or its blocker, and Close. */
-const ListedTicket = ({ repoPath, issue, ready, pipeline }: { repoPath: string; issue: GithubIssue; ready: boolean; pipeline: ProjectsPipeline }) => {
+/**
+ * One ticket in Ready to start or Blocked: its number and title, then Implement or its blocker, and
+ * Close; and under it, the ticket's action card when it has one.
+ */
+const ListedTicket = ({
+  repoPath,
+  issue,
+  ready,
+  pipeline,
+  card,
+}: {
+  repoPath: string;
+  issue: Pick<GithubIssue, "number" | "title" | "blockedBy">;
+  ready: boolean;
+  pipeline: ProjectsPipeline;
+  card?: ReactNode;
+}) => {
   const ticket: TicketToStart = { repoPath, repo: null, number: issue.number, title: issue.title };
   const blocker = issue.blockedBy[0] ? blockerRef(issue.blockedBy[0]) : null;
   return (
-    <li data-ticket={issue.number} className="flex items-center gap-1 min-w-0 py-0.5">
+    <li data-ticket={issue.number} className="min-w-0">
+      <div className="flex items-center gap-1 min-w-0 py-0.5">
       <button
         type="button"
         aria-label={`#${issue.number} ${issue.title}`}
@@ -201,6 +224,8 @@ const ListedTicket = ({ repoPath, issue, ready, pipeline }: { repoPath: string; 
         <BlockerButton blocker={blocker} onOpen={() => pipeline.onOpenTicket(repoPath, blocker)} />
       )}
       <CloseSelect number={issue.number} onClose={(reason) => pipeline.onClose(repoPath, { repo: null, number: issue.number }, reason)} />
+      </div>
+      {card}
     </li>
   );
 };
@@ -213,6 +238,8 @@ const ListSection = ({
   ready,
   pipeline,
   headerAction,
+  cards = [],
+  onSent,
 }: {
   name: string;
   list: PipelineList;
@@ -221,35 +248,83 @@ const ListSection = ({
   ready: boolean;
   pipeline: ProjectsPipeline;
   headerAction?: ReactNode;
-}) => (
-  <section aria-label={name} className="mt-1">
-    <div className="flex items-center justify-between px-1">
-      <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">{name}</h4>
-      {headerAction}
-    </div>
-    {list.shown.length === 0 ? (
-      <p className="px-1 text-[11px] text-[#6e7681]">None</p>
-    ) : (
-      <ul className="px-1">
-        {list.shown.map((issue) => (
-          <ListedTicket key={issue.number} repoPath={repoPath} issue={issue} ready={ready} pipeline={pipeline} />
-        ))}
-      </ul>
-    )}
-    {list.more > 0 && (
-      <button
-        type="button"
-        title="The rest in Source control"
-        onClick={() => pipeline.onMore()}
-        className="ml-1 text-[11px] text-[#58a6ff] hover:underline"
-      >
-        {moreLabel(list.more, complete)}
-      </button>
-    )}
-  </section>
-);
+  /** The action cards drawn under this list's rows. */
+  cards?: readonly ActionCard[];
+  /** Reports a sent card's "Sent to <target>". */
+  onSent?: (text: string) => void;
+}) => {
+  const ports = pipeline.cardPorts;
+  const cardOf = (number: number) => cards.find((card) => card.number === number);
+  const cardView = (number: number) => {
+    const card = cardOf(number);
+    return card && ports && onSent ? <ImplementCardView card={card} ports={ports} onSent={onSent} /> : undefined;
+  };
+  // A card's ticket past the rows shown gets its row after them, so the card always sits under its row.
+  const unshown = ports ? cards.filter((card) => !list.shown.some((issue) => issue.number === card.number)) : [];
+  return (
+    <section aria-label={name} className="mt-1">
+      <div className="flex items-center justify-between px-1">
+        <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">{name}</h4>
+        {headerAction}
+      </div>
+      {list.shown.length === 0 ? (
+        <p className="px-1 text-[11px] text-[#6e7681]">None</p>
+      ) : (
+        <ul className="px-1">
+          {list.shown.map((issue) => (
+            <ListedTicket key={issue.number} repoPath={repoPath} issue={issue} ready={ready} pipeline={pipeline} card={cardView(issue.number)} />
+          ))}
+          {unshown.map((card) => (
+            <ListedTicket
+              key={card.number}
+              repoPath={repoPath}
+              issue={{ number: card.number, title: card.title, blockedBy: [] }}
+              ready={ready}
+              pipeline={pipeline}
+              card={cardView(card.number)}
+            />
+          ))}
+        </ul>
+      )}
+      {list.more > 0 && (
+        <button
+          type="button"
+          title="The rest in Source control"
+          onClick={() => pipeline.onMore()}
+          className="ml-1 text-[11px] text-[#58a6ff] hover:underline"
+        >
+          {moreLabel(list.more, complete)}
+        </button>
+      )}
+    </section>
+  );
+};
 
-/** Ready to start and Blocked under a project's terminals, and the Merged today count. */
+/** How long "Sent to <target>" stays after an action card's send, in ms. */
+const SENT_LINE_MS = 10_000;
+
+/** The line a sent action card leaves, which outlives the card and clears after `SENT_LINE_MS`. */
+function useSentLine(): { text: string; show: (text: string) => void } {
+  const [text, setText] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  const show = useCallback((next: string) => {
+    if (timer.current) clearTimeout(timer.current);
+    setText(next);
+    timer.current = setTimeout(() => setText(""), SENT_LINE_MS);
+  }, []);
+  return { text, show };
+}
+
+/**
+ * Ready to start and Blocked under a project's terminals, each Ready to start row with its action
+ * card, the Merged today count, and the polite line that says where a card sent.
+ */
 export const PipelineSection = ({
   projectPath,
   projectName,
@@ -259,6 +334,7 @@ export const PipelineSection = ({
   projectName?: string;
   pipeline: ProjectsPipeline;
 }) => {
+  const sent = useSentLine();
   const read = pipeline.listsOf(projectPath);
   if (!read) return null;
   const { lists, complete } = read;
@@ -272,6 +348,8 @@ export const PipelineSection = ({
         repoPath={projectPath}
         ready
         pipeline={pipeline}
+        cards={pipeline.cardsOf?.(projectPath)}
+        onSent={sent.show}
         headerAction={
           refresh && (
             <RefreshButton
@@ -285,6 +363,9 @@ export const PipelineSection = ({
       />
       <ListSection name="Blocked" list={lists.blocked} complete={complete} repoPath={projectPath} ready={false} pipeline={pipeline} />
       {lists.mergedToday > 0 && <p className="mt-1 px-1 text-[11px] text-[#a371f7]">Merged today · {lists.mergedToday}</p>}
+      <p role="status" aria-live="polite" className="px-1 text-[11px] text-[#3fb950]">
+        {sent.text}
+      </p>
     </div>
   );
 };

@@ -701,13 +701,15 @@ export function useWorkspace() {
     [activeProject, projects, projectWorktrees]
   );
 
-  // Create a worktree and optionally launch Claude Code
+  // Create a worktree and optionally launch Claude Code, which gets `initialPrompt` as its launch
+  // prompt when one is given
   const createWorktree = async (
     repoPath: string,
     branch: string,
     newBranch: boolean,
     baseBranch?: string,
-    launchClaude: boolean = true
+    launchClaude: boolean = true,
+    initialPrompt?: string
   ) => {
     try {
       const created = await invoke<GitWorktree>("create_git_worktree", {
@@ -733,6 +735,7 @@ export function useWorkspace() {
             name: `wt-${branchClean}`,
             cols: dims.cols,
             rows: dims.rows,
+            ...(initialPrompt === undefined ? {} : { initial_prompt: initialPrompt }),
           },
         });
         setTerminals((prev) => [...prev, term!]);
