@@ -33,11 +33,14 @@ afterEach(() => {
 /** Lets the fake ports' promises settle and React draw what they changed. */
 const settle = () => act(async () => {});
 
-async function render(cardNumber: number, fakes: { branch?: BranchUse; fetchFails?: boolean } = {}) {
+async function render(cardNumber: number, fakes: { branch?: BranchUse; fetchFails?: boolean; defaultBranchFails?: boolean } = {}) {
   fakeInvoke(async () => null);
   const calls: string[] = [];
   const ports: CardPorts = {
-    defaultBranch: async () => "main",
+    defaultBranch: async () => {
+      if (fakes.defaultBranchFails) throw new Error("not a git repository");
+      return "main";
+    },
     repoExists: async () => true,
     branchUse: async () => fakes.branch ?? "free",
     fetchBranch: async (_repo, branch) => {
@@ -164,4 +167,12 @@ test("a taken branch moves focus to the Branch field", async () => {
   assert.deepEqual(calls, []);
   assert.equal(cardIn(container).querySelector("[role='alert']")?.textContent, "The branch feat/2-ticket-2 is already used by a branch or a worktree, so nothing was sent");
   assert.equal(document.activeElement === cardIn(container).querySelector("input"), true);
+});
+
+test("a default branch that can't be read keeps Start disabled and says so, instead of guessing one", async () => {
+  const { container } = await render(2, { defaultBranchFails: true });
+  const section = cardIn(container);
+  assert.equal(section.querySelector("[data-card-base]")?.textContent, "Couldn't read the default branch, so the card can't start");
+  assert.equal(section.textContent?.includes("origin/master"), false);
+  assert.equal(buttonNamed(section, "Start in new worktree")?.disabled, true);
 });

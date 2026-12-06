@@ -32,6 +32,7 @@ From top to bottom:
 4. A **Branch** field you can edit. It starts as `feat/<N>-<slug>`, the slug made from the ticket's
    title. Under it the card names the base: "from `origin/<default>`, fetched just before
    sending". The default branch is the one `origin/HEAD` names, or `master` when it names none.
+   If Quay can't read it at all, the line says so and the card can't start.
 5. Two lines of the prompt the new terminal will get.
 6. **Start in new worktree**.
 
