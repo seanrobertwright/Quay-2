@@ -331,3 +331,13 @@ test("after Show, focus goes to the shown project's row", async () => {
 
   assert.equal(document.activeElement === row("beta"), true, "focus is not on beta's row");
 });
+
+test("after a restart, a hidden project's terminals in its saved worktrees are not Other Terminals", () => {
+  renderPanel({
+    projects: [ALPHA, { ...BETA, hidden_worktrees: ["D:/wt/beta-one"] }],
+    hidden: ["beta"],
+    terminals: [{ id: "wt", name: "wt", project_path: "D:/wt/beta-one", claude_status: "exited" }],
+  });
+
+  assert.equal(document.body.textContent?.includes("Other Terminals"), false);
+});

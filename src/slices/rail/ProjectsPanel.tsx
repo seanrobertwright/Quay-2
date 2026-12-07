@@ -5,6 +5,7 @@ import { confirmProjectRemoval, projectRemovalFailure } from "../workspace/proje
 import {
   anchoredOrder,
   hiddenProjects,
+  inHiddenProject,
   runningTerminalsIn,
   runningWorkWords,
   visibleEnds,
@@ -343,6 +344,8 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     if (allWorktrees.some((wt) => isSamePath(t.project_path, wt.path))) return false;
     // Check if terminal is located within any project directory tree (e.g. newly created Archon worktree)
     if (projects.some((p) => isSubpathOf(t.project_path, p.path))) return false;
+    // A hidden project's worktrees are not listed, but the ones saved when it was hidden are still its own
+    if (inHiddenProject(t.project_path, projects, projectWorktrees ?? {})) return false;
     return true;
   });
 
