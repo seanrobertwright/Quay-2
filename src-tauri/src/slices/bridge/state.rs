@@ -11,10 +11,12 @@ use super::models::{Command, Envelope, PermissionRequestPayload, PermissionRespo
 pub struct PendingPermissionItem {
     pub payload: PermissionRequestPayload,
     pub tx: oneshot::Sender<PermissionResponsePayload>,
+    pub history: Option<(crate::slices::conversation_history::History, crate::slices::conversation_history::store::Conversation)>,
 }
 
 #[derive(Clone)]
 pub struct BridgeState {
+    history: Arc<Mutex<Option<crate::slices::conversation_history::History>>>,
     port: Arc<AtomicU16>,
     tokens: Arc<Mutex<HashMap<String, String>>>,
     command_queues: Arc<Mutex<HashMap<String, Vec<Command>>>>,
@@ -34,6 +36,7 @@ pub const MAX_OPEN_TOOL_CALLS: usize = 256;
 impl BridgeState {
     pub fn new() -> Self {
         Self {
+            history: Arc::new(Mutex::new(None)),
             port: Arc::new(AtomicU16::new(0)),
             tokens: Arc::new(Mutex::new(HashMap::new())),
             command_queues: Arc::new(Mutex::new(HashMap::new())),
@@ -48,6 +51,10 @@ impl BridgeState {
     pub fn set_port(&self, port: u16) {
         self.port.store(port, Ordering::SeqCst);
     }
+
+    pub fn set_history(&self, history: crate::slices::conversation_history::History) { *self.history.lock() = Some(history); }
+    pub fn history(&self) -> Option<crate::slices::conversation_history::History> { self.history.lock().clone() }
+
 
     pub fn port(&self) -> u16 {
         self.port.load(Ordering::SeqCst)
@@ -177,6 +184,17 @@ impl BridgeState {
         payload: PermissionRequestPayload,
         tx: oneshot::Sender<PermissionResponsePayload>,
     ) -> Result<(), String> {
+        self.register_captured_permission(request_id, payload, tx, None)
+    }
+
+    pub fn register_captured_permission(
+        &self,
+        request_id: String,
+        payload: PermissionRequestPayload,
+        tx: oneshot::Sender<PermissionResponsePayload>,
+        captured: Option<(crate::slices::conversation_history::store::Conversation, crate::slices::conversation_history::store::Entry)>,
+    ) -> Result<(), String> {
+        let history = self.history();
         let mut pending = self.pending_permissions.lock();
         match pending.entry(request_id) {
             Entry::Occupied(entry) => Err(format!(
@@ -184,7 +202,11 @@ impl BridgeState {
                 entry.key()
             )),
             Entry::Vacant(entry) => {
-                entry.insert(PendingPermissionItem { payload, tx });
+                let attribution = history.zip(captured).map(|(history, (conversation, request))| {
+                    history.capture(conversation.clone(), vec![request]);
+                    (history, conversation)
+                });
+                entry.insert(PendingPermissionItem { payload, tx, history: attribution });
                 Ok(())
             }
         }
@@ -209,12 +231,16 @@ impl BridgeState {
         };
         let mut pending = self.pending_permissions.lock();
         let item = pending.remove(request_id).ok_or_else(not_delivered)?;
+        let history_reason = reason.clone().unwrap_or_else(|| "Operator decision delivered".into());
         item.tx
             .send(PermissionResponsePayload {
                 decision: decision.to_string(),
                 reason,
             })
             .map_err(|_| not_delivered())?;
+        if let Some((history, conversation)) = item.history {
+            history.capture(conversation, vec![crate::slices::conversation_history::capture::decision(request_id, decision, "Operator", &history_reason, crate::dates::now_ms())]);
+        }
         if remember_for_session && decision == "allow" {
             if let Some(tag) = &item.payload.tag {
                 let mut allowed = self.session_allowed_tools.lock();

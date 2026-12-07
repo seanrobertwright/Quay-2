@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Play } from "lucide-react";
+import { HistoryButton } from "../conversation-history/ConversationHistory.tsx";
 import type { TerminalInfo } from "../terminal/types.ts";
 import type { TrailMessage } from "../orchestrator/trailMessages.ts";
 import type { SwarmPreset } from "../orchestrator/swarmTypes.ts";
@@ -90,6 +91,7 @@ export const AgentsPanel = (props: AgentsPanelProps) => {
                 key={row.terminal.id}
                 className={`rounded-md ${row.terminal.id === props.selectedTerminalId ? "bg-[#161b22] shadow-[inset_2px_0_0_#58a6ff]" : ""}`}
               >
+                <HistoryButton folder={project} terminal={row.terminal.id} />
                 <button
                   type="button"
                   aria-label={`Select ${row.terminal.name}`}
@@ -128,6 +130,9 @@ export const AgentsPanel = (props: AgentsPanelProps) => {
           {props.groupChats && <GroupChatsSection {...props.groupChats} />}
         </Section>
       )}
+      <Section title="Conversation history">
+        <div className="px-4 pb-2"><HistoryButton folder={project} label="Conversation history" /></div>
+      </Section>
       <Section title="Saved swarms">
         {props.savedSwarms.length === 0 ? (
           <p className="px-4 py-1 text-[#8b949e]">No saved swarms yet.</p>

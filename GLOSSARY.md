@@ -160,6 +160,13 @@ The modal dialog for Quay's app-wide settings, opened from the module bar. Disti
 Project panel, which holds actions and settings for the selected project.
 _Avoid_: preferences modal, options, config
 
+**Conversation history**:
+The Agents panel entry for browsing the selected project folder's retained Group chat
+records, A2A exchanges and agent/operator sessions in a shared read-only dialog (#1174). A room
+remains a room; an agent/operator history belongs to one agent session, and an A2A history belongs
+to one project folder. Distinct from Session history, which offers to resume past Claude sessions.
+_Avoid_: chat room, session history
+
 **Status bar**:
 The optional full-width bar along the bottom edge of Quay's window that shows app-wide signals
 (selected project and branch, today's spend, waiting count, and Archon health) and the button that

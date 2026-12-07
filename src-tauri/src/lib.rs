@@ -172,6 +172,8 @@ pub fn run() {
 
     let pty_manager = PtyManager::new();
     let bridge_state = BridgeState::new();
+    let conversation_history = slices::conversation_history::History::start();
+    bridge_state.set_history(conversation_history.clone());
     let workspace_manager = WorkspaceManager::new();
     let a2a_router = A2ARouter::new();
     let machina_manager = MachinaManager::new();
@@ -221,6 +223,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(pty_manager)
         .manage(bridge_state)
+        .manage(conversation_history.clone())
         .manage(redirection_guard)
         .manage(workspace_manager)
         .manage(a2a_router)
@@ -251,8 +254,14 @@ pub fn run() {
             // Every trail entry the router adds or changes updates Mission Control's trail,
             // and a message raises its toast when it is typed in, waited on or not.
             let a2a_events = webview::WebviewEvents::to_app(app_handle.clone());
+            let history_terminals = pty_manager_clone.clone();
             a2a_router_updates
-                .set_trail_listener(move |msg| slices::orchestrator::emit_message(&a2a_events, msg));
+                .set_trail_listener(move |msg| {
+                    let folder = history_terminals.get_info(&msg.to_terminal).or_else(|| history_terminals.get_info(&msg.from_terminal)).map(|t| t.project_path).unwrap_or_default();
+                    let (conversation, entries) = slices::conversation_history::capture::a2a(&folder, msg);
+                    conversation_history.capture(conversation, entries);
+                    slices::orchestrator::emit_message(&a2a_events, msg);
+                });
 
             // Tell the window of each terminal's handshake with the MCP server (#733)
             report_handshakes(&pty_manager_clone, webview::WebviewEvents::to_app(app_handle.clone()));
@@ -315,6 +324,13 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            slices::conversation_history::commands::history_list,
+            slices::conversation_history::commands::history_page,
+            slices::conversation_history::commands::history_chunk,
+            slices::conversation_history::commands::history_agent,
+            slices::conversation_history::commands::history_limits,
+            slices::conversation_history::commands::history_preview,
+            slices::conversation_history::commands::history_apply,
             open_logs_folder,
             record_card_event,
             get_redirection_guard_warning,

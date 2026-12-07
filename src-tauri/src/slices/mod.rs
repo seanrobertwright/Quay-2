@@ -3,6 +3,7 @@ pub mod audit;
 pub mod bridge;
 pub mod card_record;
 pub mod connect;
+pub mod conversation_history;
 pub mod git;
 pub mod github;
 pub mod group_chat;

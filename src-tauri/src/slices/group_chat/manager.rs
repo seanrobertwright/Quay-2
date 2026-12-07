@@ -706,6 +706,8 @@ mod codex_sandbox_room_tests;
 
 #[path = "room_records.rs"]
 mod room_records;
+#[path = "conversation_history.rs"]
+mod conversation_history;
 
 #[cfg(test)]
 #[path = "room_records_tests.rs"]
