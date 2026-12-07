@@ -404,12 +404,33 @@ fn init_test_git_repo(dir: &std::path::Path) {
 
 #[tokio::test]
 async fn machina_mcp_tools_enforce_repository_worktree_and_author_terminal_scoping() {
+    check_machina_mcp_scope(false).await;
+}
+
+#[tokio::test]
+async fn machina_mcp_tools_accept_worktrees_with_a_separate_git_directory() {
+    check_machina_mcp_scope(true).await;
+}
+
+async fn check_machina_mcp_scope(separate_git_directory: bool) {
     let dir = crate::test_support::TempDir::new("machina-mcp-scope");
     let repo_a = dir.join("repo-a");
-    let repo_b = dir.join("repo-b");
     let wt_a = dir.join("wt-a");
     init_test_git_repo(&repo_a);
+    // Case-distinct directories must remain distinct on filesystems that support them.
+    let case_variant = dir.join("REPO-A");
+    let repo_b = if case_variant.exists() { dir.join("repo-b") } else { case_variant };
     init_test_git_repo(&repo_b);
+    if separate_git_directory {
+        let git_store = dir.join("git-store");
+        let out = crate::slices::git::op_runner::headless_git()
+            .current_dir(&repo_a)
+            .args(["init", "-q", "--separate-git-dir"])
+            .arg(git_store)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
 
     // Create a linked worktree of repo_a
     let mut git = crate::slices::git::op_runner::headless_git();
