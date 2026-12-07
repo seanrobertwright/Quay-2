@@ -46,7 +46,36 @@ async function open(url: string): Promise<string | null> {
   }
 }
 
+/**
+ * Frontend defense-in-depth for `showFile`: rejects absolute paths, rooted paths, `file://` URIs,
+ * UNC paths, and `..` traversals that escape the terminal's project folder before invoking Rust.
+ * Rust enforces the canonical/symlink boundary authoritatively.
+ */
+export function isOutsideProjectPath(written: string): boolean {
+  const trimmed = written.trim();
+  if (trimmed === "") return false;
+  if (/^file:\/\//i.test(trimmed)) return true;
+  if (/^[\\/]{2}/.test(trimmed)) return true;
+  if (/^[a-z]:/i.test(trimmed)) return true;
+  if (/^[\\/]/.test(trimmed)) return true;
+  const withoutLine = trimmed.replace(/:\d+(?::\d+)?$/, "");
+  let depth = 0;
+  for (const part of withoutLine.split(/[\\/]/)) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (depth === 0) return true;
+      depth -= 1;
+    } else {
+      depth += 1;
+    }
+  }
+  return false;
+}
+
 async function show(terminalId: string, path: string, line: number | null): Promise<Notice | null> {
+  if (isOutsideProjectPath(path)) {
+    return refusal(`Not opened: ${shownText(path)} is outside this terminal's project folder.`);
+  }
   try {
     const shown = await invoke<Shown>("surface_show_file", { terminalId, path, line });
     if (shown.kind === "revealed") return revealed(shown.path, shown.line);

@@ -45,6 +45,7 @@ fn not_read(why: NotRead) -> String {
         NotRead::Refused(Refused::NotAPath) => "It is not a path Quay can open.",
         NotRead::Refused(Refused::Missing) => "There is no such file.",
         NotRead::Refused(Refused::Unreadable) => "Quay could not read where it leads.",
+        NotRead::Refused(Refused::OutsideProject) => "It is outside this terminal's project folder.",
         NotRead::NotAFile => "It is not a file.",
         NotRead::TooLarge => return format!("It is larger than {} MB.", MOST_BYTES / (1024 * 1024)),
         NotRead::OtherKind => "It is not a PNG, JPEG, GIF or WebP image.",

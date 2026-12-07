@@ -78,8 +78,9 @@ pub fn native_path(s: &str) -> PathBuf {
 
 /// Lowercased, forward-slash form for comparing paths.
 pub fn path_key(p: &Path) -> String {
-    p.to_string_lossy()
-        .replace('\\', "/")
+    let s = p.to_string_lossy().replace('\\', "/");
+    s.strip_prefix("//?/")
+        .unwrap_or(&s)
         .trim_end_matches('/')
         .to_lowercase()
 }
@@ -91,6 +92,26 @@ pub fn repo_root(path: &Path) -> Result<PathBuf, String> {
     let out = run_ok(path, &["rev-parse", "--show-toplevel"])
         .map_err(|_| format!("{} is not inside a git repository", path.display()))?;
     Ok(native_path(&out))
+}
+
+/// Resolves a repository directory or linked git worktree to the parent repository root.
+pub fn main_repo_root(path: &Path) -> Result<PathBuf, String> {
+    if !path.is_dir() {
+        return Err(format!("{} is not a directory", path.display()));
+    }
+    let common = run_ok(path, &["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .map_err(|_| format!("{} is not inside a git repository", path.display()))?;
+    let common_path = native_path(&common);
+    if common_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case(".git"))
+    {
+        if let Some(parent) = common_path.parent() {
+            return Ok(parent.to_path_buf());
+        }
+    }
+    repo_root(path)
 }
 
 /// Current branch name, or `None` on a detached HEAD.

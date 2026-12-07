@@ -71,6 +71,7 @@ struct Inner {
 pub type StatusListener = Arc<dyn Fn(MachinaStatusPayload) + Send + Sync>;
 
 /// Outcome of asking for a gate run.
+#[derive(Debug)]
 pub enum GateStart {
     Started(u32),
     /// The work order went on hold instead (measured spend reached the budget).
@@ -1045,13 +1046,33 @@ impl MachinaManager {
     // Gate.
     // -----------------------------------------------------------------------
 
-    /// Starts a gate run. `requested_by` is the terminal that asked (via MCP); when it
-    /// is the author terminal, the verdict is typed back into it.
+    fn ensure_bound_author_terminal(wo: &MachinaWorkOrder, requester: &str) -> Result<(), String> {
+        match wo.author_terminal_id.as_deref() {
+            Some(bound) if bound == requester => Ok(()),
+            Some(_) => Err(format!(
+                "Refused: only the bound author terminal for {} can submit a deliverable.",
+                wo.id
+            )),
+            None => Err(format!(
+                "Refused: {} has no bound author terminal.",
+                wo.id
+            )),
+        }
+    }
+
+    /// Starts a gate run. `requested_by` is the terminal that asked (via MCP); when present,
+    /// the caller must be the work order's bound `author_terminal_id`.
     pub fn start_gate(&self, id: &str, requested_by: Option<String>) -> Result<GateStart, String> {
         let snap = self.get(id)?;
+        if let Some(ref requester) = requested_by {
+            Self::ensure_bound_author_terminal(&snap, requester)?;
+        }
         let measured = spend::measure(&snap.author_agent, &snap.worktree_path);
 
         let started = self.with_wo(id, |wo, mode| {
+            if let Some(ref requester) = requested_by {
+                Self::ensure_bound_author_terminal(wo, requester)?;
+            }
             if mode == FactoryLoopMode::HALTED {
                 return Err("The factory is HALTED".to_string());
             }
@@ -1489,6 +1510,43 @@ impl MachinaManager {
     // Agent-facing views (MCP and A2A). Never include the vault path or raw Tier 2
     // output.
     // -----------------------------------------------------------------------
+
+    /// Whether `wo` belongs to `caller_project_path`'s repository or worktree.
+    pub fn work_order_matches_caller(wo: &MachinaWorkOrder, caller_project_path: &str) -> bool {
+        let caller_path = Path::new(caller_project_path.trim());
+        let caller_key = git::path_key(caller_path);
+        if caller_key.is_empty() {
+            return false;
+        }
+        if caller_key == git::path_key(Path::new(&wo.repo_path))
+            || caller_key == git::path_key(Path::new(&wo.worktree_path))
+        {
+            return true;
+        }
+        if let Ok(caller_repo) = git::main_repo_root(caller_path) {
+            let wo_repo = git::main_repo_root(Path::new(&wo.repo_path))
+                .unwrap_or_else(|_| PathBuf::from(&wo.repo_path));
+            if git::path_key(&caller_repo) == git::path_key(&wo_repo) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn agent_view_for_caller(
+        &self,
+        id: &str,
+        caller_project_path: &str,
+    ) -> Result<Value, String> {
+        let wo = self.get(id)?;
+        if !Self::work_order_matches_caller(&wo, caller_project_path) {
+            return Err(format!(
+                "Refused: work order {} does not belong to this terminal's repository.",
+                wo.id
+            ));
+        }
+        self.agent_view(id)
+    }
 
     pub fn agent_view(&self, id: &str) -> Result<Value, String> {
         let wo = self.get(id)?;
@@ -1959,5 +2017,35 @@ mod tests {
         assert!(!path.exists());
         let moved = fs::read_dir(&dir).unwrap().count();
         assert_eq!(moved, 1);
+    }
+
+    #[test]
+    fn start_gate_requires_bound_author_terminal_when_requested_by_agent() {
+        let (root, repo) = test_repo(r#"{ "tier1": [{ "name": "ok", "run": "git --version" }] }"#);
+        let mgr = MachinaManager::with_paths(root.join("state.json"), root.join("vault"));
+        let wo = submit_test_order(&mgr, &repo);
+        let wo = wait_while(&mgr, &wo.id, WorkOrderStatus::SCAFFOLDING);
+        assert_eq!(wo.status, WorkOrderStatus::IN_PROGRESS, "{:?}", wo.error);
+
+        // Unbound work order refuses agent requester
+        let err = mgr.start_gate(&wo.id, Some("term-foreign".to_string())).unwrap_err();
+        assert!(err.contains("bound author terminal"), "{err}");
+
+        // Bind to term-author via inner state
+        {
+            let mut inner = mgr.inner.lock();
+            inner.work_orders[0].author_terminal_id = Some("term-author".to_string());
+        }
+
+        // Foreign terminal is refused
+        let err = mgr.start_gate(&wo.id, Some("term-foreign".to_string())).unwrap_err();
+        assert!(err.contains("bound author terminal"), "{err}");
+
+        // Bound author terminal is allowed
+        assert!(matches!(
+            mgr.start_gate(&wo.id, Some("term-author".to_string())).unwrap(),
+            GateStart::Started(1)
+        ));
+        let _ = wait_while(&mgr, &wo.id, WorkOrderStatus::GATING);
     }
 }

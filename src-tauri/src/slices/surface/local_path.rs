@@ -60,6 +60,8 @@ pub enum Refused {
     Missing,
     /// The file system would not say what is there.
     Unreadable,
+    /// The path is outside the caller terminal's project folder (absolute, `..` traversal, or escaping symlink).
+    OutsideProject,
 }
 
 /// A file an agent named, and the line it named in it.
@@ -115,7 +117,53 @@ enum Parsed {
 /// not seen.
 pub fn resolve(written: &str, cwd: &str, style: Style, disk: &impl Disk) -> Result<String, Refused> {
     let (root, names) = read_in(parse(written, style)?, cwd, style)?;
-    walk(root, names, style, disk)
+    walk(root, names, style, disk, None)
+}
+
+/// Like `resolve`, but strictly confines `written` to the canonical folder `cwd`.
+/// Absolute paths, rooted paths, `..` traversals above `cwd`, and symlinks escaping `cwd`
+/// all return `Err(Refused::OutsideProject)`.
+pub fn resolve_in_project(written: &str, cwd: &str, style: Style, disk: &impl Disk) -> Result<String, Refused> {
+    let names = match parse(written, style)? {
+        Parsed::Relative(names) => names,
+        Parsed::Absolute { .. } | Parsed::Rooted(_) => return Err(Refused::OutsideProject),
+    };
+    let mut depth: usize = 0;
+    for name in &names {
+        if name == ".." {
+            if depth == 0 {
+                return Err(Refused::OutsideProject);
+            }
+            depth -= 1;
+        } else {
+            depth += 1;
+        }
+    }
+    let project_root = resolve(".", cwd, style, disk)?;
+    let (proj_root, proj_names) = match parse_absolute(&project_root, style) {
+        Some(Ok(Parsed::Absolute { root, names })) => (root, names),
+        _ => return Err(Refused::NotLocal),
+    };
+    let combined = collapse([proj_names.clone(), names].concat(), style);
+    let boundary = ProjectBoundary { root: &proj_root, names: &proj_names };
+    walk(proj_root.clone(), combined, style, disk, Some(boundary))
+}
+
+struct ProjectBoundary<'a> {
+    root: &'a str,
+    names: &'a [String],
+}
+
+impl ProjectBoundary<'_> {
+    fn contains(&self, root: &str, names: &[String], style: Style) -> bool {
+        let eq = |a: &str, b: &str| match style {
+            Style::Windows => a.eq_ignore_ascii_case(b),
+            Style::Unix => a == b,
+        };
+        eq(root, self.root)
+            && names.len() >= self.names.len()
+            && self.names.iter().zip(names.iter()).all(|(a, b)| eq(a, b))
+    }
 }
 
 /// The root and names of `parsed`, read in the folder `cwd`.
@@ -152,7 +200,13 @@ fn collapse(names: Vec<String>, style: Style) -> Vec<String> {
 }
 
 /// Follows the links among `names` one at a time, from `root`.
-fn walk(root: String, names: Vec<String>, style: Style, disk: &impl Disk) -> Result<String, Refused> {
+fn walk(
+    root: String,
+    names: Vec<String>,
+    style: Style,
+    disk: &impl Disk,
+    boundary: Option<ProjectBoundary<'_>>,
+) -> Result<String, Refused> {
     let mut root = root;
     let mut pending = VecDeque::from(names);
     let mut done: Vec<String> = Vec::new();
@@ -165,14 +219,26 @@ fn walk(root: String, names: Vec<String>, style: Style, disk: &impl Disk) -> Res
                 return Err(Refused::Unreadable);
             }
             let folder = join(&root, &done, style);
-            let (to, names) = read_in(parse_target(&target, style)?, &folder, style)?;
-            pending = names.into_iter().chain(pending).collect();
+            let (to, target_names) = read_in(parse_target(&target, style)?, &folder, style)?;
+            let next_pending: VecDeque<String> = target_names.into_iter().chain(pending).collect();
+            if let Some(ref bound) = boundary {
+                let collapsed = collapse_all(next_pending.iter().cloned());
+                if !bound.contains(&to, &collapsed, style) {
+                    return Err(Refused::OutsideProject);
+                }
+            }
+            pending = next_pending;
             done.clear();
             root = to;
             elsewhere = settle(&root, disk)?;
             continue;
         }
         let Some(name) = pending.pop_front() else {
+            if let Some(ref bound) = boundary {
+                if !bound.contains(&root, &done, style) {
+                    return Err(Refused::OutsideProject);
+                }
+            }
             return Ok(join(&root, &done, style));
         };
         if name == ".." {
@@ -193,6 +259,20 @@ fn walk(root: String, names: Vec<String>, style: Style, disk: &impl Disk) -> Res
             done.pop();
         }
     }
+}
+
+/// Lexically collapses `..` regardless of platform style, used to check whether a symlink target
+/// stays inside a project boundary before touching anything outside it.
+fn collapse_all(names: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut kept = Vec::new();
+    for name in names {
+        if name == ".." {
+            kept.pop();
+        } else {
+            kept.push(name);
+        }
+    }
+    kept
 }
 
 /// Judges where `path` is, before it is touched. What it is only a name for is given back.
