@@ -30,6 +30,9 @@ const MIN = 60_000;
 /** Project `name` at `E:/<name>`, whose tickets come from `owner/<name>`. */
 const project = (name: string, hidden = false): Project => ({ path: `E:/${name}`, name, terminal_ids: [], hidden });
 
+/** The name of the project at `repoPath`, which is also its repository's name under `owner/`. */
+const repoName = (repoPath: string) => repoPath.slice("E:/".length);
+
 /** Open ticket `number` in `owner/<repo>`, ready for an agent. */
 const ready = (repo: string, number: number): GithubIssue =>
   ticket(number, { labels: [{ name: "ready-for-agent" }], url: `https://github.com/owner/${repo}/issues/${number}` });
@@ -96,7 +99,7 @@ async function renderPipeline(given: Given, tickets: (repoPath: string) => Githu
     }
     if (cmd === "get_github_pr_readiness") {
       reads.push(`${cmd} ${repoPath} #${String(args.number)}`);
-      const repo = `owner/${repoPath.slice("E:/".length)}`;
+      const repo = `owner/${repoName(repoPath)}`;
       return pullRequest(Number(args.number), { repo, url: `https://github.com/${repo}/pull/${String(args.number)}` });
     }
     throw new Error(`unexpected ${cmd}`);
@@ -156,7 +159,7 @@ test("action cards offer no card for a hidden project or its worktrees, even aft
   const alpha = project("alpha");
   const beta = project("beta");
   const terminals = [laneTerminal("b1", "E:/beta/.worktrees/feat-1")];
-  const view = await renderPipeline({ projects: [alpha, beta], terminals }, (repoPath) => [ready(repoPath.slice(3), 7)]);
+  const view = await renderPipeline({ projects: [alpha, beta], terminals }, (repoPath) => [ready(repoName(repoPath), 7)]);
   const drawn = () => {
     const pipeline = view.pipeline();
     return [...pipeline.cardsOf!("E:/alpha"), ...pipeline.cardsOf!("E:/beta")].map((card) => `${card.projectPath} ${card.type} #${card.number}`).sort();
@@ -170,7 +173,7 @@ test("action cards offer no card for a hidden project or its worktrees, even aft
 
 test("a hidden project's cards do not count toward the limit of 10 open cards, so they free room for another project's", async () => {
   const names = Array.from({ length: 11 }, (_, i) => `p${String(i).padStart(2, "0")}`);
-  const view = await renderPipeline({ projects: names.map((name) => project(name)), terminals: [] }, (repoPath) => [ready(repoPath.slice(3), 7)]);
+  const view = await renderPipeline({ projects: names.map((name) => project(name)), terminals: [] }, (repoPath) => [ready(repoName(repoPath), 7)]);
   const drawn = () => names.flatMap((name) => view.pipeline().cardsOf!(`E:/${name}`)).map((card) => `${card.projectPath} ${card.open ? "open" : "chip"}`);
   // Eleven cards: the first ten in project order start open, the eleventh as a chip.
   assert.deepEqual(drawn(), [...names.slice(0, 10).map((name) => `E:/${name} open`), "E:/p10 chip"]);
@@ -184,7 +187,7 @@ test("hiding or showing a project writes no card record line, and its open cards
   const alpha = project("alpha");
   const beta = project("beta");
   const terminals = [laneTerminal("b1", "E:/beta/.worktrees/feat-1")];
-  const view = await renderPipeline({ projects: [alpha, beta], terminals }, (repoPath) => [ready(repoPath.slice(3), 7)]);
+  const view = await renderPipeline({ projects: [alpha, beta], terminals }, (repoPath) => [ready(repoName(repoPath), 7)]);
   assert.deepEqual(view.events.map(eventText).sort(), ["shown implement #7", "shown implement #7", "shown review #574"]);
   const shownBefore = readCardStore(view.storage).shown;
   const idsBefore = view.pipeline().cardsOf!("E:/beta").map((card) => card.cardId);
