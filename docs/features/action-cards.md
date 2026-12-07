@@ -309,6 +309,19 @@ The ranking is worked out again each time the cards are, such as after each read
 can move past the first 10, for example when a review becomes ready for a lane that has waited
 longer. It then shows as its chip again, and any prompt edits on it are dropped.
 
+## Hidden projects
+
+A hidden project gets no action cards. While a project is hidden, Quay reads nothing from GitHub
+for its ticket pipeline and offers no card for it or its worktrees. Its cards don't count toward the
+10, so they leave their slots to other projects' cards.
+
+Hiding a project writes nothing to the [card record](#what-quay-records), and neither does showing
+it again: its open cards are not judged gone while it is hidden, and each keeps its id within the
+limits in [What Quay remembers](#what-quay-remembers). When you show the project, Quay reads its
+tickets and pull requests again and works out its cards from that read, as after any other read. A
+card that still applies comes back as the same card, and one whose subject changed while the
+project was hidden ends the way it would after any read.
+
 ## Dismissing a card
 
 **Dismiss** sits on every open card, after **Edit prompt**. A chip has no Dismiss; open the card
@@ -422,4 +435,5 @@ request merged, closed, a draft, at a new head commit or with a review decision,
 terminal is working again, or its lane's terminal is closed. A read that fails records nothing. A
 card you sent, dismissed or reviewed is not recorded as gone. An Implement ticket card whose ticket
 leaves Ready to start another way, such as being closed or assigned to someone else, ends with no
-gone line, since none of the reasons fits.
+gone line, since none of the reasons fits. Hiding or showing a project records nothing; see
+[Hidden projects](#hidden-projects).

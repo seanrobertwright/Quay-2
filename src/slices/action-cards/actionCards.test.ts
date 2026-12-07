@@ -543,6 +543,27 @@ test("a Review card ends as gone terminal_closed once Quay has listed its termin
   assert.equal(reviewEnd([lane("a")], { terminalLinks: [laneLink()] }), "none");
 });
 
+test("a hidden project, left out of the snapshot, offers no card, takes no open slot, and its cards are not judged gone while Quay lists its terminals", () => {
+  // Beta, read and with an idle lane, is hidden: the caller leaves it out, but its terminal stays in terminalLinks.
+  const beta = project([issue(9, ["ready-for-agent"], { url: "https://github.com/owner/beta/issues/9" })], { projectPath: "E:/beta", terminals: [lane("b", { project_path: "E:/beta/.worktrees/b" })] });
+  const others = Array.from({ length: 10 }, (_, i) => project([issue(7, ["ready-for-agent"], { url: `https://github.com/owner/p${i}/issues/7` })], { projectPath: `E:/p${i}` }));
+  const shownBefore = actionCards({ projects: [beta, ...others], now: NOW, newCardId: cardIds() });
+  assert.deepEqual(shownBefore.cards.filter((c) => !c.open).map((c) => c.projectPath), ["E:/p8", "E:/p9"], "beta's two cards take two of the ten open slots");
+
+  const hidden = actionCards({ projects: others, now: NOW + MIN, store: shownBefore.store, terminalLinks: [laneLink()] });
+  assert.deepEqual(hidden.cards.filter((c) => c.projectPath === "E:/beta"), []);
+  assert.equal(hidden.cards.every((c) => c.open), true, "the ten other projects' cards all start open");
+  assert.deepEqual(hidden.events, [], "hiding writes nothing to the card record");
+  assert.deepEqual(hidden.store.shown, shownBefore.store.shown, "beta's cards keep their shown records");
+
+  const shownAgain = actionCards({ projects: [beta, ...others], now: NOW + 2 * MIN, store: hidden.store, terminalLinks: [laneLink()] });
+  assert.deepEqual(shownAgain.events, [], "showing writes nothing either");
+  assert.deepEqual(
+    shownAgain.cards.filter((c) => c.projectPath === "E:/beta").map((c) => c.cardId),
+    shownBefore.cards.filter((c) => c.projectPath === "E:/beta").map((c) => c.cardId),
+  );
+});
+
 test("a card the operator ended writes no gone: a sent card's record goes silently on the same evidence, a reviewed one at once, and a dismissed one stays for its Undo", () => {
   const linked = actionCards({ projects: [{ ...readProject([]), terminals: [holding("x", 7)] }], now: NOW, store: shownStore(shownTicket(7, { sent: true })) });
   assert.deepEqual([linked.events, linked.store.shown], [[], []]);
