@@ -9,12 +9,13 @@ import {
   X,
   Sparkles,
 } from "lucide-react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { UpdateInfo, UpdatePhase, UpdateProgress } from "./types";
 import {
   checkForUpdates,
   applyUpdate,
+  isSafeUpdaterUrl,
+  openUpdaterUrl,
   APP_CURRENT_VERSION,
 } from "./updaterService";
 
@@ -163,10 +164,10 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                     )}
                   </div>
                 </div>
-                {updateInfo.htmlUrl && (
+                {isSafeUpdaterUrl(updateInfo.htmlUrl) && (
                   <button
                     type="button"
-                    onClick={() => openUrl(updateInfo.htmlUrl!)}
+                    onClick={() => void openUpdaterUrl(updateInfo.htmlUrl).catch(console.error)}
                     className="flex items-center gap-1 text-[11px] text-[#58a6ff] hover:text-[#79c0ff] transition-colors"
                   >
                     <span>Notes</span>
@@ -256,10 +257,10 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               </button>
             )}
 
-            {phase === "error" && updateInfo?.htmlUrl && (
+            {phase === "error" && isSafeUpdaterUrl(updateInfo?.htmlUrl) && (
               <button
                 type="button"
-                onClick={() => openUrl(updateInfo.htmlUrl!)}
+                onClick={() => void openUpdaterUrl(updateInfo?.htmlUrl).catch(console.error)}
                 className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[#58a6ff] hover:bg-[#79c0ff] text-white text-xs font-semibold transition-colors"
               >
                 <ExternalLink className="w-3.5 h-3.5" />

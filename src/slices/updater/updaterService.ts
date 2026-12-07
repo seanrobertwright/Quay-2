@@ -5,6 +5,32 @@ import type { UpdateInfo, UpdateProgress } from "./types.ts";
 
 export const APP_CURRENT_VERSION = "0.11.0";
 
+const HTTPS_URL_PREFIX = /^https:\/\//i;
+
+/**
+ * Validates that an updater release or download URL starts with `https://` and parses cleanly
+ * with `https:` as its URL protocol.
+ */
+export function isSafeUpdaterUrl(raw: string | undefined): raw is string {
+  if (typeof raw !== "string" || !HTTPS_URL_PREFIX.test(raw)) return false;
+  try {
+    return new URL(raw).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validates an updater release or download URL as `https://` via URL parsing before invoking
+ * the system opener.
+ */
+export async function openUpdaterUrl(raw: string | undefined): Promise<void> {
+  if (!isSafeUpdaterUrl(raw)) {
+    throw new Error("Refusing to open non-HTTPS updater URL");
+  }
+  await openUrl(raw);
+}
+
 /**
  * Robust semver comparison (handles v0.1.0 vs 0.1.0, pre-releases, etc.)
  * Returns true if remote is strictly greater than local.
@@ -170,8 +196,8 @@ export async function applyUpdate(
     const { relaunch } = await import("@tauri-apps/plugin-process");
     await relaunch();
   } else if (update.downloadUrl) {
-    await openUrl(update.downloadUrl);
+    await openUpdaterUrl(update.downloadUrl);
   } else if (update.htmlUrl) {
-    await openUrl(update.htmlUrl);
+    await openUpdaterUrl(update.htmlUrl);
   }
 }
