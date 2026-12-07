@@ -7,6 +7,8 @@ pub mod pending;
 pub mod port;
 #[cfg(test)]
 mod relay_tests;
+#[cfg(test)]
+mod router_security_tests;
 pub mod routes;
 #[cfg(test)]
 mod security_tests;
