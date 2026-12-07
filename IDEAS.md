@@ -327,8 +327,9 @@ was done out of turn in #853. All five keep their rows so the other numbers stay
 the same. P7 was closed without being built: the panel's divider and fold button
 were judged not needed once the companion could fold (#861). P5 was completed in
 #1091 on 2026-12-05. P14 was done out of turn as action cards and shipped in
-v0.11.0 on 2026-12-06. P21 was done out of turn on 2026-12-06. P8 is the next unfinished priority. P24, the attention
-queue bug, is worth fixing before it, because a wrong **Waiting** status makes the
+v0.11.0 on 2026-12-06. P21 was done out of turn on 2026-12-06. P8 is the next
+unfinished priority. P24, the attention queue bug, is worth fixing before it,
+because a wrong **Waiting** status makes the
 attention queue untrustworthy. The next
 items are the quickest to build: each is a small first step on code that
 already exists. The rest are ranked by value against effort. Effort is S, M
