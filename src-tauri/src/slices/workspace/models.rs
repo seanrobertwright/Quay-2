@@ -17,6 +17,11 @@ pub struct Project {
     /// project order, but out of the Projects panel until the operator shows it again.
     #[serde(default)]
     pub hidden: bool,
+    /// While the project is hidden, the folders of its worktrees when it was hidden, other than its
+    /// own. Quay lists no worktrees for a hidden project, so this is how it still knows which
+    /// terminals are the project's after a restart. Empty while the project is shown.
+    #[serde(default)]
+    pub hidden_worktrees: Vec<String>,
 }
 
 /// A project as the workspace commands return it: with whether its folder can be used, worked out

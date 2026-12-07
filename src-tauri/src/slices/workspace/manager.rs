@@ -48,6 +48,11 @@ fn normalize_path(path: &str) -> String {
     path.replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
 
+/// Whether `a` and `b` name the same folder, compared as `normalize_path` does.
+fn same_folder(a: &str, b: &str) -> bool {
+    normalize_path(a) == normalize_path(b)
+}
+
 /// Drops the saved views of `removed` and of every worktree under it.
 fn prune_views(views: &mut HashMap<String, ProjectView>, removed: &str) {
     let root = normalize_path(removed);
@@ -69,6 +74,10 @@ pub struct PersistedProject {
     /// Missing in files written before hidden projects, and left out while false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// A hidden project's worktree folders when it was hidden. Missing in files written before
+    /// them, and left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_worktrees: Vec<String>,
 }
 
 /// The directory Quay keeps all its data in: workspaces, terminal sessions, the token
@@ -148,6 +157,7 @@ fn read_workspaces(file: &Path) -> Option<Workspaces> {
             env_vars: p.env_vars.unwrap_or_default(),
             default_flags: p.default_flags,
             hidden: p.hidden,
+            hidden_worktrees: p.hidden_worktrees,
         })
         .collect();
     // Quay never opens a hidden project at launch, even one saved as the active project.
@@ -179,6 +189,7 @@ fn new_project(path: &str, fallback_name: &str) -> Project {
         env_vars: HashMap::new(),
         default_flags: None,
         hidden: false,
+        hidden_worktrees: Vec::new(),
     }
 }
 
@@ -267,6 +278,7 @@ impl Workspaces {
                     },
                     default_flags: p.default_flags.clone(),
                     hidden: p.hidden,
+                    hidden_worktrees: p.hidden_worktrees.clone(),
                 })
                 .collect(),
             views: self.views.clone(),
@@ -422,6 +434,12 @@ impl WorkspaceManager {
                     return Err(format!("Can't hide {} while it has {}.", project.name, running.words()));
                 }
             }
+            if hidden && !project.hidden {
+                // Saved so its terminals stay the project's after a restart, while nothing lists them
+                project.hidden_worktrees = worktrees.iter().filter(|w| !same_folder(w, &project.path)).cloned().collect();
+            } else if !hidden {
+                project.hidden_worktrees.clear();
+            }
             project.hidden = hidden;
             Ok(state.projects.clone())
         })
@@ -429,8 +447,9 @@ impl WorkspaceManager {
 
     /// Shows every hidden project that owns `folder`, where work just started, and saves it, so a
     /// hidden project never has running work. A project owns `folder` when it is the project's
-    /// folder or inside it, or is one of the project's worktrees or inside one; `worktrees_of`
-    /// lists a project's worktree folders. Returns whether any project was shown. With no project
+    /// folder or inside it, or is one of the project's worktrees or inside one: those saved when it
+    /// was hidden, or, failing those, the ones `worktrees_of` lists now. Returns whether any project
+    /// was shown. With no project
     /// hidden it returns false at once, asking `worktrees_of` nothing, and it writes nothing when
     /// no hidden project owns `folder`.
     pub fn show_for_work(
@@ -439,12 +458,20 @@ impl WorkspaceManager {
         mut worktrees_of: impl FnMut(&str) -> Vec<String>,
     ) -> Result<bool, String> {
         // Git is asked with the state unlocked, so a slow listing holds up nothing else
-        let hidden: Vec<String> =
-            self.state.lock().projects.iter().filter(|p| p.hidden).map(|p| p.path.clone()).collect();
+        let hidden: Vec<(String, Vec<String>)> = self
+            .state
+            .lock()
+            .projects
+            .iter()
+            .filter(|p| p.hidden)
+            .map(|p| (p.path.clone(), p.hidden_worktrees.clone()))
+            .collect();
         let within = |folders: &[String]| count_within([folder.to_string()], folders) > 0;
+        // The worktrees saved when it was hidden answer first; git only for one made since
         let owners: Vec<String> = hidden
             .into_iter()
-            .filter(|path| within(std::slice::from_ref(path)) || within(&worktrees_of(path)))
+            .filter(|(path, saved)| within(std::slice::from_ref(path)) || within(saved) || within(&worktrees_of(path)))
+            .map(|(path, _)| path)
             .collect();
         if owners.is_empty() {
             return Ok(false);
@@ -453,6 +480,7 @@ impl WorkspaceManager {
             let mut shown = false;
             for project in state.projects.iter_mut().filter(|p| p.hidden && owners.contains(&p.path)) {
                 project.hidden = false;
+                project.hidden_worktrees.clear();
                 shown = true;
             }
             Ok(shown)
@@ -590,6 +618,7 @@ mod tests {
                     env_vars: None,
                     default_flags: None,
                     hidden: false,
+                    hidden_worktrees: Vec::new(),
                 },
                 PersistedProject {
                     path: "C:\\Projects\\AnotherApp".to_string(),
@@ -597,6 +626,7 @@ mod tests {
                     env_vars: None,
                     default_flags: None,
                     hidden: false,
+                    hidden_worktrees: Vec::new(),
                 },
             ],
             views: HashMap::new(),
@@ -896,6 +926,55 @@ mod tests {
             assert!(hidden_paths(&manager.list_projects()).is_empty(), "{what}");
             assert!(!file.exists(), "{what}: refusing wrote the workspaces file");
         }
+    }
+
+    #[test]
+    fn hiding_a_project_saves_its_worktree_folders_and_a_reload_keeps_them() {
+        let file = test_file("hide-worktrees");
+        let manager = manager_at(file.clone(), &["C:\\A", "C:\\B"]);
+
+        let returned = manager
+            .set_project_hidden("C:\\A", true, &order(&["C:\\A", "D:\\wt\\one", "D:\\wt\\two"]), nothing_runs)
+            .unwrap();
+
+        assert_eq!(returned[0].hidden_worktrees, order(&["D:\\wt\\one", "D:\\wt\\two"]), "the project's own folder is not one");
+        assert!(returned[1].hidden_worktrees.is_empty());
+        let reloaded = WorkspaceManager::load(file);
+        assert_eq!(reloaded.list_projects()[0].hidden_worktrees, order(&["D:\\wt\\one", "D:\\wt\\two"]));
+    }
+
+    #[test]
+    fn showing_a_project_forgets_its_saved_worktree_folders() {
+        let manager = manager_with(&["C:\\A", "C:\\B"]);
+        manager.set_project_hidden("C:\\A", true, &order(&["D:\\wt\\one"]), nothing_runs).unwrap();
+        manager.set_project_hidden("C:\\B", true, &order(&["D:\\wt\\two"]), nothing_runs).unwrap();
+
+        manager.set_project_hidden("C:\\A", false, &[], nothing_runs).unwrap();
+        manager.show_for_work("D:\\wt\\two", |_| Vec::new()).unwrap();
+
+        assert!(manager.list_projects().iter().all(|p| !p.hidden && p.hidden_worktrees.is_empty()));
+    }
+
+    #[test]
+    fn work_in_a_saved_worktree_shows_its_project_without_asking_git() {
+        let manager = manager_with(&["C:\\A"]);
+        manager.set_project_hidden("C:\\A", true, &order(&["D:\\wt\\one"]), nothing_runs).unwrap();
+
+        let shown = manager.show_for_work("D:\\wt\\one\\src", |_| panic!("git was asked")).unwrap();
+
+        assert!(shown);
+        assert!(hidden_paths(&manager.list_projects()).is_empty());
+    }
+
+    #[test]
+    fn a_workspaces_file_without_saved_worktree_folders_loads_with_none() {
+        let file = test_file("no-hidden-worktrees");
+        write_hidden_workspaces(&file, &["C:\\A"], &["C:\\A"], "C:\\A");
+
+        let manager = WorkspaceManager::load(file);
+
+        assert!(manager.list_projects()[0].hidden);
+        assert!(manager.list_projects()[0].hidden_worktrees.is_empty());
     }
 
     #[test]

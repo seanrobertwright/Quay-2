@@ -174,3 +174,12 @@ test("a folder that is a visible project's own and a hidden project's worktree s
   assert.equal(inHiddenProject(wt.path, [repo, wt], slashed), false, "a longer spelling of the folder changes nothing");
   assert.equal(inHiddenProject(repo.path, [repo, wt], worktrees), true, "the hidden repo's own folder is still hidden");
 });
+
+test("a hidden project's saved worktrees are its own even when nothing lists them, as after a restart", () => {
+  const repo = project("REPO", { hidden: true, hidden_worktrees: ["D:/wt/repo-one"] });
+  const shown = project("SHOWN", { hidden_worktrees: ["D:/wt/stale"] });
+
+  assert.equal(inHiddenProject("D:/wt/repo-one", [repo, shown], {}), true, "a saved worktree");
+  assert.equal(inHiddenProject("D:/wt/repo-one/src", [repo, shown], {}), true, "a folder inside it");
+  assert.equal(inHiddenProject("D:/wt/stale", [repo, shown], {}), false, "a shown project's leftover is nobody's");
+});

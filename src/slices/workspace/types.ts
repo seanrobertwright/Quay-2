@@ -14,6 +14,8 @@ export interface Project {
   default_flags?: string | null;
   /** Whether it is a hidden project, out of the Projects panel until shown again. Absent from an older backend, which hides none. */
   hidden?: boolean;
+  /** While it is hidden, its worktree folders when it was hidden; Quay lists none for a hidden project. Absent from an older backend. */
+  hidden_worktrees?: string[];
   /** Sent with every project the backend returns. A project the frontend builds itself has none, and counts as usable. */
   folder_state?: FolderState;
 }
