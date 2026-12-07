@@ -111,6 +111,16 @@ export function projectToOpen(projects: readonly Project[]): { path: string; rea
 }
 
 /**
+ * What the empty stage says now, given the `reason` it was left empty with. Showing a project, by
+ * **Show** or by work starting in it, doesn't open it, so the reason is worked out again from the
+ * projects as they are: it changes once any project is visible, and goes once a visible project's
+ * folder can be used.
+ */
+export function emptyStageReason(reason: string | null, projects: readonly Project[]): string | null {
+  return reason === null ? null : projectToOpen(projects).reason;
+}
+
+/**
  * The project the stage opens at launch: the saved active project when it is visible and its
  * folder can be used, otherwise `projectToOpen`. A saved path the list doesn't hold, such as a
  * worktree, opens as it is, unless it sits inside a hidden project.

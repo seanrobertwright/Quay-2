@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { PieWire } from "../pie/PieWire.tsx";
+import { HistorySettings } from "../conversation-history/HistorySettings.tsx";
 import { pieRing } from "../pie/pieRing.ts";
 import { useDialogFocus, useOverlay } from "../overlay/useOverlay.ts";
 import {
@@ -416,6 +417,7 @@ export const SettingsDialog = ({
           <div className="flex-1 min-w-0 overflow-y-auto p-5 space-y-5">
             {section === "general" && (
               <>
+                <HistorySettings />
                 <ChoiceSetting
                   setting={COMPANION_OPENS_ON}
                   value={prefs.companionOpensOn}

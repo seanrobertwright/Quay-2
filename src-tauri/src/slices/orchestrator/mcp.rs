@@ -12,7 +12,7 @@ use super::commands::emit_broadcast;
 use super::instructions;
 use super::models::{A2ADispatchRequest, A2AMessageStatus, Broadcast, BroadcastSender};
 use super::router::{A2ARouter, WaitOutcome};
-use super::target::resolve_target;
+use super::target::{resolve_target, same_project};
 use crate::slices::bridge::routes::AuthenticatedTerminal;
 use crate::slices::bridge::BridgeState;
 use crate::slices::machina::MachinaManager;
@@ -191,34 +191,43 @@ pub async fn handle_mcp_request(
                 _ if !listed => Err(unknown()),
 
                 "quay_list_agents" => {
-                    let terminals = ctx.pty_manager.list();
-                    let agents_list: Vec<Value> = terminals
-                        .into_iter()
-                        .filter_map(|t| t.bus_level().map(|level| (t, level)))
-                        .map(|(t, level)| {
-                            json!({
-                                "terminal_id": t.id,
-                                "name": t.name,
-                                "task_title": t.task_title,
-                                "run_kind": t.run_kind,
-                                "level": level.as_str(),
-                                "status": t.claude_status,
-                                "current_tool": t.current_tool,
-                                "auto_approved_count": t.auto_approved_count,
-                                "project_path": t.project_path
-                            })
-                        })
-                        .collect();
+                    match ctx.pty_manager.get_info(caller_id) {
+                        None => Err(format!(
+                            "Refused: no terminal has the ID '{}', so Quay can't verify its project scope.",
+                            caller_id
+                        )),
+                        Some(caller_info) => {
+                            let terminals = ctx.pty_manager.list();
+                            let agents_list: Vec<Value> = terminals
+                                .into_iter()
+                                .filter(|t| same_project(&t.project_path, &caller_info.project_path))
+                                .filter_map(|t| t.bus_level().map(|level| (t, level)))
+                                .map(|(t, level)| {
+                                    json!({
+                                        "terminal_id": t.id,
+                                        "name": t.name,
+                                        "task_title": t.task_title,
+                                        "run_kind": t.run_kind,
+                                        "level": level.as_str(),
+                                        "status": t.claude_status,
+                                        "current_tool": t.current_tool,
+                                        "auto_approved_count": t.auto_approved_count,
+                                        "project_path": t.project_path
+                                    })
+                                })
+                                .collect();
 
-                    let text = serde_json::to_string_pretty(&agents_list).unwrap_or_default();
-                    Ok(json!({
-                        "content": [
-                            {
-                                "type": "text",
-                                "text": format!("Active Quay Agents:\n{}", text)
-                            }
-                        ]
-                    }))
+                            let text = serde_json::to_string_pretty(&agents_list).unwrap_or_default();
+                            Ok(json!({
+                                "content": [
+                                    {
+                                        "type": "text",
+                                        "text": format!("Active Quay Agents:\n{}", text)
+                                    }
+                                ]
+                            }))
+                        }
+                    }
                 }
 
                 "quay_send_message" => {
@@ -240,6 +249,10 @@ pub async fn handle_mcp_request(
                     } else {
                         match resolve_target(target_arg, Some(caller_id), &ctx.pty_manager) {
                             Err(e) => Err(e),
+                            Ok(target) if target.bus_level().is_none() => Err(format!(
+                                "Refused: {} is not a registered peer agent terminal.",
+                                target.name
+                            )),
                             Ok(target) => {
                                 let request = A2ADispatchRequest {
                                     from_terminal: caller_id.to_string(),
@@ -334,36 +347,73 @@ pub async fn handle_mcp_request(
 
                 "machina_submit_work_order" => {
                     let mgr = ctx.machina_manager.clone();
+                    let caller_project = ctx
+                        .pty_manager
+                        .get_info(caller_id)
+                        .map(|info| info.project_path);
                     let parsed = machina_submit_request(&arguments);
                     // Agent submissions always wait on hold for a human to admit them.
                     let submitted_by = format!("terminal {}", caller_id);
-                    match parsed {
-                        Err(e) => Err(e),
-                        Ok(req) => match tokio::task::spawn_blocking(move || mgr.submit_work_order(req, Some(submitted_by))).await {
-                            Ok(Ok(wo)) => Ok(json!({
-                                "content": [{
-                                    "type": "text",
-                                    "text": format!(
-                                        "Submitted {} ({:?}). It waits for a human to admit it in Machina; branch {} and worktree {} are created after that.",
-                                        wo.id, wo.status, wo.branch_name, wo.worktree_path
-                                    )
-                                }]
-                            })),
-                            Ok(Err(e)) => Err(e),
-                            Err(e) => Err(format!("Machina task failed: {}", e)),
-                        },
+                    match (caller_project, parsed) {
+                        (None, _) => Err(format!(
+                            "Refused: no terminal has the ID '{}', so Quay can't verify its repository scope.",
+                            caller_id
+                        )),
+                        (_, Err(e)) => Err(e),
+                        (Some(caller_project), Ok(req)) => {
+                            match tokio::task::spawn_blocking(move || {
+                                if !crate::slices::machina::git::same_repository(
+                                    std::path::Path::new(&caller_project),
+                                    std::path::Path::new(req.project_path.trim()),
+                                )? {
+                                    return Err("Refused: project_path must match this terminal's repository.".to_string());
+                                }
+                                mgr.submit_work_order(req, Some(submitted_by))
+                            })
+                            .await
+                            {
+                                Ok(Ok(wo)) => Ok(json!({
+                                    "content": [{
+                                        "type": "text",
+                                        "text": format!(
+                                            "Submitted {} ({:?}). It waits for a human to admit it in Machina; branch {} and worktree {} are created after that.",
+                                            wo.id, wo.status, wo.branch_name, wo.worktree_path
+                                        )
+                                    }]
+                                })),
+                                Ok(Err(e)) => Err(e),
+                                Err(e) => Err(format!("Machina task failed: {}", e)),
+                            }
+                        }
                     }
                 }
 
                 "machina_get_work_order" => {
                     let wo_id = arguments.get("work_order_id").and_then(|v| v.as_str()).unwrap_or("");
-                    match crate::slices::machina::supervisor::parse_wo_id(wo_id)
-                        .and_then(|id| ctx.machina_manager.agent_view(&id))
-                    {
-                        Ok(view) => Ok(json!({
-                            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&view).unwrap_or_default() }]
-                        })),
-                        Err(e) => Err(e),
+                    let caller_project = ctx
+                        .pty_manager
+                        .get_info(caller_id)
+                        .map(|info| info.project_path);
+                    match (caller_project, crate::slices::machina::supervisor::parse_wo_id(wo_id)) {
+                        (None, _) => Err(format!(
+                            "Refused: no terminal has the ID '{}', so Quay can't verify its repository scope.",
+                            caller_id
+                        )),
+                        (_, Err(e)) => Err(e),
+                        (Some(caller_project), Ok(id)) => {
+                            let mgr = ctx.machina_manager.clone();
+                            match tokio::task::spawn_blocking(move || {
+                                mgr.agent_view_for_caller(&id, &caller_project)
+                            })
+                            .await
+                            {
+                                Ok(Ok(view)) => Ok(json!({
+                                    "content": [{ "type": "text", "text": serde_json::to_string_pretty(&view).unwrap_or_default() }]
+                                })),
+                                Ok(Err(e)) => Err(e),
+                                Err(e) => Err(format!("Machina task failed: {}", e)),
+                            }
+                        }
                     }
                 }
 

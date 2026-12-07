@@ -93,6 +93,34 @@ pub fn repo_root(path: &Path) -> Result<PathBuf, String> {
     Ok(native_path(&out))
 }
 
+/// The canonical shared Git directory identifies a repository across all its worktrees,
+/// including repositories with a separate Git directory or no primary checkout.
+fn repository_directory(path: &Path) -> Result<PathBuf, String> {
+    if !path.is_dir() {
+        return Err("Repository path is not an accessible directory".to_string());
+    }
+    let timeout = std::time::Duration::from_secs(10);
+    let mut cmd = git_cmd(path);
+    cmd.args(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    let out = crate::spawn::output_within(&mut cmd, timeout, None).map_err(|e| match e {
+        crate::spawn::RunError::Start(e) => format!("Cannot run Git repository lookup: {e}"),
+        crate::spawn::RunError::TimedOut => "Git repository lookup timed out after 10 seconds".to_string(),
+        crate::spawn::RunError::Wait(e) => format!("Cannot finish Git repository lookup: {e}"),
+    })?;
+    if !out.status.success() {
+        return Err("Cannot verify Git repository".to_string());
+    }
+    // Canonical paths resolve aliases without conflating case-distinct directories.
+    // Keep lookup errors free of paths: a refused read must not reveal another repository.
+    native_path(&String::from_utf8_lossy(&out.stdout))
+        .canonicalize()
+        .map_err(|e| format!("Cannot resolve Git repository directory: {e}"))
+}
+
+pub fn same_repository(left: &Path, right: &Path) -> Result<bool, String> {
+    Ok(repository_directory(left)? == repository_directory(right)?)
+}
+
 /// Current branch name, or `None` on a detached HEAD.
 pub fn current_branch(repo: &Path) -> Option<String> {
     let out = run(repo, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok()?;
