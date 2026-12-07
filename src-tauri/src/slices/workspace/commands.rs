@@ -84,14 +84,20 @@ pub async fn set_project_hidden(
     .await
 }
 
-/// The folders of the git worktrees of the project at `path`, the main one included; none for a
+/// The folders of the git worktrees of the project at `path`, other than the main one; none for a
 /// folder that is not a git repository. An error when git can't list them: a hide that can't see a
 /// worktree's work must not go ahead, and a show for work logs it and checks the folder alone.
 async fn worktree_folders(path: &str) -> Result<Vec<String>, String> {
     let worktrees = crate::slices::git::list_git_worktrees(path.to_string()).await.map_err(|e| {
         format!("Couldn't list the worktrees of {path} to check them for running work: {e}")
     })?;
-    Ok(worktrees.into_iter().map(|wt| wt.path).collect())
+    Ok(secondary_folders(worktrees))
+}
+
+/// The folders of `worktrees` other than the main one, the worktrees the Projects panel lists under
+/// a project. A project registered at a linked worktree does not own its repository's main folder.
+fn secondary_folders(worktrees: Vec<crate::slices::git::models::GitWorktree>) -> Vec<String> {
+    worktrees.into_iter().filter(|wt| !wt.is_main).map(|wt| wt.path).collect()
 }
 
 /// The event that tells the frontend the project list changed in the backend, so the Projects
@@ -239,4 +245,29 @@ pub async fn open_in_vscode(path: String) -> Result<super::vscode::VscodeOpenRes
     tokio::task::spawn_blocking(move || super::vscode::open_or_focus_vscode(&path))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::slices::git::models::GitWorktree;
+
+    fn worktree(path: &str, is_main: bool) -> GitWorktree {
+        GitWorktree {
+            path: path.to_string(),
+            head: String::new(),
+            branch: String::new(),
+            is_main,
+            is_bare: false,
+            is_locked: false,
+        }
+    }
+
+    #[test]
+    fn a_projects_worktree_folders_leave_out_the_main_one_as_the_projects_panel_does() {
+        // A project registered at a linked worktree: git lists the main one first.
+        let listed = vec![worktree("C:/repo", true), worktree("C:/repo-linked", false), worktree("D:/wt/other", false)];
+
+        assert_eq!(secondary_folders(listed), vec!["C:/repo-linked".to_string(), "D:/wt/other".to_string()]);
+    }
 }
