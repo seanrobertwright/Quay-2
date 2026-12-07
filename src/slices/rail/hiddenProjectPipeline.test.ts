@@ -20,6 +20,7 @@ import type { ProjectsPipeline } from "./TicketPipeline.tsx";
 import type { PipelineMoves } from "./useProjectsPipeline.ts";
 import { eventText, pullRequest, ticket } from "../../test-support/actionCards.ts";
 import { memoryStorage } from "../companion/fixtures/companionFixtures.ts";
+import { readCardStore } from "../action-cards/cardStore.ts";
 
 const { useProjectsPipeline } = await import("./useProjectsPipeline.ts");
 const { useCardStore } = await import("../action-cards/useCardStore.ts");
@@ -79,11 +80,11 @@ const settle = () =>
 
 /**
  * Renders `useProjectsPipeline` over `given`, with GitHub faked by `tickets` (each repository
- * path's open tickets) and pull request #574 read open in each repository. Gives the pipeline as
+ * path's open tickets, which may wait) and pull request #574 read open in each repository. Gives the pipeline as
  * last drawn, every GitHub read made, every card record line written, and `rerender` to change what
  * is given.
  */
-async function renderPipeline(given: Given, tickets: (repoPath: string) => GithubIssue[]) {
+async function renderPipeline(given: Given, tickets: (repoPath: string) => GithubIssue[] | Promise<GithubIssue[]>) {
   const reads: string[] = [];
   const events: CardEvent[] = [];
   fakeInvoke(async (cmd, args) => {
@@ -91,7 +92,7 @@ async function renderPipeline(given: Given, tickets: (repoPath: string) => Githu
     if (cmd === "get_github_viewer") return "you";
     if (cmd === "list_github_issues") {
       reads.push(`${cmd} ${repoPath} ${String(args.state)}`);
-      return { items: args.state === "open" ? tickets(repoPath) : [], endCursor: null, hasNextPage: false };
+      return { items: args.state === "open" ? await tickets(repoPath) : [], endCursor: null, hasNextPage: false };
     }
     if (cmd === "get_github_pr_readiness") {
       reads.push(`${cmd} ${repoPath} #${String(args.number)}`);
@@ -124,6 +125,7 @@ async function renderPipeline(given: Given, tickets: (repoPath: string) => Githu
   return {
     reads,
     events,
+    storage,
     pipeline: () => pipeline!,
     rerender: async (next: Given) => {
       current = next;
@@ -176,4 +178,51 @@ test("a hidden project's cards do not count toward the limit of 10 open cards, s
   // Hiding the first project, read while it was visible, leaves its slot to the eleventh.
   await view.rerender({ projects: names.map((name, i) => project(name, i === 0)), terminals: [] });
   assert.deepEqual(drawn(), names.slice(1).map((name) => `E:/${name} open`));
+});
+
+test("hiding or showing a project writes no card record line, and its open cards are not judged gone", async () => {
+  const alpha = project("alpha");
+  const beta = project("beta");
+  const terminals = [laneTerminal("b1", "E:/beta/.worktrees/feat-1")];
+  const view = await renderPipeline({ projects: [alpha, beta], terminals }, (repoPath) => [ready(repoPath.slice(3), 7)]);
+  assert.deepEqual(view.events.map(eventText).sort(), ["shown implement #7", "shown implement #7", "shown review #574"]);
+  const shownBefore = readCardStore(view.storage).shown;
+  const idsBefore = view.pipeline().cardsOf!("E:/beta").map((card) => card.cardId);
+  view.events.length = 0;
+
+  await view.rerender({ projects: [alpha, { ...beta, hidden: true }], terminals });
+  assert.deepEqual(view.events.map(eventText), [], "hiding writes nothing to the card record");
+  assert.deepEqual(readCardStore(view.storage).shown, shownBefore, "the hidden project's cards keep their shown records");
+
+  await view.rerender({ projects: [alpha, beta], terminals });
+  assert.deepEqual(view.events.map(eventText), [], "showing writes nothing to the card record");
+  assert.deepEqual(view.pipeline().cardsOf!("E:/beta").map((card) => card.cardId), idsBefore, "the same cards come back, under their card_ids");
+});
+
+test("once a hidden project is shown, its cards are worked out from what a new read finds, not from the read before it was hidden", async () => {
+  const alpha = project("alpha");
+  const beta = project("beta");
+  let betaTickets = [ready("beta", 7)];
+  let betaRead: Promise<void> = Promise.resolve();
+  const view = await renderPipeline({ projects: [alpha, beta], terminals: [] }, async (repoPath) => {
+    if (repoPath !== "E:/beta") return [ready("alpha", 3)];
+    await betaRead;
+    return betaTickets;
+  });
+  const betaCards = () => view.pipeline().cardsOf!("E:/beta").map((card) => `${card.type} #${card.number}`);
+  assert.deepEqual(betaCards(), ["implement #7"]);
+
+  await view.rerender({ projects: [alpha, { ...beta, hidden: true }], terminals: [] });
+  // While beta is hidden, #7 is taken and #8 becomes the next ticket for an agent.
+  betaTickets = [ready("beta", 8)];
+  let land = () => {};
+  betaRead = new Promise((resolve) => (land = resolve));
+
+  await view.rerender({ projects: [alpha, beta], terminals: [] });
+  assert.deepEqual(betaCards(), [], "no card from the read made before beta was hidden");
+  assert.equal(view.pipeline().listsOf("E:/beta"), null, "beta's lists wait for the new read too");
+
+  land();
+  await settle();
+  assert.deepEqual(betaCards(), ["implement #8"]);
 });

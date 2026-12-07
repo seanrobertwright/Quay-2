@@ -67,6 +67,12 @@ function laneTicket(issue: GithubIssue | undefined): LaneInput["ticket"] {
  * cards are worked out again at once. GitHub is read again whenever `panelOpen`
  * turns true, and a card's send re-reads its repository through the pipeline's one-repository
  * reload, so the panel draws from that read too.
+ *
+ * A hidden project is left out (#1188): GitHub is not read for its tickets or its terminals'
+ * lanes, and it is left out of the cards' snapshot, so it gets no cards and takes no open slot.
+ * Its terminals stay in the links the cards are judged by, so its open cards are not judged gone,
+ * and hiding or showing it writes no card record line. Once shown, it is read afresh and its cards
+ * are worked out from that read, each keeping the `card_id` it had.
  */
 export function useProjectsPipeline(
   terminals: readonly TerminalInfo[],
@@ -137,6 +143,7 @@ export function useProjectsPipeline(
         };
       }),
       store: cardStore.store,
+      // Every terminal, a hidden project's too: one that holds a card's pull request keeps it from ending.
       terminalLinks: terminalsLoaded ? terminals.map((t) => linking.linkOf(t)) : null,
       now: Date.now(),
     });

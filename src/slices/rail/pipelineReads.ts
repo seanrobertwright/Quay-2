@@ -86,6 +86,7 @@ export interface RepoReread {
  * repositories), and on `reloadRepo` (one repository and its lanes). `rereadRepo` is `reloadRepo`
  * that resolves to what it read, once every read has landed or failed. A read that a newer one
  * replaced, or that arrives after unmount, is dropped; a failed read keeps what was read before.
+ * A repository or pull request no longer given keeps no read, and is read afresh if given again.
  */
 export function usePipelineReads(
   repoPaths: readonly string[],
@@ -196,9 +197,18 @@ export function usePipelineReads(
   useEffect(() => {
     const paths = repoKey ? repoKey.split("\n") : [];
     const active = new Set(paths.map(normalizePath));
+    // A repository no longer given, as a hidden project's, keeps no read: one in flight is dropped
+    // when it lands, and the one kept goes, so it is read afresh if it is given again.
     for (const key of fetchedTicketGenRef.current.keys()) {
-      if (!active.has(key)) fetchedTicketGenRef.current.delete(key);
+      if (!active.has(key)) {
+        fetchedTicketGenRef.current.delete(key);
+        ticketRunRef.current.set(key, (ticketRunRef.current.get(key) ?? 0) + 1);
+      }
     }
+    setTickets((prev) => {
+      const kept = Object.entries(prev).filter(([path]) => active.has(normalizePath(path)));
+      return kept.length === Object.keys(prev).length ? prev : Object.fromEntries(kept);
+    });
     for (const repoPath of paths) {
       const norm = normalizePath(repoPath);
       const gen = globalGen + (repoGens[norm] ?? 0);
@@ -211,9 +221,19 @@ export function usePipelineReads(
   useEffect(() => {
     const keys = prKey ? prKey.split("\n") : [];
     const active = new Set(keys);
+    // Likewise a pull request no longer given keeps no read.
     for (const key of fetchedPrGenRef.current.keys()) {
-      if (!active.has(key)) fetchedPrGenRef.current.delete(key);
+      if (!active.has(key)) {
+        fetchedPrGenRef.current.delete(key);
+        prRunRef.current.set(key, (prRunRef.current.get(key) ?? 0) + 1);
+      }
     }
+    const keepGiven = <T,>(prev: Readonly<Record<string, T>>) => {
+      const kept = Object.entries(prev).filter(([key]) => active.has(key));
+      return kept.length === Object.keys(prev).length ? prev : Object.fromEntries(kept);
+    };
+    setReadiness(keepGiven);
+    setReadinessReadAt(keepGiven);
     const byKey = new Map(pullRequests.map((location) => [pullRequestKey(location), location]));
     for (const key of keys) {
       const location = byKey.get(key);
