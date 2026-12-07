@@ -8,7 +8,7 @@ import type { GitWorktree } from "../git/types.ts";
 import { isUsable, projectFolders } from "./projectFolder.ts";
 import type { Project } from "./types.ts";
 
-/** The two things the hidden-project rules need from a project: which folder, and whether hidden. */
+/** What the hidden-project rules need from a project: its folder, whether it is hidden, and the worktree folders saved when it was hidden. */
 export type ListedProject = Pick<Project, "path" | "hidden" | "hidden_worktrees">;
 
 /** Whether `project` is hidden. A project from an older backend has no flag, and is visible. */
