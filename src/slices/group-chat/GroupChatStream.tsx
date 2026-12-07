@@ -202,6 +202,7 @@ function Tile({ cardKey, tile, toggles }: { cardKey: string; tile: SeatTile; tog
         {tile.state === "working" && <ThinkingOrb design="weaving" size="small" />}
         <span className={tile.verdict ? `font-semibold ${VERDICT_STYLES[tile.verdict]}` : STATE_STYLES[tile.state]}>{tile.stateText}</span>
       </span>
+      {tile.to && <span className="mt-0.5 block text-[#8b949e]">{tile.to}</span>}
       {tile.preview && (
         <span data-preview="" className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-[#c9d1d9]">
           {tile.preview}

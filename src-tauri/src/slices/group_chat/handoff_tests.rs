@@ -40,6 +40,7 @@ fn agreeing() -> Arc<Scripted> {
         Asked::Synthesis(round) => draft(round),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => SUMMARY.to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     })
 }
 
@@ -51,6 +52,7 @@ fn split() -> Arc<Scripted> {
         Asked::Review(round) if n % 2 == 0 => format!("OBJECTION-ROUND-{round}\nVERDICT: OBJECT"),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => SUMMARY.to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     })
 }
 
@@ -334,6 +336,7 @@ fn a_brief_too_long_for_the_command_line_is_written_into_the_rooms_folder_and_th
         Asked::Synthesis(round) => draft(round).replace("DRAFT-ROUND-1", &long),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => SUMMARY.to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     });
     let (rooms, _changes, id) = room_at_gate(&storage, &project, runner, &claude_seats(2));
     let plan = rooms.room(&id).unwrap().state.gate.unwrap().plan;

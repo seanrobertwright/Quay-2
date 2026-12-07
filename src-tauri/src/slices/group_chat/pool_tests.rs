@@ -95,6 +95,7 @@ fn claude_seats(problem: &str, count: usize) -> SetupInput {
         round_cap: None,
         budget: None,
         turn_timeout_minutes: None,
+        debate: false,
     }
 }
 

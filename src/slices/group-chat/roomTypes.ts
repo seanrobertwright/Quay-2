@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { SEAT_CLI_IDS } from "./seatClis.ts";
 
-const phase = z.enum(["opening", "proposals", "synthesis", "review", "deadlock"]);
+const phase = z.enum(["opening", "proposals", "debate", "synthesis", "review", "deadlock"]);
 const verdict = z.enum(["agree", "object"]);
 const usage = z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().nullable() });
 /**
@@ -49,6 +49,8 @@ const entry = z.discriminatedUnion("kind", [
     truncated: z.boolean(),
     usage,
     verdict: verdict.nullable(),
+    /** The seats a Debate reply addressed, as Quay read them from its headings; empty for any other reply. */
+    to: z.array(z.string()).default([]),
   }),
   z.object({ kind: z.literal("draft"), atMs: z.number(), round: z.number(), seatId: z.string(), plan: z.string(), disagreements: z.string(), usage }),
   z.object({ kind: z.literal("interjection"), atMs: z.number(), phase, round: z.number(), text: z.string() }),
@@ -246,7 +248,13 @@ const room = z.object({
   waiting: z.object({ reason: waitingReason, sinceMs: z.number() }).nullable().default(null),
   phase,
   round: z.number(),
-  setup: z.object({ problem: z.string(), roundCap: z.number(), turnTimeoutMinutes: z.number().default(10) }),
+  setup: z.object({
+    problem: z.string(),
+    roundCap: z.number(),
+    turnTimeoutMinutes: z.number().default(10),
+    /** Whether the room runs a Debate between Proposals and Synthesis 1; off for a room saved before it had the setting. */
+    debate: z.boolean().default(false),
+  }),
   seats: z.array(seat),
   synthesizer: seat,
   gate: gate.nullable(),

@@ -148,6 +148,7 @@ fn two_seats() -> SetupInput {
         round_cap: None,
         budget: None,
         turn_timeout_minutes: None,
+        debate: false,
     }
 }
 

@@ -53,6 +53,7 @@ fn room_script(review: impl Fn(u32, usize) -> String + Send + Sync + 'static) ->
         Asked::Synthesis(round) => draft(round),
         Asked::Review(round) => review(round, n),
         Asked::Deadlock => NO_OPTIONS.to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     })
 }
 
@@ -319,6 +320,7 @@ fn a_draft_with_a_heading_missing_gets_one_reprompt_and_one_retry_then_pauses_th
         Asked::Synthesis(round) => draft(round).replace("## Rationale", "Rationale"),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => NO_OPTIONS.to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     });
     let clock = Arc::new(AtomicI64::new(NOW));
     let (rooms, changes) = manager(&storage, runner.clone(), clock.clone());
@@ -360,6 +362,7 @@ fn a_reply_over_its_cap_is_shown_in_full_relayed_cut_and_its_verdict_read_before
         Asked::Synthesis(_) => plan.clone(),
         Asked::Review(_) => answer.clone(),
         Asked::Deadlock => NO_OPTIONS.to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     });
     let (rooms, changes) = manager(&storage, runner.clone(), Arc::new(AtomicI64::new(NOW)));
     rooms.start(project.to_str().unwrap(), &claude_seats(2)).unwrap();

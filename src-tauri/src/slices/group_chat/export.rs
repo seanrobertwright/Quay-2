@@ -283,8 +283,8 @@ fn plan_origin(gate: &Gate) -> PlanOrigin {
     PlanOrigin { provenance, fact }
 }
 
-/// How a phase is named in the export: Proposals, Round N: Synthesis or Review, or the deadlock
-/// summary.
+/// How a phase is named in the export: Proposals, the Debate, Round N: Synthesis or Review, or the
+/// deadlock summary.
 fn phase_label(phase: Phase, round: u32) -> String {
     match phase {
         Phase::Opening => "Opening".to_string(),
@@ -292,6 +292,7 @@ fn phase_label(phase: Phase, round: u32) -> String {
         Phase::Synthesis => format!("Round {round}: Synthesis"),
         Phase::Review => format!("Round {round}: Review"),
         Phase::Deadlock => "Deadlock summary".to_string(),
+        Phase::Debate => "Debate".to_string(),
     }
 }
 

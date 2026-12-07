@@ -1,7 +1,8 @@
 //! Go to the gate now: the way to the gate the budget pause offers. Once the turns that were running
 //! finish, the Synthesizer runs one closing turn: the deadlock summary from the latest draft and the
-//! answers so far, or a first draft from the proposals when the room has none. Then the room goes to
-//! a No-consensus gate. A closing turn always runs, even over budget.
+//! answers so far, or a first draft from the proposals (and a debate room's Debate replies) when the
+//! room has none. Then the room goes to a No-consensus gate. A closing turn always runs, even over
+//! budget.
 
 use super::{closes_next, go_to_no_consensus_gate, replies_of, request, start_synthesis, Run};
 use crate::slices::group_chat::deadlock::gate_now_prompt;

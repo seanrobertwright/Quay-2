@@ -1,5 +1,5 @@
 // The Group chat stage tab's stream, worked out from the room alone: one card per phase the room
-// ran, in the order it ran them, with the notices that sit between the cards. A Proposals or
+// ran, in the order it ran them, with the notices that sit between the cards. A Proposals, Debate or
 // Review card holds a tile per participant seat; a Synthesis card holds the draft; a Deadlock
 // summary card holds the Synthesizer's summary. An interjection sits after the card of the phase it
 // was sent in, labelled with the phase it joins.
@@ -46,6 +46,8 @@ export interface SeatTile {
   verdict: "Agree" | "Object" | null;
   /** The reply's first lines, or empty while there is no reply. */
   preview: string;
+  /** For a Debate reply, the seats it addressed, as Quay read them: "to Alice, Bob". Null for any other tile. */
+  to: string | null;
   reply: ReplyDetail | null;
 }
 
@@ -120,7 +122,7 @@ export interface PhaseCard {
   /** Prompts that went to one seat alone, as each participant's Proposals and Review prompt does, since it names the seat. */
   seatPrompts: SeatPrompt[];
   /**
-   * One per participant seat in Proposals and Review: objections before agreements in a Review.
+   * One per participant seat in Proposals, the Debate and Review: objections before agreements in a Review.
    * In a Deadlock summary, the Synthesizer's one tile, which holds the summary.
    */
   tiles: SeatTile[];
@@ -155,6 +157,7 @@ export type StreamItem = PhaseCard | StreamNotice | StreamInterjection;
 const PHASE_NAMES: Record<Phase, string> = {
   opening: "Opening",
   proposals: "Proposals",
+  debate: "Debate",
   synthesis: "Synthesis",
   review: "Review",
   deadlock: "Deadlock summary",
@@ -164,7 +167,7 @@ const PHASE_NAMES: Record<Phase, string> = {
 const LEAD_SECTIONS = new Set(["Agreed approach", "Work breakdown"]);
 
 /** The most words of a reply Quay shares with the other agents is twice the phase's cap. Synthesis drafts are never cut. */
-const SHARED_WORD_LIMITS: Partial<Record<Phase, number>> = { proposals: 2 * 500, review: 2 * 200 };
+const SHARED_WORD_LIMITS: Partial<Record<Phase, number>> = { proposals: 2 * 500, debate: 2 * 300, review: 2 * 200 };
 
 /** How many lines of a reply a tile shows. */
 const PREVIEW_LINES = 3;
@@ -487,13 +490,14 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     return card;
   }
   const tiles = room.seats.map((seat) => seatTile(room, seat.id, phase, round, entries, running));
-  if (phase === "proposals") {
+  if (phase === "proposals" || phase === "debate") {
     card.tiles = tiles;
     const answered = tiles.filter((t) => t.state === "answered").length;
     const satOut = tiles.filter((t) => t.state === "satOut").length;
     const stopped = tiles.filter((t) => t.state === "stopped").length;
+    const [one, many] = phase === "debate" ? ["reply", "replies"] : ["proposal", "proposals"];
     card.summary = [
-      `${answered} ${answered === 1 ? "proposal" : "proposals"}`,
+      `${answered} ${answered === 1 ? one : many}`,
       ...(satOut > 0 ? [`${satOut} sat out`] : []),
       ...stoppedPart(stopped),
     ].join(" · ");
@@ -561,6 +565,7 @@ function seatTile(room: Room, seatId: string, phase: Phase, round: number, entri
     colour: seatColour(room, seatId),
     verdict: null,
     preview: "",
+    to: null,
     reply: null,
   };
   const turn = room.turns.find((t) => t.seatId === seatId);
@@ -583,6 +588,7 @@ function seatTile(room: Room, seatId: string, phase: Phase, round: number, entri
       stateText: unreadable ? "Unreadable: no verdict line, so it counts as no answer" : verdict ?? "Answered",
       verdict,
       preview: previewOf(withoutVerdictLine({ shared: text, pastCut: null }, verdict !== null).shared),
+      to: reply.kind === "reply" && reply.to.length > 0 ? `to ${reply.to.join(", ")}` : null,
       reply: {
         shared,
         pastCut,

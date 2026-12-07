@@ -21,6 +21,7 @@ fn setup(participants: Vec<SeatInput>, synthesizer: Option<SeatInput>) -> SetupI
         round_cap: None,
         budget: None,
         turn_timeout_minutes: None,
+        debate: false,
     }
 }
 

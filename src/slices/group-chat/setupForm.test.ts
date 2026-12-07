@@ -2,7 +2,7 @@
 // from a room's record. Pure functions, so the dialog only draws them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formFromRoom, limitsLine, newForm, resizeSeats, setupOf, startBlocker, type SetupForm } from "./setupForm.ts";
+import { formFromRoom, limitsLine, mostTurns, newForm, resizeSeats, setupOf, startBlocker, type SetupForm } from "./setupForm.ts";
 import { OPENING, PROBLEM, rawRoom } from "./roomFixtures.ts";
 import { parseRoom } from "./roomTypes.ts";
 
@@ -19,6 +19,27 @@ test("the limits line shows the most turns, the rounds, the pool, the budget and
     [form({ budget: "12.5" }), "Up to 12 turns · 3 rounds · 5 runs at a time · $12.50 budget · 0 of 3 seats unpriced"],
   ];
   for (const [f, line] of cases) assert.equal(limitsLine(f), line);
+});
+
+test("with the Debate round on, the limits line counts 2p + r × (p + 1) + 1 turns and names the debate", () => {
+  assert.equal(limitsLine(form({ seats: seats(3), debate: true })), "Up to 19 turns · 3 rounds · debate on · 5 runs at a time · $10 budget · 0 of 4 seats unpriced");
+  for (let p = 2; p <= 9; p++) {
+    for (let r = 1; r <= 5; r++) {
+      const off = form({ seats: seats(p), roundCap: String(r) });
+      const on = { ...off, debate: true };
+      assert.equal(mostTurns(p, r, false), p + r * (p + 1) + 1);
+      assert.equal(mostTurns(p, r, true), 2 * p + r * (p + 1) + 1);
+      const rounds = `${r} ${r === 1 ? "round" : "rounds"}`;
+      assert.ok(limitsLine(off).startsWith(`Up to ${mostTurns(p, r, false)} turns · ${rounds} · 5 runs at a time`), limitsLine(off));
+      assert.ok(limitsLine(on).startsWith(`Up to ${mostTurns(p, r, true)} turns · ${rounds} · debate on · 5 runs at a time`), limitsLine(on));
+    }
+  }
+});
+
+test("the Debate round is off in a new form, and the setup Start sends carries it", () => {
+  assert.equal(form().debate, false);
+  assert.equal(setupOf(form({ problem: "p" })).debate, false);
+  assert.equal(setupOf(form({ problem: "p", debate: true })).debate, true);
 });
 
 test("the limits line counts each seat on Codex or Antigravity as unpriced, the Synthesizer included", () => {
@@ -95,6 +116,7 @@ test("Start sends each seat's CLI and flags, the team's where it takes the team 
     roundCap: 2,
     turnTimeoutMinutes: 15,
     budget: null,
+    debate: false,
   });
   assert.equal(setupOf({ ...set, budget: "7.5" }).budget, 7.5);
 });

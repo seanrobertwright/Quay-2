@@ -69,6 +69,7 @@ impl Held {
             Asked::Synthesis(_) => PLAN.to_string(),
             Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
             Asked::Deadlock => String::new(),
+            Asked::Debate => unreachable!("this room runs no Debate"),
         });
         Arc::new(Held {
             room,

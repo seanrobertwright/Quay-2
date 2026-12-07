@@ -7,8 +7,9 @@
 //! A room runs Opening, which posts the operator's problem, then Proposals, in which every
 //! participant answers the same prompt in parallel and blind, each turn one seat run on a thread
 //! of its own. Every run waits for a slot in the worker pool, which all rooms share; a turn with no
-//! slot shows as queued. Once every turn of a phase is in, the room moves on by itself to rounds of
-//! Synthesis and Review, then to its gate, where it waits for the operator. The operator can pause,
+//! slot shows as queued. Once every turn of a phase is in, the room moves on by itself: to the
+//! Debate in a room that runs one, then to rounds of Synthesis and Review, then to its gate, where
+//! it waits for the operator. The operator can pause,
 //! resume and stop a room and send it interjections; those commands are in `controls.rs`. The
 //! room budget is checked each time a turn's spend arrives; the budget commands are in
 //! `budget_controls.rs`.
@@ -529,7 +530,7 @@ impl Inner {
         if let (Err(_), Some(usage)) = (&result, &spent) {
             rounds::count_failed_run(&mut room.state, seat_id, usage);
         }
-        let (entry, turn_state, verdict) = rounds::record_turn(&mut room.state, at_ms, seat_id, result);
+        let (entry, turn_state, verdict) = rounds::record_turn(&mut room.state, &room.transcript, at_ms, seat_id, result);
         let (mut entries, next) = failed_turns::settle(&mut room.state, at_ms, seat_id, entry, turn_state, verdict);
         // Once the phase is over, a change to the working tree pauses the room, before its budget can
         let phase_over = room.state.phase_over();
@@ -635,6 +636,10 @@ mod tests;
 #[cfg(test)]
 #[path = "rounds_tests.rs"]
 mod rounds_tests;
+
+#[cfg(test)]
+#[path = "debate_room_tests.rs"]
+mod debate_room_tests;
 
 #[cfg(test)]
 #[path = "pool_tests.rs"]

@@ -142,6 +142,8 @@ const NewGroupChatForm = ({ isOpen, folder, projectFolder = null, from, onClose,
     roundCap: `${idBase}-round-cap`,
     turnTimeout: `${idBase}-turn-timeout`,
     budget: `${idBase}-budget`,
+    debate: `${idBase}-debate`,
+    debateHint: `${idBase}-debate-hint`,
     limits: `${idBase}-limits`,
     blocker: `${idBase}-blocker`,
   };
@@ -408,6 +410,22 @@ const NewGroupChatForm = ({ isOpen, folder, projectFolder = null, from, onClose,
                 className={`${FIELD} w-full`}
               />
             </Field>
+          </div>
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <input
+              id={ids.debate}
+              type="checkbox"
+              checked={form.debate}
+              onChange={(e) => update({ debate: e.target.checked })}
+              aria-describedby={ids.debateHint}
+              className={`accent-[#58a6ff] ${BUTTON_FOCUS}`}
+            />
+            <label htmlFor={ids.debate} className="text-xs text-[#c9d1d9]">
+              Debate round
+            </label>
+            <span id={ids.debateHint} className="text-[11px] text-[#8b949e]">
+              After Proposals, each participant answers one or two other seats' proposals before the first draft.
+            </span>
           </div>
           <p className="text-[11px] text-[#8b949e]">Every seat is read-only while the room deliberates.</p>
           <CodexSandboxChoice clis={[...form.seats.map((seat) => cliOf(form, seat.cli)), cliOf(form, form.synthesizer.cli)]} />

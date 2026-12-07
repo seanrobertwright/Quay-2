@@ -10,6 +10,7 @@ pub mod commands;
 pub mod codex_sandbox;
 pub mod consensus;
 pub mod deadlock;
+pub mod debate;
 pub mod export;
 pub mod factory_check;
 pub mod gate_facts;

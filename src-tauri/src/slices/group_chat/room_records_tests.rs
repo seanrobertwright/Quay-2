@@ -31,6 +31,7 @@ fn agreeing() -> Arc<Scripted> {
         Asked::Synthesis(_) => DRAFT.to_string(),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     })
 }
 
