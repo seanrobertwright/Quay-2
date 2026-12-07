@@ -1,6 +1,12 @@
 allowBuilds:
   esbuild: true
-# Trusted first-party A2UI packages are exempt from the 24h minimumReleaseAge
+minimumReleaseAge: 2880
+trustPolicy: no-downgrade
+# semver@6.3.1 (pulled in by @babel/core via eslint-plugin-react-hooks) predates
+# npm provenance, so pnpm flags it against provenance-signed semver@7.x releases.
+trustPolicyExclude:
+  - 'semver@6.3.1'
+# Trusted first-party A2UI packages are exempt from the 48h minimumReleaseAge
 # supply-chain gate so freshly published releases don't block CI.
 minimumReleaseAgeExclude:
   - '@a2ui/react'
