@@ -305,6 +305,9 @@ pub struct TerminalInfo {
     /// Command line for `Command` terminals; reused on relaunch.
     #[serde(default)]
     pub command_text: Option<String>,
+    /// Structured arguments for `Archon` terminals; reused on relaunch.
+    #[serde(default)]
+    pub archon_launch: Option<ArchonWorkflowLaunch>,
     /// The Claude Code session a Claude terminal last reported through the event-bridge
     /// plugin; relaunch resumes it.
     #[serde(default)]
@@ -558,6 +561,28 @@ pub struct TerminalStatusPayload {
     pub plugin_hint: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchonWorkflowInput {
+    pub key: String,
+    pub value: String,
+}
+
+/// Structured arguments for launching `archon workflow run` directly without a shell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchonWorkflowLaunch {
+    pub workflow: String,
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub no_worktree: bool,
+    #[serde(default)]
+    pub inputs: Vec<ArchonWorkflowInput>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct SpawnTerminalRequest {
     pub id: Option<String>,
@@ -566,6 +591,8 @@ pub struct SpawnTerminalRequest {
     pub run_kind: RunKind,
     pub permission_mode: Option<PermissionMode>,
     pub command_text: Option<String>,
+    #[serde(default)]
+    pub archon_launch: Option<ArchonWorkflowLaunch>,
     pub rows: Option<u16>,
     pub cols: Option<u16>,
     #[serde(default)]
@@ -605,6 +632,8 @@ pub struct PersistedTerminalSession {
     #[serde(default)]
     pub command_text: Option<String>,
     #[serde(default)]
+    pub archon_launch: Option<ArchonWorkflowLaunch>,
+    #[serde(default)]
     pub custom_flags: Option<String>,
     /// The terminal's own environment variables (see `TerminalInfo::env_vars`).
     #[serde(default)]
@@ -639,6 +668,7 @@ pub fn test_terminal(id: &str, run_kind: RunKind, claude_status: ClaudeStatus) -
         custom_flags: None,
         env_vars: None,
         command_text: None,
+        archon_launch: None,
         claude_session_id: None,
         created_at: 0,
         plugin_hint: false,

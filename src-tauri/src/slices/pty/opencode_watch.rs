@@ -612,6 +612,7 @@ mod tests {
             run_kind: RunKind::OpenCode,
             permission_mode: Some(PermissionMode::Skip),
             command_text: None,
+            archon_launch: None,
             rows: None,
             cols: None,
             env_vars: Some(
