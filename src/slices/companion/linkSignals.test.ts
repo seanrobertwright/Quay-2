@@ -119,6 +119,10 @@ test("an Archon terminal's ticket input is a launch fact", () => {
     launchSignals({ command_text: 'archon workflow run "x" --cwd "E:/p" --input ticket="637" --input pr="true"' }, 3),
     [{ slot: "ticket", source: "launch", options: [{ repo: null, number: 637 }], at: 3 }],
   );
+  assert.deepEqual(
+    launchSignals({ archon_launch: { inputs: [{ key: "ticket", value: "637" }, { key: "pr", value: "true" }] } }, 3),
+    [{ slot: "ticket", source: "launch", options: [{ repo: null, number: 637 }], at: 3 }],
+  );
   assert.deepEqual(launchSignals({ command_text: "npm run dev" }, 3), []);
   assert.deepEqual(launchSignals({ command_text: null, ticket: 12 }, 3), [
     { slot: "ticket", source: "launch", options: [{ repo: null, number: 12 }], at: 3 },

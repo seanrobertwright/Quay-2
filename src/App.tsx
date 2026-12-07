@@ -108,6 +108,11 @@ import { playAttentionChime, playTurnCompletedChime } from "./slices/metrics/aud
 import { todaysSpend } from "./slices/metrics/spendAlert";
 import { useSpendAlert } from "./slices/metrics/useSpendAlert";
 import { ArchonGraphModal, type ArchonTab } from "./slices/archon/ArchonGraphModal";
+import {
+  implementIssueArchonLaunch,
+  resolvePrConflictsArchonLaunch,
+  triageIssueArchonLaunch,
+} from "./slices/archon/archonLaunch";
 import { ArchonWorkflow, type SpecTask } from "./slices/archon/types";
 import { workflowTerminalName } from "./slices/archon/workflowName";
 import { WorkflowsPanel, type StartActions } from "./slices/workflows/WorkflowsPanel";
@@ -514,27 +519,8 @@ export function App() {
         }
       }
 
-      // 3. Build command
-      const safeTitle = issue.title.replace(/"/g, "'");
-      const wtFlag = isWorktree ? " --no-worktree" : "";
-      let cmd = "";
-      if (chosenWorkflow.includes("lril-sdlc:implement")) {
-        cmd = `archon workflow run "${chosenWorkflow}" --cwd "${targetDir}"${wtFlag} --input ticket="${issue.number}" --input pr="true"`;
-      } else if (chosenWorkflow === "archon-ship" || chosenWorkflow === "archon-triage") {
-        cmd = `archon workflow run "${chosenWorkflow}" --cwd "${targetDir}"${wtFlag} --input target="${issue.number}"`;
-      } else if (chosenWorkflow === "archon-fix-github-issue") {
-        cmd = `archon workflow run "${chosenWorkflow}" --cwd "${targetDir}"${wtFlag} "Fix issue #${issue.number}: ${safeTitle}"`;
-      } else {
-        cmd = `archon workflow run "${chosenWorkflow}" --cwd "${targetDir}"${wtFlag} "Issue #${issue.number}: ${safeTitle}"`;
-      }
-
-      // 4. Spawn Archon runner terminal pane
-      await spawnTerminal({
-        project_path: targetDir,
-        run_kind: "archon",
-        name: `archon-${issue.number}`,
-        command_text: cmd,
-      });
+      // 3. Spawn Archon runner terminal pane with structured arguments (no shell splicing)
+      await spawnTerminal(implementIssueArchonLaunch(chosenWorkflow, issue, { targetDir, isWorktree }));
 
     } catch (err) {
       console.error("Failed to run Archon workflow:", err);
@@ -585,21 +571,7 @@ export function App() {
         }
       }
 
-      const safeTitle = issue.title.replace(/"/g, "'");
-      const wtFlag = isWorktree ? " --no-worktree" : "";
-      let cmd = "";
-      if (chosenWorkflow.includes("lril-sdlc:triage") || chosenWorkflow === "archon-triage") {
-        cmd = `archon workflow run "${chosenWorkflow}" --cwd "${targetDir}"${wtFlag} --input target="${issue.number}"`;
-      } else {
-        cmd = `archon workflow run "${chosenWorkflow}" --cwd "${targetDir}"${wtFlag} "Triage issue #${issue.number}: ${safeTitle}"`;
-      }
-
-      await spawnTerminal({
-        project_path: targetDir,
-        run_kind: "archon",
-        name: `triage-${issue.number}`,
-        command_text: cmd,
-      });
+      await spawnTerminal(triageIssueArchonLaunch(chosenWorkflow, issue, { targetDir, isWorktree }));
 
     } catch (err) {
       console.error("Failed to run Archon triage workflow:", err);
@@ -614,16 +586,7 @@ export function App() {
     const isWorktree = activeProject !== activeRootRepo;
 
     try {
-      const safeTitle = pr.title.replace(/"/g, "'");
-      const wtFlag = isWorktree ? " --no-worktree" : "";
-      const cmd = `archon workflow run "archon-resolve-conflicts" --cwd "${targetDir}"${wtFlag} "Resolve merge conflicts in PR #${pr.number}: ${safeTitle}"`;
-
-      await spawnTerminal({
-        project_path: targetDir,
-        run_kind: "archon",
-        name: `conflict-pr-${pr.number}`,
-        command_text: cmd,
-      });
+      await spawnTerminal(resolvePrConflictsArchonLaunch(pr, { targetDir, isWorktree }));
 
     } catch (err) {
       console.error("Failed to resolve PR conflicts with Archon:", err);
@@ -1976,7 +1939,6 @@ export function App() {
         onClose={() => setIsArchonGraphOpen(false)}
         onSelectTerminal={selectTerminal}
         onSpawnTerminal={spawnTerminal}
-        onWritePty={(terminalId, data) => invoke("write_pty", { terminalId, data })}
       />
 
       {/* Praxis Builder (Ctrl+Shift+B p), over its stage tab's slot while the tab is in front:

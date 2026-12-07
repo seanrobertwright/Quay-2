@@ -22,8 +22,8 @@ import { ArchonIcon } from "./ArchonIcon";
 import { ArchonServiceStatus, ArchonWorkflow, ArchonRun, RepoSpecSummary } from "./types";
 import { computeDagLayout } from "./dagLayout";
 import { ArchonRunMonitor } from "./ArchonRunMonitor";
-import { workflowTerminalName } from "./workflowName";
-import { TerminalInfo } from "../terminal/types";
+import { graphModalArchonLaunch } from "./archonLaunch";
+import { SpawnTerminalRequest, TerminalInfo } from "../terminal/types";
 import { submitPromptToTerminal } from "../terminal/submitPrompt";
 
 interface ArchonGraphModalProps {
@@ -33,8 +33,7 @@ interface ArchonGraphModalProps {
   activeTerminalId: string | null;
   onClose: () => void;
   onSelectTerminal: (id: string) => void;
-  onSpawnTerminal: (request: any) => void;
-  onWritePty: (terminalId: string, data: string) => void;
+  onSpawnTerminal: (request: SpawnTerminalRequest) => void;
   /** The tab it shows each time it opens; the workflow DAGs when absent. */
   openOn?: ArchonTab;
 }
@@ -50,7 +49,6 @@ export const ArchonGraphModal: FC<ArchonGraphModalProps> = ({
   onClose,
   onSelectTerminal,
   onSpawnTerminal,
-  onWritePty,
   openOn = "dag",
 }) => {
   const [activeTab, setActiveTab] = useState<ArchonTab>(openOn);
@@ -228,48 +226,13 @@ export const ArchonGraphModal: FC<ArchonGraphModalProps> = ({
     }
   };
 
-  // 1-Click: Execute real Archon Workflow Run in a Shell ConPTY Pane
+  // 1-Click: Spawn an Archon workflow directly via structured arguments (no shell or PTY splicing)
   const handleRunArchonWorkflow = (workflowName: string, message: string) => {
-    const liveTerminals = [...terminals].reverse().filter((t) => t.claude_status !== "exited");
-    // Prefer a live PowerShell / command shell terminal pane so archon.exe CLI executes directly
-    const shellTerm =
-      liveTerminals.find(
-        (t) =>
-          t.run_kind === "powershell" ||
-          t.run_kind === "command" ||
-          t.name.toLowerCase().includes("test") ||
-          t.name.toLowerCase().includes("shell") ||
-          t.name.toLowerCase().includes("runner")
-      ) ||
-      liveTerminals.find((t) => t.id === targetTerminalId) ||
-      liveTerminals[0] ||
-      terminals[terminals.length - 1];
-
-    const safeMsg = message.replace(/"/g, "'");
-    const cmd = `archon workflow run "${workflowName}" --cwd "${activeProject}" --no-worktree --model medium=haiku "${safeMsg}"`;
-
-    if (shellTerm) {
-      onWritePty(shellTerm.id, cmd + "\r\n");
-      onSelectTerminal(shellTerm.id);
-      setFollowRunAfterMs(Date.now());
-      setActiveTab("runs");
-      setDispatchSuccessMsg(
-        `Launched Archon workflow "${workflowName}" in terminal "${shellTerm.name}". The run monitor opens it as soon as Archon reports it.`
-      );
-      setTimeout(() => setDispatchSuccessMsg(null), 6000);
-    } else {
-      onSpawnTerminal({
-        project_path: activeProject,
-        run_kind: "archon",
-        name: workflowTerminalName(workflowName),
-        command_text: cmd,
-        custom_flags: "",
-      });
-      setFollowRunAfterMs(Date.now());
-      setActiveTab("runs");
-      setDispatchSuccessMsg(`Launched Archon workflow "${workflowName}" in new terminal pane`);
-      setTimeout(() => setDispatchSuccessMsg(null), 5000);
-    }
+    onSpawnTerminal(graphModalArchonLaunch(workflowName, message, activeProject));
+    setFollowRunAfterMs(Date.now());
+    setActiveTab("runs");
+    setDispatchSuccessMsg(`Launched Archon workflow "${workflowName}" in new terminal pane`);
+    setTimeout(() => setDispatchSuccessMsg(null), 5000);
   };
 
   if (!isOpen) return null;

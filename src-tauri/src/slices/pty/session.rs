@@ -728,6 +728,34 @@ fn append_output(buffer: &mut (String, u64), text: &str, max_len: usize) -> u64 
     buffer.1
 }
 
+/// The Archon executable's file name for this platform.
+fn archon_file_name() -> &'static str {
+    #[cfg(windows)]
+    let name = "archon.exe";
+    #[cfg(not(windows))]
+    let name = "archon";
+    name
+}
+
+/// The Archon executable an Archon terminal starts: `~/.archon/bin/archon(.exe)` under `home`,
+/// else the first `archon(.exe)` in the absolute folders of `path`, else the bare name.
+fn archon_program(path: Option<&std::ffi::OsStr>, home: Option<&Path>) -> PathBuf {
+    let name = archon_file_name();
+    let in_home = home
+        .filter(|home| home.is_absolute())
+        .map(|home| home.join(".archon").join("bin").join(name));
+    let on_path = path
+        .into_iter()
+        .flat_map(std::env::split_paths)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name));
+    in_home
+        .into_iter()
+        .chain(on_path)
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| PathBuf::from(name))
+}
+
 /// The request's launch prompt, when it has one and its CLI takes one.
 fn launch_prompt(request: &SpawnTerminalRequest) -> Option<&str> {
     request
@@ -735,6 +763,16 @@ fn launch_prompt(request: &SpawnTerminalRequest) -> Option<&str> {
         .as_deref()
         .filter(|p| !p.trim().is_empty())
         .filter(|_| request.run_kind.launch_prompt_form().is_some())
+}
+
+/// Prevents a positional launch prompt from being parsed as a CLI option (such as `-p` or
+/// `--dangerously-skip-permissions`) by prefixing a leading space when it begins with `-`.
+fn guard_positional_prompt(prompt: &str) -> std::borrow::Cow<'_, str> {
+    if prompt.starts_with('-') {
+        std::borrow::Cow::Owned(format!(" {prompt}"))
+    } else {
+        std::borrow::Cow::Borrowed(prompt)
+    }
 }
 
 /// Env var that carries the launch prompt into pwsh for CLIs that start through `cmd.exe /c`.
@@ -770,12 +808,14 @@ fn starts_through_cmd(cmd: &CommandBuilder) -> bool {
     argv.len() >= 2 && argv[0] == "cmd.exe" && argv[1] == "/c"
 }
 
-/// Turns a `cmd.exe /c <cli> <args>` command into a pwsh one that reads the launch prompt
-/// from an env var. cmd.exe ends a command line at its first newline and an npm `.cmd`
-/// shim re-parses its arguments, so a multi-line prompt can't survive that route; pwsh
-/// runs the CLI's `.ps1` shim, which hands each argument on intact. pwsh finds that shim for
-/// a bare name; for a `.cmd` shim named by its path it is the `.ps1` beside it, when there is one.
-fn start_through_pwsh(cmd: &mut CommandBuilder, form: Option<LaunchPromptForm>, prompt: &str) {
+/// Turns a `cmd.exe /c <cli> <args>` command into a pwsh one with every argument escaped as a
+/// single-quoted literal, optionally reading a launch prompt from an env var. cmd.exe ends a
+/// command line at its first newline and re-parses `& | ^ %` metacharacters, so pwsh runs the
+/// CLI's `.ps1` shim (when one sits beside a `.cmd` shim) and hands each argument on intact.
+fn start_through_pwsh(
+    cmd: &mut CommandBuilder,
+    prompt: Option<(Option<LaunchPromptForm>, &str)>,
+) {
     let mut script = String::from("&");
     for (i, arg) in cmd.get_argv().iter().skip(2).enumerate() {
         let mut arg = arg.to_string_lossy().to_string();
@@ -788,12 +828,15 @@ fn start_through_pwsh(cmd: &mut CommandBuilder, form: Option<LaunchPromptForm>, 
         script.push(' ');
         script.push_str(&pwsh_literal(&arg));
     }
-    if let Some(LaunchPromptForm::Flag(flag)) = form {
-        script.push(' ');
-        script.push_str(&pwsh_literal(flag));
+    if let Some((form, prompt_text)) = prompt {
+        if let Some(LaunchPromptForm::Flag(flag)) = form {
+            script.push(' ');
+            script.push_str(&pwsh_literal(flag));
+        }
+        script.push_str(" $env:");
+        script.push_str(LAUNCH_PROMPT_ENV);
+        cmd.env(LAUNCH_PROMPT_ENV, prompt_text);
     }
-    script.push_str(" $env:");
-    script.push_str(LAUNCH_PROMPT_ENV);
 
     #[cfg(windows)]
     let program = "pwsh.exe";
@@ -803,7 +846,6 @@ fn start_through_pwsh(cmd: &mut CommandBuilder, form: Option<LaunchPromptForm>, 
         .iter()
         .map(|arg| arg.into())
         .collect();
-    cmd.env(LAUNCH_PROMPT_ENV, prompt);
 }
 
 /// A shell terminal: pwsh on Windows, sh elsewhere, running `command_text` and staying
@@ -878,7 +920,34 @@ pub(crate) fn build_command(
         RunKind::PowerShell => {
             shell_command(request.command_text.as_deref().filter(|_| cfg!(windows)))
         }
-        RunKind::Command | RunKind::Archon => shell_command(request.command_text.as_deref()),
+        RunKind::Command => shell_command(request.command_text.as_deref()),
+        RunKind::Archon => {
+            let program =
+                archon_program(terminal_path(request).as_deref(), terminal_home(request).as_deref());
+            let mut c = CommandBuilder::new(program);
+            if let Some(launch) = &request.archon_launch {
+                c.arg("workflow");
+                c.arg("run");
+                c.arg(&launch.workflow);
+                c.arg("--cwd");
+                c.arg(launch.cwd.as_deref().unwrap_or(&request.project_path));
+                if launch.no_worktree {
+                    c.arg("--no-worktree");
+                }
+                if let Some(model) = launch.model.as_deref().filter(|m| !m.is_empty()) {
+                    c.arg("--model");
+                    c.arg(model);
+                }
+                for input in &launch.inputs {
+                    c.arg("--input");
+                    c.arg(format!("{}={}", input.key, input.value));
+                }
+                if let Some(message) = launch.message.as_deref().filter(|m| !m.is_empty()) {
+                    c.arg(message);
+                }
+            }
+            c
+        }
         RunKind::Claude => {
             let mut c = CommandBuilder::new(claude_program());
             if perm == PermissionMode::Skip {
@@ -1067,21 +1136,30 @@ pub(crate) fn build_command(
         }
     }
 
-    // The launch prompt is one argument, never split, so multi-line prompts survive
+    // The launch prompt is one argument, never split, so multi-line prompts survive.
+    // Positional prompts starting with `-` are guarded against flag injection.
     if let Some(prompt) = launch_prompt(request) {
         let form = request.run_kind.launch_prompt_form();
+        let prompt = match form {
+            Some(LaunchPromptForm::Positional) => guard_positional_prompt(prompt),
+            _ => std::borrow::Cow::Borrowed(prompt),
+        };
         if starts_through_cmd(&cmd) {
-            start_through_pwsh(&mut cmd, form, prompt);
+            start_through_pwsh(&mut cmd, Some((form, prompt.as_ref())));
         } else {
             match form {
-                Some(LaunchPromptForm::Positional) => cmd.arg(prompt),
+                Some(LaunchPromptForm::Positional) => cmd.arg(prompt.as_ref()),
                 Some(LaunchPromptForm::Flag(flag)) => {
                     cmd.arg(flag);
-                    cmd.arg(prompt);
+                    cmd.arg(prompt.as_ref());
                 }
                 None => {}
             }
         }
+    } else if request.run_kind == RunKind::OpenCode && starts_through_cmd(&cmd) {
+        // OpenCode's `.cmd` shim carries `project_path` on its command line; route through
+        // pwsh with literal single-quoted escaping instead of `cmd.exe /c`.
+        start_through_pwsh(&mut cmd, None);
     }
 
     // Inject Quay MCP server for autonomous Agent-to-Agent (A2A) collaboration. OpenCode
@@ -1664,6 +1742,7 @@ mod tests {
             run_kind,
             permission_mode: Some(PermissionMode::Skip),
             command_text: None,
+            archon_launch: None,
             rows: None,
             cols: None,
             env_vars: None,
@@ -1942,7 +2021,7 @@ mod tests {
             request.command_text = text.map(str::to_string);
             argv(&build_command(&request, "term-shell", 1234, "tok", Some(4567)))
         };
-        for run_kind in [RunKind::PowerShell, RunKind::Command, RunKind::Archon] {
+        for run_kind in [RunKind::PowerShell, RunKind::Command] {
             #[cfg(windows)]
             {
                 assert_eq!(shell_args(run_kind, None), ["pwsh.exe", "-NoProfile", "-NoLogo"]);
@@ -2064,7 +2143,7 @@ mod tests {
 
     #[test]
     fn shell_and_archon_terminals_get_no_quay_variables() {
-        for run_kind in [RunKind::PowerShell, RunKind::Command, RunKind::Archon] {
+        for run_kind in [RunKind::PowerShell, RunKind::Command] {
             let cmd = build_command(&spawn_request(run_kind), "term-no-env", 4321, "tok-1", Some(4567));
             for key in QUAY_ENV_KEYS {
                 assert_eq!(env_of(&cmd, key), None, "{:?} got {}", run_kind, key);
@@ -2386,10 +2465,11 @@ mod tests {
         );
     }
 
-    /// A PTY starts npm's shim through `cmd.exe /c`; `opencode serve` runs the shim itself.
+    /// A PTY starts npm's OpenCode shim through pwsh with literal escaping (never `cmd.exe /c`);
+    /// `opencode serve` runs the shim itself.
     #[cfg(windows)]
     #[test]
-    fn an_opencode_shim_on_the_terminals_path_starts_its_tui_through_cmd_and_its_server_directly() {
+    fn an_opencode_shim_on_the_terminals_path_starts_its_tui_through_pwsh_and_its_server_directly() {
         let root = TempDir::new("opencode-shim-launch");
         let shim = root.join("opencode.cmd");
         std::fs::write(&shim, b"").unwrap();
@@ -2399,11 +2479,23 @@ mod tests {
             Some([(PATH_NAME.to_string(), root.to_string_lossy().to_string())].into_iter().collect());
 
         let cmd = build_command(&request, "term-oc-shim", 4321, "tok-1", Some(4567));
-        assert_eq!(argv(&cmd)[..5], ["cmd.exe", "/c", shim.as_str(), "--port", "4567"]);
+        assert_eq!(argv(&cmd)[..4], ["pwsh.exe", "-NoProfile", "-NoLogo", "-Command"]);
+        assert_eq!(
+            argv(&cmd)[4],
+            format!("& {} '--port' '4567' '--auto'", pwsh_literal(&shim))
+        );
 
         let (serve, tui) = serve_and_tui(&request, &OpenCodeServer::for_tests(4567));
         assert_eq!(serve.get_program().to_string_lossy(), shim);
-        assert_eq!(argv(&tui)[..5], ["cmd.exe", "/c", shim.as_str(), "--server", "http://127.0.0.1:4567"]);
+        assert_eq!(argv(&tui)[..4], ["pwsh.exe", "-NoProfile", "-NoLogo", "-Command"]);
+        assert_eq!(
+            argv(&tui)[4],
+            format!(
+                "& {} '--server' 'http://127.0.0.1:4567' {} '--auto'",
+                pwsh_literal(&shim),
+                pwsh_literal(&request.project_path)
+            )
+        );
     }
 
     /// cmd.exe would cut a multi-line prompt short, so pwsh runs the `.ps1` shim npm puts
@@ -3144,6 +3236,155 @@ mod tests {
                 }
             })
         );
+    }
+
+    const HOSTILE_METACHARS: &str = "$(calc) `whoami` 'single' \"double\"\nrm -rf /";
+
+    #[test]
+    fn archon_1click_launch_spawns_binary_directly_with_literal_discrete_args() {
+        let root = TempDir::new("archon-direct-spawn");
+        let archon_bin_dir = root.join(".archon").join("bin");
+        std::fs::create_dir_all(&archon_bin_dir).unwrap();
+        let archon_bin = archon_bin_dir.join(if cfg!(windows) { "archon.exe" } else { "archon" });
+        std::fs::write(&archon_bin, b"").unwrap();
+
+        let mut request = spawn_request(RunKind::Archon);
+        request.project_path = "E:\\Projects\\Quay2".to_string();
+        request.env_vars = Some(
+            [
+                ("USERPROFILE".to_string(), root.to_string_lossy().to_string()),
+                ("HOME".to_string(), root.to_string_lossy().to_string()),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        request.archon_launch = Some(super::super::models::ArchonWorkflowLaunch {
+            workflow: format!("owner/{HOSTILE_METACHARS}"),
+            cwd: Some(format!("E:\\Projects\\{HOSTILE_METACHARS}")),
+            no_worktree: true,
+            inputs: vec![
+                super::super::models::ArchonWorkflowInput {
+                    key: "ticket".to_string(),
+                    value: "1221".to_string(),
+                },
+                super::super::models::ArchonWorkflowInput {
+                    key: "note".to_string(),
+                    value: HOSTILE_METACHARS.to_string(),
+                },
+            ],
+            model: Some("medium=haiku".to_string()),
+            message: Some(format!("Fix issue #1221: {HOSTILE_METACHARS}")),
+        });
+
+        let cmd = build_command(&request, "term-archon-direct", 1234, "tok", None);
+        let args = argv(&cmd);
+
+        // Must never invoke a shell
+        assert_ne!(args[0], "pwsh.exe");
+        assert_ne!(args[0], "pwsh");
+        assert_ne!(args[0], "cmd.exe");
+        assert_ne!(args[0], "sh");
+        assert_eq!(args[0], archon_bin.to_string_lossy());
+        assert_eq!(
+            args[1..],
+            [
+                "workflow".to_string(),
+                "run".to_string(),
+                format!("owner/{HOSTILE_METACHARS}"),
+                "--cwd".to_string(),
+                format!("E:\\Projects\\{HOSTILE_METACHARS}"),
+                "--no-worktree".to_string(),
+                "--model".to_string(),
+                "medium=haiku".to_string(),
+                "--input".to_string(),
+                "ticket=1221".to_string(),
+                "--input".to_string(),
+                format!("note={HOSTILE_METACHARS}"),
+                format!("Fix issue #1221: {HOSTILE_METACHARS}"),
+            ]
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn opencode_cmd_shim_without_prompt_routes_through_pwsh_with_literal_escaping() {
+        let root = TempDir::new("opencode-shim-no-prompt");
+        let shim = root.join("opencode.cmd");
+        let ps1 = root.join("opencode.ps1");
+        std::fs::write(&shim, b"").unwrap();
+        std::fs::write(&ps1, b"").unwrap();
+
+        let hostile_project = format!("E:\\Projects\\{HOSTILE_METACHARS}");
+        let mut request = spawn_request(RunKind::OpenCode);
+        request.project_path = hostile_project.clone();
+        request.env_vars = Some(
+            [(PATH_NAME.to_string(), root.to_string_lossy().to_string())]
+                .into_iter()
+                .collect(),
+        );
+
+        let (_serve, tui) = serve_and_tui(&request, &OpenCodeServer::for_tests(4567));
+        let args = argv(&tui);
+
+        assert_eq!(args[..4], ["pwsh.exe", "-NoProfile", "-NoLogo", "-Command"]);
+        assert_ne!(args[0], "cmd.exe");
+        assert_eq!(
+            args[4],
+            format!(
+                "& {} '--server' 'http://127.0.0.1:4567' {} '--auto'",
+                pwsh_literal(&ps1.to_string_lossy()),
+                pwsh_literal(&hostile_project),
+            )
+        );
+    }
+
+    #[test]
+    fn positional_initial_prompts_with_leading_hyphen_are_guarded_against_flag_injection() {
+        let hostile_prompts = [
+            "--dangerously-skip-permissions",
+            "-p evil",
+            "--model=evil",
+            "-",
+        ];
+
+        // Direct positional CLIs: claude, codex, kiro, pig
+        let pig_installs = PigInstalls::new("positional-hyphen");
+        let _pig = pig_installs.on_path_pig();
+
+        for prompt in hostile_prompts {
+            for run_kind in [RunKind::Claude, RunKind::Codex, RunKind::Kiro, RunKind::Pig] {
+                let mut request = if run_kind == RunKind::Pig {
+                    pig_installs.request()
+                } else {
+                    spawn_request(run_kind)
+                };
+                request.permission_mode = Some(PermissionMode::Normal);
+                request.initial_prompt = Some(prompt.to_string());
+                let args = argv(&build_command(&request, "term-pos-guard", 1234, "tok", None));
+
+                assert!(
+                    !args.iter().any(|a| a == prompt),
+                    "{:?} passed raw leading-hyphen prompt {:?} as an unguarded arg: {:?}",
+                    run_kind,
+                    prompt,
+                    args
+                );
+                assert!(
+                    args.iter().any(|a| !a.starts_with('-') && a.trim_start() == prompt),
+                    "{:?} must preserve guarded prompt text {:?} in args: {:?}",
+                    run_kind,
+                    prompt,
+                    args
+                );
+            }
+
+            // Claude's trailing MCP flags must remain real flags after the guarded prompt
+            let mut claude_req = spawn_request(RunKind::Claude);
+            claude_req.initial_prompt = Some(prompt.to_string());
+            let claude_args = argv(&build_command(&claude_req, "term-claude-guard", 1234, "tok", None));
+            assert!(claude_args.iter().any(|a| a == "--allowedTools"), "{:?}", claude_args);
+            assert!(claude_args.iter().any(|a| a == "--mcp-config"), "{:?}", claude_args);
+        }
     }
 }
 

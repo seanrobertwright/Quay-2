@@ -175,6 +175,8 @@ export interface TerminalInfo {
   /** Extra CLI flags the terminal was launched with; reused on relaunch. */
   custom_flags?: string | null;
   command_text?: string | null;
+  /** Structured Archon workflow run arguments; reused on relaunch. */
+  archon_launch?: ArchonWorkflowLaunch | null;
   created_at?: number;
   /** Whether the pane shows the plugin hint: this launch went 30 seconds without a plugin event. */
   plugin_hint?: boolean;
@@ -249,6 +251,21 @@ export function launchModel(flags?: string | null): string | null {
   return null;
 }
 
+export interface ArchonWorkflowInput {
+  key: string;
+  value: string;
+}
+
+/** Structured arguments for launching `archon workflow run` directly without a shell. */
+export interface ArchonWorkflowLaunch {
+  workflow: string;
+  cwd?: string | null;
+  no_worktree?: boolean;
+  inputs?: ArchonWorkflowInput[];
+  model?: string | null;
+  message?: string | null;
+}
+
 export interface SpawnTerminalRequest {
   id?: string;
   name?: string;
@@ -256,6 +273,7 @@ export interface SpawnTerminalRequest {
   run_kind: RunKind;
   permission_mode?: PermissionMode;
   command_text?: string;
+  archon_launch?: ArchonWorkflowLaunch;
   rows?: number;
   cols?: number;
   env_vars?: Record<string, string>;

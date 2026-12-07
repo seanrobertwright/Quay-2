@@ -150,7 +150,10 @@ export function useTerminalLinks(
       if (seen.current.has(terminal.id)) continue;
       seen.current.add(terminal.id);
       if (terminal.link) continue;
-      const signals = launchSignals({ command_text: terminal.command_text }, Date.now());
+      const signals = launchSignals(
+        { command_text: terminal.command_text, archon_launch: terminal.archon_launch },
+        Date.now(),
+      );
       if (signals.length) resolve(terminal, signals);
     }
   }, [terminals, resolve]);

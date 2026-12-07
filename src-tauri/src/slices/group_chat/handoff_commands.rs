@@ -95,6 +95,7 @@ pub async fn group_chat_hand_off_to_terminal(
                 run_kind: run_kind(launch.cli),
                 permission_mode: Some(launch.permission_mode),
                 command_text: None,
+                archon_launch: None,
                 rows,
                 cols,
                 env_vars: None,
