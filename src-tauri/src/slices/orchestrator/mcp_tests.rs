@@ -19,6 +19,7 @@ use crate::webview::WebviewEvents;
 /// The bridge's routes on a free loopback port, with one open terminal, until dropped.
 pub(super) struct TestBridge {
     pub(super) pty_manager: PtyManager,
+    pub(super) machina_manager: MachinaManager,
     pub(super) port: u16,
     pub(super) token: String,
     server: tokio::task::JoinHandle<()>,
@@ -45,23 +46,24 @@ impl TestBridge {
         pty_manager.insert_test_terminal(test_terminal("term-mcp", run_kind, ClaudeStatus::Idle));
         let token = bridge_state.token_for("term-mcp");
 
+        let machina_manager = MachinaManager::with_paths(
+            machina_dir.join("state.json"),
+            machina_dir.join("vault"),
+        );
         let listener = bind_bridge_listener(None).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let router = create_router(AppContext {
             bridge_state,
             pty_manager: pty_manager.clone(),
             a2a_router: A2ARouter::new(),
-            machina_manager: MachinaManager::with_paths(
-                machina_dir.join("state.json"),
-                machina_dir.join("vault"),
-            ),
+            machina_manager: machina_manager.clone(),
             surfaces: SurfaceTools::new(),
             webview: WebviewEvents::to(|_, _| {}),
         });
         let server = tokio::spawn(async move {
             axum::serve(listener, router.into_make_service()).await.unwrap();
         });
-        Self { pty_manager, port, token, server, _machina_dir: machina_dir }
+        Self { pty_manager, machina_manager, port, token, server, _machina_dir: machina_dir }
     }
 
     /// Posts `message` to `/mcp` with the open terminal's token.
