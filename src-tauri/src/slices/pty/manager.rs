@@ -1224,17 +1224,28 @@ impl PtyManager {
         Some(status_payload(info))
     }
 
+    /// Applies an authenticated event from the event-bridge plugin, as `apply_agent_event` does,
+    /// for an event whose `data` the status rules don't need.
+    pub fn apply_plugin_event(
+        &self,
+        terminal_id: &str,
+        event_type: &str,
+        agent: Option<&str>,
+    ) -> Option<TerminalStatusPayload> {
+        self.apply_agent_event(terminal_id, event_type, agent, &serde_json::Value::Null)
+    }
+
     /// Applies an authenticated event from the event-bridge plugin to the terminal's status,
     /// and returns the status it leaves. `agent` is the envelope's `agentId`, or `None` for the
-    /// main agent. The event marks the plugin heard for this launch and clears the plugin hint.
-    /// An `attention.notification` goes through `apply_notification` instead.
+    /// main agent, and `data` the envelope's `data`. The event marks the plugin heard for this
+    /// launch and clears the plugin hint. An `attention.notification` goes through
+    /// `apply_notification` instead, and a subagent's own turn events through `apply_subagent_turn`.
     ///
     /// A `permission.requested` makes the terminal Waiting at once, with `agent` as its waiter.
     /// While a Waiting holds, only its waiter moves the terminal on, and every other agent's
     /// events leave it Waiting. For a Waiting a blocking notification or `permission.requested`
     /// raised, the waiter's `tool.started` or `tool.finished` makes it Working, and its
-    /// `turn.started` and `turn.completed` apply as below. A subagent's own turn events never
-    /// come here: its turn's end goes through `end_subagent_wait`. A Waiting raised by Quay's
+    /// `turn.started` and `turn.completed` apply as below. A Waiting raised by Quay's
     /// permission card (see `wait_on_card`) keeps the rules below for the agent that asked, and
     /// otherwise ends when the card is answered (see `answer_card`). A later `permission.requested`
     /// or blocking notification takes over as the waiter. `session.started` and `session.ended`
@@ -1244,25 +1255,81 @@ impl PtyManager {
     /// `session.started` Idle, and `session.ended` Exited. A `turn.completed` moves nothing in a
     /// launch whose own output reports its turns: it can come before that output shows the turn
     /// over, or once the next message is being typed in.
-    pub fn apply_plugin_event(
+    ///
+    /// The main agent's events also keep count of the background subagents it starts (see
+    /// `BackgroundSubagents::follow_main`): an `Agent` call run with `run_in_background` set
+    /// remembers the subagent its result names, and the `<task-notification>` turn naming it
+    /// forgets it, as does `session.started` or `session.ended`. While any is remembered, the main
+    /// agent's `turn.completed` makes the terminal Working, not Idle. A background shell is not
+    /// counted, so its terminal reads Idle once the turn ends.
+    pub fn apply_agent_event(
+        &self,
+        terminal_id: &str,
+        event_type: &str,
+        agent: Option<&str>,
+        data: &serde_json::Value,
+    ) -> Option<TerminalStatusPayload> {
+        self.apply_plugin_status(terminal_id, |heard, watch| {
+            if agent.is_none() {
+                watch.subagents_mut().follow_main(event_type, data);
+            }
+            let subagents_run = watch.subagents().any_running();
+            let own_turns = watch.reports_own_turns();
+            let waiting = watch.waiter().filter(|_| heard == ClaudeStatus::Waiting).cloned();
+            match (event_type, waiting) {
+                ("permission.requested", _) => (ClaudeStatus::Waiting, by_waiter(agent)),
+                ("session.started", _) => (ClaudeStatus::Idle, None),
+                ("session.ended", _) => (ClaudeStatus::Exited, None),
+                (_, Some(waiter)) if waiter.agent() != agent => (heard, Some(waiter)),
+                ("tool.finished", Some(Waiter::Agent(_))) => (ClaudeStatus::Working, None),
+                ("turn.completed", waiting) if own_turns => (heard, waiting),
+                ("turn.started" | "tool.started", _) => (ClaudeStatus::Working, None),
+                ("turn.completed", _) if subagents_run => (ClaudeStatus::Working, None),
+                ("turn.completed", _) => (ClaudeStatus::Idle, None),
+                (_, waiting) => (heard, waiting),
+            }
+        })
+    }
+
+    /// Whether a `turn.started` with no `agentId` and this prompt is a subagent's first turn, not
+    /// the terminal's own: its prompt is exactly that of a main-agent `Agent` call still open, or of
+    /// a background one whose first turn hasn't been heard yet. A prompt is taken once (see
+    /// `BackgroundSubagents::claim_subagent_turn`).
+    pub fn claim_subagent_turn(&self, terminal_id: &str, prompt: &str) -> bool {
+        self.plugin_watches
+            .lock()
+            .get_mut(terminal_id)
+            .is_some_and(|watch| watch.subagents_mut().claim_subagent_turn(prompt))
+    }
+
+    /// Applies a subagent's own turn event, which is never the terminal's own turn, and returns
+    /// the status it leaves. `agent` is its `agentId`, which its first `turn.started` lacks. Like
+    /// every plugin event it marks the plugin heard, which moves a terminal out of Starting or
+    /// Unknown. Beyond that only a `turn.completed` with an `agentId` moves anything: it forgets that background subagent,
+    /// and ends a Waiting that subagent raised. When it ends one, or forgets the last background
+    /// subagent after the main agent's turn has ended, the terminal reads Idle once no turn or
+    /// background subagent is left, and Working while one is: the main agent takes up what the
+    /// subagent did. A Waiting another agent raised holds.
+    pub fn apply_subagent_turn(
         &self,
         terminal_id: &str,
         event_type: &str,
         agent: Option<&str>,
     ) -> Option<TerminalStatusPayload> {
-        self.apply_plugin_status(terminal_id, |heard, own_turns, waiter| {
-            let waiting = waiter.filter(|_| heard == ClaudeStatus::Waiting);
-            let kept = || waiting.cloned();
-            match (event_type, waiting) {
-                ("permission.requested", _) => (ClaudeStatus::Waiting, by_waiter(agent)),
-                ("session.started", _) => (ClaudeStatus::Idle, None),
-                ("session.ended", _) => (ClaudeStatus::Exited, None),
-                (_, Some(waiter)) if waiter.agent() != agent => (heard, kept()),
-                ("tool.finished", Some(Waiter::Agent(_))) => (ClaudeStatus::Working, None),
-                ("turn.completed", _) if own_turns => (heard, kept()),
-                ("turn.started" | "tool.started", _) => (ClaudeStatus::Working, None),
-                ("turn.completed", _) => (ClaudeStatus::Idle, None),
-                _ => (heard, kept()),
+        self.apply_plugin_status(terminal_id, |heard, watch| {
+            let waiting = watch.waiter().filter(|_| heard == ClaudeStatus::Waiting).cloned();
+            let Some(agent) = agent.filter(|_| event_type == "turn.completed") else {
+                return (heard, waiting);
+            };
+            let forgot = watch.subagents_mut().forget(agent);
+            let subagents = watch.subagents();
+            let work_left = subagents.main_turn_running() || subagents.any_running();
+            let settled = if work_left { ClaudeStatus::Working } else { ClaudeStatus::Idle };
+            match waiting {
+                Some(waiter) if waiter.agent() == Some(agent) => (settled, None),
+                Some(waiter) => (heard, Some(waiter)),
+                None if forgot && !work_left => (ClaudeStatus::Idle, None),
+                None => (heard, None),
             }
         })
     }
@@ -1289,7 +1356,8 @@ impl PtyManager {
             }
             Some(_) => {}
         }
-        self.apply_plugin_status(terminal_id, |heard, _, waiter| {
+        self.apply_plugin_status(terminal_id, |heard, watch| {
+            let waiter = watch.waiter();
             let from_waiter = heard == ClaudeStatus::Waiting && waiter == by_waiter(agent).as_ref();
             match notification_type {
                 Some(kind) if BLOCKING_NOTIFICATIONS.contains(&kind) => (ClaudeStatus::Waiting, by_waiter(agent)),
@@ -1300,14 +1368,13 @@ impl PtyManager {
     }
 
     /// Marks the plugin heard for the terminal's launch, clears the plugin hint, and sets
-    /// the status `status_for` gives from the heard status, whether the launch's own output
-    /// reports its turns and what raised the Waiting it shows, unless the process has exited.
-    /// `status_for` also gives the waiter the new status keeps, which is recorded only while
-    /// that status is Waiting.
+    /// the status `status_for` gives from the heard status and the launch's watch, unless the
+    /// process has exited. `status_for` also gives the waiter the new status keeps, which is
+    /// recorded only while that status is Waiting.
     fn apply_plugin_status(
         &self,
         terminal_id: &str,
-        status_for: impl FnOnce(ClaudeStatus, bool, Option<&Waiter>) -> (ClaudeStatus, Option<Waiter>),
+        status_for: impl FnOnce(ClaudeStatus, &mut PluginWatch) -> (ClaudeStatus, Option<Waiter>),
     ) -> Option<TerminalStatusPayload> {
         let mut watches = self.plugin_watches.lock();
         let mut info_map = self.terminals_info.lock();
@@ -1320,31 +1387,13 @@ impl PtyManager {
             return Some(status_payload(info));
         }
         let heard = watch.hear(&info.status_without_trust_question());
-        let (status, waiter) = status_for(heard.clone(), watch.reports_own_turns(), watch.waiter());
+        let (status, waiter) = status_for(heard.clone(), watch);
         // Working kept from a delivered message is no turn the CLI reported
         if status == ClaudeStatus::Working && heard != ClaudeStatus::Working {
             watch.start_turn();
         }
         watch.wait_on(waiter.filter(|_| status == ClaudeStatus::Waiting));
         info.set_claude_status(status);
-        Some(status_payload(info))
-    }
-
-    /// Ends the Waiting the subagent `agent` raised, when its own turn has ended, and returns the
-    /// status that leaves: Working, since the main agent takes up what the subagent did. Returns
-    /// `None`, and changes nothing, when the terminal waits on another agent or not at all.
-    pub fn end_subagent_wait(&self, terminal_id: &str, agent: &str) -> Option<TerminalStatusPayload> {
-        let mut watches = self.plugin_watches.lock();
-        let mut info_map = self.terminals_info.lock();
-        let watch = watches.get_mut(terminal_id)?;
-        let info = info_map.get_mut(terminal_id)?;
-        let waits_on_it = info.claude_status == ClaudeStatus::Waiting
-            && watch.waiter().is_some_and(|waiter| waiter.agent() == Some(agent));
-        if !waits_on_it {
-            return None;
-        }
-        watch.wait_on(None);
-        info.set_claude_status(ClaudeStatus::Working);
         Some(status_payload(info))
     }
 

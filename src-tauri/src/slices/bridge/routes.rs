@@ -164,10 +164,23 @@ fn strip_pasted_content_tag(prompt: &str) -> &str {
         .map_or(prompt, |(_, content)| content)
 }
 
-/// Whether `envelope` is a subagent's turn event. The plugin reports a subagent's turns
-/// with an `agentId`; they say nothing about the terminal's own turn, so Quay ignores them.
-fn is_subagent_turn(envelope: &Envelope) -> bool {
-    envelope.event_type.starts_with("turn.") && envelope.data.get("agentId").is_some()
+/// Whether `envelope` is a subagent's turn event, which is never the terminal's own turn: a
+/// `turn.*` event with an `agentId`, as the plugin reports most of a subagent's turns, or a
+/// `turn.started` with none whose prompt `claims_subagent_turn` takes for a subagent's first turn
+/// (see `PtyManager::claim_subagent_turn`). Such an event sets no task title, makes no A2A turn
+/// call, and moves the status only as `PtyManager::apply_subagent_turn` says.
+fn is_subagent_turn(envelope: &Envelope, claims_subagent_turn: impl FnOnce(&str) -> bool) -> bool {
+    let data = &envelope.data;
+    match envelope.event_type.as_str() {
+        _ if agent_id(envelope).is_some() => envelope.event_type.starts_with("turn."),
+        "turn.started" => data.get("prompt").and_then(|prompt| prompt.as_str()).is_some_and(claims_subagent_turn),
+        _ => false,
+    }
+}
+
+/// The subagent that sent `envelope`, by its `agentId`, or `None` for the main agent.
+fn agent_id(envelope: &Envelope) -> Option<&str> {
+    envelope.data.get("agentId").and_then(|agent| agent.as_str())
 }
 
 /// The prompts a turn reports, in its `inputMessages`, as Codex's turn-end helper sends them.
@@ -217,6 +230,18 @@ pub async fn handle_events(
 pub fn apply_event(ctx: &AppContext, mut envelope: Envelope) {
     ctx.bridge_state.pair_tool_call(&mut envelope);
     let tag = envelope.tag.clone();
+    let subagent_turn = tag.as_ref().is_some_and(|terminal_id| {
+        is_subagent_turn(&envelope, |prompt| ctx.pty_manager.claim_subagent_turn(terminal_id, prompt))
+    });
+    // A subagent's first turn comes with no agentId, so the frontend is told which it is. The
+    // mark is Quay's own: one the plugin sent is dropped
+    let marked = subagent_turn && agent_id(&envelope).is_none();
+    if let Some(data) = envelope.data.as_object_mut() {
+        data.remove("subagentTurn");
+        if marked {
+            data.insert("subagentTurn".to_string(), serde_json::Value::Bool(true));
+        }
+    }
     ctx.bridge_state.record_envelope(envelope.clone());
 
     let began = turn_began(&envelope);
@@ -225,20 +250,18 @@ pub fn apply_event(ctx: &AppContext, mut envelope: Envelope) {
         return;
     }
     let mut status = None;
-    let own_terminal = if is_subagent_turn(&envelope) { None } else { tag.as_ref() };
-    // A subagent's turn is never the terminal's own, but its end ends a Waiting that subagent raised
-    if let Some((terminal_id, agent)) = tag.as_ref().zip(envelope.data.get("agentId").and_then(|agent| agent.as_str())) {
-        if envelope.event_type == "turn.completed" && is_subagent_turn(&envelope) {
-            status = ctx.pty_manager.end_subagent_wait(terminal_id, agent);
-        }
+    let agent = agent_id(&envelope);
+    let own_terminal = if subagent_turn { None } else { tag.as_ref() };
+    // A subagent's turn is never the terminal's own, but its end can end the terminal's work
+    if let Some(terminal_id) = tag.as_ref().filter(|_| subagent_turn) {
+        status = ctx.pty_manager.apply_subagent_turn(terminal_id, &envelope.event_type, agent);
     }
     if let Some(terminal_id) = own_terminal {
         ctx.pty_manager.record_claude_session(terminal_id, &envelope.session_id);
-        let agent = envelope.data.get("agentId").and_then(|agent| agent.as_str());
         status = if envelope.event_type == "attention.notification" {
             ctx.pty_manager.apply_notification(terminal_id, notification_type(&envelope), agent)
         } else {
-            ctx.pty_manager.apply_plugin_event(terminal_id, &envelope.event_type, agent)
+            ctx.pty_manager.apply_agent_event(terminal_id, &envelope.event_type, agent, &envelope.data)
         };
         match envelope.event_type.as_str() {
             "turn.started" => {
@@ -518,16 +541,33 @@ mod tests {
     #[test]
     fn a_turn_event_with_an_agent_id_is_a_subagents_turn() {
         let mut event = event_for("term-a");
-        assert!(!is_subagent_turn(&event));
+        assert!(!is_subagent_turn(&event, |_| true));
 
         event.data = serde_json::json!({ "answer": "subagent report", "agentId": "agent-1" });
-        assert!(is_subagent_turn(&event));
+        assert!(is_subagent_turn(&event, |_| false));
 
         event.event_type = "turn.started".to_string();
-        assert!(is_subagent_turn(&event));
+        assert!(is_subagent_turn(&event, |_| false));
 
         event.event_type = "tool.started".to_string();
-        assert!(!is_subagent_turn(&event));
+        assert!(!is_subagent_turn(&event, |_| true));
+
+        event.event_type = "turn.completed".to_string();
+        event.data = serde_json::json!({ "answer": "main report", "agentId": null });
+        assert!(!is_subagent_turn(&event, |_| false), "a null agentId names no subagent");
+    }
+
+    #[test]
+    fn a_turn_started_on_an_open_agent_calls_prompt_is_a_subagents_turn() {
+        let mut event = event_for("term-a");
+        event.event_type = "turn.started".to_string();
+        event.data = serde_json::json!({ "prompt": "Sleep then reply DONE." });
+
+        assert!(is_subagent_turn(&event, |prompt| prompt == "Sleep then reply DONE."));
+        assert!(!is_subagent_turn(&event, |_| false));
+
+        event.event_type = "turn.completed".to_string();
+        assert!(!is_subagent_turn(&event, |_| true), "only a turn.started is found by its prompt");
     }
 
     #[test]

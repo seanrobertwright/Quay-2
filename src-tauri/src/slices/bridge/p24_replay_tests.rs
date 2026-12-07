@@ -17,7 +17,7 @@ use super::models::{Envelope, PermissionRequestPayload};
 use super::routes::{apply_event, decide_permission, AppContext, AuthenticatedTerminal};
 use super::BridgeState;
 use crate::slices::machina::MachinaManager;
-use crate::slices::orchestrator::A2ARouter;
+use crate::slices::orchestrator::{A2ADispatchRequest, A2ARouter};
 use crate::slices::pty::manager::PtyManager;
 use crate::slices::pty::models::{test_terminal, ClaudeStatus, PermissionMode, RunKind};
 use crate::slices::surface::SurfaceTools;
@@ -538,6 +538,250 @@ async fn a_card_answered_after_the_session_ended_leaves_the_terminal_exited() {
     turn.replay.answer("toolu_card_2", "allow").await;
 
     assert_eq!(turn.status(), Exited);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_subagent_keeps_the_terminal_working_until_its_own_turn_ends() {
+    let timeline = Replay::case("background-subagent").await;
+
+    // session.started, turn.started; Agent: tool.started, the subagent's turn.started,
+    // tool.finished; the main turn.completed, which a running background subagent keeps Working;
+    // the subagent's Bash: tool.started, asked and answered on the card, tool.finished; the
+    // subagent's turn.completed, the last background subagent going after the main turn ended;
+    // the <task-notification> turn; idle_prompt, session.ended
+    assert_timeline(
+        &timeline,
+        &[
+            Idle, Working, Working, Working, Working, Working, Working, Waiting, Working, Working, Idle, Working,
+            Idle, Idle, Exited,
+        ],
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_first_turn_is_not_the_terminals_own() {
+    let recorded = recording("background-subagent");
+    let records = recorded["records"].as_array().expect("records");
+    let subagent_prompt = records[2]["envelope"]["data"]["input"]["prompt"].as_str().expect("the Agent call's prompt");
+    let mut replay = Replay::open();
+    replay.ctx.pty_manager.insert_test_terminal(test_terminal(ASKER, RunKind::Claude, ClaudeStatus::Idle));
+    replay.play(&records[0]).await;
+    let message = replay.ctx.a2a_router.dispatch(peer_message("Start the agent"), Some(&replay.ctx.pty_manager)).unwrap();
+    replay.play(&records[1]).await;
+    let title = replay.task_title();
+    assert!(title.is_some());
+
+    for record in &records[2..6] {
+        replay.play(record).await;
+    }
+
+    assert_eq!(records[3]["envelope"]["data"]["prompt"], subagent_prompt, "the subagent's turn.started");
+    assert_eq!(replay.task_title(), title, "the subagent's turn.started set the task title");
+    let answer = replay.ctx.a2a_router.get_messages().into_iter().find(|m| m.id == message.id).unwrap().response;
+    assert_eq!(answer.as_deref(), Some("STARTED"), "the main turn answers the message that started it");
+    let forwarded = replay.bridge_events();
+    let subagent_turn = forwarded
+        .iter()
+        .find(|event| event["type"] == "turn.started" && event["data"]["prompt"] == subagent_prompt)
+        .expect("the subagent's turn.started was forwarded");
+    assert_eq!(subagent_turn["data"]["subagentTurn"], json!(true));
+    let main_turn = forwarded.iter().find(|event| event["type"] == "turn.started").unwrap();
+    assert!(main_turn["data"].get("subagentTurn").is_none(), "the main turn.started is forwarded unchanged");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_shell_leaves_the_terminal_ready_after_its_turn() {
+    let timeline = Replay::case("background-shell").await;
+
+    // session.started, turn.started; Bash: tool.started, asked and answered on the card,
+    // tool.finished; turn.completed, idle_prompt while the shell still runs; the
+    // <task-notification> turn; idle_prompt, session.ended
+    assert_timeline(
+        &timeline,
+        &[Idle, Working, Working, Waiting, Working, Working, Idle, Idle, Working, Idle, Idle, Exited],
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_foreground_agent_call_is_never_remembered_as_a_background_subagent() {
+    for background in [None, Some(json!(false)), Some(json!("false"))] {
+        let mut turn = Turn::start();
+        turn.calls_agent("toolu_fg", "Look around", background.clone());
+        turn.sends("turn.started", json!({ "prompt": "Look around" }));
+        turn.sends("turn.completed", json!({ "answer": "Looked", "agentId": SUBAGENT }));
+        turn.agent_call_finishes("toolu_fg", SUBAGENT);
+
+        turn.sends("turn.completed", json!({ "answer": "Done" }));
+
+        assert_eq!(turn.status(), Idle, "run_in_background {background:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_first_turn_arriving_after_its_background_call_finished_is_still_its_own() {
+    let mut turn = Turn::start();
+    let title = turn.replay.task_title();
+    turn.calls_agent("toolu_bg", "Sleep a while", Some(json!("true")));
+    turn.agent_call_finishes("toolu_bg", SUBAGENT);
+    turn.sends("turn.started", json!({ "prompt": "Sleep a while" }));
+    assert_eq!(turn.replay.task_title(), title);
+    turn.sends("turn.completed", json!({ "answer": "Started" }));
+    assert_eq!(turn.status(), Working);
+
+    turn.sends("turn.completed", json!({ "answer": "DONE", "agentId": SUBAGENT }));
+
+    assert_eq!(turn.status(), Idle);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_whose_agent_id_is_null_is_the_main_agents() {
+    let mut turn = Turn::start();
+
+    turn.sends("turn.completed", json!({ "answer": "Done", "agentId": null }));
+
+    assert_eq!(turn.status(), Idle);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_agent_call_flagged_either_way_is_remembered() {
+    for flag in [json!("true"), json!(true)] {
+        let mut turn = Turn::start();
+        turn.calls_agent("toolu_bg", "Sleep a while", Some(flag.clone()));
+        turn.agent_call_finishes("toolu_bg", SUBAGENT);
+
+        turn.sends("turn.completed", json!({ "answer": "Started" }));
+
+        assert_eq!(turn.status(), Working, "run_in_background {flag}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_start_or_end_forgets_background_subagents() {
+    for session in ["session.started", "session.ended"] {
+        let mut turn = Turn::start();
+        turn.starts_background_subagent("toolu_bg", SUBAGENT);
+        turn.sends(session, json!({}));
+
+        turn.sends("turn.started", json!({ "prompt": "Next thing" }));
+        turn.sends("turn.completed", json!({ "answer": "Done" }));
+
+        assert_eq!(turn.status(), Idle, "after {session}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_task_notification_turn_naming_a_subagent_forgets_it() {
+    let mut turn = Turn::start();
+    turn.starts_background_subagent("toolu_bg", SUBAGENT);
+    turn.sends("turn.completed", json!({ "answer": "Started" }));
+    assert_eq!(turn.status(), Working);
+
+    turn.sends("turn.started", json!({ "prompt": task_notification("bq8zcfqub") }));
+    turn.sends("turn.completed", json!({ "answer": "A shell finished" }));
+    assert_eq!(turn.status(), Working, "a notification naming another task forgets nothing");
+
+    turn.sends("turn.started", json!({ "prompt": task_notification(SUBAGENT) }));
+    assert_eq!(turn.status(), Working);
+    turn.sends("turn.completed", json!({ "answer": "The agent finished" }));
+    assert_eq!(turn.status(), Idle);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_terminal_reads_idle_only_once_the_last_background_subagent_ends() {
+    let mut turn = Turn::start();
+    turn.starts_background_subagent("toolu_1", SUBAGENT);
+    turn.starts_background_subagent("toolu_2", OTHER_SUBAGENT);
+    turn.sends("turn.completed", json!({ "answer": "Started two" }));
+
+    turn.sends("turn.completed", json!({ "answer": "One", "agentId": SUBAGENT }));
+    assert_eq!(turn.status(), Working);
+
+    turn.sends("turn.completed", json!({ "answer": "Two", "agentId": OTHER_SUBAGENT }));
+    assert_eq!(turn.status(), Idle);
+    assert_eq!(turn.replay.statuses_sent().last(), Some(&Idle));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_background_subagents_own_turn_ending_after_the_main_turn_reads_idle() {
+    let mut turn = Turn::start();
+    turn.starts_background_subagent("toolu_bg", SUBAGENT);
+    turn.sends("turn.completed", json!({ "answer": "Started" }));
+    turn.notifies("permission_prompt", Some(SUBAGENT));
+    assert_eq!(turn.status(), Waiting);
+
+    turn.sends("turn.completed", json!({ "answer": "Gave up", "agentId": SUBAGENT }));
+
+    assert_eq!(turn.status(), Idle);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_turn_end_leaves_a_terminal_that_waits_on_another_agent_waiting() {
+    let mut turn = Turn::start();
+    turn.starts_background_subagent("toolu_bg", SUBAGENT);
+    turn.sends("turn.completed", json!({ "answer": "Started" }));
+    turn.notifies("permission_prompt", Some(OTHER_SUBAGENT));
+
+    turn.sends("turn.completed", json!({ "answer": "Done", "agentId": SUBAGENT }));
+
+    assert_eq!(turn.status(), Waiting);
+}
+
+/// The sender of the A2A messages in these tests.
+const ASKER: &str = "term-asker";
+
+/// A peer's A2A message to the replayed terminal.
+fn peer_message(text: &str) -> A2ADispatchRequest {
+    A2ADispatchRequest {
+        from_terminal: ASKER.to_string(),
+        to_terminal: TERMINAL.to_string(),
+        prompt: text.to_string(),
+        as_user: Some(false),
+    }
+}
+
+/// The prompt of the turn Claude Code starts when background task `task` finishes.
+fn task_notification(task: &str) -> String {
+    format!("<task-notification>\n<task-id>{task}</task-id>\n<status>completed</status>\n</task-notification>")
+}
+
+impl Replay {
+    fn task_title(&self) -> Option<String> {
+        self.ctx.pty_manager.get_info(TERMINAL).unwrap().task_title
+    }
+
+    /// Every envelope forwarded to the window as a `bridge-event`, in order.
+    fn bridge_events(&self) -> Vec<Value> {
+        self.sent.lock().iter().filter(|(event, _)| event == "bridge-event").map(|(_, payload)| payload.clone()).collect()
+    }
+}
+
+impl Turn {
+    /// The main agent's `tool.started` of an `Agent` call `id` on `prompt`, with `run_in_background`
+    /// set to `background` when given.
+    fn calls_agent(&mut self, id: &str, prompt: &str, background: Option<Value>) {
+        let mut input = json!({ "description": "A subagent", "prompt": prompt, "subagent_type": "general-purpose" });
+        if let Some(background) = background {
+            input["run_in_background"] = background;
+        }
+        self.sends("tool.started", json!({ "tool": "Agent", "toolUseId": id, "input": input }));
+    }
+
+    /// The main agent's `tool.finished` of `Agent` call `id`, whose result names subagent `agent`.
+    fn agent_call_finishes(&mut self, id: &str, agent: &str) {
+        let text = format!(
+            "Async agent launched successfully.\nagentId: {agent} (internal ID - do not mention to user.)\nThe agent is working in the background."
+        );
+        self.sends("tool.finished", json!({ "tool": "Agent", "toolUseId": id, "status": "ok", "text": text }));
+    }
+
+    /// The main agent starts background subagent `agent` with `Agent` call `id`, and the subagent's
+    /// first turn starts.
+    fn starts_background_subagent(&mut self, id: &str, agent: &str) {
+        let prompt = format!("Work for {agent}");
+        self.calls_agent(id, &prompt, Some(json!("true")));
+        self.sends("turn.started", json!({ "prompt": prompt }));
+        self.agent_call_finishes(id, agent);
+    }
 }
 
 /// A request for Quay's permission card from `agent`, or the main agent.

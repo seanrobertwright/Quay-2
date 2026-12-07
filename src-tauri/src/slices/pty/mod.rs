@@ -1,3 +1,4 @@
+mod background_subagents;
 pub mod commands;
 pub mod commit_stamp;
 pub mod handshake;

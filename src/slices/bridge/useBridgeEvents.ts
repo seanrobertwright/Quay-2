@@ -13,10 +13,16 @@ export interface Envelope {
   data: any;
 }
 
-/** Whether `envelope` is a subagent's turn event. The plugin reports a subagent's turns
- * with an `agentId`; they say nothing about the terminal's own turn. */
+/** Whether `envelope` is a subagent's turn event, which says nothing about the terminal's own
+ * turn: a `turn.*` event with an `agentId`, as the plugin reports most of a subagent's turns, or
+ * one the backend marks with `subagentTurn: true`. The backend adds that mark to a subagent's first
+ * `turn.started`, which the plugin sends with no `agentId`: one whose prompt is exactly the prompt
+ * of a main-agent `Agent` call still open, or of a background one whose first turn it hasn't heard. */
 export function isSubagentTurn(envelope: Envelope): boolean {
-  return envelope.type.startsWith("turn.") && Boolean(envelope.data?.agentId);
+  return (
+    envelope.type.startsWith("turn.") &&
+    (Boolean(envelope.data?.agentId) || envelope.data?.subagentTurn === true)
+  );
 }
 
 /** A permission request as the backend sends it in `permission-requested` and `get_pending_permissions`. */

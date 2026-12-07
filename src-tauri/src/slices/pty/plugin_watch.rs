@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use super::background_subagents::BackgroundSubagents;
 use super::handshake::Handshake;
 use super::models::{ClaudeStatus, RunKind};
 use super::osc7501::TurnReport;
@@ -109,6 +110,8 @@ pub struct PluginWatch {
     turned: bool,
     /// What raised the Waiting the terminal shows, while it shows one Quay knows the cause of.
     waiter: Option<Waiter>,
+    /// The main agent's turn and the background subagents it started.
+    subagents: BackgroundSubagents,
 }
 
 impl PluginWatch {
@@ -134,6 +137,7 @@ impl PluginWatch {
             trust_question: false,
             turned: false,
             waiter: None,
+            subagents: BackgroundSubagents::default(),
         }
     }
 
@@ -170,6 +174,15 @@ impl PluginWatch {
     /// Records what raised the Waiting the terminal now shows, or `None` once it shows another status.
     pub fn wait_on(&mut self, waiter: Option<Waiter>) {
         self.waiter = waiter;
+    }
+
+    /// The main agent's turn and the background subagents it started, as the plugin's events report them.
+    pub fn subagents(&self) -> &BackgroundSubagents {
+        &self.subagents
+    }
+
+    pub fn subagents_mut(&mut self) -> &mut BackgroundSubagents {
+        &mut self.subagents
     }
 
     /// Records the launch's first output at `now`. Returns true when that starts the
