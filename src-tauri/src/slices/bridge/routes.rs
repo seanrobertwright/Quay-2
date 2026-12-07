@@ -1,8 +1,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, Query, Request, State},
     http::{HeaderMap, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -45,12 +46,22 @@ fn validate_host_and_origin(headers: &HeaderMap) -> Result<(), (StatusCode, &'st
     if headers.contains_key("origin") {
         return Err((StatusCode::FORBIDDEN, "Forbidden: Origin header not allowed"));
     }
-    if let Some(host) = headers.get("host").and_then(|h| h.to_str().ok()) {
-        if !host.starts_with("127.0.0.1") && !host.starts_with("localhost") {
-            return Err((StatusCode::FORBIDDEN, "Forbidden: Host must be loopback"));
-        }
+    let host = headers.get("host").and_then(|h| h.to_str().ok())
+        .ok_or((StatusCode::FORBIDDEN, "Forbidden: Host must be loopback"))?;
+    let (hostname, port) = host.split_once(':').map_or((host, None), |(hostname, port)| (hostname, Some(port)));
+    let valid_port = port.is_none_or(|port| {
+        port.bytes().all(|byte| byte.is_ascii_digit()) && port.parse::<u16>().is_ok()
+    });
+    if !matches!(hostname, "127.0.0.1" | "localhost") || !valid_port {
+        return Err((StatusCode::FORBIDDEN, "Forbidden: Host must be loopback"));
     }
     Ok(())
+}
+
+/// Covers the complete bridge router, before handlers extract bodies or authenticate callers.
+async fn require_loopback(request: Request, next: Next) -> Result<Response, (StatusCode, &'static str)> {
+    validate_host_and_origin(request.headers())?;
+    Ok(next.run(request).await)
 }
 
 fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
@@ -194,7 +205,12 @@ pub async fn handle_events(
     headers: HeaderMap,
     Json(payload): Json<EventsBatchRequest>,
 ) -> Result<Response, (StatusCode, &'static str)> {
-    authorize_events(&ctx.bridge_state, &headers, &payload.events)?;
+    if payload.events.is_empty() {
+        // With no event tag to verify, identify a known terminal just as an MCP call does.
+        authenticate_mcp_caller(&ctx.bridge_state, &headers, ctx.pty_manager.mcp_caller_ids())?;
+    } else {
+        authorize_events(&ctx.bridge_state, &headers, &payload.events)?;
+    }
 
     for envelope in payload.events {
         apply_event(&ctx, envelope);
@@ -466,6 +482,7 @@ pub fn create_router(ctx: AppContext) -> Router {
         .route("/a2a/machina-praxis", get(handle_machina_agent_card))
         .with_state(Arc::new(ctx))
         .merge(mcp)
+        .layer(middleware::from_fn(require_loopback))
 }
 
 #[cfg(test)]
