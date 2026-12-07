@@ -2,7 +2,7 @@
 // place in the project order, but out of the Projects panel until the operator shows it again.
 // Only the orphan check and the order code see every project; everything else takes
 // `visibleProjects`, so no part of Quay drops hidden projects in its own way.
-import { isSamePath, isSubpathOf } from "../../utils/paths.ts";
+import { isSamePath, isSubpathOf, normalizePath } from "../../utils/paths.ts";
 import type { TerminalInfo } from "../terminal/types.ts";
 import type { GitWorktree } from "../git/types.ts";
 import { isUsable, projectFolders } from "./projectFolder.ts";
@@ -68,7 +68,11 @@ export function inHiddenProject(
   let owner: { project: ListedProject; depth: number } | null = null;
   for (const project of projects) {
     for (const f of projectFolders(project.path, projectWorktrees[project.path] ?? [])) {
-      if (isSubpathOf(folder, f) && (owner === null || f.length > owner.depth)) owner = { project, depth: f.length };
+      if (!isSubpathOf(folder, f)) continue;
+      const depth = normalizePath(f).length;
+      // Two projects can claim one folder, as when a hidden repo's worktree is also a project of its
+      // own; the visible claim wins, so hiding never takes a shown project's terminals away.
+      if (owner === null || depth > owner.depth || (depth === owner.depth && !isHidden(project))) owner = { project, depth };
     }
   }
   return owner !== null && isHidden(owner.project);
@@ -80,11 +84,11 @@ export function visibleEnds(projects: readonly ListedProject[], path: string): {
   return { first: visible[0]?.path === path, last: visible[visible.length - 1]?.path === path };
 }
 
-/** Why the stage is empty when there are projects but none can be opened. */
 /** The backend event that says the project list changed, for example when work starting in a
  * hidden project showed it again. The Rust side defines the same name as `PROJECT_LIST_CHANGED_EVENT`. */
 export const PROJECT_LIST_CHANGED_EVENT = "project-list-changed";
 
+/** Why the stage is empty when there are projects but none can be opened. */
 export const NO_USABLE_PROJECT =
   "None of your projects can be opened: each one's folder is missing, can't be read, or has an invalid path. Remove them from the Projects panel, or reconnect the drive they are on.";
 
