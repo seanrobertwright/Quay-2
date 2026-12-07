@@ -119,7 +119,7 @@ copyText(text: string~): void. Puts a text on the clipboard.
 - ChoicePicker's value is a list, also where one may be picked. `recommended` is a mark and picks nothing.
 - DateTimeInput takes and gives ISO 8601, and the empty string for none.
 - Image's `url` is the path of a PNG, JPEG, GIF or WebP file on this computer, up to 10 MB. Nothing is loaded from the network.
-- A path is absolute or relative to this terminal's working directory, and never a network path.
+- For showFile and file links, a path must stay inside this terminal's project folder (relative to its working directory; no absolute paths, .. traversal, or symlinks outside it). Image paths may be absolute or relative, never a network path.
 - `weight` is the share of a Row's or Column's room. For a component without it, put it in a Column that has one.
 - These run only as a Button's action, on the operator's click: openUrl, showFile, focusTerminal, copyText. openUrl takes http and https. focusTerminal takes the id or exact name of a terminal of this project.
 - formatString fills in `${/a/b}`, `${name}` in a template, and calls: `${formatNumber(value:${/n}, decimals:1)}`. `\${` is a plain `${`. Its `value` is text or bound to text, never a call, and a text it fills in may not lead back to itself.

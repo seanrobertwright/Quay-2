@@ -322,7 +322,7 @@ test("raw HTML is shown as text", async () => {
 const SHOW_FILE = "surface_show_file";
 const notice = () => mounted!.container.querySelector('[role="alert"]')?.textContent ?? null;
 
-test("a Markdown link to a local path shows the file on a click, in the surface's own terminal", async () => {
+test("a Markdown link to an in-project path shows the file on a click, while escaping paths are refused before IPC", async () => {
   fakeInvoke(async (cmd, args) => {
     calls.push({ cmd, args });
     return { kind: "revealed", path: (args as { path: string }).path, line: null };
@@ -331,6 +331,7 @@ test("a Markdown link to a local path shows the file on a click, in the surface'
     "[a](src/a.ts:12) [b](README.md:3) [c](<C:/Program Files/x y.txt>) [d](docs/a%20b.md) [e](../up.txt) [f](//host/share/x) [g](file://host/x) [h](<\\\\\\\\host\\\\x>)",
   );
   const paths = ["src/a.ts:12", "README.md:3", "C:/Program Files/x y.txt", "docs/a b.md", "../up.txt", "//host/share/x", "file://host/x", "\\\\host\\x"];
+  const allowed = ["src/a.ts:12", "README.md:3", "docs/a b.md"];
 
   assert.deepEqual(links(content).map((link) => link.textContent), ["a", "b", "c", "d", "e", "f", "g", "h"]);
   assert.deepEqual(calls, [], "a path is judged at the click");
@@ -340,8 +341,8 @@ test("a Markdown link to a local path shows the file on a click, in the surface'
     await act(async () => link.click());
     await point(link, "mouseout");
   }
-  assert.deepEqual(caused().map(({ cmd, args }) => [cmd, args]), paths.map((path) => [SHOW_FILE, { terminalId: "t1", path, line: null }]));
-  assert.equal(notice(), "Shown in the file manager: \\\\host\\x.");
+  assert.deepEqual(caused().map(({ cmd, args }) => [cmd, args]), allowed.map((path) => [SHOW_FILE, { terminalId: "t1", path, line: null }]));
+  assert.equal(notice(), "Not opened: \\\\host\\x is outside this terminal's project folder.");
 });
 
 test("a link to a path with characters nobody sees is text", async () => {

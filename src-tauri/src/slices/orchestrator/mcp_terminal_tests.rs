@@ -266,3 +266,252 @@ async fn a_closed_terminal_has_no_handshake() {
 
     assert!(!bridge.pty_manager.handshake_seen("term-mcp"));
 }
+
+#[tokio::test]
+async fn a2a_tools_are_strictly_scoped_to_callers_project_and_peer_only() {
+    let bridge = TestBridge::start_with(RunKind::Claude).await;
+    let caller = bridge.pty_manager.get_info("term-mcp").unwrap();
+    let project = caller.project_path.clone();
+    let other_project = format!("{project}-other");
+
+    let mut same_peer = crate::slices::pty::models::test_terminal(
+        "term-same-peer",
+        RunKind::Claude,
+        ClaudeStatus::Idle,
+    );
+    same_peer.name = "same-peer".to_string();
+    same_peer.project_path = project.clone();
+
+    let mut same_shell = crate::slices::pty::models::test_terminal(
+        "term-same-shell",
+        RunKind::PowerShell,
+        ClaudeStatus::Unknown,
+    );
+    same_shell.name = "same-shell".to_string();
+    same_shell.project_path = project.clone();
+
+    let mut foreign_peer = crate::slices::pty::models::test_terminal(
+        "term-foreign-peer",
+        RunKind::Claude,
+        ClaudeStatus::Idle,
+    );
+    foreign_peer.name = "foreign-peer".to_string();
+    foreign_peer.project_path = other_project.clone();
+
+    bridge.pty_manager.insert_test_terminal(same_peer);
+    bridge.pty_manager.insert_test_terminal(same_shell);
+    bridge.pty_manager.insert_test_terminal(foreign_peer);
+
+    // quay_list_agents only lists same-project peers
+    let listed = result(&bridge, "tools/call", json!({ "name": "quay_list_agents", "arguments": {} })).await;
+    let listed_text = listed["content"][0]["text"].as_str().unwrap();
+    assert!(listed_text.contains("term-mcp"), "{listed_text}");
+    assert!(listed_text.contains("term-same-peer"), "{listed_text}");
+    assert!(!listed_text.contains("term-foreign-peer"), "leaked foreign peer: {listed_text}");
+    assert!(!listed_text.contains("term-same-shell"), "listed plain shell: {listed_text}");
+
+    // quay_get_agent_status succeeds for same-project peer, refuses foreign peer by id and name
+    let ok_status = result(
+        &bridge,
+        "tools/call",
+        json!({ "name": "quay_get_agent_status", "arguments": { "terminal_id": "term-same-peer" } }),
+    )
+    .await;
+    assert!(ok_status["content"][0]["text"].as_str().unwrap().contains("term-same-peer"));
+
+    for target in ["term-foreign-peer", "foreign-peer"] {
+        let err = reply(
+            &bridge,
+            "tools/call",
+            json!({ "name": "quay_get_agent_status", "arguments": { "terminal_id": target } }),
+        )
+        .await;
+        let msg = err["error"]["message"].as_str().unwrap_or_else(|| panic!("{target}: {err}"));
+        assert!(!msg.contains(&other_project), "leaked foreign project path: {msg}");
+        if target == "foreign-peer" {
+            assert!(!msg.contains("term-foreign-peer"), "leaked foreign peer id: {msg}");
+        }
+    }
+
+    // quay_send_message refuses foreign peer and refuses plain shell terminal
+    for target in ["term-foreign-peer", "foreign-peer", "term-same-shell", "same-shell"] {
+        let err = reply(
+            &bridge,
+            "tools/call",
+            json!({
+                "name": "quay_send_message",
+                "arguments": {
+                    "target_terminal_id": target,
+                    "message": "hello",
+                    "wait_for_reply": false
+                }
+            }),
+        )
+        .await;
+        assert!(err["error"]["message"].is_string(), "{target}: {err}");
+    }
+    assert!(bridge.pty_manager.test_input("term-foreign-peer").is_empty());
+    assert!(bridge.pty_manager.test_input("term-same-shell").is_empty());
+
+    // quay_send_message succeeds for same-project peer
+    let ok_send = result(
+        &bridge,
+        "tools/call",
+        json!({
+            "name": "quay_send_message",
+            "arguments": {
+                "target_terminal_id": "term-same-peer",
+                "message": "hello peer",
+                "wait_for_reply": false
+            }
+        }),
+    )
+    .await;
+    assert!(ok_send["content"][0]["text"].as_str().unwrap().contains("same-peer"));
+
+    // quay_broadcast from peer identifies the sending peer in PTY text
+    bridge.pty_manager.update_status("term-same-peer", ClaudeStatus::Idle);
+    let _ = bridge.pty_manager.test_input("term-same-peer");
+    let bc = result(
+        &bridge,
+        "tools/call",
+        json!({ "name": "quay_broadcast", "arguments": { "text": "hold deploys" } }),
+    )
+    .await;
+    assert!(bc["content"][0]["text"].as_str().unwrap().contains("same-peer"));
+    let typed = bridge.pty_manager.test_input("term-same-peer");
+    assert!(
+        typed.ends_with(&[format!("[Peer agent broadcast ({})]: hold deploys", caller.name), "\r".to_string()]),
+        "unexpected PTY input: {typed:?}"
+    );
+}
+
+fn init_test_git_repo(dir: &std::path::Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join("README.md"), "hello\n").unwrap();
+    let run = |args: &[&str]| {
+        let mut git = crate::slices::git::op_runner::headless_git();
+        git.current_dir(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t.invalid", "-c", "commit.gpgsign=false"])
+            .args(args);
+        let out = git.output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    run(&["init", "-q", "-b", "main"]);
+    run(&["add", "."]);
+    run(&["commit", "-q", "-m", "init"]);
+}
+
+#[tokio::test]
+async fn machina_mcp_tools_enforce_repository_worktree_and_author_terminal_scoping() {
+    let dir = crate::test_support::TempDir::new("machina-mcp-scope");
+    let repo_a = dir.join("repo-a");
+    let repo_b = dir.join("repo-b");
+    let wt_a = dir.join("wt-a");
+    init_test_git_repo(&repo_a);
+    init_test_git_repo(&repo_b);
+
+    // Create a linked worktree of repo_a
+    let mut git = crate::slices::git::op_runner::headless_git();
+    git.current_dir(&repo_a)
+        .args(["worktree", "add", "-q", wt_a.to_str().unwrap(), "-b", "feat-a"]);
+    let out = git.output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    let bridge = TestBridge::start_with(RunKind::Claude).await;
+    // Place term-mcp inside the linked worktree wt_a of repo_a
+    let mut caller = bridge.pty_manager.get_info("term-mcp").unwrap();
+    caller.project_path = wt_a.to_string_lossy().to_string();
+    bridge.pty_manager.insert_test_terminal(caller);
+
+    // 1. machina_submit_work_order: refuses repo_b, allows repo_a (resolving wt_a -> repo_a)
+    let submit_b = reply(
+        &bridge,
+        "tools/call",
+        json!({
+            "name": "machina_submit_work_order",
+            "arguments": {
+                "project_path": repo_b.to_string_lossy(),
+                "title": "Foreign task",
+                "objective": "Touch repo b",
+                "allowed_output_paths": ["README.md"],
+                "budget_usd": 5.0
+            }
+        }),
+    )
+    .await;
+    assert!(submit_b["error"]["message"].is_string(), "expected refusal for repo_b: {submit_b}");
+
+    let submit_a = result(
+        &bridge,
+        "tools/call",
+        json!({
+            "name": "machina_submit_work_order",
+            "arguments": {
+                "project_path": repo_a.to_string_lossy(),
+                "title": "Same repo task",
+                "objective": "Touch repo a",
+                "allowed_output_paths": ["README.md"],
+                "budget_usd": 5.0
+            }
+        }),
+    )
+    .await;
+    assert!(submit_a["content"][0]["text"].as_str().unwrap().contains("WO-1"), "{submit_a}");
+
+    // Also create a work order directly in repo_b via supervisor (as operator)
+    let wo_b = bridge
+        .machina_manager
+        .submit_work_order(
+            crate::slices::machina::models::SubmitWorkOrderRequest {
+                project_path: repo_b.to_string_lossy().to_string(),
+                title: "Repo B order".to_string(),
+                objective: "Operator order in B".to_string(),
+                allowed_output_paths: vec!["README.md".to_string()],
+                base_branch: None,
+                author_agent: "claude".to_string(),
+                max_corrections: 1,
+                budget_usd: 5.0,
+                depends_on: Vec::new(),
+            },
+            None,
+        )
+        .unwrap();
+
+    // 2. machina_get_work_order: allows WO-1 (same repo), refuses wo_b (foreign repo)
+    let get_a = result(
+        &bridge,
+        "tools/call",
+        json!({ "name": "machina_get_work_order", "arguments": { "work_order_id": "WO-1" } }),
+    )
+    .await;
+    assert!(get_a["content"][0]["text"].as_str().unwrap().contains("Same repo task"), "{get_a}");
+
+    let get_b = reply(
+        &bridge,
+        "tools/call",
+        json!({ "name": "machina_get_work_order", "arguments": { "work_order_id": wo_b.id } }),
+    )
+    .await;
+    assert!(get_b["error"]["message"].is_string(), "expected refusal for foreign WO: {get_b}");
+
+    // 3. machina_submit_deliverable: refuses unbound WO and foreign-bound WO
+    let deliver_unbound = reply(
+        &bridge,
+        "tools/call",
+        json!({ "name": "machina_submit_deliverable", "arguments": { "work_order_id": "WO-1" } }),
+    )
+    .await;
+    let unbound_msg = deliver_unbound["error"]["message"].as_str().unwrap_or_default();
+    assert!(unbound_msg.contains("has no bound author terminal"), "expected unbound refusal: {deliver_unbound}");
+
+    bridge.machina_manager.set_test_author_terminal(&wo_b.id, "term-other-author");
+    let deliver_foreign = reply(
+        &bridge,
+        "tools/call",
+        json!({ "name": "machina_submit_deliverable", "arguments": { "work_order_id": wo_b.id } }),
+    )
+    .await;
+    let foreign_msg = deliver_foreign["error"]["message"].as_str().unwrap_or_default();
+    assert!(foreign_msg.contains("only the bound author terminal"), "expected foreign-bound refusal: {deliver_foreign}");
+}

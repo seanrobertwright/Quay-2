@@ -53,9 +53,10 @@ fn sender_name(from_terminal: &str, pty_manager: Option<&PtyManager>) -> String 
 }
 
 /// Where `request` goes: its id, and its terminal when there is a PTY manager to resolve
-/// it with `resolve_target`, a name matching in the sender's project first. Without one
-/// (in tests) the target is taken as given. Refuses a target that is the sender itself,
-/// an Archon terminal, or a terminal that has exited.
+/// it with `resolve_target` (strictly scoped to the sender's project for peer dispatches,
+/// with no cross-project fallback). Without one (in tests) the target is taken as given.
+/// Refuses a target that is the sender itself, an Archon terminal, a non-peer terminal
+/// (for peer dispatches), or a terminal that has exited.
 fn checked_target(
     request: &A2ADispatchRequest,
     pty_manager: Option<&PtyManager>,
@@ -70,6 +71,7 @@ fn checked_target(
     };
     refuse_dispatch_to_self(request, &target_id, pty_manager)?;
     refuse_dispatch_to_archon(target.as_ref())?;
+    refuse_dispatch_to_non_peer(request, target.as_ref())?;
     refuse_dispatch_to_exited(target.as_ref())?;
     Ok((target_id, target))
 }
@@ -97,6 +99,24 @@ fn refuse_dispatch_to_archon(target: Option<&TerminalInfo>) -> Result<(), String
     match target {
         Some(t) if t.run_kind == RunKind::Archon => Err(format!(
             "Refused: {} is an Archon terminal. It runs a workflow and has no prompt for a message to land in.",
+            t.name
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Refuses a peer message to a non-peer terminal (such as a plain shell): semi-trusted
+/// agents may message only registered peer agent terminals (`bus_level().is_some()`).
+fn refuse_dispatch_to_non_peer(
+    request: &A2ADispatchRequest,
+    target: Option<&TerminalInfo>,
+) -> Result<(), String> {
+    if request.is_user_dispatch() {
+        return Ok(());
+    }
+    match target {
+        Some(t) if t.bus_level().is_none() => Err(format!(
+            "Refused: {} is not a registered peer agent terminal.",
             t.name
         )),
         _ => Ok(()),
@@ -958,7 +978,12 @@ impl A2ARouter {
         };
 
         let now = trail_now();
-        let pty_prompt = format!("[Broadcast Notice]: {}", clean_text);
+        let pty_prompt = match sender {
+            BroadcastSender::Peer(_) => {
+                format!("[Peer agent broadcast ({})]: {}", from_name, clean_text)
+            }
+            BroadcastSender::User { .. } => format!("[Broadcast Notice]: {}", clean_text),
+        };
         let notices: Vec<A2AMessage> = pty_manager
             .list()
             .into_iter()
@@ -1311,7 +1336,10 @@ mod tests {
         assert!(pty.test_input("term-bc-captain").is_empty(), "the caller never gets its own notice");
         assert!(pty.test_input("term-bc-elsewhere").is_empty());
         assert!(pty.test_input("term-bc-worktree").is_empty());
-        assert_eq!(pty.test_input("term-bc-dev"), ["[Broadcast Notice]: FREEZE", "\r"]);
+        assert_eq!(
+            pty.test_input("term-bc-dev"),
+            ["[Peer agent broadcast (release-captain)]: FREEZE", "\r"]
+        );
     }
 
     #[test]
@@ -1357,6 +1385,35 @@ mod tests {
             && m.from_name.as_deref() == Some("You")
             && m.broadcast));
         assert!(pty.test_input("term-bc-mc-other").is_empty());
+        assert_eq!(
+            pty.test_input("term-bc-mc-a"),
+            ["[Broadcast Notice]: Roll call", "\r"]
+        );
+    }
+
+    #[test]
+    fn a_peer_cannot_dispatch_to_a_plain_shell_terminal() {
+        let router = A2ARouter::new();
+        let mut ps = test_terminal("term-shell-ps", RunKind::PowerShell, ClaudeStatus::Unknown);
+        ps.name = "ps-shell".to_string();
+        ps.project_path = BC_APP.to_string();
+        let mut cmd = test_terminal("term-shell-cmd", RunKind::Command, ClaudeStatus::Unknown);
+        cmd.name = "cmd-shell".to_string();
+        cmd.project_path = BC_APP.to_string();
+        let pty = manager_of(vec![
+            peer_in("term-peer-sender", "sender", BC_APP, ClaudeStatus::Idle),
+            ps,
+            cmd,
+        ]);
+
+        for target in ["term-shell-ps", "ps-shell", "term-shell-cmd", "cmd-shell"] {
+            let err = router
+                .dispatch(peer_message("term-peer-sender", target), Some(&pty))
+                .unwrap_err();
+            assert!(err.contains("not a registered peer"), "{target}: {err}");
+        }
+        assert!(pty.test_input("term-shell-ps").is_empty());
+        assert!(pty.test_input("term-shell-cmd").is_empty());
     }
 
     #[test]

@@ -2,17 +2,27 @@ use crate::slices::pty::manager::PtyManager;
 use crate::slices::pty::models::{ClaudeStatus, TerminalInfo};
 
 /// Resolves the target of a `quay_*` tool call: an exact terminal id, or an exact session
-/// name. An id reaches any terminal, exited or not, in any project. A name matches live
-/// terminals only, those in the caller's project first. Anything else is an error that
-/// says why, and lists the peers when the target matches nothing.
+/// name. When `caller_id` is given, resolution is strictly confined to the caller's project
+/// with no cross-project fallback. When `caller_id` is `None` (operator dispatch), an id
+/// reaches any terminal and a name matches live terminals. Anything else is an error that
+/// says why, and lists only peers in scope when the target matches nothing.
 pub fn resolve_target(
     target: &str,
     caller_id: Option<&str>,
     pty_manager: &PtyManager,
 ) -> Result<TerminalInfo, String> {
-    let caller_project = caller_id
-        .and_then(|id| pty_manager.get_info(id))
-        .map(|info| info.project_path);
+    let caller_project = match caller_id {
+        Some(id) => {
+            let info = pty_manager.get_info(id.trim()).ok_or_else(|| {
+                format!(
+                    "Refused: no terminal has the ID '{}', so Quay can't verify its project scope.",
+                    id
+                )
+            })?;
+            Some(info.project_path)
+        }
+        None => None,
+    };
     match_target(target, caller_project.as_deref(), &pty_manager.list()).cloned()
 }
 
@@ -27,27 +37,26 @@ pub fn match_target<'a>(
         return Err("No target given. Pass a peer's exact terminal ID or session name.".to_string());
     }
 
-    if let Some(t) = terminals.iter().find(|t| t.id == target) {
+    let scoped: Vec<&'a TerminalInfo> = match caller_project {
+        Some(project) => terminals
+            .iter()
+            .filter(|t| same_project(&t.project_path, project))
+            .collect(),
+        None => terminals.iter().collect(),
+    };
+
+    if let Some(t) = scoped.iter().copied().find(|t| t.id == target) {
         return Ok(t);
     }
 
-    let named: Vec<&TerminalInfo> = terminals.iter().filter(|t| t.name == target).collect();
+    let named: Vec<&TerminalInfo> = scoped.iter().copied().filter(|t| t.name == target).collect();
     let live: Vec<&TerminalInfo> = named
         .iter()
         .copied()
         .filter(|t| t.claude_status != ClaudeStatus::Exited)
         .collect();
-    let in_caller_project: Vec<&TerminalInfo> = match caller_project {
-        Some(project) => live
-            .iter()
-            .copied()
-            .filter(|t| same_project(&t.project_path, project))
-            .collect(),
-        None => Vec::new(),
-    };
-    let candidates = if in_caller_project.is_empty() { live } else { in_caller_project };
 
-    match candidates.as_slice() {
+    match live.as_slice() {
         [only] => Ok(only),
         [] if !named.is_empty() => Err(format!(
             "'{}' has exited; no live terminal has that session name. Exited: {}. \
@@ -58,7 +67,7 @@ pub fn match_target<'a>(
         [] => Err(format!(
             "No terminal has the ID or session name '{}'. Pass an exact terminal ID or session name. {}",
             target,
-            peer_list(terminals)
+            peer_list(&scoped)
         )),
         matches => Err(format!(
             "'{}' is ambiguous: {} live terminals share that name: {}. Pass the terminal ID instead.",
@@ -69,10 +78,11 @@ pub fn match_target<'a>(
     }
 }
 
-/// The live peers, as an unknown target's error lists them.
-fn peer_list(terminals: &[TerminalInfo]) -> String {
+/// The live peers in scope, as an unknown target's error lists them.
+fn peer_list(terminals: &[&TerminalInfo]) -> String {
     let peers: Vec<String> = terminals
         .iter()
+        .copied()
         .filter(|t| t.bus_level().is_some() && t.claude_status != ClaudeStatus::Exited)
         .map(describe)
         .collect();
@@ -223,32 +233,40 @@ mod tests {
     }
 
     #[test]
-    fn a_name_found_only_in_another_project_still_resolves() {
+    fn a_name_found_only_in_another_project_is_refused_for_a_scoped_caller() {
         let ts = [terminal("term-other", "reviewer", OTHER, ClaudeStatus::Idle)];
-        assert_eq!(resolved("reviewer", Some(APP), &ts), "term-other");
+        let err = refused("reviewer", Some(APP), &ts);
+        assert!(err.contains("No terminal has the ID or session name"), "{err}");
+        assert!(!err.contains("term-other"), "must not leak foreign peers: {err}");
     }
 
     #[test]
-    fn an_id_reaches_a_terminal_in_another_project() {
+    fn an_id_in_another_project_is_refused_for_a_scoped_caller() {
         let ts = [
             terminal("term-app", "reviewer", APP, ClaudeStatus::Idle),
             terminal("term-other", "reviewer", OTHER, ClaudeStatus::Idle),
         ];
-        assert_eq!(resolved("term-other", Some(APP), &ts), "term-other");
+        let err = refused("term-other", Some(APP), &ts);
+        assert!(err.contains("No terminal has the ID or session name"), "{err}");
+        assert!(!err.contains(OTHER), "must not leak foreign project: {err}");
+        assert_eq!(resolved("term-other", None, &ts), "term-other");
     }
 
     #[test]
-    fn a_name_two_other_projects_share_is_ambiguous() {
+    fn a_name_two_other_projects_share_is_refused_for_a_scoped_caller_and_ambiguous_unscoped() {
         let ts = [
             terminal("term-a", "reviewer", OTHER, ClaudeStatus::Idle),
             terminal("term-b", "reviewer", "E:\\Projects\\Third", ClaudeStatus::Idle),
         ];
-        let err = refused("reviewer", Some(APP), &ts);
-        assert!(err.contains("ambiguous"), "{err}");
+        let scoped_err = refused("reviewer", Some(APP), &ts);
+        assert!(scoped_err.contains("No terminal has the ID or session name"), "{scoped_err}");
+        assert!(!scoped_err.contains("term-a") && !scoped_err.contains("term-b"), "{scoped_err}");
+        let unscoped_err = refused("reviewer", None, &ts);
+        assert!(unscoped_err.contains("ambiguous"), "{unscoped_err}");
     }
 
     #[test]
-    fn resolve_target_scopes_by_the_callers_project() {
+    fn resolve_target_scopes_by_the_callers_project_and_refuses_unknown_caller() {
         let pty = PtyManager::new();
         pty.insert_test_terminal(terminal("term-tgt-caller", "tgt-asker", APP, ClaudeStatus::Idle));
         pty.insert_test_terminal(terminal("term-tgt-app", "tgt-reviewer", APP, ClaudeStatus::Idle));
@@ -256,6 +274,8 @@ mod tests {
 
         let found = resolve_target("tgt-reviewer", Some("term-tgt-caller"), &pty).unwrap();
         assert_eq!(found.id, "term-tgt-app");
+        assert!(resolve_target("term-tgt-other", Some("term-tgt-caller"), &pty).is_err());
+        assert!(resolve_target("tgt-reviewer", Some("term-unknown-caller"), &pty).is_err());
         assert!(resolve_target("tgt-reviewer", None, &pty).is_err());
     }
 }
