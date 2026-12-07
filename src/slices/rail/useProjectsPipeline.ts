@@ -18,6 +18,7 @@ import type { CardStoreState } from "../action-cards/useCardStore.ts";
 import type { AppCardPorts } from "../action-cards/cardPorts.ts";
 import type { CardReread } from "../action-cards/sendCard.ts";
 import { sameRepo } from "../github/repos.ts";
+import { inHiddenProject, visibleProjects } from "../workspace/projectVisibility.ts";
 
 /** The moves the app makes for the pipeline, beyond what it reads. */
 export type PipelineMoves = Omit<
@@ -82,17 +83,20 @@ export function useProjectsPipeline(
     (terminal: TerminalInfo) => terminalRepository(terminal, projects, projectWorktrees).path,
     [projects, projectWorktrees],
   );
-  // Only a lane's pull request is read: a terminal with a ticket slot and a pull request slot.
+  // A hidden project is read for nothing and gets no cards; its reads start again once it is shown.
+  const shownProjects = useMemo(() => visibleProjects(projects), [projects]);
+  // Only a lane's pull request is read: a terminal with a ticket slot and a pull request slot, outside hidden projects.
   const laneLocations = useMemo(
     () =>
       terminals.flatMap((terminal): (PullRequestLocation & { terminalId: string })[] => {
+        if (inHiddenProject(terminal.project_path, projects, projectWorktrees)) return [];
         const link = linking.linkOf(terminal);
         const pr = link?.ticket ? link.pull_request : null;
         return pr ? [{ terminalId: terminal.id, repoPath: rootOf(terminal), repo: pr.repo, number: pr.number }] : [];
       }),
-    [terminals, linking, rootOf],
+    [terminals, linking, rootOf, projects, projectWorktrees],
   );
-  const repoPaths = useMemo(() => projects.map((p) => p.path), [projects]);
+  const repoPaths = useMemo(() => shownProjects.map((p) => p.path), [shownProjects]);
   const { tickets, readiness, readinessReadAt, reload, reloadRepo, rereadRepo, isRefreshing } = usePipelineReads(repoPaths, laneLocations, panelOpen);
 
   // The numbers of the project's own tickets a terminal holds, which show as lanes instead.
@@ -118,7 +122,7 @@ export function useProjectsPipeline(
       return read && readAt !== undefined ? { read, readAt } : null;
     };
     return actionCards({
-      projects: projects.map((p) => {
+      projects: shownProjects.map((p) => {
         const read = ticketsAt(tickets, p.path);
         // The repository the project's tickets come from, named by any of their URLs.
         const repo = read ? ([...read.open, ...read.closed].map(repoOf).find((r) => r !== null) ?? null) : null;
@@ -138,7 +142,7 @@ export function useProjectsPipeline(
     });
     // `cardTick` asks for the cards again with a later `now`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, tickets, linkedIn, terminals, linking, rootOf, laneLocations, readiness, readinessReadAt, cardStore.store, terminalsLoaded, cardTick]);
+  }, [shownProjects, tickets, linkedIn, terminals, linking, rootOf, laneLocations, readiness, readinessReadAt, cardStore.store, terminalsLoaded, cardTick]);
   const { cards, dismissed, wakeAt, staleAt } = cardModel;
   const showsReview = cards.some((card) => card.type === "review");
 
