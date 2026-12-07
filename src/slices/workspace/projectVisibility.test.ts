@@ -11,6 +11,7 @@ import {
   EVERY_PROJECT_HIDDEN,
   NO_USABLE_PROJECT,
   anchoredOrder,
+  emptyStageReason,
   hiddenProjects,
   inHiddenProject,
   launchProject,
@@ -112,6 +113,21 @@ test("with no visible project usable, no project opens and the stage says the fo
 
 test("with no projects at all, no project opens and there is nothing to explain", () => {
   assert.deepEqual(projectToOpen([]), { path: "", reason: null });
+});
+
+test("the empty stage's reason follows the projects as they are now", () => {
+  const allHidden = [project("A", { hidden: true }), project("B", { hidden: true })];
+  const oneShown = [project("A"), project("B", { hidden: true })];
+  const shownUnusable = [project("A", { folder_state: "missing" }), project("B", { hidden: true })];
+
+  assert.equal(emptyStageReason(EVERY_PROJECT_HIDDEN, allHidden), EVERY_PROJECT_HIDDEN);
+  assert.equal(emptyStageReason(EVERY_PROJECT_HIDDEN, oneShown), null);
+  assert.equal(emptyStageReason(EVERY_PROJECT_HIDDEN, shownUnusable), NO_USABLE_PROJECT);
+  assert.equal(emptyStageReason(NO_USABLE_PROJECT, oneShown), null);
+});
+
+test("a stage left empty with no reason gets none from the projects", () => {
+  assert.equal(emptyStageReason(null, [project("A", { hidden: true })]), null);
 });
 
 test("at launch, a hidden saved project gives way to the first visible one", () => {

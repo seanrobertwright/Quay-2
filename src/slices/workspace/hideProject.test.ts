@@ -122,6 +122,29 @@ test("hiding the last visible project leaves the stage empty and says how to sho
   assert.equal(workspace.current.noProjectReason, EVERY_PROJECT_HIDDEN);
 });
 
+test("showing a project when every project is hidden drops the stage's reason, and opens nothing", async () => {
+  fakeBackend([project("hidden", { hidden: true }), ALPHA], ALPHA.path);
+  const workspace = await renderWorkspace();
+  await hide(workspace, ALPHA.path);
+
+  await hide(workspace, ALPHA.path, false);
+
+  assert.equal(workspace.current.activeProject, "");
+  assert.equal(workspace.current.noProjectReason, null);
+});
+
+test("work starting in a project when every project is hidden drops the stage's reason too", async () => {
+  const backend = fakeBackend([ALPHA], ALPHA.path);
+  const workspace = await renderWorkspace();
+  await hide(workspace, ALPHA.path);
+
+  backend.showForWork(ALPHA.path);
+  await act(async () => emitEvent(PROJECT_LIST_CHANGED_EVENT, null));
+  await settle();
+
+  assert.equal(workspace.current.noProjectReason, null);
+});
+
 test("hiding a project that is not selected, and showing one, leave the selection where it was", async () => {
   const backend = fakeBackend([ALPHA, BETA, project("gamma", { hidden: true })], ALPHA.path);
   const workspace = await renderWorkspace();

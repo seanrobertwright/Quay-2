@@ -26,7 +26,7 @@ import { stopRoomsIn } from "../group-chat/groupChatApi";
 import { removeProjectSafely } from "./projectRemoval";
 import { projectFolders } from "./projectFolder";
 import { isUsable } from "./projectFolder";
-import { launchProject, projectToOpen, PROJECT_LIST_CHANGED_EVENT } from "./projectVisibility.ts";
+import { emptyStageReason, launchProject, projectToOpen, PROJECT_LIST_CHANGED_EVENT } from "./projectVisibility.ts";
 import { createCtrlBKeyHandler, type CtrlBActions } from "./ctrlBPrefix";
 import { useCtrlBPrefix } from "./useCtrlBPrefix";
 import { taskTitle } from "./taskTitle";
@@ -1503,7 +1503,7 @@ export function useWorkspace() {
     activeProject,
     projectRefusal,
     dismissProjectRefusal: () => setProjectRefusal(null),
-    noProjectReason,
+    noProjectReason: emptyStageReason(noProjectReason, projects),
     terminals,
     /** Whether Quay has listed its terminals once, so `terminals` holds every one. */
     terminalsLoaded,
