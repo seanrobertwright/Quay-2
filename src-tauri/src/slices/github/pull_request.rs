@@ -182,7 +182,7 @@ impl MergeMethod {
 }
 
 /// Checks `branch` is a name git takes for a branch and returns it escaped for a `git/refs/heads/`
-/// path, with each `#` and `%` percent-encoded.
+/// path, with `#`, `%`, `{`, and `}` percent-encoded.
 fn branch_ref_path(branch: &str) -> Result<String, String> {
     let bad = branch.is_empty()
         || branch.starts_with(['-', '/'])
@@ -193,7 +193,11 @@ fn branch_ref_path(branch: &str) -> Result<String, String> {
     if bad {
         return Err(format!("Not a branch name: {branch:?}"));
     }
-    Ok(branch.replace('%', "%25").replace('#', "%23"))
+    Ok(branch
+        .replace('%', "%25")
+        .replace('#', "%23")
+        .replace('{', "%7B")
+        .replace('}', "%7D"))
 }
 
 /// Checks `sha` is a hex object id (SHA-1 or SHA-256).
@@ -482,6 +486,7 @@ mod tests {
     fn branch_names_are_checked_and_escaped_for_the_refs_path() {
         assert_eq!(branch_ref_path("feat/issue-5").unwrap(), "feat/issue-5");
         assert_eq!(branch_ref_path("fix#1%").unwrap(), "fix%231%25");
+        assert_eq!(branch_ref_path("feat/{owner}/{repo}").unwrap(), "feat/%7Bowner%7D/%7Brepo%7D");
         for bad in ["", "-x", "/x", "x/", "a..b", "a b", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", "a\\b", "x.lock", "a\u{7}b"] {
             assert!(branch_ref_path(bad).is_err(), "{bad:?}");
         }
