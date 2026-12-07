@@ -32,7 +32,7 @@ import { useCtrlBPrefix } from "./useCtrlBPrefix";
 import { taskTitle } from "./taskTitle";
 import { opensCommandPalette, opensSettingsDialog } from "./paletteKey";
 import { chooseGridSlots } from "./gridSlots";
-import { areWorktreesEqual, findProjectsNeedingWorktreeRefresh } from "./worktreeSync";
+import { areWorktreesEqual, findProjectsNeedingWorktreeRefresh, projectsToListWorktrees } from "./worktreeSync";
 import {
   ProjectView,
   StoredProjectView,
@@ -692,10 +692,10 @@ export function useWorkspace() {
     return promise;
   }, []);
 
-  // Auto-refresh worktrees when projects update
+  // Auto-refresh worktrees when projects update: those of visible projects, so a project shown again lists them anew
   useEffect(() => {
-    projects.forEach((p) => {
-      refreshWorktrees(p.path);
+    projectsToListWorktrees(projects).forEach((path) => {
+      refreshWorktrees(path);
     });
   }, [projects, refreshWorktrees]);
 

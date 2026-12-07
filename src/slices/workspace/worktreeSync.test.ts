@@ -5,6 +5,7 @@ import {
   areWorktreesEqual,
   shouldRefreshWorktreesForTerminal,
   findProjectsNeedingWorktreeRefresh,
+  projectsToListWorktrees,
 } from "./worktreeSync.ts";
 
 test("areWorktreesEqual returns true for identical worktrees", () => {
@@ -114,4 +115,18 @@ test("findProjectsNeedingWorktreeRefresh identifies projects and records checked
     checkedPaths
   );
   assert.deepEqual(secondRun, []);
+});
+
+test("worktree sync lists no worktrees for a hidden project, and lists them again once it is shown", () => {
+  const alpha = { path: "E:/alpha" };
+  const hidden = { path: "E:/hidden", hidden: true };
+  assert.deepEqual(projectsToListWorktrees([alpha, hidden]), ["E:/alpha"]);
+  assert.deepEqual(projectsToListWorktrees([alpha, { ...hidden, hidden: false }]), ["E:/alpha", "E:/hidden"]);
+});
+
+test("a terminal in a hidden project's tree asks for no worktree listing, and does once the project is shown", () => {
+  const terminals = [{ project_path: "E:/hidden/.worktrees/t-1" }];
+  const checked = new Set<string>();
+  assert.deepEqual(findProjectsNeedingWorktreeRefresh([{ path: "E:/hidden", hidden: true }], terminals, {}, checked), []);
+  assert.deepEqual(findProjectsNeedingWorktreeRefresh([{ path: "E:/hidden", hidden: false }], terminals, {}, checked), ["E:/hidden"]);
 });

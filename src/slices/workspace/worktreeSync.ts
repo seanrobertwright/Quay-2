@@ -1,5 +1,7 @@
 import { isSamePath, isSubpathOf } from "../../utils/paths.ts";
 import type { GitWorktree } from "../git/types";
+import { visibleProjects } from "./projectVisibility.ts";
+import type { Project } from "./types.ts";
 
 /**
  * Checks whether two lists of git worktrees hold identical worktrees in the same order.
@@ -38,18 +40,27 @@ export function shouldRefreshWorktreesForTerminal(
 }
 
 /**
- * Finds which project paths need a worktree refresh based on current terminals, and marks
- * any discovered subpaths as checked in `checkedPaths` to prevent runaway polling loops.
+ * The paths of the projects whose git worktrees Quay lists: every visible project, in project
+ * order. A hidden project's worktrees are not listed until it is shown again.
+ */
+export function projectsToListWorktrees(projects: readonly Pick<Project, "path" | "hidden">[]): string[] {
+  return visibleProjects(projects).map((p) => p.path);
+}
+
+/**
+ * Finds which visible project paths need a worktree refresh based on current terminals, and marks
+ * any discovered subpaths as checked in `checkedPaths` to prevent runaway polling loops. A hidden
+ * project is skipped, and its terminals' subpaths stay unchecked, so it is refreshed once shown.
  */
 export function findProjectsNeedingWorktreeRefresh(
-  projects: { path: string }[],
+  projects: Pick<Project, "path" | "hidden">[],
   terminals: { project_path: string }[],
   projectWorktrees: Record<string, { path: string }[]>,
   checkedPaths: Set<string>
 ): string[] {
   const needingRefresh: string[] = [];
 
-  for (const p of projects) {
+  for (const p of visibleProjects(projects)) {
     const knownWts = projectWorktrees[p.path] || [];
     let projectNeedsRefresh = false;
 
