@@ -4,8 +4,12 @@ minimumReleaseAge: 2880
 trustPolicy: no-downgrade
 # semver@6.3.1 (pulled in by @babel/core via eslint-plugin-react-hooks) predates
 # npm provenance, so pnpm flags it against provenance-signed semver@7.x releases.
+# vite@5.4.21 (pulled in by vitepress@1.6.4) is provenance-signed but predates
+# OIDC trusted publishing adopted on newer vite majors; excluding it prevents
+# pnpm from downgrading vite to 5.4.19 (which re-introduces GHSA-93m4-6634-74q7).
 trustPolicyExclude:
   - 'semver@6.3.1'
+  - 'vite@5.4.21'
 # Trusted first-party A2UI packages are exempt from the 48h minimumReleaseAge
 # supply-chain gate so freshly published releases don't block CI.
 minimumReleaseAgeExclude:
