@@ -94,8 +94,10 @@ async fn worktree_folders(path: &str) -> Result<Vec<String>, String> {
     Ok(secondary_folders(worktrees))
 }
 
-/// The folders of `worktrees` other than the main one, the worktrees the Projects panel lists under
-/// a project. A project registered at a linked worktree does not own its repository's main folder.
+/// The folders of `worktrees` other than the main one. A project registered at a linked worktree
+/// does not own its repository's main folder. Its own folder is among them; the running-work check
+/// counts it once, and the manager leaves it out of the folders it saves on a hide, which are then
+/// the worktrees the Projects panel lists under the project.
 fn secondary_folders(worktrees: Vec<crate::slices::git::models::GitWorktree>) -> Vec<String> {
     worktrees.into_iter().filter(|wt| !wt.is_main).map(|wt| wt.path).collect()
 }
@@ -264,8 +266,8 @@ mod tests {
     }
 
     #[test]
-    fn a_projects_worktree_folders_leave_out_the_main_one_as_the_projects_panel_does() {
-        // A project registered at a linked worktree: git lists the main one first.
+    fn a_projects_worktree_folders_leave_out_the_main_one_and_keep_its_own() {
+        // A project registered at the linked worktree C:/repo-linked: git lists the main one first.
         let listed = vec![worktree("C:/repo", true), worktree("C:/repo-linked", false), worktree("D:/wt/other", false)];
 
         assert_eq!(secondary_folders(listed), vec!["C:/repo-linked".to_string(), "D:/wt/other".to_string()]);
