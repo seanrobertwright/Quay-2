@@ -503,8 +503,9 @@ async fn machina_mcp_tools_enforce_repository_worktree_and_author_terminal_scopi
     )
     .await;
     let unbound_msg = deliver_unbound["error"]["message"].as_str().unwrap_or_default();
-    assert!(unbound_msg.contains("bound author terminal"), "expected unbound refusal: {deliver_unbound}");
+    assert!(unbound_msg.contains("has no bound author terminal"), "expected unbound refusal: {deliver_unbound}");
 
+    bridge.machina_manager.set_test_author_terminal(&wo_b.id, "term-other-author");
     let deliver_foreign = reply(
         &bridge,
         "tools/call",
@@ -512,5 +513,5 @@ async fn machina_mcp_tools_enforce_repository_worktree_and_author_terminal_scopi
     )
     .await;
     let foreign_msg = deliver_foreign["error"]["message"].as_str().unwrap_or_default();
-    assert!(foreign_msg.contains("bound author terminal"), "expected foreign refusal: {deliver_foreign}");
+    assert!(foreign_msg.contains("only the bound author terminal"), "expected foreign-bound refusal: {deliver_foreign}");
 }

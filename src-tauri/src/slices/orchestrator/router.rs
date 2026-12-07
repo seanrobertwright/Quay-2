@@ -53,9 +53,10 @@ fn sender_name(from_terminal: &str, pty_manager: Option<&PtyManager>) -> String 
 }
 
 /// Where `request` goes: its id, and its terminal when there is a PTY manager to resolve
-/// it with `resolve_target`, a name matching in the sender's project first. Without one
-/// (in tests) the target is taken as given. Refuses a target that is the sender itself,
-/// an Archon terminal, or a terminal that has exited.
+/// it with `resolve_target` (strictly scoped to the sender's project for peer dispatches,
+/// with no cross-project fallback). Without one (in tests) the target is taken as given.
+/// Refuses a target that is the sender itself, an Archon terminal, a non-peer terminal
+/// (for peer dispatches), or a terminal that has exited.
 fn checked_target(
     request: &A2ADispatchRequest,
     pty_manager: Option<&PtyManager>,

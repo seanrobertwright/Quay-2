@@ -55,7 +55,6 @@ export function isOutsideProjectPath(written: string): boolean {
   const trimmed = written.trim();
   if (trimmed === "") return false;
   if (/^file:\/\//i.test(trimmed)) return true;
-  if (/^[\\/]{2}/.test(trimmed)) return true;
   if (/^[a-z]:/i.test(trimmed)) return true;
   if (/^[\\/]/.test(trimmed)) return true;
   const withoutLine = trimmed.replace(/:\d+(?::\d+)?$/, "");

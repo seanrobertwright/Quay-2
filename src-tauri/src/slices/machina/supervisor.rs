@@ -1533,6 +1533,14 @@ impl MachinaManager {
         false
     }
 
+    #[cfg(test)]
+    pub fn set_test_author_terminal(&self, id: &str, terminal_id: &str) {
+        let mut inner = self.inner.lock();
+        if let Some(wo) = inner.work_orders.iter_mut().find(|w| w.id == id) {
+            wo.author_terminal_id = Some(terminal_id.to_string());
+        }
+    }
+
     pub fn agent_view_for_caller(
         &self,
         id: &str,

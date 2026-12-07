@@ -188,15 +188,7 @@ fn collapse(names: Vec<String>, style: Style) -> Vec<String> {
     if style == Style::Unix {
         return names;
     }
-    let mut kept = Vec::new();
-    for name in names {
-        if name == ".." {
-            kept.pop();
-        } else {
-            kept.push(name);
-        }
-    }
-    kept
+    collapse_all(names)
 }
 
 /// Follows the links among `names` one at a time, from `root`.
@@ -220,6 +212,12 @@ fn walk(
             }
             let folder = join(&root, &done, style);
             let (to, target_names) = read_in(parse_target(&target, style)?, &folder, style)?;
+            if let Some(ref bound) = boundary {
+                let target_collapsed = collapse_all(target_names.iter().cloned());
+                if !bound.contains(&to, &target_collapsed, style) {
+                    return Err(Refused::OutsideProject);
+                }
+            }
             let next_pending: VecDeque<String> = target_names.into_iter().chain(pending).collect();
             if let Some(ref bound) = boundary {
                 let collapsed = collapse_all(next_pending.iter().cloned());

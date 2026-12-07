@@ -332,16 +332,35 @@ fn resolve_in_project_confines_paths_and_symlinks_to_the_project_folder() {
     assert_eq!(resolve_in_project("//host/share/x", r"E:\alpha", Style::Windows, &win), Err(Refused::NotLocal));
     assert_eq!(resolve_in_project("file://host/x", r"E:\alpha", Style::Windows, &win), Err(Refused::NotLocal));
 
-    // Unix escaping symlink and absolute/traversal checks
+    // Unix escaping symlink and absolute/traversal checks (including escape-and-return without touching outside)
     let unix = FakeDisk::new(Style::Unix)
         .link("/home/op/alpha/escape", "../beta/secret")
+        .link("/home/op/alpha/escape-dir", "../beta")
         .link("/home/op/alpha/inside", "src/main.rs");
     assert_eq!(resolve_in_project("inside", "/home/op/alpha", Style::Unix, &unix), Ok("/home/op/alpha/src/main.rs".to_string()));
-    for written in ["/home/op/alpha/src/main.rs", "/etc/passwd", "file:///etc/passwd", "../beta/secret", "escape"] {
+    for written in [
+        "/home/op/alpha/src/main.rs",
+        "/etc/passwd",
+        "file:///etc/passwd",
+        "../beta/secret",
+        "escape",
+        "escape-dir/../alpha/src/main.rs",
+    ] {
+        let probe = FakeDisk {
+            touched: RefCell::default(),
+            links: unix.links.clone(),
+            missing: Vec::new(),
+            style: Style::Unix,
+        };
         assert_eq!(
-            resolve_in_project(written, "/home/op/alpha", Style::Unix, &unix),
+            resolve_in_project(written, "/home/op/alpha", Style::Unix, &probe),
             Err(Refused::OutsideProject),
             "unix {written:?}"
+        );
+        assert!(
+            !probe.touched.borrow().iter().any(|p| p.starts_with("/home/op/beta")),
+            "unix {written:?} touched outside project: {:?}",
+            probe.touched.borrow()
         );
     }
 }
