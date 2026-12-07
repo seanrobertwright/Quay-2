@@ -1,0 +1,132 @@
+{
+  "case": "unknown-notification-type",
+  "description": "6. The plain turn's recording, then two attention.notification envelopes sent by hand (byHand: true): one with a type Quay does not know, one with no notificationType.",
+  "recordedWith": "Claude Code 2.1.337, event-bridge plugin 0.1.0, CLAUDE_EVENTS_TOOLS=full, CLAUDE_EVENTS_PERMISSIONS=host",
+  "claudeArgs": [
+    "--model",
+    "sonnet",
+    "--permission-mode",
+    "default",
+    "--allowedTools",
+    "Bash(python -c *),Agent,Task,AskUserQuestion"
+  ],
+  "prompt": "Reply with the single word HELLO. Use no tools.",
+  "hostPermissionHoldSeconds": 0,
+  "note": "atMs counts from the moment the prompt was submitted. Records are in the order the host received them. kind 'event' is one /v1/events envelope; 'permission.asked' and 'permission.answered' are a /v1/permission request and the host's answer.",
+  "keys": [
+    {
+      "atMs": -10204,
+      "why": "move to 'Yes, I trust this folder'"
+    },
+    {
+      "atMs": -9503,
+      "why": "accept folder trust"
+    },
+    {
+      "atMs": 0,
+      "why": "submit prompt"
+    }
+  ],
+  "records": [
+    {
+      "atMs": -6237,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "c11301de-2fe8-43f5-b294-3b7d12e285dc",
+        "seq": 1,
+        "ts": 1796582218586,
+        "sessionId": "df375e35-de41-4899-ab93-829b5c8e8327",
+        "tag": "term-p24-recording",
+        "type": "session.started",
+        "data": {
+          "source": "startup",
+          "cwd": "<workdir>",
+          "transcriptPath": "<home>\\.claude\\projects\\C--Users-user-AppData-Local-Temp-claude-s-992667010145-scratchpad-p24-out-work-plain-turn\\df375e35-de41-4899-ab93-829b5c8e8327.jsonl",
+          "model": "claude-sonnet-5-5"
+        }
+      }
+    },
+    {
+      "atMs": 504,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "c11301de-2fe8-43f5-b294-3b7d12e285dc",
+        "seq": 2,
+        "ts": 1796582226223,
+        "sessionId": "df375e35-de41-4899-ab93-829b5c8e8327",
+        "tag": "term-p24-recording",
+        "type": "turn.started",
+        "data": {
+          "turnId": "99a01c07-d2f0-4080-8fe1-c1f0720f0138",
+          "prompt": "Reply with the single word HELLO. Use no tools."
+        }
+      }
+    },
+    {
+      "atMs": 3196,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "c11301de-2fe8-43f5-b294-3b7d12e285dc",
+        "seq": 3,
+        "ts": 1796582228922,
+        "sessionId": "df375e35-de41-4899-ab93-829b5c8e8327",
+        "tag": "term-p24-recording",
+        "type": "turn.completed",
+        "data": {
+          "turnId": "99a01c07-d2f0-4080-8fe1-c1f0720f0138",
+          "reason": "answer",
+          "isAborted": false,
+          "durationMs": 3055,
+          "answer": "HELLO",
+          "usage": {
+            "input_tokens": 2,
+            "output_tokens": 6,
+            "cache_read_input_tokens": 27012,
+            "cache_creation_input_tokens": 39446,
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 39446,
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 8196,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "c11301de-2fe8-43f5-b294-3b7d12e285dc",
+        "seq": 4,
+        "ts": 1796582233922,
+        "sessionId": "df375e35-de41-4899-ab93-829b5c8e8327",
+        "tag": "term-p24-recording",
+        "type": "attention.notification",
+        "data": {
+          "notificationType": "p24_unknown_type",
+          "message": "A notification type Quay does not know"
+        }
+      },
+      "byHand": true
+    },
+    {
+      "atMs": 13196,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "c11301de-2fe8-43f5-b294-3b7d12e285dc",
+        "seq": 5,
+        "ts": 1796582238922,
+        "sessionId": "df375e35-de41-4899-ab93-829b5c8e8327",
+        "tag": "term-p24-recording",
+        "type": "attention.notification",
+        "data": {
+          "message": "A notification with no notificationType"
+        }
+      },
+      "byHand": true
+    }
+  ]
+}

@@ -1,0 +1,370 @@
+{
+  "case": "permission-falls-to-dialog",
+  "description": "4b. The same request left unanswered by the host for 40 s, past the plugin's 30 s wait, so Claude Code shows its own dialog; Enter answers it 10 s after the permission_prompt notification.",
+  "recordedWith": "Claude Code 2.1.337, event-bridge plugin 0.1.0, CLAUDE_EVENTS_TOOLS=full, CLAUDE_EVENTS_PERMISSIONS=host",
+  "claudeArgs": [
+    "--model",
+    "sonnet",
+    "--permission-mode",
+    "default",
+    "--allowedTools",
+    "Bash(python -c *)"
+  ],
+  "prompt": "Do these two steps in order with the Bash tool. Step 1: run exactly: python -c \"import time; time.sleep(30)\"  Step 2: run exactly: mkdir p24-dialog-check  Then reply with the single word DONE.",
+  "hostPermissionHoldSeconds": 40,
+  "note": "atMs counts from the moment the prompt was submitted. Records are in the order the host received them. kind 'event' is one /v1/events envelope; 'permission.asked' and 'permission.answered' are a /v1/permission request and the host's answer.",
+  "keys": [
+    {
+      "atMs": -10704,
+      "why": "move to 'Yes, I trust this folder'"
+    },
+    {
+      "atMs": -10003,
+      "why": "accept folder trust"
+    },
+    {
+      "atMs": 0,
+      "why": "submit prompt"
+    },
+    {
+      "atMs": 49027,
+      "why": "answer after attention.notification permission_prompt"
+    },
+    {
+      "atMs": 128586,
+      "why": "answer after attention.notification permission_prompt"
+    },
+    {
+      "atMs": 195639,
+      "why": "exit"
+    }
+  ],
+  "records": [
+    {
+      "atMs": -6253,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 1,
+        "ts": 1796582327365,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "session.started",
+        "data": {
+          "source": "startup",
+          "cwd": "<workdir>",
+          "transcriptPath": "<home>\\.claude\\projects\\C--Users-user-AppData-Local-Temp-claude-s-992667010145-scratchpad-p24-out-work-permission-falls-to-dialog\\6dbd6493-5f91-417d-9290-611fb64b5a00.jsonl",
+          "model": "claude-sonnet-5-5"
+        }
+      }
+    },
+    {
+      "atMs": 484,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 2,
+        "ts": 1796582334987,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "turn.started",
+        "data": {
+          "turnId": "42a60975-d5ff-4855-ac6f-c83c8aedb1db",
+          "prompt": "Do these two steps in order with the Bash tool. Step 1: run exactly: python -c \"import time; time.sleep(30)\"  Step 2: run exactly: mkdir p24-dialog-check  Then reply with the single word DONE."
+        }
+      }
+    },
+    {
+      "atMs": 2528,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 3,
+        "ts": 1796582337015,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "tool.started",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_01HPpZJuCCeNhxJDfeE5Nd44",
+          "input": {
+            "command": "python -c \"import time; time.sleep(30)\"",
+            "description": "Sleep for 30 seconds"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 2698,
+      "kind": "permission.asked",
+      "request": {
+        "requestId": "toolu_01HPpZJuCCeNhxJDfeE5Nd44",
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "tool": "Bash",
+        "input": {
+          "command": "python -c \"import time; time.sleep(30)\"",
+          "description": "Sleep for 30 seconds"
+        },
+        "agentId": null,
+        "reason": "This command requires approval"
+      }
+    },
+    {
+      "atMs": 32828,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 4,
+        "ts": 1796582367324,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "permission.requested",
+        "data": {
+          "tool": "Bash",
+          "input": {
+            "command": "python -c \"import time; time.sleep(30)\"",
+            "description": "Sleep for 30 seconds"
+          },
+          "suggestions": [
+            {
+              "type": "addRules",
+              "rules": [
+                {
+                  "toolName": "Bash",
+                  "ruleContent": "python -c \"import time; time.sleep(30)\""
+                }
+              ],
+              "behavior": "allow",
+              "destination": "localSettings"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "atMs": 38825,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 5,
+        "ts": 1796582373340,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "attention.notification",
+        "data": {
+          "notificationType": "permission_prompt",
+          "message": "Claude needs your permission"
+        }
+      }
+    },
+    {
+      "atMs": 42758,
+      "kind": "permission.abandoned",
+      "requestId": "toolu_01HPpZJuCCeNhxJDfeE5Nd44",
+      "error": "[WinError 10054] An existing connection was forcibly closed by the remote host"
+    },
+    {
+      "atMs": 80673,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 6,
+        "ts": 1796582415170,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "tool.finished",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_01HPpZJuCCeNhxJDfeE5Nd44",
+          "status": "ok",
+          "durationMs": 78154,
+          "text": "(Bash completed with no output)"
+        }
+      }
+    },
+    {
+      "atMs": 82197,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 7,
+        "ts": 1796582416703,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "tool.started",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_01VdYtpfKSTwfNHSU1YfLzpU",
+          "input": {
+            "command": "mkdir p24-dialog-check",
+            "description": "Create directory p24-dialog-check"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 82440,
+      "kind": "permission.asked",
+      "request": {
+        "requestId": "toolu_01VdYtpfKSTwfNHSU1YfLzpU",
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "tool": "Bash",
+        "input": {
+          "command": "mkdir p24-dialog-check",
+          "description": "Create directory p24-dialog-check"
+        },
+        "agentId": null,
+        "reason": "mkdir in '<workdir>\\p24-dialog-check' needs approval. The path is inside the working directories for this session ('<workdir>', '<home>\\.archon'), and Claude Code asks before a shell command creates, changes or removes files there."
+      }
+    },
+    {
+      "atMs": 112571,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 8,
+        "ts": 1796582447067,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "permission.requested",
+        "data": {
+          "tool": "Bash",
+          "input": {
+            "command": "mkdir p24-dialog-check",
+            "description": "Create directory p24-dialog-check"
+          },
+          "suggestions": [
+            {
+              "type": "addDirectories",
+              "directories": [
+                "<workdir>"
+              ],
+              "destination": "session"
+            },
+            {
+              "type": "setMode",
+              "mode": "acceptEdits",
+              "destination": "session"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "atMs": 118565,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 9,
+        "ts": 1796582453081,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "attention.notification",
+        "data": {
+          "notificationType": "permission_prompt",
+          "message": "Claude needs your permission"
+        }
+      }
+    },
+    {
+      "atMs": 122505,
+      "kind": "permission.abandoned",
+      "requestId": "toolu_01VdYtpfKSTwfNHSU1YfLzpU",
+      "error": "[WinError 10054] An existing connection was forcibly closed by the remote host"
+    },
+    {
+      "atMs": 129404,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 10,
+        "ts": 1796582463903,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "tool.finished",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_01VdYtpfKSTwfNHSU1YfLzpU",
+          "status": "ok",
+          "durationMs": 47200,
+          "text": "(Bash completed with no output)"
+        }
+      }
+    },
+    {
+      "atMs": 130886,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 11,
+        "ts": 1796582465382,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "turn.completed",
+        "data": {
+          "turnId": "42a60975-d5ff-4855-ac6f-c83c8aedb1db",
+          "reason": "answer",
+          "isAborted": false,
+          "durationMs": 98273,
+          "answer": "DONE",
+          "usage": {
+            "input_tokens": 6,
+            "output_tokens": 188,
+            "cache_read_input_tokens": 159860,
+            "cache_creation_input_tokens": 39571,
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 39571,
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 190858,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 12,
+        "ts": 1796582525374,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "attention.notification",
+        "data": {
+          "notificationType": "idle_prompt",
+          "message": "Claude is waiting for your input"
+        }
+      }
+    },
+    {
+      "atMs": 196782,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4a37850b-5dd2-4965-abf0-93b26e380c08",
+        "seq": 13,
+        "ts": 1796582531400,
+        "sessionId": "6dbd6493-5f91-417d-9290-611fb64b5a00",
+        "tag": "term-p24-recording",
+        "type": "session.ended",
+        "data": {
+          "reason": "prompt_input_exit",
+          "resumeId": "6dbd6493-5f91-417d-9290-611fb64b5a00"
+        }
+      }
+    }
+  ]
+}

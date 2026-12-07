@@ -383,6 +383,31 @@ pub struct PtyManager {
     test_input: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
+/// The `attention.notification` types that mean the operator must act, the only ones that make a
+/// Claude Code terminal Waiting (see `PtyManager::apply_notification`). Mirrors
+/// `notificationBlocks` in the frontend's terminal types.
+const BLOCKING_NOTIFICATIONS: [&str; 5] =
+    ["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "quota_auto_resume_stale", "agent_needs_input"];
+
+/// Every `attention.notification` type Quay knows Claude Code to send: the blocking ones and the
+/// informational ones that leave the status alone. Any other type is logged by name.
+const KNOWN_NOTIFICATIONS: [&str; 14] = [
+    "permission_prompt",
+    "elicitation_dialog",
+    "elicitation_url_dialog",
+    "quota_auto_resume_stale",
+    "agent_needs_input",
+    "idle_prompt",
+    "auth_success",
+    "auth_storage_failure",
+    "elicitation_complete",
+    "elicitation_response",
+    "agent_completed",
+    "quota_auto_resume_fired",
+    "quota_auto_resume_disabled",
+    "plugin_notification",
+];
+
 impl PtyManager {
     pub fn new() -> Self {
         let manager = Self {
@@ -1215,20 +1240,27 @@ impl PtyManager {
     }
 
     /// Applies the event-bridge plugin's `attention.notification`, as `apply_plugin_event`
-    /// does, by its `notificationType`. Claude Code's `idle_prompt`, sent about a minute after
-    /// a turn ends, and its `auth_success` leave the status as it was, so an Idle terminal
-    /// keeps taking deliveries. Any other notification, such as a permission prompt, a dialog,
-    /// or one with a type Quay doesn't know or no type, makes the terminal Waiting, which
-    /// holds its deliveries.
+    /// does, by its `notificationType`. Only the allowlist in `BLOCKING_NOTIFICATIONS`
+    /// (`permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`,
+    /// `quota_auto_resume_stale` and `agent_needs_input`) makes the terminal Waiting, which holds
+    /// its deliveries, whichever agent sent it. Every other notification leaves the status as it
+    /// was, so an Idle terminal keeps taking deliveries. A type outside `KNOWN_NOTIFICATIONS`
+    /// is logged by name, and a notification with no type is logged as having none, so a new
+    /// blocking type gets noticed and added.
     pub fn apply_notification(
         &self,
         terminal_id: &str,
         notification_type: Option<&str>,
     ) -> Option<TerminalStatusPayload> {
-        self.apply_plugin_status(terminal_id, |heard, _| match notification_type {
-            Some("idle_prompt") | Some("auth_success") => heard,
-            _ => ClaudeStatus::Waiting,
-        })
+        match notification_type {
+            None => tracing::info!("{terminal_id} sent an attention.notification with no notificationType"),
+            Some(kind) if !KNOWN_NOTIFICATIONS.contains(&kind) => {
+                tracing::info!("{terminal_id} sent an attention.notification of unknown type {kind:?}")
+            }
+            Some(_) => {}
+        }
+        let blocks = notification_type.is_some_and(|kind| BLOCKING_NOTIFICATIONS.contains(&kind));
+        self.apply_plugin_status(terminal_id, |heard, _| if blocks { ClaudeStatus::Waiting } else { heard })
     }
 
     /// Marks the plugin heard for the terminal's launch, clears the plugin hint, and sets
@@ -2674,16 +2706,55 @@ mod tests {
         assert_eq!(status_of(&manager, "term-auth-working"), ClaudeStatus::Working);
     }
 
-    #[test]
-    fn a_notification_of_an_unknown_type_or_none_makes_the_terminal_waiting() {
-        for kind in [Some("something_new"), None] {
-            let manager = PtyManager::new();
-            after_a_turn(&manager, "term-unknown-notice");
-
-            manager.apply_notification("term-unknown-notice", kind);
-
-            assert_eq!(status_of(&manager, "term-unknown-notice"), ClaudeStatus::Waiting, "{kind:?}");
+    /// What `run` logs, as plain text.
+    fn logged_by(run: impl FnOnce()) -> String {
+        #[derive(Clone)]
+        struct Captured(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Captured {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
         }
+        let captured = Captured(Arc::new(Mutex::new(Vec::new())));
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        tracing::subscriber::with_default(subscriber, run);
+        let bytes = captured.0.lock().clone();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn a_notification_of_an_unknown_type_or_none_leaves_the_status_and_is_logged() {
+        let manager = PtyManager::new();
+        after_a_turn(&manager, "term-unknown-notice");
+
+        let unknown = logged_by(|| {
+            manager.apply_notification("term-unknown-notice", Some("something_new"));
+        });
+        let untyped = logged_by(|| {
+            manager.apply_notification("term-unknown-notice", None);
+        });
+
+        assert_eq!(status_of(&manager, "term-unknown-notice"), ClaudeStatus::Idle);
+        assert!(unknown.contains("unknown type \"something_new\""), "{unknown}");
+        assert!(untyped.contains("no notificationType"), "{untyped}");
+    }
+
+    #[test]
+    fn a_known_informational_notification_is_not_logged() {
+        let manager = PtyManager::new();
+        after_a_turn(&manager, "term-known-notice");
+
+        let logged = logged_by(|| {
+            manager.apply_notification("term-known-notice", Some("elicitation_response"));
+        });
+
+        assert_eq!(logged, "");
+        assert_eq!(status_of(&manager, "term-known-notice"), ClaudeStatus::Idle);
     }
 
     #[test]

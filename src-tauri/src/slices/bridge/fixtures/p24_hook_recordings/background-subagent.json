@@ -1,0 +1,341 @@
+{
+  "case": "background-subagent",
+  "description": "3. A background subagent still running after the turn ends (it runs a 90 s command).",
+  "recordedWith": "Claude Code 2.1.337, event-bridge plugin 0.1.0, CLAUDE_EVENTS_TOOLS=full, CLAUDE_EVENTS_PERMISSIONS=host",
+  "claudeArgs": [
+    "--model",
+    "sonnet",
+    "--permission-mode",
+    "default",
+    "--allowedTools",
+    "Bash(python -c *),Agent,Task,AskUserQuestion"
+  ],
+  "prompt": "Use the Agent tool with run_in_background set to true and subagent_type general-purpose. Give it this prompt: 'Use the Bash tool to run exactly: python -c \"import time; time.sleep(90)\" and then reply DONE.' Do not wait for it. Right after starting it, end your turn by replying with the single word STARTED.",
+  "hostPermissionHoldSeconds": 0,
+  "note": "atMs counts from the moment the prompt was submitted. Records are in the order the host received them. kind 'event' is one /v1/events envelope; 'permission.asked' and 'permission.answered' are a /v1/permission request and the host's answer.",
+  "keys": [
+    {
+      "atMs": -13004,
+      "why": "move to 'Yes, I trust this folder'"
+    },
+    {
+      "atMs": -11504,
+      "why": "move to 'Yes, I trust this folder'"
+    },
+    {
+      "atMs": -10003,
+      "why": "accept folder trust"
+    },
+    {
+      "atMs": 0,
+      "why": "submit prompt"
+    },
+    {
+      "atMs": 169115,
+      "why": "exit"
+    }
+  ],
+  "records": [
+    {
+      "atMs": -6113,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 1,
+        "ts": 1796582420708,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "session.started",
+        "data": {
+          "source": "startup",
+          "cwd": "<workdir>",
+          "transcriptPath": "<home>\\.claude\\projects\\C--Users-user-AppData-Local-Temp-claude-s-992667010145-scratchpad-p24-out-work-background-subagent\\b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac.jsonl",
+          "model": "claude-sonnet-5-5"
+        }
+      }
+    },
+    {
+      "atMs": 975,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 2,
+        "ts": 1796582429095,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "turn.started",
+        "data": {
+          "turnId": "340e7253-8db6-49eb-9ff9-cb6416bc3aed",
+          "prompt": "Use the Agent tool with run_in_background set to true and subagent_type general-purpose. Give it this prompt: 'Use the Bash tool to run exactly: python -c \"import time; time.sleep(90)\" and then reply DONE.' Do not wait for it. Right after starting it, end your turn by replying with the single word STARTED."
+        }
+      }
+    },
+    {
+      "atMs": 4416,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 3,
+        "ts": 1796582432568,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "tool.started",
+        "data": {
+          "tool": "Agent",
+          "toolUseId": "toolu_01CxLfea2psAeKf3AonHhjgz",
+          "input": {
+            "description": "Run 90s sleep",
+            "prompt": "Use the Bash tool to run exactly: python -c \"import time; time.sleep(90)\" and then reply DONE.",
+            "subagent_type": "general-purpose",
+            "run_in_background": "true"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 4950,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 4,
+        "ts": 1796582433032,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "turn.started",
+        "data": {
+          "turnId": "35c966a1-b9e4-4efd-b222-cbca72538e37",
+          "prompt": "Use the Bash tool to run exactly: python -c \"import time; time.sleep(90)\" and then reply DONE."
+        }
+      }
+    },
+    {
+      "atMs": 5297,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 5,
+        "ts": 1796582433388,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "tool.finished",
+        "data": {
+          "tool": "Agent",
+          "toolUseId": "toolu_01CxLfea2psAeKf3AonHhjgz",
+          "status": "ok",
+          "durationMs": 819,
+          "text": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\nagentId: ae6f74458de229495 (internal ID - do not mention to user. Use SendMessage with to: 'ae6f74458de229495', summary: '<5-10 word recap>' to continue this agent.)\nThe agent is working in the background. You will be notified automatically when it completes. You know nothing about its results until that notification arrives — do not report, assume, or predict them; continue other work or respond to the user in the meantime.\nDo not duplicate this agent's work — avoid working with the same files or topics it is using.\noutput_file: <home>\\AppData\\Local\\Temp\\claude\\2ed11d1fc29da8c9\\b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac\\tasks\\ae6f74458de229495.output\nDo NOT Read or tail this file via the shell tool — it is the full subagent JSONL transcript and reading it will overflow your context. If the user asks for progress, say the agent is still running; you'll get a completion notification."
+        }
+      }
+    },
+    {
+      "atMs": 7685,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 6,
+        "ts": 1796582435360,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "turn.completed",
+        "data": {
+          "turnId": "340e7253-8db6-49eb-9ff9-cb6416bc3aed",
+          "reason": "answer",
+          "isAborted": false,
+          "durationMs": 7073,
+          "answer": "STARTED",
+          "usage": {
+            "input_tokens": 4,
+            "output_tokens": 174,
+            "cache_read_input_tokens": 93416,
+            "cache_creation_input_tokens": 39944,
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 39944,
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 7685,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 7,
+        "ts": 1796582435451,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "tool.started",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_018nFdG4ebVMn5UZiWF4Ntxy",
+          "agentId": "ae6f74458de229495",
+          "input": {
+            "command": "python -c \"import time; time.sleep(90)\"",
+            "timeout": 120000
+          }
+        }
+      }
+    },
+    {
+      "atMs": 7921,
+      "kind": "permission.asked",
+      "request": {
+        "requestId": "toolu_018nFdG4ebVMn5UZiWF4Ntxy",
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "tool": "Bash",
+        "input": {
+          "command": "python -c \"import time; time.sleep(90)\"",
+          "timeout": 120000
+        },
+        "agentId": "ae6f74458de229495",
+        "reason": "This command requires approval"
+      }
+    },
+    {
+      "atMs": 7921,
+      "kind": "permission.answered",
+      "requestId": "toolu_018nFdG4ebVMn5UZiWF4Ntxy",
+      "decision": "allow",
+      "heldSeconds": 0
+    },
+    {
+      "atMs": 100771,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 8,
+        "ts": 1796582528932,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "tool.finished",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_018nFdG4ebVMn5UZiWF4Ntxy",
+          "agentId": "ae6f74458de229495",
+          "status": "ok",
+          "durationMs": 93481,
+          "text": "(Bash completed with no output)"
+        }
+      }
+    },
+    {
+      "atMs": 102113,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 9,
+        "ts": 1796582530194,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "turn.completed",
+        "data": {
+          "turnId": "35c966a1-b9e4-4efd-b222-cbca72538e37",
+          "agentId": "ae6f74458de229495",
+          "reason": "answer",
+          "isAborted": false,
+          "durationMs": 97290,
+          "answer": "DONE",
+          "usage": {
+            "input_tokens": 4,
+            "output_tokens": 91,
+            "cache_read_input_tokens": 42078,
+            "cache_creation_input_tokens": 51883,
+            "ephemeral_5m_input_tokens": 51883,
+            "ephemeral_1h_input_tokens": 0,
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 102347,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 10,
+        "ts": 1796582530508,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "turn.started",
+        "data": {
+          "turnId": "3d86b721-870f-4e6b-97ca-df6939219ab5",
+          "prompt": "<task-notification>\n<task-id>ae6f74458de229495</task-id>\n<tool-use-id>toolu_01CxLfea2psAeKf3AonHhjgz</tool-use-id>\n<output-file><home>\\AppData\\Local\\Temp\\claude\\2ed11d1fc29da8c9\\b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac\\tasks\\ae6f74458de229495.output</output-file>\n<status>completed</status>\n<summary>Agent \"Run 90s sleep\" finished</summary>\n<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>\n<result>DONE</result>\n<usage><subagent_tokens>51890</subagent_tokens><tool_uses>1</tool_uses><duration_ms>97349</duration_ms></usage>\n</task-notification>"
+        }
+      }
+    },
+    {
+      "atMs": 104263,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 11,
+        "ts": 1796582532383,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "turn.completed",
+        "data": {
+          "turnId": "3d86b721-870f-4e6b-97ca-df6939219ab5",
+          "reason": "answer",
+          "isAborted": false,
+          "durationMs": 2128,
+          "answer": "The background agent finished and replied DONE. It ran the 90-second sleep command, which took about 97 seconds in total.",
+          "usage": {
+            "input_tokens": 4,
+            "output_tokens": 40,
+            "cache_read_input_tokens": 66962,
+            "cache_creation_input_tokens": 536,
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 536,
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 164220,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 12,
+        "ts": 1796582592382,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "attention.notification",
+        "data": {
+          "notificationType": "idle_prompt",
+          "message": "Claude is waiting for your input"
+        }
+      }
+    },
+    {
+      "atMs": 170377,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "52462fc1-5038-4664-8333-ab2017fd8f0f",
+        "seq": 13,
+        "ts": 1796582598639,
+        "sessionId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac",
+        "tag": "term-p24-recording",
+        "type": "session.ended",
+        "data": {
+          "reason": "prompt_input_exit",
+          "resumeId": "b4ba7a59-b6b3-4671-8b19-8c5fb8e874ac"
+        }
+      }
+    }
+  ]
+}
