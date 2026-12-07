@@ -80,3 +80,23 @@ test("nothing is drawn wider than the surface by its own making, so each compone
   const loose = [...content.querySelectorAll("fieldset")].filter((box) => !box.className.split(" ").includes("min-w-0"));
   assert.equal(loose.length, 0, "a fieldset is as wide as what is in it, unless it is told not to be");
 });
+
+test("ChoicePicker and Steps schemas reject oversized arrays and strings", () => {
+  type Parseable = { safeParse(input: unknown): { success: boolean } };
+  const choiceSchema = catalog.components.get("ChoicePicker")!.schema as Parseable;
+  const stepsSchema = catalog.components.get("Steps")!.schema as Parseable;
+
+  const validOption = (i: number) => ({ label: `Option ${i}`, value: `v${i}` });
+  assert.equal(choiceSchema.safeParse({ value: [], options: Array.from({ length: 200 }, (_, i) => validOption(i)) }).success, true);
+  assert.equal(choiceSchema.safeParse({ value: [], options: Array.from({ length: 201 }, (_, i) => validOption(i)) }).success, false, "ChoicePicker rejects >200 options");
+  assert.equal(choiceSchema.safeParse({ value: [], options: [{ ...validOption(0), description: "d".repeat(2000) }] }).success, true);
+  assert.equal(choiceSchema.safeParse({ value: [], options: [{ ...validOption(0), description: "d".repeat(2001) }] }).success, false, "ChoicePicker rejects description >2000 chars");
+
+  const validStep = (i: number) => ({ label: `Step ${i}`, state: "done" });
+  assert.equal(stepsSchema.safeParse({ steps: Array.from({ length: 200 }, (_, i) => validStep(i)) }).success, true);
+  assert.equal(stepsSchema.safeParse({ steps: Array.from({ length: 201 }, (_, i) => validStep(i)) }).success, false, "Steps rejects >200 steps");
+  assert.equal(stepsSchema.safeParse({ steps: [{ label: "l".repeat(500), state: "active" }] }).success, true);
+  assert.equal(stepsSchema.safeParse({ steps: [{ label: "l".repeat(501), state: "active" }] }).success, false, "Steps rejects label >500 chars");
+  assert.equal(stepsSchema.safeParse({ steps: [{ label: "Step", state: "active", note: "n".repeat(2000) }] }).success, true);
+  assert.equal(stepsSchema.safeParse({ steps: [{ label: "Step", state: "active", note: "n".repeat(2001) }] }).success, false, "Steps rejects note >2000 chars");
+});
