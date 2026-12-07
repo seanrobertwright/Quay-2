@@ -33,7 +33,7 @@ This document captures the strategic features, architectural proposals, and futu
 * **Status Bar**: A 26 px full-width bar along the bottom edge of Quay's window (`src/slices/shell/StatusBar.tsx`) showing the selected project and checked-out git branch on the left, and Archon server health (via a lightweight `archon_check_health` probe that hides itself when Archon is not installed), the Waiting on you count, and today's spend on the right. Each item opens its panel or modal when pressed, right-clicking offers **Hide status bar**, and the **Status bar** toggle lives in Settings → General and the Command Palette (on by default; while visible, the module bar hides its duplicate spend ticker). This covers enhancement 6 and priority P12 below (agent usage & rate-limit meters and plugin items remain follow-ups).
 * **Group chat**: A team of 2 to 9 agent seats plus a Synthesizer deliberates on one problem in a stage tab, read-only, through fixed phases (Proposals, then rounds of Synthesis and Review) up to a gate where the operator approves, edits, saves or discards the plan. Approving hands it to one terminal or to Machina as work orders. Spec #882; see [the Group chat feature page](docs/features/group-chat.md). This covers notebook idea 2 and priority P17 below.
 * **Action Cards ("What's Next?" v1)**: Two kinds of action card in the Projects panel, each drawn under the row it is about and sent only when the operator confirms. **Implement ticket** starts the next `ready-for-agent` ticket on **Ready to start** in a new worktree with a new Claude Code terminal, or in an idle agent terminal. **Review changes** runs `/code-review` on a pull request an agent opened for its ticket. Cards show their age, re-read the repository on Send, can have their prompt edited, and can be dismissed with **Undo** and **Restore**; at most 10 are open at once. Every card event goes to a local card record, and `pnpm cards:report` summarizes it. Spec #1108, PRs #1122 to #1135, shipped in v0.11.0; see [the Action cards feature page](docs/features/action-cards.md). This covers strategic Feature 1 and priority P14 below. Judging v1 from the card record is #1121, due on or after 2026-12-20.
-* **Hide and Show Projects**: **Hide project** in a project's menu takes a project out of the Projects panel but keeps its views, settings and place in the project order, and it stays hidden between launches. A "N hidden" line at the bottom of the project list opens the hidden projects, each with **Show**, which puts it back where it was. Quay won't hide a project while a terminal runs or a Group chat is live in it or one of its worktrees, and starting work in a hidden project, or opening its folder from the Open Project dialog, shows it again. A hidden project leaves the command palette and the terminal status list, and gets no background reads and no action cards. Spec #1183, PRs #1194, #1229, #1230, #1231, #1233, #1234 and #1243. This covers enhancement 15 and priority P21 below.
+* **Hide and Show Projects**: **Hide project** in a project's menu takes a project out of the Projects panel but keeps its views, settings and place in the project order, and it stays hidden between launches. A "N hidden" line at the bottom of the project list opens the hidden projects, each with **Show**, which puts it back where it was. Quay won't hide a project while a terminal runs or a Group chat is live in it or one of its worktrees, and starting work in a hidden project, or opening its folder from the Open Project dialog, shows it again. A hidden project leaves the command palette and the terminal status list, and gets no background reads and no action cards. Spec #1183, PRs #1194, #1229, #1230, #1231 and #1234, with follow-ups #1233 and #1243. This covers enhancement 15 and priority P21 below.
 
 ---
 
@@ -329,11 +329,10 @@ were judged not needed once the companion could fold (#861). P5 was completed in
 #1091 on 2026-12-05. P14 was done out of turn as action cards and shipped in
 v0.11.0 on 2026-12-06. P21 was done out of turn on 2026-12-06. P8 is the next
 unfinished priority. P24, the attention queue bug, is worth fixing before it,
-because a wrong **Waiting** status makes the
-attention queue untrustworthy. The next
-items are the quickest to build: each is a small first step on code that
-already exists. The rest are ranked by value against effort. Effort is S, M
-or L.
+because a wrong **Waiting** status makes the attention queue untrustworthy.
+The next items are the quickest to build: each is a small first step on code
+that already exists. The rest are ranked by value against effort. Effort is
+S, M or L.
 
 | Priority | Feature | Effort | Why this rank |
 | :--- | :--- | :--- | :--- |
