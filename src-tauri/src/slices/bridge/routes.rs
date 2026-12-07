@@ -226,13 +226,20 @@ pub fn apply_event(ctx: &AppContext, mut envelope: Envelope) {
     }
     let mut status = None;
     let own_terminal = if is_subagent_turn(&envelope) { None } else { tag.as_ref() };
+    // A subagent's turn is never the terminal's own, but its end ends a Waiting that subagent raised
+    if let Some((terminal_id, agent)) = tag.as_ref().zip(envelope.data.get("agentId").and_then(|agent| agent.as_str())) {
+        if envelope.event_type == "turn.completed" && is_subagent_turn(&envelope) {
+            status = ctx.pty_manager.end_subagent_wait(terminal_id, agent);
+        }
+    }
     if let Some(terminal_id) = own_terminal {
         let mut delivery = None;
         ctx.pty_manager.record_claude_session(terminal_id, &envelope.session_id);
+        let agent = envelope.data.get("agentId").and_then(|agent| agent.as_str());
         status = if envelope.event_type == "attention.notification" {
-            ctx.pty_manager.apply_notification(terminal_id, notification_type(&envelope))
+            ctx.pty_manager.apply_notification(terminal_id, notification_type(&envelope), agent)
         } else {
-            ctx.pty_manager.apply_plugin_event(terminal_id, &envelope.event_type)
+            ctx.pty_manager.apply_plugin_event(terminal_id, &envelope.event_type, agent)
         };
         match envelope.event_type.as_str() {
             "turn.started" => {
@@ -403,7 +410,7 @@ pub(super) async fn decide_permission(
         });
         let pending = PendingAnswer::register_captured(&ctx.bridge_state, payload.clone(), on_resolved, history_request)
             .map_err(|_| (StatusCode::CONFLICT, "A permission request with this id is already pending"))?;
-        ctx.pty_manager.update_status(tag, ClaudeStatus::Waiting);
+        ctx.pty_manager.wait_on_card(tag, payload.agent_id.as_deref());
         ctx.pty_manager
             .update_current_tool(tag, Some(payload.tool.clone()));
 
@@ -413,10 +420,10 @@ pub(super) async fn decide_permission(
         let result = pending.wait(PERMISSION_TIMEOUT).await;
 
         if result.decision == "allow" {
-            ctx.pty_manager.update_status(tag, ClaudeStatus::Working);
+            ctx.pty_manager.answer_card(tag, ClaudeStatus::Working);
             ctx.pty_manager.increment_auto_approved(tag);
         } else {
-            ctx.pty_manager.update_status(tag, ClaudeStatus::Idle);
+            ctx.pty_manager.answer_card(tag, ClaudeStatus::Idle);
         }
 
         return Ok(Json(result).into_response());

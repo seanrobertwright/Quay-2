@@ -463,6 +463,7 @@ fn a_permission_is_attributed_before_it_can_be_answered_and_keeps_its_original_s
         tag: Some("agent".into()),
         tool: "Bash".into(),
         input: serde_json::json!({"command":"pwd"}),
+        agent_id: None,
         reason: None,
     };
     let captured = capture::permission(&terminal, &payload, crate::dates::now_ms()).unwrap();

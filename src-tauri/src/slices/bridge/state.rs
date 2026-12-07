@@ -364,6 +364,7 @@ mod tests {
             tag: Some("term-1".to_string()),
             tool: "Bash".to_string(),
             input: serde_json::json!({ "command": "rm -rf target" }),
+            agent_id: None,
             reason: Some("Clean target".to_string()),
         };
 
@@ -392,6 +393,7 @@ mod tests {
             tag: Some("term-1".to_string()),
             tool: "Bash".to_string(),
             input: serde_json::json!({ "command": "ls" }),
+            agent_id: None,
             reason: None,
         }
     }
