@@ -72,7 +72,7 @@ function laneTicket(issue: GithubIssue | undefined): LaneInput["ticket"] {
  * lanes, and it is left out of the cards' snapshot, so it gets no cards and takes no open slot.
  * Its terminals stay in the links the cards are judged by, so its open cards are not judged gone,
  * and hiding or showing it writes no card record line. Once shown, it is read afresh and its cards
- * are worked out from that read, each keeping the `card_id` it had.
+ * are worked out from that read; a card it had that still qualifies keeps its `card_id`.
  */
 export function useProjectsPipeline(
   terminals: readonly TerminalInfo[],
