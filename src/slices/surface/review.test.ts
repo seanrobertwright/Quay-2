@@ -208,8 +208,8 @@ test("an item's file is a file link, which shows its line on a click and says wh
   assert.deepEqual(called("surface_show_file"), [{ terminalId: "t1", path: "src/turns.ts", line: 12 }]);
 });
 
-test("a file that names no line calls surface_show_file, while drive paths are refused before IPC", async () => {
-  const items = ["src/a.ts", "C:\\work\\a.ts", "C:\\work\\a.ts:7", "C:12", "a.ts:0"].map((file) => ({ title: file, file }));
+test("project-relative files reach IPC, but absolute paths and traversals do not", async () => {
+  const items = ["src/a.ts", "C:\\work\\a.ts", "C:\\work\\a.ts:7", "C:12", "/tmp/a.ts", "../other/a.ts", "src/../../a.ts:9", "a.ts:0"].map((file) => ({ title: file, file }));
   const region = await draw({ title: "Plan", body: "Steps.", items });
   for (const { title } of items) await click(row(region, title).querySelector<HTMLElement>('[role="link"]'));
   assert.deepEqual(

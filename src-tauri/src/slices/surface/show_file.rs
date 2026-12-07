@@ -1,13 +1,13 @@
 //! Showing the operator a file an agent named: in the file manager, or in Quay's diff view when it has
 //! uncommitted changes. Never in the file's own program.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use super::disk::ThisComputer;
-use super::local_path::{named, resolve, resolve_in_project, Named, Refused, STYLE};
+use super::local_path::{named, resolve_in_project, Named, Refused, STYLE};
 use super::plain_line::plain_line;
 use crate::slices::git::file_change::{file_change, ChangeSide, FileChange};
 use crate::slices::pty::manager::PtyManager;
@@ -46,12 +46,17 @@ pub fn show_file(
     let Named { path: written, line: written_line } = named(written);
     let disk = ThisComputer::now();
     let path = resolve_in_project(&written, folder, STYLE, &disk).map_err(|refused| refusal(refused, &written))?;
-    let path = Path::new(&path);
-    let folders: Vec<PathBuf> = resolve(".", folder, STYLE, &disk).ok().map(PathBuf::from).into_iter().collect();
-    if let Some(FileChange { worktree, path, side }) = file_change(&folders, path) {
+    // Only ask the OS for final paths after the local-disk checks above.
+    let canonical = |path: &Path| path.canonicalize().map_err(|_| refusal(Refused::Unreadable, &written));
+    let project = canonical(Path::new(folder))?;
+    let path = canonical(Path::new(&path))?;
+    if !path.starts_with(&project) {
+        return Err(refusal(Refused::OutsideProject, &written));
+    }
+    if let Some(FileChange { worktree, path, side }) = file_change(&project, &path) {
         return Ok(Shown::Diff { worktree, path, side, line: line.or(written_line) });
     }
-    match reveal(path) {
+    match reveal(&path) {
         Ok(()) => Ok(Shown::Revealed { path: plain_line(&written, MOST_QUOTED), line: line.or(written_line) }),
         Err(error) => Err(format!("Not opened: the file manager could not show {} ({error}).", plain_line(&written, MOST_QUOTED))),
     }

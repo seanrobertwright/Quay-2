@@ -89,7 +89,7 @@ impl Quay {
 
     fn show_line(&self, terminal: &str, path: &str, line: Option<u32>) -> Result<Shown, String> {
         show_file(&self.terminals, terminal, path, line, |path| {
-            self.revealed.lock().push(path.to_path_buf());
+            self.revealed.lock().push(plain(path));
             Ok(())
         })
     }
@@ -178,6 +178,18 @@ fn a_file_with_uncommitted_changes_opens_the_diff_view_at_its_line() {
 
     std::fs::remove_file(quay.file("one/src/a.rs")).unwrap();
     assert_eq!(quay.show("one", "src/a.rs"), Err("Not opened: there is no src/a.rs.".to_string()));
+}
+
+#[test]
+fn diff_lookup_does_not_leave_the_project_even_within_the_same_git_worktree() {
+    use crate::slices::git::file_change::file_change;
+
+    let quay = Quay::new();
+    quay.repository();
+    quay.write("one/top.rs", "new\n");
+    let project = quay.file("one/src").canonicalize().unwrap();
+    let outside = quay.file("one/top.rs").canonicalize().unwrap();
+    assert_eq!(file_change(&project, &outside), None);
 }
 
 #[test]
