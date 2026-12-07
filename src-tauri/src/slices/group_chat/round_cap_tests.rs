@@ -58,6 +58,7 @@ fn split_room(summary: &'static str) -> Arc<Scripted> {
         Asked::Review(round) if n == 0 => format!("OBJECTION-ROUND-{round}\nVERDICT: OBJECT"),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => summary.to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     })
 }
 
@@ -252,6 +253,7 @@ fn criterion_1_a_room_of_p_participants_and_round_cap_r_never_runs_more_than_p_p
         Asked::Synthesis(round) => draft(round),
         Asked::Review(_) => "No.\nVERDICT: OBJECT".to_string(),
         Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     });
     let (rooms, changes) = manager(&storage, runner.clone());
     let mut started: HashMap<String, (TempDir, usize, u32)> = HashMap::new();

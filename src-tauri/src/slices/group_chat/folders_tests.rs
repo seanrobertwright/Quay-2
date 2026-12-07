@@ -28,6 +28,7 @@ fn at_the_gate() -> Arc<Scripted> {
             .to_string(),
         Asked::Review(_) => "Fine.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => "## Competing options\n\nNone".to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     })
 }
 

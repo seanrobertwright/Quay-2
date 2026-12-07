@@ -114,7 +114,7 @@ fn reason_of(entry: &Entry) -> String {
 pub(super) fn pause_stuck(state: &mut RoomState, at_ms: i64) -> Entry {
     let reason = match state.phase {
         Phase::Synthesis | Phase::Deadlock => PauseReason::SynthesizerFailed,
-        Phase::Opening | Phase::Proposals | Phase::Review => PauseReason::TooFewAnswers,
+        Phase::Opening | Phase::Proposals | Phase::Debate | Phase::Review => PauseReason::TooFewAnswers,
     };
     state.status = RoomStatus::Paused;
     state.pause_reason = Some(reason);

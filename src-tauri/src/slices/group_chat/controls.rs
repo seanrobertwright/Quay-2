@@ -150,7 +150,7 @@ impl RoomManager {
         if room.state.going_to_gate.is_some() {
             return Err("A message can't be sent while the room goes to its gate.".to_string());
         }
-        let Some((phase, round)) = next_phase(room.state.phase, room.state.round, room.state.last_round()) else {
+        let Some((phase, round)) = next_phase(room.state.phase, room.state.round, room.state.last_round(), room.state.setup.debate) else {
             return Err("A message can't be sent during the deadlock summary: the room goes to its gate next.".to_string());
         };
         room.state.pending_interjections.push(text.clone());

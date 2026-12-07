@@ -6,7 +6,7 @@ import type { Room } from "./roomTypes.ts";
 export type ChipState = "done" | "now" | "upcoming" | "unused" | "stopped";
 
 export interface ProgressChip {
-  /** Stable within the room: "opening", "proposals", "round-2", "gate". */
+  /** Stable within the room: "opening", "proposals", "debate", "round-2", "gate". */
   key: string;
   label: string;
   state: ChipState;
@@ -19,17 +19,18 @@ const STATE_TEXT: Record<ChipState, string> = { done: "done", now: "now", upcomi
 /** The last round the room can run: its round cap, or the extra round the operator granted at the gate. */
 const lastRound = (room: Room) => Math.max(room.setup.roundCap, room.roundLimit ?? 0, room.round);
 
-/** Where the room is, as a step: 0 Opening, 1 Proposals, 1 + n round n. */
+/** Where the room is, as a step: 0 Opening, 1 Proposals, 1.5 the Debate, 1 + n round n. */
 function position(room: Room): number {
   if (room.phase === "opening") return 0;
   if (room.phase === "proposals") return 1;
+  if (room.phase === "debate") return 1.5;
   return 1 + room.round;
 }
 
 /**
- * Opening, Proposals, each round up to the cap (and any extra round), and Gate, left to right.
- * Rounds the room will never run are unused: those after the gate it reached, after where it was
- * stopped, or after the phase it leaves for its gate early.
+ * Opening, Proposals, the Debate in a debate room only, each round up to the cap (and any extra
+ * round), and Gate, left to right. Rounds the room will never run are unused: those after the gate
+ * it reached, after where it was stopped, or after the phase it leaves for its gate early.
  */
 export function progressChips(room: Room): ProgressChip[] {
   const rounds = lastRound(room);
@@ -46,6 +47,7 @@ export function progressChips(room: Room): ProgressChip[] {
   const steps: { key: string; label: string; step: number }[] = [
     { key: "opening", label: "Opening", step: 0 },
     { key: "proposals", label: "Proposals", step: 1 },
+    ...(room.setup.debate ? [{ key: "debate", label: "Debate", step: 1.5 }] : []),
     ...Array.from({ length: rounds }, (_, i) => ({ key: `round-${i + 1}`, label: `Round ${i + 1}`, step: 2 + i })),
   ];
   const chips = steps.map(({ key, label, step }) => {

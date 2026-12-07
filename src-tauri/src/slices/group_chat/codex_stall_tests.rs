@@ -59,6 +59,7 @@ fn codex_and_claude(minutes: Option<u32>) -> SetupInput {
         round_cap: None,
         budget: None,
         turn_timeout_minutes: minutes.map(serde_json::Value::from),
+        debate: false,
     }
 }
 

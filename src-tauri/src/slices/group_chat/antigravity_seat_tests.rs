@@ -57,6 +57,7 @@ fn an_antigravity_seat_runs_tied_to_the_room_s_own_folder_and_reports_tokens_and
         round_cap: None,
         budget: None,
         turn_timeout_minutes: None,
+        debate: false,
     };
 
     let started = rooms.start(project.to_str().unwrap(), &setup).unwrap();
@@ -95,6 +96,7 @@ fn setup_on(participants: &[&str], synthesizer: Option<&str>) -> SetupInput {
         round_cap: None,
         budget: None,
         turn_timeout_minutes: None,
+        debate: false,
     }
 }
 

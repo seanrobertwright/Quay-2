@@ -93,6 +93,7 @@ fn two_claude_seats(problem: &str) -> SetupInput {
         round_cap: None,
         budget: None,
         turn_timeout_minutes: None,
+        debate: false,
     }
 }
 
@@ -312,7 +313,7 @@ fn a_setup_or_folder_the_room_manager_refuses_starts_no_run_and_saves_nothing() 
 
     let missing = project.join("not-here");
     assert!(rooms.start(missing.to_str().unwrap(), &two_claude_seats("A problem.")).unwrap_err().contains("couldn't be found"));
-    let one_seat = SetupInput { problem: "A problem.".into(), participants: vec![SeatInput { cli: "claude".into(), ..Default::default() }], synthesizer: None, round_cap: None, budget: None, turn_timeout_minutes: None };
+    let one_seat = SetupInput { problem: "A problem.".into(), participants: vec![SeatInput { cli: "claude".into(), ..Default::default() }], synthesizer: None, round_cap: None, budget: None, turn_timeout_minutes: None, debate: false };
     assert!(rooms.start(project.to_str().unwrap(), &one_seat).is_err());
     assert!(rooms.start(project.to_str().unwrap(), &two_claude_seats("  ")).is_err());
 
@@ -341,6 +342,7 @@ fn a_pig_seat_runs_on_pig_and_its_reply_carries_the_tokens_and_dollars_pig_repor
         round_cap: None,
         budget: None,
         turn_timeout_minutes: None,
+        debate: false,
     };
 
     rooms.start(project.to_str().unwrap(), &setup).unwrap();
@@ -383,6 +385,7 @@ fn an_opencode_seat_and_synthesizer_run_on_opencode_and_keep_the_session_and_a_0
         synthesizer: Some(SeatInput { cli: "opencode".into(), ..Default::default() }),
         round_cap: None,
         turn_timeout_minutes: None,
+        debate: false,
         budget: None,
     };
 

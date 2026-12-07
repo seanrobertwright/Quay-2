@@ -28,6 +28,8 @@ export interface SetupForm {
   turnTimeout: string;
   /** Empty means No budget. */
   budget: string;
+  /** Whether the room runs a Debate between Proposals and Synthesis 1. Off by default. */
+  debate: boolean;
 }
 
 /** The fewest and the most participant seats a room has. */
@@ -70,6 +72,7 @@ export function newForm(teamCli: SeatCli, newKey: () => string): SetupForm {
     roundCap: String(DEFAULT_ROUND_CAP),
     turnTimeout: String(DEFAULT_TURN_TIMEOUT),
     budget: String(DEFAULT_BUDGET),
+    debate: false,
   };
 }
 
@@ -126,9 +129,19 @@ function dollars(n: number): string {
 }
 
 /**
+ * The most turns a room of `p` participants with a round cap of `rounds` runs before its gate: the
+ * Proposals, a Synthesis and `p` Reviews per round, then one deadlock summary, and with the Debate
+ * round on, one Debate turn per participant.
+ */
+export function mostTurns(p: number, rounds: number, debate: boolean): number {
+  return (debate ? 2 * p : p) + rounds * (p + 1) + 1;
+}
+
+/**
  * The limits line in the dialog's footer: the most turns the room can run before its gate, the
- * rounds, the worker pool, the budget, and how many of its seats, the Synthesizer included, are
- * unpriced. A limit not set within its range is left out. It never estimates dollars or time.
+ * rounds, whether the debate is on, the worker pool, the budget, and how many of its seats, the
+ * Synthesizer included, are unpriced. A limit not set within its range is left out. It never
+ * estimates dollars or time.
  */
 export function limitsLine(form: SetupForm): string {
   const p = form.seats.length;
@@ -138,9 +151,9 @@ export function limitsLine(form: SetupForm): string {
   const unpriced = clis.filter((cli) => !PRICED.has(cli)).length;
   const parts: string[] = [];
   if (rounds !== null) {
-    // The Proposals, a Synthesis and p Reviews per round, then one deadlock summary
-    parts.push(`Up to ${p + rounds * (p + 1) + 1} turns`, `${rounds} ${rounds === 1 ? "round" : "rounds"}`);
+    parts.push(`Up to ${mostTurns(p, rounds, form.debate)} turns`, `${rounds} ${rounds === 1 ? "round" : "rounds"}`);
   }
+  if (form.debate) parts.push("debate on");
   parts.push(`${POOL_SIZE} runs at a time`);
   if (budget === null) parts.push("no budget");
   else if (budget !== undefined) parts.push(`${dollars(budget)} budget`);
@@ -157,6 +170,7 @@ export interface SetupPayload {
   turnTimeoutMinutes: number;
   /** Null for No budget. */
   budget: number | null;
+  debate: boolean;
 }
 
 /** `form` as the setup Start sends. Call it once `startBlocker` finds nothing in the way. */
@@ -170,6 +184,7 @@ export function setupOf(form: SetupForm): SetupPayload {
     roundCap: Number(form.roundCap),
     turnTimeoutMinutes: Number(form.turnTimeout),
     budget: budgetOf(form.budget) ?? null,
+    debate: form.debate,
   };
 }
 
@@ -240,5 +255,6 @@ export function formFromRoom(room: Room, newKey: () => string): SetupForm {
     roundCap: String(room.setup.roundCap),
     turnTimeout: String(room.setup.turnTimeoutMinutes),
     budget: room.budgetUsd === null ? "" : String(room.budgetUsd),
+    debate: room.setup.debate,
   };
 }

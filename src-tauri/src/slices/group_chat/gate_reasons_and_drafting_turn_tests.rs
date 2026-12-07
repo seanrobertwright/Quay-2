@@ -44,6 +44,7 @@ fn agreeing_with_a_heading() -> Arc<Scripted> {
         Asked::Review(_) if n == 0 => format!("{REASON}\n\nVERDICT: AGREE"),
         Asked::Review(_) => "VERDICT: AGREE".to_string(),
         Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     })
 }
 
@@ -118,6 +119,7 @@ impl HeldDrafting {
             Asked::Synthesis(_) => TWO_TASKS.to_string(),
             Asked::Review(_) => "VERDICT: AGREE".to_string(),
             Asked::Deadlock => String::new(),
+            Asked::Debate => unreachable!("this room runs no Debate"),
         });
         let (tx, rx) = std::sync::mpsc::channel();
         (Arc::new(HeldDrafting { room, drafts, answered: Mutex::new(0), go: Mutex::new(rx) }), tx)

@@ -84,6 +84,9 @@ pub struct SetupInput {
     /// the tab sent it so the parse can say what was wrong with it.
     #[serde(default)]
     pub turn_timeout_minutes: Option<serde_json::Value>,
+    /// Whether the room runs a Debate between Proposals and Synthesis 1. Left out, it doesn't.
+    #[serde(default)]
+    pub debate: bool,
 }
 
 /// A field that is present, null included, as `Some`. A field left out stays `None` by its default.
@@ -118,6 +121,10 @@ pub struct RoomSetup {
     /// starts. A room saved before it had one reads back with the default.
     #[serde(default = "default_turn_timeout")]
     pub turn_timeout_minutes: u32,
+    /// Whether the room runs a Debate between Proposals and Synthesis 1, fixed when it starts. A
+    /// room saved before it had the setting reads back without one.
+    #[serde(default)]
+    pub debate: bool,
 }
 
 /// The turn timeout a room takes when its setup names none, and the range it can be set in, in
@@ -201,7 +208,8 @@ pub fn parse_setup(input: &SetupInput) -> Result<(RoomSetup, Vec<Cli>), String> 
         .collect::<Result<Vec<_>, _>>()?;
     let round_cap = parse_round_cap(input.round_cap.as_ref())?;
     let turn_timeout_minutes = parse_turn_timeout(input.turn_timeout_minutes.as_ref())?;
-    Ok((RoomSetup { problem: problem.to_string(), round_cap, turn_timeout_minutes }, clis))
+    let debate = input.debate;
+    Ok((RoomSetup { problem: problem.to_string(), round_cap, turn_timeout_minutes, debate }, clis))
 }
 
 /// The CLI the Synthesizer of `input` runs on: its own, or the team CLI, which is the first
@@ -413,6 +421,9 @@ pub struct StrayProcess {
 pub enum Phase {
     Opening,
     Proposals,
+    /// The optional phase, round 0, between Proposals and Synthesis 1: each participant answers one
+    /// or two other seats' proposals, and only the Synthesizer reads the replies.
+    Debate,
     Synthesis,
     Review,
     /// The Synthesizer's one closing turn after the room reached its round cap without consensus,
@@ -524,7 +535,9 @@ pub enum Entry {
         text: String,
     },
     /// A seat's reply, in full. `truncated` says Quay kept only the first part of it. A Review reply
-    /// has the verdict Quay read from its last line, or none when the turn was unreadable.
+    /// has the verdict Quay read from its last line, or none when the turn was unreadable. A Debate
+    /// reply has the names of the seats it addressed, as Quay read them from its headings, in
+    /// `to`, and its text starts at its first heading.
     Reply {
         at_ms: i64,
         phase: Phase,
@@ -536,6 +549,8 @@ pub enum Entry {
         usage: Usage,
         #[serde(default)]
         verdict: Option<Verdict>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        to: Vec<String>,
     },
     /// The Synthesizer's draft for a round, as Quay keeps it.
     Draft { at_ms: i64, round: u32, seat_id: String, plan: String, disagreements: String, usage: Usage },

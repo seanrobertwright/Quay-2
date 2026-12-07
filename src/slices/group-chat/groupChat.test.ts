@@ -123,6 +123,7 @@ test("Start creates a room for the selected folder and its project, with two gen
         roundCap: 3,
         turnTimeoutMinutes: 10,
         budget: 10,
+        debate: false,
       },
     },
   ]);
@@ -219,6 +220,7 @@ test("each seat takes a perspective and its CLI, the team default or an override
         // A Codex seat's room defaults to the longer turn timeout
         turnTimeoutMinutes: 12,
         budget: null,
+        debate: false,
       },
     },
   ]);

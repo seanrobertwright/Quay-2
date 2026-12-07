@@ -190,6 +190,7 @@ fn pig_seats(count: usize, round_cap: Value, budget: Value, turn_timeout_minutes
         round_cap: Some(round_cap),
         budget: Some(budget),
         turn_timeout_minutes: Some(turn_timeout_minutes),
+        debate: false,
     }
 }
 

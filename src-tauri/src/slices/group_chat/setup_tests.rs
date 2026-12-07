@@ -45,6 +45,7 @@ fn full_setup(participants: Vec<SeatInput>, synthesizer: Option<SeatInput>) -> S
         round_cap: Some(serde_json::json!(2)),
         budget: Some(serde_json::json!(4)),
         turn_timeout_minutes: Some(serde_json::json!(5)),
+        debate: false,
     }
 }
 

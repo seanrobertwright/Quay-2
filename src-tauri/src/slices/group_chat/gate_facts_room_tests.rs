@@ -41,6 +41,7 @@ fn script(asked: Asked, n: usize) -> String {
         (Asked::Synthesis(round), _) => draft(round),
         (Asked::Review(_), _) => "Fine.\nVERDICT: AGREE".to_string(),
         (Asked::Deadlock, _) => "## Competing options\n\nNone.".to_string(),
+        (Asked::Debate, _) => unreachable!("this room runs no Debate"),
     }
 }
 
@@ -54,6 +55,7 @@ fn mixed_seats() -> SetupInput {
         round_cap: None,
         budget: None,
         turn_timeout_minutes: None,
+        debate: false,
     }
 }
 

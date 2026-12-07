@@ -68,6 +68,7 @@ fn agreeing() -> Arc<Scripted> {
         Asked::Synthesis(round) => draft(round),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => SUMMARY.to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     })
 }
 
@@ -79,6 +80,7 @@ fn split() -> Arc<Scripted> {
         Asked::Review(round) if n % 2 == 0 => format!("OBJECTION-ROUND-{round}\nVERDICT: OBJECT"),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => SUMMARY.to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     })
 }
 
@@ -185,6 +187,7 @@ fn an_extra_round_below_the_round_cap_still_returns_to_the_gate_after_its_one_re
         Asked::Review(_) if n == 0 => "No.\nVERDICT: OBJECT".to_string(),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => SUMMARY.to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     });
     let (rooms, changes) = manager(&storage, runner.clone());
     let p = 2;
