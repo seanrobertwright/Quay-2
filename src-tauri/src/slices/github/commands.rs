@@ -196,6 +196,37 @@ fn build_prs_page_query(states: Option<&str>) -> String {
     )
 }
 
+/// Builds the `gh api graphql` argument list for a page query.
+fn build_page_query_args(
+    query: &str,
+    page_size: u32,
+    after: Option<&str>,
+    since: Option<&str>,
+) -> Vec<String> {
+    // gh fills {owner} and {repo} from the repository of the working directory.
+    let mut args = vec![
+        "api".to_string(),
+        "graphql".to_string(),
+        "-F".to_string(),
+        "owner={owner}".to_string(),
+        "-F".to_string(),
+        "name={repo}".to_string(),
+        "-F".to_string(),
+        format!("first={}", page_size.clamp(1, MAX_PAGE_SIZE)),
+        "-f".to_string(),
+        format!("query={}", query),
+    ];
+    if let Some(cursor) = after {
+        args.push("-f".to_string());
+        args.push(format!("after={}", cursor));
+    }
+    if let Some(since) = since {
+        args.push("-f".to_string());
+        args.push(format!("since={}", since));
+    }
+    args
+}
+
 /// Runs a page query against the repository at `repo_path` and returns the parsed JSON.
 fn run_page_query(
     repo_path: &str,
@@ -205,25 +236,7 @@ fn run_page_query(
     since: Option<&str>,
 ) -> Result<serde_json::Value, String> {
     let mut cmd = create_gh_command(repo_path);
-    // gh fills {owner} and {repo} from the repository of the working directory.
-    cmd.args([
-        "api",
-        "graphql",
-        "-F",
-        "owner={owner}",
-        "-F",
-        "name={repo}",
-        "-F",
-        &format!("first={}", page_size.clamp(1, MAX_PAGE_SIZE)),
-        "-f",
-        &format!("query={}", query),
-    ]);
-    if let Some(cursor) = after {
-        cmd.args(["-f", &format!("after={}", cursor)]);
-    }
-    if let Some(since) = since {
-        cmd.args(["-f", &format!("since={}", since)]);
-    }
+    cmd.args(build_page_query_args(query, page_size, after, since));
     let output = output_within(&mut cmd, GH_TIMEOUT)?;
     serde_json::from_slice::<serde_json::Value>(&output.stdout)
         .map_err(|_| format!("gh api graphql failed: {}", output.stderr.trim()))
@@ -878,5 +891,25 @@ mod tests {
         });
         let err = parse_issues_page(&json).unwrap_err();
         assert!(err.contains("Could not resolve"));
+    }
+
+    #[test]
+    fn pagination_after_cursor_is_bound_as_raw_graphql_field() {
+        for hostile in ["--hostname=evil.example", "-X", "@secret.txt", "{owner}", "a\nb"] {
+            let args = build_page_query_args("query{}", 50, Some(hostile), None);
+            let pair: Vec<&str> = args
+                .windows(2)
+                .find(|w| w[1].starts_with("after="))
+                .expect("after= field must be present")
+                .iter()
+                .map(String::as_str)
+                .collect();
+            assert_eq!(pair[0], "-f", "after cursor must use -f (raw field), not -F");
+            assert_eq!(pair[1], format!("after={hostile}"));
+            assert!(
+                !args.iter().any(|a| a == hostile),
+                "cursor {hostile:?} must never appear as a standalone CLI argument"
+            );
+        }
     }
 }

@@ -447,3 +447,25 @@ fn cancel_stops_a_slow_hook_in_continue_and_the_merge_can_continue_after() {
     let done = op_continue(&ops, &locks, &wt, Uuid::new_v4(), Operation::Merge, None, &test_channel().0).unwrap();
     assert_eq!(done.state.kind, Operation::None);
 }
+
+#[test]
+fn subject_rejects_non_hex_oids_and_tampered_state_files() {
+    let (_root, wt) = repo_with_worktree();
+    let head = git(&wt, &["rev-parse", "HEAD"]).trim().to_string();
+    assert_eq!(super::operation::subject(&wt, &head).unwrap(), "init");
+
+    for bad in ["", "abc", "--all", "--pretty=format:pwned", "-1", "zzzzzzzz", "HEAD", "0123456g"] {
+        assert!(
+            matches!(super::operation::subject(&wt, bad), Err(GitError::InvalidRefName { .. })),
+            "subject should reject non-hex oid {bad:?}"
+        );
+    }
+
+    // Tampered .git/CHERRY_PICK_HEAD containing a flag must be rejected rather than passed to git log.
+    let git_dir = PathBuf::from(git(&wt, &["rev-parse", "--absolute-git-dir"]).trim());
+    std::fs::write(git_dir.join("CHERRY_PICK_HEAD"), "--all\n").unwrap();
+    assert!(
+        matches!(read_operation_state(&wt), Err(GitError::InvalidRefName { .. })),
+        "tampered CHERRY_PICK_HEAD should be refused"
+    );
+}

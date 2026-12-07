@@ -316,3 +316,28 @@ fn a_path_target_reads_the_frontends_camel_case_shape() {
     let some: PathTarget = serde_json::from_value(serde_json::json!({ "kind": "paths", "paths": ["a.txt"] })).unwrap();
     assert_eq!(some, paths(&["a.txt"]));
 }
+
+#[test]
+fn status_read_blocks_flag_and_pathspec_injection_in_folder() {
+    let (_root, wt) = repo_with_worktree();
+    std::fs::write(wt.join(".gitignore"), "secret.log\n").unwrap();
+    std::fs::write(wt.join("secret.log"), "ignored\n").unwrap();
+    git(&wt, &["add", ".gitignore"]);
+    git(&wt, &["commit", "-q", "-m", "ignore"]);
+
+    // Flag-like folder names go after `--` and must be treated as literal paths, never as git options.
+    let status = read_status(&wt, 1, Some("--ignored")).unwrap();
+    assert!(
+        status.entries.is_empty(),
+        "--ignored must not activate git status --ignored: {:?}",
+        status.entries
+    );
+
+    // Pathspec magic and NUL bytes are refused at the boundary.
+    for bad in [":(glob)*", ":(exclude)README.md", "a\0b"] {
+        assert!(
+            matches!(read_status(&wt, 2, Some(bad)), Err(GitError::Other { .. })),
+            "read_status should reject {bad:?}"
+        );
+    }
+}

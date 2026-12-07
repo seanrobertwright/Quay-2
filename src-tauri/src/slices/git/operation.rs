@@ -137,10 +137,18 @@ fn state_number(dir: &Path, name: &str) -> Option<u32> {
         .ok()
 }
 
+/// Whether `oid` is a valid hexadecimal git object id (short or full SHA-1/SHA-256).
+fn is_hex_oid(oid: &str) -> bool {
+    (4..=64).contains(&oid.len()) && oid.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// The subject of commit `oid`, or its short oid when it can't be read.
-fn subject(worktree: &Path, oid: &str) -> Result<String, GitError> {
+pub(super) fn subject(worktree: &Path, oid: &str) -> Result<String, GitError> {
+    if !is_hex_oid(oid) {
+        return Err(GitError::InvalidRefName { name: oid.to_string() });
+    }
     Ok(
-        read_line(worktree, &["log", "-1", "--format=%s", oid, "--"])?
+        read_line(worktree, &["log", "-1", "--format=%s", "--end-of-options", oid, "--"])?
             .unwrap_or_else(|| short(oid).to_string()),
     )
 }
@@ -165,6 +173,10 @@ fn short(oid: &str) -> &str {
 
 /// A branch, remote-tracking branch or tag at `oid`, preferring a local branch.
 fn ref_at(worktree: &Path, oid: &str) -> Result<Option<String>, GitError> {
+    if !is_hex_oid(oid) {
+        return Err(GitError::InvalidRefName { name: oid.to_string() });
+    }
+    let points_at = format!("--points-at={oid}");
     for namespace in ["refs/heads", "refs/remotes", "refs/tags"] {
         let found = read_line(
             worktree,
@@ -172,8 +184,7 @@ fn ref_at(worktree: &Path, oid: &str) -> Result<Option<String>, GitError> {
                 "for-each-ref",
                 "--count=1",
                 "--format=%(refname:short)",
-                "--points-at",
-                oid,
+                &points_at,
                 namespace,
             ],
         )?;
