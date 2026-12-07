@@ -1,0 +1,349 @@
+{
+  "case": "question-mid-turn",
+  "description": "4c. An AskUserQuestion question in the middle of a turn; the host allows the tool after 5 s and Enter answers the question 25 s after it started.",
+  "recordedWith": "Claude Code 2.1.337, event-bridge plugin 0.1.0, CLAUDE_EVENTS_TOOLS=full, CLAUDE_EVENTS_PERMISSIONS=host",
+  "claudeArgs": [
+    "--model",
+    "sonnet",
+    "--permission-mode",
+    "default",
+    "--allowedTools",
+    "Bash(python -c *),Agent,Task,AskUserQuestion"
+  ],
+  "prompt": "First use the Bash tool to run exactly: python -c \"import time; time.sleep(20)\"  Then use the AskUserQuestion tool to ask me one question, 'Which colour?', with the two options Red and Blue. After I answer, reply with the single word DONE.",
+  "hostPermissionHoldSeconds": 5,
+  "note": "atMs counts from the moment the prompt was submitted. Records are in the order the host received them. kind 'event' is one /v1/events envelope; 'permission.asked' and 'permission.answered' are a /v1/permission request and the host's answer.",
+  "keys": [
+    {
+      "atMs": -13006,
+      "why": "move to 'Yes, I trust this folder'"
+    },
+    {
+      "atMs": -11506,
+      "why": "accept folder trust"
+    },
+    {
+      "atMs": 0,
+      "why": "submit prompt"
+    },
+    {
+      "atMs": 58022,
+      "why": "answer after tool.started AskUserQuestion"
+    },
+    {
+      "atMs": 124581,
+      "why": "exit"
+    }
+  ],
+  "records": [
+    {
+      "atMs": -6261,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4aef5846-df51-42a0-9cf5-7c270afd99be",
+        "seq": 1,
+        "ts": 1796582437462,
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "type": "session.started",
+        "data": {
+          "source": "startup",
+          "cwd": "<workdir>",
+          "transcriptPath": "<home>\\.claude\\projects\\C--Users-user-AppData-Local-Temp-claude-s-992667010145-scratchpad-p24-out-work-question-mid-turn\\9e92bf29-7b69-4d9c-87bd-07fc430d640f.jsonl",
+          "model": "claude-sonnet-5-5"
+        }
+      }
+    },
+    {
+      "atMs": 999,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4aef5846-df51-42a0-9cf5-7c270afd99be",
+        "seq": 2,
+        "ts": 1796582446109,
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "type": "turn.started",
+        "data": {
+          "turnId": "ad258e66-c8d5-487f-aaa4-376d44e14936",
+          "prompt": "First use the Bash tool to run exactly: python -c \"import time; time.sleep(20)\"  Then use the AskUserQuestion tool to ask me one question, 'Which colour?', with the two options Red and Blue. After I answer, reply with the single word DONE."
+        }
+      }
+    },
+    {
+      "atMs": 4522,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4aef5846-df51-42a0-9cf5-7c270afd99be",
+        "seq": 3,
+        "ts": 1796582449670,
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "type": "tool.started",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_019dp9zSemy7jqkm81dhSSKU",
+          "input": {
+            "command": "python -c \"import time; time.sleep(20)\"",
+            "description": "Sleep for 20 seconds"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 4644,
+      "kind": "permission.asked",
+      "request": {
+        "requestId": "toolu_019dp9zSemy7jqkm81dhSSKU",
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "tool": "Bash",
+        "input": {
+          "command": "python -c \"import time; time.sleep(20)\"",
+          "description": "Sleep for 20 seconds"
+        },
+        "agentId": null,
+        "reason": "This command requires approval"
+      }
+    },
+    {
+      "atMs": 9652,
+      "kind": "permission.answered",
+      "requestId": "toolu_019dp9zSemy7jqkm81dhSSKU",
+      "decision": "allow",
+      "heldSeconds": 5
+    },
+    {
+      "atMs": 31096,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4aef5846-df51-42a0-9cf5-7c270afd99be",
+        "seq": 4,
+        "ts": 1796582476242,
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "type": "tool.finished",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_019dp9zSemy7jqkm81dhSSKU",
+          "status": "ok",
+          "durationMs": 26572,
+          "text": "(Bash completed with no output)"
+        }
+      }
+    },
+    {
+      "atMs": 32974,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4aef5846-df51-42a0-9cf5-7c270afd99be",
+        "seq": 5,
+        "ts": 1796582477901,
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "type": "tool.started",
+        "data": {
+          "tool": "AskUserQuestion",
+          "toolUseId": "toolu_01BKVmaKdS6qYXRWk2vzYraq",
+          "input": {
+            "questions": [
+              {
+                "question": "Which colour?",
+                "header": "Colour",
+                "multiSelect": false,
+                "options": [
+                  {
+                    "label": "Red",
+                    "description": "Red"
+                  },
+                  {
+                    "label": "Blue",
+                    "description": "Blue"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "atMs": 33096,
+      "kind": "permission.asked",
+      "request": {
+        "requestId": "toolu_01BKVmaKdS6qYXRWk2vzYraq",
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "tool": "AskUserQuestion",
+        "input": {
+          "questions": [
+            {
+              "question": "Which colour?",
+              "header": "Colour",
+              "options": [
+                {
+                  "label": "Red",
+                  "description": "Red"
+                },
+                {
+                  "label": "Blue",
+                  "description": "Blue"
+                }
+              ],
+              "multiSelect": false
+            }
+          ]
+        },
+        "agentId": null,
+        "reason": "Answer questions?"
+      }
+    },
+    {
+      "atMs": 38106,
+      "kind": "permission.answered",
+      "requestId": "toolu_01BKVmaKdS6qYXRWk2vzYraq",
+      "decision": "allow",
+      "heldSeconds": 5
+    },
+    {
+      "atMs": 38243,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4aef5846-df51-42a0-9cf5-7c270afd99be",
+        "seq": 6,
+        "ts": 1796582483367,
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "type": "permission.requested",
+        "data": {
+          "tool": "AskUserQuestion",
+          "input": {
+            "questions": [
+              {
+                "question": "Which colour?",
+                "header": "Colour",
+                "options": [
+                  {
+                    "label": "Red",
+                    "description": "Red"
+                  },
+                  {
+                    "label": "Blue",
+                    "description": "Blue"
+                  }
+                ],
+                "multiSelect": false
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "atMs": 44235,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4aef5846-df51-42a0-9cf5-7c270afd99be",
+        "seq": 7,
+        "ts": 1796582489382,
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "type": "attention.notification",
+        "data": {
+          "notificationType": "permission_prompt",
+          "message": "Claude needs your permission"
+        }
+      }
+    },
+    {
+      "atMs": 58454,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4aef5846-df51-42a0-9cf5-7c270afd99be",
+        "seq": 8,
+        "ts": 1796582503600,
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "type": "tool.finished",
+        "data": {
+          "tool": "AskUserQuestion",
+          "toolUseId": "toolu_01BKVmaKdS6qYXRWk2vzYraq",
+          "status": "ok",
+          "durationMs": 25699,
+          "text": "Your questions have been answered: \"Which colour?\"=\"Red\". You can now continue with these answers in mind."
+        }
+      }
+    },
+    {
+      "atMs": 59815,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4aef5846-df51-42a0-9cf5-7c270afd99be",
+        "seq": 9,
+        "ts": 1796582504947,
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "type": "turn.completed",
+        "data": {
+          "turnId": "ad258e66-c8d5-487f-aaa4-376d44e14936",
+          "reason": "answer",
+          "isAborted": false,
+          "durationMs": 39769,
+          "answer": "DONE",
+          "usage": {
+            "input_tokens": 6,
+            "output_tokens": 216,
+            "cache_read_input_tokens": 159890,
+            "cache_creation_input_tokens": 39642,
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 39642,
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 119796,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4aef5846-df51-42a0-9cf5-7c270afd99be",
+        "seq": 10,
+        "ts": 1796582564942,
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "type": "attention.notification",
+        "data": {
+          "notificationType": "idle_prompt",
+          "message": "Claude is waiting for your input"
+        }
+      }
+    },
+    {
+      "atMs": 125745,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4aef5846-df51-42a0-9cf5-7c270afd99be",
+        "seq": 11,
+        "ts": 1796582570994,
+        "sessionId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f",
+        "tag": "term-p24-recording",
+        "type": "session.ended",
+        "data": {
+          "reason": "prompt_input_exit",
+          "resumeId": "9e92bf29-7b69-4d9c-87bd-07fc430d640f"
+        }
+      }
+    }
+  ]
+}

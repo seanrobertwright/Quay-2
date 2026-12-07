@@ -95,6 +95,12 @@ impl AuthenticatedTerminal {
     pub fn id(&self) -> &str {
         &self.0
     }
+
+    /// The terminal `id`, taken as authenticated, for tests that call a route's logic directly.
+    #[cfg(test)]
+    pub(super) fn for_test(id: &str) -> Self {
+        Self(id.to_string())
+    }
 }
 
 /// Identifies the terminal behind an `/mcp` call: the request must be loopback and
@@ -351,7 +357,7 @@ pub async fn handle_permission(
 }
 
 /// Answers the permission request `caller` made: allowed at once, or by the operator.
-async fn decide_permission(
+pub(super) async fn decide_permission(
     ctx: &AppContext,
     caller: &AuthenticatedTerminal,
     payload: PermissionRequestPayload,

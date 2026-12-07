@@ -3,6 +3,8 @@ mod codex_turn_tests;
 pub mod commands;
 pub mod models;
 pub mod opencode;
+#[cfg(test)]
+mod p24_replay_tests;
 pub mod pending;
 pub mod port;
 #[cfg(test)]

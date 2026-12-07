@@ -1,0 +1,199 @@
+{
+  "case": "foreground-long-command",
+  "description": "1. A foreground shell command that runs longer than two minutes (150 s).",
+  "recordedWith": "Claude Code 2.1.337, event-bridge plugin 0.1.0, CLAUDE_EVENTS_TOOLS=full, CLAUDE_EVENTS_PERMISSIONS=host",
+  "claudeArgs": [
+    "--model",
+    "sonnet",
+    "--permission-mode",
+    "default",
+    "--allowedTools",
+    "Bash(python -c *),Agent,Task,AskUserQuestion"
+  ],
+  "prompt": "Use the Bash tool, in the foreground (not in the background), with timeout 300000, to run exactly: python -c \"import time; time.sleep(150)\"  When it finishes, reply with the single word DONE.",
+  "hostPermissionHoldSeconds": 0,
+  "note": "atMs counts from the moment the prompt was submitted. Records are in the order the host received them. kind 'event' is one /v1/events envelope; 'permission.asked' and 'permission.answered' are a /v1/permission request and the host's answer.",
+  "keys": [
+    {
+      "atMs": -10204,
+      "why": "move to 'Yes, I trust this folder'"
+    },
+    {
+      "atMs": -9504,
+      "why": "accept folder trust"
+    },
+    {
+      "atMs": 0,
+      "why": "submit prompt"
+    },
+    {
+      "atMs": 220644,
+      "why": "exit"
+    }
+  ],
+  "records": [
+    {
+      "atMs": -6211,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4edc7020-6dbc-4c10-bae1-37632df9ea46",
+        "seq": 1,
+        "ts": 1796582314174,
+        "sessionId": "759893da-b142-4145-bbeb-d0a2a9a78396",
+        "tag": "term-p24-recording",
+        "type": "session.started",
+        "data": {
+          "source": "startup",
+          "cwd": "<workdir>",
+          "transcriptPath": "<home>\\.claude\\projects\\C--Users-user-AppData-Local-Temp-claude-s-992667010145-scratchpad-p24-out-work-foreground-long-command\\759893da-b142-4145-bbeb-d0a2a9a78396.jsonl",
+          "model": "claude-sonnet-5-5"
+        }
+      }
+    },
+    {
+      "atMs": 515,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4edc7020-6dbc-4c10-bae1-37632df9ea46",
+        "seq": 2,
+        "ts": 1796582321723,
+        "sessionId": "759893da-b142-4145-bbeb-d0a2a9a78396",
+        "tag": "term-p24-recording",
+        "type": "turn.started",
+        "data": {
+          "turnId": "053e2de7-d4c9-4d92-a1b4-b2faa9370661",
+          "prompt": "Use the Bash tool, in the foreground (not in the background), with timeout 300000, to run exactly: python -c \"import time; time.sleep(150)\"  When it finishes, reply with the single word DONE."
+        }
+      }
+    },
+    {
+      "atMs": 2817,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4edc7020-6dbc-4c10-bae1-37632df9ea46",
+        "seq": 3,
+        "ts": 1796582324043,
+        "sessionId": "759893da-b142-4145-bbeb-d0a2a9a78396",
+        "tag": "term-p24-recording",
+        "type": "tool.started",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_012fbU6aRjDNqF7WWfXiReMG",
+          "input": {
+            "command": "python -c \"import time; time.sleep(150)\"",
+            "timeout": 300000
+          }
+        }
+      }
+    },
+    {
+      "atMs": 2942,
+      "kind": "permission.asked",
+      "request": {
+        "requestId": "toolu_012fbU6aRjDNqF7WWfXiReMG",
+        "sessionId": "759893da-b142-4145-bbeb-d0a2a9a78396",
+        "tag": "term-p24-recording",
+        "tool": "Bash",
+        "input": {
+          "command": "python -c \"import time; time.sleep(150)\"",
+          "timeout": 300000
+        },
+        "agentId": null,
+        "reason": "This command requires approval"
+      }
+    },
+    {
+      "atMs": 2942,
+      "kind": "permission.answered",
+      "requestId": "toolu_012fbU6aRjDNqF7WWfXiReMG",
+      "decision": "allow",
+      "heldSeconds": 0
+    },
+    {
+      "atMs": 154628,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4edc7020-6dbc-4c10-bae1-37632df9ea46",
+        "seq": 4,
+        "ts": 1796582475851,
+        "sessionId": "759893da-b142-4145-bbeb-d0a2a9a78396",
+        "tag": "term-p24-recording",
+        "type": "tool.finished",
+        "data": {
+          "tool": "Bash",
+          "toolUseId": "toolu_012fbU6aRjDNqF7WWfXiReMG",
+          "status": "ok",
+          "durationMs": 151808,
+          "text": "(Bash completed with no output)"
+        }
+      }
+    },
+    {
+      "atMs": 156128,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4edc7020-6dbc-4c10-bae1-37632df9ea46",
+        "seq": 5,
+        "ts": 1796582477294,
+        "sessionId": "759893da-b142-4145-bbeb-d0a2a9a78396",
+        "tag": "term-p24-recording",
+        "type": "turn.completed",
+        "data": {
+          "turnId": "053e2de7-d4c9-4d92-a1b4-b2faa9370661",
+          "reason": "answer",
+          "isAborted": false,
+          "durationMs": 155950,
+          "answer": "DONE",
+          "usage": {
+            "input_tokens": 4,
+            "output_tokens": 91,
+            "cache_read_input_tokens": 93527,
+            "cache_creation_input_tokens": 39604,
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 39604,
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 216062,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4edc7020-6dbc-4c10-bae1-37632df9ea46",
+        "seq": 6,
+        "ts": 1796582537288,
+        "sessionId": "759893da-b142-4145-bbeb-d0a2a9a78396",
+        "tag": "term-p24-recording",
+        "type": "attention.notification",
+        "data": {
+          "notificationType": "idle_prompt",
+          "message": "Claude is waiting for your input"
+        }
+      }
+    },
+    {
+      "atMs": 221759,
+      "kind": "event",
+      "envelope": {
+        "v": 1,
+        "boot": "4edc7020-6dbc-4c10-bae1-37632df9ea46",
+        "seq": 7,
+        "ts": 1796582543086,
+        "sessionId": "759893da-b142-4145-bbeb-d0a2a9a78396",
+        "tag": "term-p24-recording",
+        "type": "session.ended",
+        "data": {
+          "reason": "prompt_input_exit",
+          "resumeId": "759893da-b142-4145-bbeb-d0a2a9a78396"
+        }
+      }
+    }
+  ]
+}
