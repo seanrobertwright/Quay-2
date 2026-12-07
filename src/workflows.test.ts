@@ -153,3 +153,169 @@ test("a PR workflow runs actionlint and zizmor across repository workflows", () 
     "expected a PR workflow running both actionlint and zizmor in .github/workflows/",
   );
 });
+
+function extractJobBlock(lines: string[], jobName: string): string | null {
+  const jobsIdx = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+  if (jobsIdx < 0) return null;
+  const startRe = new RegExp(`^  ${jobName}:\\s*(?:#.*)?$`);
+  const startIdx = lines.findIndex((l, idx) => idx > jobsIdx && startRe.test(l));
+  if (startIdx < 0) return null;
+  let endIdx = lines.length;
+  for (let i = startIdx + 1; i < lines.length; i++) {
+    if (/^  [A-Za-z0-9_-]+:\s*(?:#.*)?$/.test(lines[i])) {
+      endIdx = i;
+      break;
+    }
+  }
+  return lines.slice(startIdx, endIdx).join("\n");
+}
+
+test("release workflow removes workflow_dispatch and triggers only on v* tag pushes", () => {
+  const content = readFileSync(join(WORKFLOWS_DIR, "release.yml"), "utf8");
+  assert.doesNotMatch(
+    content,
+    /\bworkflow_dispatch\b/,
+    "release.yml must not allow workflow_dispatch",
+  );
+  assert.match(
+    content,
+    /on:\s*\r?\n\s+push:\s*\r?\n\s+tags:\s*\r?\n\s+-\s*['"]?v\*['"]?/,
+    "release.yml must trigger on v* tag pushes",
+  );
+});
+
+test("release workflow build job is unprivileged, secret-free, frozen-lockfile, and uploads unsigned bundles", () => {
+  const content = readFileSync(join(WORKFLOWS_DIR, "release.yml"), "utf8");
+  const buildJob = extractJobBlock(content.split(/\r?\n/), "build");
+  assert.ok(buildJob, "release.yml must define a 'build' job");
+
+  for (const platform of ["windows-latest", "macos-latest", "ubuntu-22.04"]) {
+    assert.ok(
+      buildJob.includes(platform),
+      `release.yml build matrix must include ${platform}`,
+    );
+  }
+  assert.match(
+    buildJob,
+    /^    permissions:\s*\r?\n      contents:\s*read\b/m,
+    "build job must declare permissions: contents: read",
+  );
+  assert.doesNotMatch(
+    buildJob,
+    /:\s*write\b/,
+    "build job must not grant any write permissions",
+  );
+  assert.doesNotMatch(
+    buildJob,
+    /^    environment:/m,
+    "build job must not attach to a GitHub environment",
+  );
+  assert.doesNotMatch(
+    buildJob,
+    /\bsecrets\./,
+    "build job must not access any secrets",
+  );
+  assert.doesNotMatch(
+    buildJob,
+    /--no-frozen-lockfile/,
+    "build job must not use --no-frozen-lockfile",
+  );
+  assert.match(
+    buildJob,
+    /pnpm install --frozen-lockfile/,
+    "build job must install dependencies with --frozen-lockfile",
+  );
+  assert.match(
+    buildJob,
+    /uses:\s+actions\/upload-artifact@/,
+    "build job must upload unsigned bundles as workflow artifacts",
+  );
+});
+
+test("release workflow sign-and-release job is gated on environment: release and signs/uploads draft release", () => {
+  const content = readFileSync(join(WORKFLOWS_DIR, "release.yml"), "utf8");
+  const signJob = extractJobBlock(content.split(/\r?\n/), "sign-and-release");
+  assert.ok(signJob, "release.yml must define a 'sign-and-release' job");
+
+  assert.match(
+    signJob,
+    /^    needs:\s*(?:build|\[\s*build\s*\])\b/m,
+    "sign-and-release job must depend on build",
+  );
+  assert.match(
+    signJob,
+    /^    runs-on:\s*ubuntu-latest\b/m,
+    "sign-and-release job must run on ubuntu-latest",
+  );
+  assert.match(
+    signJob,
+    /^    environment:\s*(?:release\b|\r?\n      name:\s*release\b)/m,
+    "sign-and-release job must run under environment: release",
+  );
+  assert.match(
+    signJob,
+    /^    permissions:\s*\r?\n      contents:\s*write\b/m,
+    "sign-and-release job must declare permissions: contents: write",
+  );
+  assert.match(
+    signJob,
+    /uses:\s+actions\/download-artifact@/,
+    "sign-and-release job must download build artifacts",
+  );
+  assert.match(
+    signJob,
+    /TAURI_SIGNING_PRIVATE_KEY:\s*\$\{\{\s*secrets\.TAURI_SIGNING_PRIVATE_KEY\s*\}\}/,
+    "sign-and-release job must pass TAURI_SIGNING_PRIVATE_KEY from secrets",
+  );
+  assert.match(
+    signJob,
+    /TAURI_SIGNING_PRIVATE_KEY_PASSWORD:\s*\$\{\{\s*secrets\.TAURI_SIGNING_PRIVATE_KEY_PASSWORD\s*\}\}/,
+    "sign-and-release job must pass TAURI_SIGNING_PRIVATE_KEY_PASSWORD from secrets",
+  );
+  assert.match(
+    signJob,
+    /latest\.json/,
+    "sign-and-release job must generate latest.json",
+  );
+  assert.match(
+    signJob,
+    /gh release create\b[\s\S]*--draft\b/,
+    "sign-and-release job must upload a draft GitHub release",
+  );
+});
+
+test("RELEASING.md documents environment-gated signing, planned key rotation, and compromise response", () => {
+  const releasingPath = fileURLToPath(new URL("../RELEASING.md", import.meta.url));
+  const content = readFileSync(releasingPath, "utf8");
+
+  assert.doesNotMatch(
+    content,
+    /Manual Workflow Dispatch|workflow_dispatch/i,
+    "RELEASING.md must not instruct manual workflow_dispatch releases",
+  );
+  assert.match(
+    content,
+    /--env\s+release\b/,
+    "RELEASING.md must document storing signing secrets in the 'release' GitHub Environment",
+  );
+  assert.match(
+    content,
+    /Planned Signing-Key Rotation/i,
+    "RELEASING.md must include a planned signing-key rotation runbook",
+  );
+  assert.match(
+    content,
+    /bridge release/i,
+    "planned key rotation runbook must explain the bridge release signed with the old key",
+  );
+  assert.match(
+    content,
+    /Key Compromise Response/i,
+    "RELEASING.md must include a key compromise-response runbook",
+  );
+  assert.match(
+    content,
+    /manual reinstall/i,
+    "compromise-response runbook must document manual reinstall for existing installations",
+  );
+});
