@@ -222,7 +222,7 @@ class PageReader {
       .map((node) => this.inlineNode(node))
       .join('')
       .split('\n')
-      .map((line) => line.replace(/[ \t\r\f\v​]+/g, ' ').trim())
+      .map((line) => line.replace(/[ \t\r\f\v\u200b]+/g, ' ').trim())
       .join('\n')
       .trim();
   }

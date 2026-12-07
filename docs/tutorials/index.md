@@ -4,6 +4,10 @@ Step-by-step walkthroughs that teach Quay by doing. The Swarm series launches te
 
 Every screenshot and clip in these tutorials comes from a real run of that tutorial, recorded and replayed for capture.
 
+::: tip Supply-chain note for starter projects
+The starter projects stay minimal on purpose (no extra package-manager config files). Each starter ships a `package-lock.json`, so you can run `npm ci` instead of `npm install` to install exact locked dependency versions without modifying the lockfile.
+:::
+
 <!-- tutorials:start -->
 ## Swarm
 
