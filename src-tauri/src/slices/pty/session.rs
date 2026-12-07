@@ -583,7 +583,8 @@ fn opencode_program(path: Option<&std::ffi::OsStr>, home: Option<&Path>) -> Path
 }
 
 /// Whether `program` is a Windows batch file, such as npm's `opencode.cmd` shim, which a PTY
-/// can only start through `cmd.exe /c` (see `through_cmd`).
+/// cannot start directly and must route through a shell (`start_through_pwsh` for OpenCode so
+/// arguments are literal-escaped rather than parsed by `cmd.exe /c`).
 fn is_cmd_shim(program: &Path) -> bool {
     program
         .extension()
@@ -943,7 +944,7 @@ pub(crate) fn build_command(
                     c.arg(format!("{}={}", input.key, input.value));
                 }
                 if let Some(message) = launch.message.as_deref().filter(|m| !m.is_empty()) {
-                    c.arg(message);
+                    c.arg(guard_positional_prompt(message).as_ref());
                 }
             }
             c
@@ -1030,10 +1031,10 @@ pub(crate) fn build_command(
         RunKind::OpenCode => {
             let program =
                 opencode_program(terminal_path(request).as_deref(), terminal_home(request).as_deref());
-            // Unlike PiG (see `pig_program`), OpenCode's npm shim is started as it is, through
-            // `cmd.exe` like Pi's and Gemini's, rather than by the binary behind it. That route
-            // re-parses arguments, so a launch prompt goes through pwsh and the shim's `.ps1`
-            // instead (see `start_through_pwsh`).
+            // Unlike PiG (see `pig_program`), OpenCode's npm `.cmd` shim is marked via
+            // `through_cmd` while collecting args and then rewritten by `start_through_pwsh`
+            // (with or without a launch prompt) to run its `.ps1` sibling—or the shim itself—
+            // through pwsh with literal single-quoted escaping instead of `cmd.exe /c`.
             let mut c = if is_cmd_shim(&program) { through_cmd(program) } else { CommandBuilder::new(program) };
             match &opencode {
                 // Its TUI serves its events there, which Quay reads (see `opencode_watch`)
@@ -2143,7 +2144,7 @@ mod tests {
 
     #[test]
     fn shell_and_archon_terminals_get_no_quay_variables() {
-        for run_kind in [RunKind::PowerShell, RunKind::Command] {
+        for run_kind in [RunKind::PowerShell, RunKind::Command, RunKind::Archon] {
             let cmd = build_command(&spawn_request(run_kind), "term-no-env", 4321, "tok-1", Some(4567));
             for key in QUAY_ENV_KEYS {
                 assert_eq!(env_of(&cmd, key), None, "{:?} got {}", run_kind, key);
@@ -3303,6 +3304,13 @@ mod tests {
                 format!("Fix issue #1221: {HOSTILE_METACHARS}"),
             ]
         );
+
+        // Leading-hyphen message at the IPC boundary must be guarded against flag injection
+        request.archon_launch.as_mut().unwrap().message = Some("--dry-run".to_string());
+        let guarded_args = argv(&build_command(&request, "term-archon-hyphen", 1234, "tok", None));
+        let last = guarded_args.last().unwrap();
+        assert!(!last.starts_with('-'), "leading-hyphen archon message must be guarded: {:?}", guarded_args);
+        assert_eq!(last.trim_start(), "--dry-run");
     }
 
     #[cfg(windows)]
