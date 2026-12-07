@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { GitWorktree } from "../git/types.ts";
-import { projectFolders, removeProjectSafely } from "./projectRemoval.ts";
+import { removeProjectSafely } from "./projectRemoval.ts";
+import { projectFolders } from "./projectFolder.ts";
 
 const worktree = (path: string, is_main = false) => ({ path, is_main }) as GitWorktree;
 

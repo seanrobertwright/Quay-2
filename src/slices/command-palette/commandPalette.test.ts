@@ -18,7 +18,7 @@ afterEach(() => {
   }
 });
 
-async function mount(isOpen: boolean, companionFolded: boolean | null = null) {
+async function mount(isOpen: boolean, companionFolded: boolean | null = null, props: Record<string, unknown> = {}) {
   const calls: string[] = [];
   const ran: { id: string; title: string }[] = [];
   const runner: { current: ((id: string) => boolean) | null } = { current: null };
@@ -54,6 +54,7 @@ async function mount(isOpen: boolean, companionFolded: boolean | null = null) {
         onRanCommand: (command: { id: string; title: string }) => ran.push(command),
         runnerRef: runner,
         companion: companionFolded === null ? undefined : { folded: companionFolded, onToggle: () => calls.push("companion") },
+        ...props,
       })
     )
   );
@@ -104,4 +105,45 @@ test("while the companion is folded the palette's command unfolds it (#861)", as
   await act(async () => button("Unfold companion").click());
   assert.deepEqual(calls, ["companion", "close"]);
   assert.deepEqual(ran, [{ id: "companion-fold", title: "Unfold companion" }]);
+});
+
+test("a hidden project, its worktrees and their terminals leave the palette, and come back when it is shown (P21)", async () => {
+  const terminal = (id: string, name: string, project_path: string) => ({
+    id,
+    name,
+    project_path,
+    run_kind: "claude",
+    permission_mode: "normal",
+    live_mode: "normal",
+    claude_status: "exited",
+    auto_approved_count: 0,
+  });
+  const worktree = (path: string, branch: string, is_main = false) => ({ path, head: "abc1234", branch: `refs/heads/${branch}`, is_main, is_bare: false, is_locked: false });
+  const shown = { path: "C:/alpha", name: "Alpha project", terminal_ids: [] };
+  const hidden = { path: "C:/beta", name: "Beta project", terminal_ids: [], hidden: true };
+  const props = {
+    activeProject: "C:/alpha",
+    terminals: [
+      terminal("a1", "alpha-term", "C:/alpha"),
+      terminal("b1", "beta-term", "C:/beta"),
+      terminal("bwt", "beta-wt-term", "D:/wt/beta-one"),
+      terminal("bsub", "beta-sub-term", "C:/beta/sub"),
+    ],
+    projectWorktrees: {
+      "C:/alpha": [worktree("C:/alpha", "main", true), worktree("D:/wt/alpha-one", "alpha-branch")],
+      "C:/beta": [worktree("C:/beta", "main", true), worktree("D:/wt/beta-one", "beta-branch")],
+    },
+  };
+  const listed = () => [...document.querySelectorAll("button")].map((b) => b.textContent ?? "");
+  const has = (text: string) => listed().some((t) => t.includes(text));
+
+  await mount(true, null, { ...props, projects: [shown, hidden] });
+  for (const gone of ["Beta project", "beta-branch", "beta-term", "beta-wt-term", "beta-sub-term"]) assert.equal(has(gone), false, gone);
+  for (const kept of ["Alpha project", "alpha-branch", "alpha-term"]) assert.equal(has(kept), true, kept);
+
+  act(() => mounted?.root.unmount());
+  mounted?.container.remove();
+  mounted = null;
+  await mount(true, null, { ...props, projects: [shown, { ...hidden, hidden: false }] });
+  for (const back of ["Beta project", "beta-branch", "beta-term", "beta-wt-term", "beta-sub-term"]) assert.equal(has(back), true, back);
 });

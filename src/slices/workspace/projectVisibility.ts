@@ -4,7 +4,8 @@
 // `visibleProjects`, so no part of Quay drops hidden projects in its own way.
 import { isSamePath, isSubpathOf } from "../../utils/paths.ts";
 import type { TerminalInfo } from "../terminal/types.ts";
-import { isUsable } from "./projectFolder.ts";
+import type { GitWorktree } from "../git/types.ts";
+import { isUsable, projectFolders } from "./projectFolder.ts";
 import type { Project } from "./types.ts";
 
 /** The two things the hidden-project rules need from a project: which folder, and whether hidden. */
@@ -51,6 +52,26 @@ export function anchoredOrder(projects: readonly ListedProject[], visibleOrder: 
     }
   }
   return [...top, ...visibleOrder.flatMap((path) => [path, ...(following.get(path) ?? [])])];
+}
+
+/**
+ * Whether `folder` belongs to a hidden project. A project's folders are its own and its worktrees'
+ * (see `projectFolders`), with `projectWorktrees` keyed by project path. Of every project's folders,
+ * the deepest that is `folder` or holds it decides, so a visible project registered inside a hidden
+ * one keeps its own folder.
+ */
+export function inHiddenProject(
+  folder: string,
+  projects: readonly ListedProject[],
+  projectWorktrees: Readonly<Record<string, readonly GitWorktree[]>>,
+): boolean {
+  let owner: { project: ListedProject; depth: number } | null = null;
+  for (const project of projects) {
+    for (const f of projectFolders(project.path, projectWorktrees[project.path] ?? [])) {
+      if (isSubpathOf(folder, f) && (owner === null || f.length > owner.depth)) owner = { project, depth: f.length };
+    }
+  }
+  return owner !== null && isHidden(owner.project);
 }
 
 /** Whether the project at `path` is first, and last, among the visible projects. */

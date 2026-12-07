@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useImperativeHandle } from
 import type { TerminalInfo, StageLayout, RunKind } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { GitWorktree } from "../git/types.ts";
+import { inHiddenProject, visibleProjects } from "../workspace/projectVisibility.ts";
 import { type SwarmPreset, BUILTIN_SWARM_PRESETS } from "../orchestrator/swarmTypes.ts";
 import {
   AgentIcon,
@@ -699,8 +700,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       });
     }
 
+    // A hidden project, its worktrees and their terminals leave the palette (P21).
+    const hiddenFolder = (folder: string) => inHiddenProject(folder, projects, projectWorktrees ?? {});
+
     // 4. Terminals
     terminals.forEach((term, idx) => {
+      if (hiddenFolder(term.project_path)) return;
       const projName = term.project_path.split(/[/\\]/).filter(Boolean).pop() || "Project";
       items.push({
         id: `term-${term.id}`,
@@ -721,7 +726,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     });
 
     // 5. Projects
-    projects.forEach((proj) => {
+    visibleProjects(projects).forEach((proj) => {
       const count = terminals.filter((t) => isSamePath(t.project_path, proj.path)).length;
       const isCurrent = proj.path === activeProject;
       items.push({
@@ -739,7 +744,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     Object.entries(projectWorktrees || {}).forEach(([repoPath, wts]) => {
       const projName = repoPath.split(/[/\\]/).filter(Boolean).pop() || "Repo";
       wts
-        .filter((wt) => !wt.is_main)
+        .filter((wt) => !wt.is_main && !hiddenFolder(wt.path))
         .forEach((wt) => {
           const branchName = wt.branch ? wt.branch.replace("refs/heads/", "") : wt.head.slice(0, 7);
           const wtTerms = terminals.filter((t) => isSamePath(t.project_path, wt.path));

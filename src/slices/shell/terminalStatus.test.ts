@@ -6,7 +6,8 @@ import type { TerminalInfo, ClaudeStatus } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { AttentionItem } from "../attention/attentionQueue.ts";
-import { waitingTerminals, capStatusRows, dotStatus, fitStatusRows, nextWaitingTerminal, prevWaitingTerminal, secondaryWorktrees, statusListHeight, statusRows, type StatusRow } from "./terminalStatus.ts";
+import { waitingTerminals, capStatusRows, dotStatus, fitStatusRows, nextWaitingTerminal, prevWaitingTerminal, statusListHeight, statusRows, type StatusRow } from "./terminalStatus.ts";
+import { secondaryWorktrees } from "../workspace/projectFolder.ts";
 
 const term = (id: string, project_path: string, claude_status: ClaudeStatus = "idle"): TerminalInfo => ({
   id,
@@ -251,4 +252,21 @@ test("the day's spend alert gives no terminal a dot", () => {
     ready("done"),
   ];
   assert.deepEqual([...waitingTerminals(items)], [["done", "ready"]]);
+});
+
+test("a hidden project's terminals, its worktrees' and those inside it leave the list, and come back when it is shown (P21)", () => {
+  const visible = project("C:/alpha", "alpha");
+  const hidden = { ...project("C:/beta", "beta"), hidden: true };
+  const worktrees = { "C:/beta": [worktree("C:/beta", true), worktree("D:/wt/beta-one")] };
+  const terminals = [
+    term("a1", "C:/alpha"),
+    term("b1", "C:/beta", "exited"),
+    term("bwt", "D:/wt/beta-one", "exited"),
+    term("bsub", "C:/beta/sub", "exited"),
+    term("bwtsub", "D:/wt/beta-one/sub", "exited"),
+    term("orphan", "E:/elsewhere"),
+  ];
+  const ids = (projects: Project[]) => statusRows(terminals, projects, worktrees).map((r) => r.terminal.id);
+  assert.deepEqual(ids([visible, hidden]), ["a1", "orphan"], "not listed, and not under Other Terminals either");
+  assert.deepEqual(ids([visible, { ...hidden, hidden: false }]), ["a1", "b1", "bwt", "bsub", "bwtsub", "orphan"]);
 });
