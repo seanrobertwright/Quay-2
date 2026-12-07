@@ -51,6 +51,26 @@ const noWholeElementAssert = {
     "Compare a boolean or a text, such as `el === null` or `el?.textContent`, not a whole element: a failing assert prints both values, and printing a happy-dom element walks the whole document.",
 };
 
+// Non-test frontend source files render through React elements or textContent, never raw HTML
+// injection sinks. The fixtures are in src/rawHtmlGuard.test.ts.
+const NO_RAW_HTML =
+  "Never use dangerouslySetInnerHTML or .innerHTML in frontend source: render through React elements or textContent so untrusted input cannot inject HTML.";
+const noDangerouslySetInnerHtml = {
+  selector:
+    "JSXAttribute[name.name='dangerouslySetInnerHTML'], " +
+    "Property[key.name='dangerouslySetInnerHTML'], " +
+    "Property[key.value='dangerouslySetInnerHTML'], " +
+    "MemberExpression[property.name='dangerouslySetInnerHTML'], " +
+    "MemberExpression[computed=true][property.value='dangerouslySetInnerHTML']",
+  message: NO_RAW_HTML,
+};
+const noInnerHtml = {
+  selector:
+    "MemberExpression[property.name='innerHTML'], " +
+    "MemberExpression[computed=true][property.value='innerHTML']",
+  message: NO_RAW_HTML,
+};
+
 // Each boundary is a block for its code and one for its tests, the files `pnpm test` runs, which
 // add noWholeElementAssert. A later block's restrictions replace an earlier block's, so each lists
 // all of its own, and each tests block follows its code block.
@@ -144,7 +164,7 @@ export default [
     },
   },
   ...BOUNDARIES.flatMap(({ files, tests, ignores = [], restrictions }) => [
-    { files, ignores, rules: { "no-restricted-syntax": ["error", ...restrictions] } },
+    { files, ignores, rules: { "no-restricted-syntax": ["error", ...restrictions, noDangerouslySetInnerHtml, noInnerHtml] } },
     { files: tests, ignores, rules: { "no-restricted-syntax": ["error", ...restrictions, noWholeElementAssert] } },
   ]),
 ];

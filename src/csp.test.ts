@@ -10,6 +10,9 @@ test("Quay's policy runs only its own scripts and never eval", () => {
   assert.deepEqual(csp["default-src"], ["'self'"]);
   assert.deepEqual(csp["script-src"], ["'self'"]);
   assert.deepEqual(csp["object-src"], ["'none'"]);
+  assert.deepEqual(csp["base-uri"], ["'none'"]);
+  assert.deepEqual(csp["form-action"], ["'none'"]);
+  assert.deepEqual(csp["frame-src"], ["'none'"]);
   for (const [directive, sources] of Object.entries(csp)) {
     assert.ok(!sources.includes("'unsafe-eval'"), directive);
   }
