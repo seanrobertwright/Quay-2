@@ -227,6 +227,7 @@ pub fn apply_event(ctx: &AppContext, mut envelope: Envelope) {
     let mut status = None;
     let own_terminal = if is_subagent_turn(&envelope) { None } else { tag.as_ref() };
     if let Some(terminal_id) = own_terminal {
+        let mut delivery = None;
         ctx.pty_manager.record_claude_session(terminal_id, &envelope.session_id);
         status = if envelope.event_type == "attention.notification" {
             ctx.pty_manager.apply_notification(terminal_id, notification_type(&envelope))
@@ -236,6 +237,7 @@ pub fn apply_event(ctx: &AppContext, mut envelope: Envelope) {
         match envelope.event_type.as_str() {
             "turn.started" => {
                 ctx.a2a_router.turn_started(terminal_id);
+                delivery = ctx.a2a_router.answering_message(terminal_id);
                 if let Some(title) = envelope
                     .data
                     .get("prompt")
@@ -259,7 +261,7 @@ pub fn apply_event(ctx: &AppContext, mut envelope: Envelope) {
                     .to_string();
                 // The router tells the trail listener about the entry it completes
                 let turn = CompletedTurn { answer, inputs: turn_inputs(&envelope), began };
-                ctx.a2a_router.turn_completed(terminal_id, turn, &ctx.pty_manager);
+                delivery = ctx.a2a_router.turn_completed(terminal_id, turn, &ctx.pty_manager);
             }
             "tool.started" => {
                 let tool = envelope
@@ -278,6 +280,14 @@ pub fn apply_event(ctx: &AppContext, mut envelope: Envelope) {
                 ctx.a2a_router.forget_turns(terminal_id);
             }
             _ => {}
+        }
+        if let Some(history) = ctx.bridge_state.history() {
+            if let Some(terminal) = ctx.pty_manager.get_info(terminal_id) {
+                match crate::slices::conversation_history::capture::capture_issue(&terminal, &envelope) {
+                    Some(reason) => history.unavailable(reason),
+                    None => if let Some((conversation, entries)) = crate::slices::conversation_history::capture::envelope(&terminal, &envelope, delivery.as_ref()) { history.capture(conversation, entries); },
+                }
+            }
         }
     }
 
@@ -371,14 +381,27 @@ pub(super) async fn decide_permission(
         .get_info(tag)
         .ok_or((StatusCode::UNAUTHORIZED, "Invalid Bearer token"))?;
     let is_normal = term_info.live_mode == crate::slices::pty::models::PermissionMode::Normal;
+    let history_request = crate::slices::conversation_history::capture::permission(&term_info, &payload, crate::dates::now_ms());
+    if history_request.is_none()
+        && matches!(term_info.run_kind, crate::slices::pty::models::RunKind::Claude | crate::slices::pty::models::RunKind::Codex)
+    {
+        if let Some(history) = ctx.bridge_state.history() {
+            history.unavailable("History unavailable: a permission request omitted its session identity. No sessions were combined.");
+        }
+    }
 
     // If Normal mode and not already allowed for session, wait for human approval
     if is_normal && !ctx.bridge_state.is_tool_allowed_for_session(tag, &payload.tool) {
         let webview = ctx.webview.clone();
+        let history = ctx.bridge_state.history();
+        let context = history_request.as_ref().map(|(c, _)| c.clone());
         let on_resolved: ResolvedSink = Arc::new(move |resolved| {
+            if let Some((history, conversation)) = history.as_ref().zip(context.as_ref()) {
+                history.capture(conversation.clone(), vec![crate::slices::conversation_history::capture::decision(&resolved.request_id, &resolved.decision, "Quay", resolved.reason.as_deref().unwrap_or("Request resolved; a delivered operator decision is recorded separately."), crate::dates::now_ms())]);
+            }
             webview.emit("permission-resolved", resolved);
         });
-        let pending = PendingAnswer::register(&ctx.bridge_state, payload.clone(), on_resolved)
+        let pending = PendingAnswer::register_captured(&ctx.bridge_state, payload.clone(), on_resolved, history_request)
             .map_err(|_| (StatusCode::CONFLICT, "A permission request with this id is already pending"))?;
         ctx.pty_manager.update_status(tag, ClaudeStatus::Waiting);
         ctx.pty_manager
@@ -400,6 +423,11 @@ pub(super) async fn decide_permission(
     }
 
     // Auto-approve for Skip mode or if tool was previously allowed for session
+    if let Some((conversation, entry)) = history_request {
+        if let Some(history) = ctx.bridge_state.history() {
+            history.capture(conversation, vec![entry, crate::slices::conversation_history::capture::decision(&payload.request_id, "allow", "Quay", "Automatically allowed by the existing permission policy.", crate::dates::now_ms())]);
+        }
+    }
     ctx.pty_manager.increment_auto_approved(tag);
     ctx.webview.emit("permission-requested", payload.clone());
     ctx.webview.emit(

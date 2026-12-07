@@ -394,6 +394,12 @@ impl A2ARouter {
         self.messages.lock().iter().find(|m| m.id == id).cloned()
     }
 
+    /// The delivered message attributed to this running turn, for read-only history provenance.
+    pub fn answering_message(&self, terminal_id: &str) -> Option<A2AMessage> {
+        let id = self.deliveries.lock().turns.get(terminal_id)?.answering.clone()?;
+        self.message(&id)
+    }
+
     fn notify(&self, message: &A2AMessage) {
         let listener = self.trail_listener.lock().clone();
         if let Some(listener) = listener {
