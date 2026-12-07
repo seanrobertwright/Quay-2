@@ -17,8 +17,7 @@ on:
       - '.github/workflows/record-replay.yml'
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: record-replay-${{ github.ref }}
@@ -29,17 +28,19 @@ jobs:
     name: Round trip
     runs-on: windows-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: tools/record-replay
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Setup Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Test
         run: cargo test --locked
