@@ -58,6 +58,27 @@ struct ReportedTurns {
     last_stop: Option<i64>,
 }
 
+/// What raised the Waiting a Claude Code terminal shows, which decides what ends it (see
+/// `PtyManager::apply_plugin_event`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Waiter {
+    /// Quay's own permission card, for a request from the agent with this `agentId`, or `None`
+    /// for the main agent. Answering the card ends it.
+    Card(Option<String>),
+    /// A blocking notification or `permission.requested` from the agent with this `agentId`, or
+    /// `None` for the main agent. Only that agent's own moves end it.
+    Agent(Option<String>),
+}
+
+impl Waiter {
+    /// The agent the Waiting is on: its `agentId`, or `None` for the main agent.
+    pub fn agent(&self) -> Option<&str> {
+        match self {
+            Waiter::Card(agent) | Waiter::Agent(agent) => agent.as_deref(),
+        }
+    }
+}
+
 /// One launch of a terminal. Relaunch keeps the terminal id and starts a new watch,
 /// so the "heard from the plugin" mark and the clock never carry over.
 #[derive(Debug, Clone)]
@@ -86,6 +107,8 @@ pub struct PluginWatch {
     /// Whether its CLI has reported a turn of its own starting, so its folder-trust question
     /// has been answered.
     turned: bool,
+    /// What raised the Waiting the terminal shows, while it shows one Quay knows the cause of.
+    waiter: Option<Waiter>,
 }
 
 impl PluginWatch {
@@ -110,6 +133,7 @@ impl PluginWatch {
             exit_code: None,
             trust_question: false,
             turned: false,
+            waiter: None,
         }
     }
 
@@ -136,6 +160,16 @@ impl PluginWatch {
     /// folder-trust question before its first turn, never after.
     pub fn has_turned(&self) -> bool {
         self.turned
+    }
+
+    /// What raised the Waiting the terminal shows, as last recorded with `wait_on`.
+    pub fn waiter(&self) -> Option<&Waiter> {
+        self.waiter.as_ref()
+    }
+
+    /// Records what raised the Waiting the terminal now shows, or `None` once it shows another status.
+    pub fn wait_on(&mut self, waiter: Option<Waiter>) {
+        self.waiter = waiter;
     }
 
     /// Records the launch's first output at `now`. Returns true when that starts the

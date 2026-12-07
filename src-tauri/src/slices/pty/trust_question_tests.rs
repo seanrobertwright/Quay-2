@@ -175,7 +175,7 @@ fn a_status_set_while_the_question_shows_is_the_one_shown_once_it_goes() {
     let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-under", RunKind::Claude));
     pane.print(&output_of(CLAUDE));
 
-    manager.apply_plugin_event("term-trust-under", "session.started");
+    manager.apply_plugin_event("term-trust-under", "session.started", None);
     assert_eq!(status_of(&manager, "term-trust-under"), ClaudeStatus::Waiting);
 
     pane.print(CLAUDE_SESSION);
@@ -241,7 +241,7 @@ fn a_plugin_event_that_leaves_the_status_as_it_was_leaves_the_one_under_the_ques
     pane.print(&output_of(CLAUDE));
 
     // Hearing the plugin moves a Starting terminal to Idle, whatever the event
-    manager.apply_plugin_event("term-trust-heard", "tool.completed");
+    manager.apply_plugin_event("term-trust-heard", "tool.completed", None);
 
     pane.print(CLAUDE_SESSION);
     assert_eq!(status_of(&manager, "term-trust-heard"), ClaudeStatus::Idle);
@@ -381,7 +381,7 @@ fn a_claude_terminal_stops_reading_its_screen_once_a_turn_starts() {
     pane.print(CLAUDE_SESSION);
     assert!(pane.reads.get() > 0);
 
-    manager.apply_plugin_event("term-trust-claude-turned", "turn.started");
+    manager.apply_plugin_event("term-trust-claude-turned", "turn.started", None);
     let reads = pane.reads.get();
     pane.print("Reading the folder\r\n");
     pane.print(&output_of(CLAUDE));
@@ -410,7 +410,7 @@ fn a_terminal_keeps_reading_its_screen_while_no_turn_has_started() {
     let manager = PtyManager::new();
     let mut pane = Pane::launch(&manager, PaneSpec::new("term-trust-unturned", RunKind::Claude));
     // The plugin can be heard while the question shows; that is no turn
-    manager.apply_plugin_event("term-trust-unturned", "session.started");
+    manager.apply_plugin_event("term-trust-unturned", "session.started", None);
     pane.print(CLAUDE_SESSION);
     let reads = pane.reads.get();
 

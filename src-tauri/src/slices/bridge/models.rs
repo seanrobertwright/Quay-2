@@ -46,6 +46,9 @@ pub struct PermissionRequestPayload {
     pub tag: Option<String>,
     pub tool: String,
     pub input: serde_json::Value,
+    /// The subagent that asks, by its `agentId`, or `None` for the main agent.
+    #[serde(rename = "agentId", default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }

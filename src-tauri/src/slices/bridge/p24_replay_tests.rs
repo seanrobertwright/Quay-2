@@ -24,6 +24,9 @@ use crate::slices::surface::SurfaceTools;
 use crate::test_support::TempDir;
 use crate::webview::WebviewEvents;
 
+/// How the label of a permission record, which goes through Quay's permission card, starts.
+const CARD: &str = "card: ";
+
 /// The tag every recording's envelopes carry.
 const TERMINAL: &str = "term-p24-recording";
 
@@ -98,7 +101,7 @@ impl Replay {
         Timeline { after_each, sent: replay.statuses_sent() }
     }
 
-    /// Plays one record, and returns a label for it.
+    /// Plays one record, and returns a label for it. A permission record's label starts with `CARD`.
     async fn play(&mut self, record: &Value) -> String {
         match record["kind"].as_str().expect("kind") {
             "event" => {
@@ -110,7 +113,7 @@ impl Replay {
             "permission.asked" => {
                 let request: PermissionRequestPayload =
                     serde_json::from_value(record["request"].clone()).expect("request");
-                let label = format!("permission.asked {}", request.tool);
+                let label = format!("{CARD}permission.asked {}", request.tool);
                 self.ask(request).await;
                 label
             }
@@ -118,11 +121,11 @@ impl Replay {
                 let id = record["requestId"].as_str().expect("requestId");
                 let decision = record["decision"].as_str().expect("decision");
                 self.answer(id, decision).await;
-                format!("permission.answered {decision}")
+                format!("{CARD}permission.answered {decision}")
             }
             "permission.abandoned" => {
                 self.abandon(record["requestId"].as_str().expect("requestId")).await;
-                "permission.abandoned".to_string()
+                format!("{CARD}permission.abandoned")
             }
             other => panic!("a record of unknown kind {other}"),
         }
@@ -214,7 +217,7 @@ fn assert_timeline(timeline: &Timeline, expected: &[ClaudeStatus]) {
     let after_events: Vec<ClaudeStatus> = timeline
         .after_each
         .iter()
-        .filter(|(label, _)| !label.starts_with("permission."))
+        .filter(|(label, _)| !label.starts_with(CARD))
         .map(|(_, status)| status.clone())
         .collect();
     assert_eq!(timeline.sent, after_events, "terminal-status payloads; {:#?}", timeline.after_each);
@@ -337,4 +340,216 @@ async fn no_other_notification_moves_the_status() {
             assert_eq!(turn.status(), Working, "{kind} from {agent:?}");
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_answered_in_the_terminal_reads_working_from_its_tool_finished() {
+    let timeline = Replay::case("question-mid-turn").await;
+
+    // session.started, turn.started; Bash: tool.started, asked and answered on the card,
+    // tool.finished; AskUserQuestion: tool.started, asked and answered on the card,
+    // permission.requested, permission_prompt, tool.finished once the question is answered in the
+    // terminal; turn.completed, idle_prompt, session.ended
+    assert_timeline(
+        &timeline,
+        &[
+            Idle, Working, Working, Waiting, Working, Working, Working, Waiting, Working, Waiting, Waiting, Working,
+            Idle, Idle, Exited,
+        ],
+    );
+    let recorded = recording("question-mid-turn");
+    let finished_at = recorded["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|record| record["envelope"]["type"] == "tool.finished" && record["envelope"]["data"]["tool"] == "AskUserQuestion")
+        .and_then(|record| record["atMs"].as_i64())
+        .expect("the question's tool.finished");
+    let answered_at = recorded["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|key| key["why"].as_str().is_some_and(|why| why.starts_with("answer")))
+        .and_then(|key| key["atMs"].as_i64())
+        .expect("the key that answers the question");
+    assert!((0..1000).contains(&(finished_at - answered_at)), "Working {} ms after the answer", finished_at - answered_at);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_that_falls_to_claude_codes_dialog_reads_waiting_until_its_tool_finishes() {
+    let timeline = Replay::case("permission-falls-to-dialog").await;
+
+    // Two Bash calls. Each: tool.started, asked on the card, permission.requested once the plugin
+    // gives up on the card, permission_prompt, the card's request dropped, then the approved
+    // command's tool.finished. Then turn.completed, idle_prompt, session.ended. Answering the
+    // dialog sends nothing, so Waiting holds until tool.finished: the spec's known limit.
+    assert_timeline(
+        &timeline,
+        &[
+            Idle, Working, Working, Waiting, Waiting, Waiting, Waiting, Working, Working, Waiting, Waiting, Waiting,
+            Waiting, Working, Idle, Idle, Exited,
+        ],
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_request_makes_the_terminal_waiting_at_once() {
+    for agent in [None, Some("a1b2c3d4e5f60718")] {
+        let mut turn = Turn::start();
+
+        turn.requests_permission(agent);
+
+        assert_eq!(turn.status(), Waiting, "from {agent:?}");
+        assert_eq!(turn.replay.statuses_sent().last(), Some(&Waiting), "from {agent:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_main_agent_elicitation_answered_returns_the_terminal_to_working() {
+    for answered in ["elicitation_response", "elicitation_complete"] {
+        let mut turn = Turn::start();
+        turn.uses_tool("tool.started", None);
+        turn.notifies("elicitation_dialog", None);
+        assert_eq!(turn.status(), Waiting);
+
+        turn.notifies(answered, None);
+
+        assert_eq!(turn.status(), Working, "{answered}");
+        assert_eq!(turn.replay.statuses_sent().last(), Some(&Working), "{answered}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_elicitation_answered_by_another_agent_leaves_the_terminal_waiting() {
+    let mut turn = Turn::start();
+    turn.notifies("elicitation_dialog", Some(SUBAGENT));
+
+    turn.notifies("elicitation_response", None);
+    turn.notifies("elicitation_response", Some(OTHER_SUBAGENT));
+    assert_eq!(turn.status(), Waiting);
+
+    turn.notifies("elicitation_response", Some(SUBAGENT));
+    assert_eq!(turn.status(), Working);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_waiting_holds_through_other_agents_tools_and_clears_on_its_own() {
+    for own in ["tool.started", "tool.finished"] {
+        let mut turn = Turn::start();
+        turn.notifies("permission_prompt", Some(SUBAGENT));
+
+        for event in ["tool.started", "tool.finished"] {
+            turn.uses_tool(event, None);
+            turn.uses_tool(event, Some(OTHER_SUBAGENT));
+        }
+        turn.sends("turn.completed", json!({ "answer": "Main turn over" }));
+        assert_eq!(turn.status(), Waiting, "before the subagent's own {own}");
+
+        turn.uses_tool(own, Some(SUBAGENT));
+
+        assert_eq!(turn.status(), Working, "after the subagent's own {own}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_main_agent_waiting_holds_through_a_background_subagents_tools() {
+    let mut turn = Turn::start();
+    turn.requests_permission(None);
+    turn.notifies("permission_prompt", None);
+
+    for event in ["tool.started", "tool.finished", "tool.started"] {
+        turn.uses_tool(event, Some(SUBAGENT));
+        assert_eq!(turn.status(), Waiting, "after the subagent's {event}");
+    }
+
+    turn.uses_tool("tool.finished", None);
+    assert_eq!(turn.status(), Working);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_later_blocking_request_takes_over_as_the_waiter() {
+    let mut turn = Turn::start();
+    turn.notifies("permission_prompt", Some(SUBAGENT));
+    turn.requests_permission(None);
+
+    turn.uses_tool("tool.finished", Some(SUBAGENT));
+    assert_eq!(turn.status(), Waiting);
+
+    turn.uses_tool("tool.finished", None);
+    assert_eq!(turn.status(), Working);
+}
+
+const SUBAGENT: &str = "a1b2c3d4e5f60718";
+const OTHER_SUBAGENT: &str = "f0e1d2c3b4a59687";
+
+impl Turn {
+    /// The plugin's `permission.requested` from `agent`, or the main agent.
+    fn requests_permission(&mut self, agent: Option<&str>) {
+        let mut data = json!({ "tool": "Bash" });
+        if let Some(agent) = agent {
+            data["agentId"] = json!(agent);
+        }
+        self.sends("permission.requested", data);
+    }
+
+    /// A Bash `tool.started` or `tool.finished` from `agent`, or the main agent.
+    fn uses_tool(&mut self, event_type: &str, agent: Option<&str>) {
+        let mut data = json!({ "tool": "Bash", "toolUseId": format!("toolu_{}", self.seq) });
+        if let Some(agent) = agent {
+            data["agentId"] = json!(agent);
+        }
+        self.sends(event_type, data);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_waiting_ends_with_its_own_turn() {
+    let mut turn = Turn::start();
+    turn.notifies("permission_prompt", Some(SUBAGENT));
+
+    turn.sends("turn.completed", json!({ "answer": "Gave up", "agentId": OTHER_SUBAGENT }));
+    assert_eq!(turn.status(), Waiting);
+
+    turn.sends("turn.completed", json!({ "answer": "Gave up", "agentId": SUBAGENT }));
+    assert_eq!(turn.status(), Working);
+    assert_eq!(turn.replay.statuses_sent().last(), Some(&Working));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_waiting_holds_through_another_agents_tools_and_ends_when_answered() {
+    let mut turn = Turn::start();
+    turn.replay.ask(card_request("toolu_card_1", None)).await;
+    assert_eq!(turn.status(), Waiting);
+
+    turn.uses_tool("tool.started", Some(SUBAGENT));
+    turn.uses_tool("tool.finished", Some(SUBAGENT));
+    assert_eq!(turn.status(), Waiting);
+
+    turn.replay.answer("toolu_card_1", "allow").await;
+    assert_eq!(turn.status(), Working);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_answered_after_the_session_ended_leaves_the_terminal_exited() {
+    let mut turn = Turn::start();
+    turn.replay.ask(card_request("toolu_card_2", None)).await;
+    turn.sends("session.ended", json!({ "reason": "prompt_input_exit" }));
+
+    turn.replay.answer("toolu_card_2", "allow").await;
+
+    assert_eq!(turn.status(), Exited);
+}
+
+/// A request for Quay's permission card from `agent`, or the main agent.
+fn card_request(id: &str, agent: Option<&str>) -> PermissionRequestPayload {
+    serde_json::from_value(json!({
+        "requestId": id,
+        "sessionId": "session-1",
+        "tag": TERMINAL,
+        "tool": "Bash",
+        "input": { "command": "echo hi" },
+        "agentId": agent,
+        "reason": "This command requires approval",
+    }))
+    .expect("request")
 }
