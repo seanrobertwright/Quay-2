@@ -4,6 +4,7 @@
 // Hide project is off.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { GitWorktree } from "../git/types.ts";
 import type { TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "./types.ts";
 import {
@@ -11,6 +12,7 @@ import {
   NO_USABLE_PROJECT,
   anchoredOrder,
   hiddenProjects,
+  inHiddenProject,
   launchProject,
   projectToOpen,
   runningTerminalsIn,
@@ -157,4 +159,18 @@ test("running terminals are those not exited, in a folder or inside one", () => 
   ];
 
   assert.equal(runningTerminalsIn(["C:\\src\\A", "D:\\wt\\a"], terminals), 4);
+});
+
+test("a folder that is a visible project's own and a hidden project's worktree stays visible, whatever the project order", () => {
+  // A worktree of the hidden repo was also registered as a project of its own, which is visible.
+  const repo = project("REPO", { hidden: true });
+  const wt = project("WT");
+  const worktrees = { [repo.path]: [{ path: repo.path, is_main: true }, { path: wt.path, is_main: false }] } as unknown as Record<string, GitWorktree[]>;
+
+  assert.equal(inHiddenProject(wt.path, [repo, wt], worktrees), false, "hidden repo listed first");
+  assert.equal(inHiddenProject(wt.path, [wt, repo], worktrees), false, "visible project listed first");
+  // Git lists worktrees with forward slashes, so the same folder can be spelt longer or shorter.
+  const slashed = { [repo.path]: [{ path: repo.path, is_main: true }, { path: `${wt.path.replace(/\\/g, "/")}/`, is_main: false }] } as unknown as Record<string, GitWorktree[]>;
+  assert.equal(inHiddenProject(wt.path, [repo, wt], slashed), false, "a longer spelling of the folder changes nothing");
+  assert.equal(inHiddenProject(repo.path, [repo, wt], worktrees), true, "the hidden repo's own folder is still hidden");
 });
