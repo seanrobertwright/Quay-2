@@ -18,6 +18,7 @@ pub struct PermissionResolved {
     pub decision: String,
     pub tool: String,
     pub tag: String,
+    pub reason: Option<String>,
 }
 
 impl PermissionResolved {
@@ -28,6 +29,7 @@ impl PermissionResolved {
             decision: decision.to_string(),
             tool: payload.tool.clone(),
             tag: payload.tag.clone().unwrap_or_default(),
+            reason: None,
         }
     }
 }
@@ -58,8 +60,17 @@ impl PendingAnswer {
         payload: PermissionRequestPayload,
         on_resolved: ResolvedSink,
     ) -> Result<Self, String> {
+        Self::register_captured(bridge_state, payload, on_resolved, None)
+    }
+
+    pub fn register_captured(
+        bridge_state: &BridgeState,
+        payload: PermissionRequestPayload,
+        on_resolved: ResolvedSink,
+        captured: Option<(crate::slices::conversation_history::store::Conversation, crate::slices::conversation_history::store::Entry)>,
+    ) -> Result<Self, String> {
         let (tx, rx) = oneshot::channel();
-        bridge_state.register_pending_permission(payload.request_id.clone(), payload.clone(), tx)?;
+        bridge_state.register_captured_permission(payload.request_id.clone(), payload.clone(), tx, captured)?;
         Ok(Self {
             bridge_state: bridge_state.clone(),
             payload,
@@ -83,7 +94,9 @@ impl PendingAnswer {
                     .unwrap_or_else(|_| deny("Permission request channel cancelled")),
             },
         };
-        self.report(&result.decision);
+        let mut resolved = PermissionResolved::new(&self.payload, &result.decision);
+        resolved.reason = result.reason.clone();
+        (self.on_resolved)(resolved);
         result
     }
 
@@ -207,6 +220,7 @@ mod tests {
                 decision: "abandoned".to_string(),
                 tool: "Bash".to_string(),
                 tag: "term-1".to_string(),
+                reason: None,
             }]
         );
         assert!(

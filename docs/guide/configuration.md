@@ -2,6 +2,9 @@
 
 Quay 2 keeps its state in your user profile. Each project can carry its own environment variables and default CLI flags, and each agent terminal gets the variables that put it on the A2A bus.
 
+[Conversation history](../features/conversation-history.md) has app-wide retention and storage controls
+in **Settings → General**, with defaults of 90 days and 1 GiB and an export choice before destructive reductions.
+
 ---
 
 ## File System Locations
