@@ -45,8 +45,8 @@ test("claude-code-review workflow pins its plugin marketplace instead of loading
   );
   assert.match(
     content,
-    /[0-9a-f]{40}/,
-    "claude-code-review.yml must pin the plugin marketplace repository to a 40-char commit SHA",
+    /git\s+-C\s+"\$marketplace_dir"\s+fetch\b[^\r\n]*\borigin\s+[0-9a-f]{40}\b/,
+    "claude-code-review.yml must fetch the plugin marketplace repository by a 40-char commit SHA",
   );
 });
 
@@ -83,7 +83,13 @@ test("workflow-level permissions are empty or read-only and every job declares e
     assert.ok(topPermIdx >= 0, `${file} must declare top-level permissions`);
 
     const topPermLine = lines[topPermIdx];
-    if (!/^permissions:\s*\{\}\s*(?:#.*)?$/.test(topPermLine)) {
+    const inlineValue = topPermLine.replace(/^permissions:\s*/, "").replace(/\s*#.*$/, "").trim();
+    if (inlineValue !== "") {
+      assert.ok(
+        inlineValue === "{}" || inlineValue === "read-all",
+        `${file}:${topPermIdx + 1} top-level inline permissions must be '{}' or 'read-all', got: ${inlineValue}`,
+      );
+    } else {
       // Collect indented entries under top-level permissions
       for (let i = topPermIdx + 1; i < lines.length; i++) {
         const line = lines[i];
