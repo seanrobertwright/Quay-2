@@ -71,3 +71,16 @@ test("Start sends the Debate round with the setup", async () => {
   assert.equal(sent.length, 1);
   assert.equal((sent[0].setup as { debate: boolean }).debate, true);
 });
+
+test("with No budget the Debate round box stays open and no warning appears when it is ticked", async () => {
+  await open([]);
+  const budget = [...document.querySelectorAll("[role=dialog] label")].find((l) => l.textContent?.startsWith("Room budget")) as HTMLLabelElement;
+  await act(async () => typeInto(document.getElementById(budget.htmlFor) as HTMLInputElement, ""));
+  const alerts = () => document.querySelectorAll("[role=dialog] [role=alert]").length;
+  const before = alerts();
+  assert.equal(checkbox().disabled, false);
+  await act(async () => checkbox().click());
+  assert.equal(checkbox().checked, true);
+  assert.ok(limits().startsWith("Up to 14 turns · 3 rounds · debate on"), limits());
+  assert.equal(alerts(), before);
+});

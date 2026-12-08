@@ -13,6 +13,10 @@ pub const DEBATE_WORDS: usize = 300;
 /// The most seats one Debate reply addresses.
 pub const MAX_ADDRESSED: usize = 2;
 
+/// What the Debate prompt tells a seat that made no proposal.
+pub const NO_PROPOSAL: &str =
+    "You made no proposal in Proposals, so you may only answer the other participants' proposals.";
+
 /// What starts the heading of each section of a Debate reply, before the addressed seat's name.
 pub const TO_HEADING: &str = "To ";
 
@@ -32,12 +36,14 @@ pub fn reply_format(names: &[&str]) -> String {
 /// every other seat's proposal under its name, cut as Synthesis 1 cuts them, the seats it may
 /// address, the reply format and its cap, and who reads the reply. `others` are the proposals of the
 /// seats other than `seat`, so its own proposal, which its session already holds, isn't repeated.
-/// Every CLI gets the same prompt.
-pub fn debate_prompt(seat: &Seat, others: &[Labelled]) -> String {
+/// A seat that made no proposal (`proposed` unset) is told so after its name. Every CLI gets the
+/// same prompt.
+pub fn debate_prompt(seat: &Seat, others: &[Labelled], proposed: bool) -> String {
     let names: Vec<&str> = others.iter().map(|answer| answer.seat).collect();
+    let none = if proposed { String::new() } else { format!(" {NO_PROPOSAL}") };
     format!(
         "You are a participant in a Group chat. This is the Debate: before the Synthesizer writes its \
-         first draft, each participant answers the other participants' proposals. {}\n\n\
+         first draft, each participant answers the other participants' proposals. {}{none}\n\n\
          {READ_ONLY}\n\n\
          {}\n\n\
          The seats you address won't reply to you. The Synthesizer reads your reply when it merges the \
@@ -130,7 +136,9 @@ pub struct Addressed<'a> {
 
 /// `prompt`, the Synthesizer's round 1 prompt in a debate room, with the Debate replies after the
 /// proposals: each under its seat's name with its "to" line, cut at twice `DEBATE_WORDS` words.
-pub fn with_debate_replies(prompt: &str, replies: &[Addressed]) -> String {
+/// Then, when there are any, the `silent` participant seats that sent no Debate reply, named so
+/// the Synthesizer doesn't take their silence for agreement.
+pub fn with_debate_replies(prompt: &str, replies: &[Addressed], silent: &[&str]) -> String {
     let listed = if replies.is_empty() {
         "(none)".to_string()
     } else {
@@ -143,10 +151,19 @@ pub fn with_debate_replies(prompt: &str, replies: &[Addressed]) -> String {
             .collect::<Vec<_>>()
             .join("\n\n")
     };
+    let silence = if silent.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n\nNo Debate reply came from {}. Their silence is not agreement: don't read it as agreement \
+             with any proposal or reply.",
+            in_a_list(silent)
+        )
+    };
     format!(
         "{prompt}\n\nThis room ran a Debate after Proposals: each participant answered one or two other \
          seats' proposals. Weigh these replies when you merge the proposals. The Debate replies, word for \
-         word:\n\n{listed}"
+         word:\n\n{listed}{silence}"
     )
 }
 
