@@ -1248,13 +1248,14 @@ impl PtyManager {
     /// `turn.started` and `turn.completed` apply as below. A Waiting raised by Quay's
     /// permission card (see `wait_on_card`) keeps the rules below for the agent that asked, and
     /// otherwise ends when the card is answered (see `answer_card`). A later `permission.requested`
-    /// or blocking notification takes over as the waiter. `session.started` and `session.ended`
-    /// apply whoever waits.
+    /// or blocking notification takes over as the waiter and is unaffected by the card answer.
+    /// `session.started` and `session.ended` apply whoever waits.
     ///
-    /// Otherwise `turn.started` and `tool.started` make it Working, `turn.completed` and
-    /// `session.started` Idle, and `session.ended` Exited. A `turn.completed` moves nothing in a
-    /// launch whose own output reports its turns: it can come before that output shows the turn
-    /// over, or once the next message is being typed in.
+    /// Otherwise `turn.started` and `tool.started` make it Working, `session.started` makes it
+    /// Idle, and `session.ended` makes it Exited. A `turn.completed` makes it Idle if no
+    /// background subagents remain. It leaves status to the launch's own turn reports when
+    /// available, since the event can arrive before the output shows the turn over or while
+    /// the next message is being typed.
     ///
     /// The main agent's events also keep count of the background subagents it starts (see
     /// `BackgroundSubagents::follow_main`): an `Agent` call run with `run_in_background` set
@@ -1305,11 +1306,11 @@ impl PtyManager {
     /// Applies a subagent's own turn event, which is never the terminal's own turn, and returns
     /// the status it leaves. `agent` is its `agentId`, which its first `turn.started` lacks. Like
     /// every plugin event it marks the plugin heard, which moves a terminal out of Starting or
-    /// Unknown. Beyond that only a `turn.completed` with an `agentId` moves anything: it forgets that background subagent,
-    /// and ends a Waiting that subagent raised. When it ends one, or forgets the last background
-    /// subagent after the main agent's turn has ended, the terminal reads Idle once no turn or
-    /// background subagent is left, and Working while one is: the main agent takes up what the
-    /// subagent did. A Waiting another agent raised holds.
+    /// Unknown. Beyond that only a `turn.completed` with an `agentId` moves anything: it forgets
+    /// that background subagent and ends a Waiting that subagent raised. When it ends one, or forgets
+    /// the last background subagent after the main agent's turn has ended, the terminal reads
+    /// Idle once no turn or background subagent is left, and Working while one remains.
+    /// A Waiting another agent raised holds.
     pub fn apply_subagent_turn(
         &self,
         terminal_id: &str,
@@ -1340,9 +1341,10 @@ impl PtyManager {
     /// `quota_auto_resume_stale` and `agent_needs_input`) makes the terminal Waiting, which holds
     /// its deliveries, whichever agent sent it, and that agent becomes the waiter. An
     /// `elicitation_response` or `elicitation_complete` from the waiter makes the terminal Working.
-    /// Every other notification leaves the status as it was, so an Idle terminal keeps taking
-    /// deliveries. A type outside `KNOWN_NOTIFICATIONS` is logged by name, and a notification
-    /// with no type is logged as having none, so a new blocking type gets noticed and added.
+    /// Once the plugin has been heard, every other notification leaves the status as it was, so
+    /// an Idle terminal keeps taking deliveries. A type outside `KNOWN_NOTIFICATIONS` is logged by
+    /// name, and a notification with no type is logged as having none, so a new blocking type
+    /// gets noticed and added.
     pub fn apply_notification(
         &self,
         terminal_id: &str,
