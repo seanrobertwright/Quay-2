@@ -14,11 +14,10 @@ permissions: {}
 
 jobs:
   claude-review:
-    # Optional: Filter by PR author
-    # if: |
-    #   github.event.pull_request.user.login == 'external-contributor' ||
-    #   github.event.pull_request.user.login == 'new-developer' ||
-    #   github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR'
+    # A run Dependabot starts gets no CLAUDE_CODE_OAUTH_TOKEN, and claude-code-action refuses a
+    # bot actor, so the job could only fail. Skip it; a person's push to the same branch still
+    # gets a review, because then the actor is that person.
+    if: github.actor != 'dependabot[bot]'
 
     runs-on: ubuntu-latest
     permissions:
