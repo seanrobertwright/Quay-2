@@ -1,0 +1,193 @@
+name: Weekly Security Scan
+
+on:
+  schedule:
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-weekly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  cargo-deny:
+    name: Cargo Deny (${{ matrix.manifest }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        manifest:
+          - src-tauri/Cargo.toml
+          - src-tauri/sidecars/bridge-post/Cargo.toml
+          - src-tauri/sidecars/codex-notify/Cargo.toml
+          - src-tauri/sidecars/pig-bridge/Cargo.toml
+          - src-tauri/sidecars/relay/Cargo.toml
+          - tools/record-replay/Cargo.toml
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Run cargo deny
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: ${{ matrix.manifest }}
+          arguments: --config=deny.toml
+          command: check
+          command-arguments: advisories bans sources
+
+  pnpm-audit:
+    name: pnpm Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Run pnpm audit
+        run: |
+          set -euo pipefail
+          # Accepted production advisory (180-day review expiry 2027-06-04; see deny.toml):
+          # - GHSA-mrhx-c7xc-m3w5 (zod 3.x): mitigated by .max(...) bounds on ChoicePicker and Steps A2UI schemas.
+          today="$(date -u +%Y-%m-%d)"
+          if [[ "$today" < "2027-06-05" ]]; then
+            pnpm audit --prod --audit-level=high --ignore GHSA-mrhx-c7xc-m3w5
+          else
+            echo "::error title=pnpm audit waiver expired::Accepted zod 3 waiver (GHSA-mrhx-c7xc-m3w5) expired on 2027-06-04; re-review or upgrade via operator-approved PR."
+            pnpm audit --prod --audit-level=high
+          fi
+
+  agentsec:
+    name: agentsec Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Run agentsec audit
+        uses: Zard-Lab/ai-agent-security@9b1936b4b5264fa58fc7375ef83f6de0bacb3748 # v0.24.0
+        with:
+          path: .
+          scanners: deterministic
+          fail-on: high
+          mode: gate
+          baseline: .security/agentsec-exceptions.json
+          exclude: |
+            examples/tutorials
+            .wt
+            .security
+
+  scorecard:
+    name: OpenSSF Scorecard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      security-events: write
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Run OpenSSF Scorecard
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: false
+
+      - name: Upload Scorecard SARIF
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: results.sarif
+
+  report-issue:
+    name: Update Rolling Security Issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs:
+      - cargo-deny
+      - pnpm-audit
+      - agentsec
+    if: always() && (needs.cargo-deny.result == 'failure' || needs.pnpm-audit.result == 'failure' || needs.agentsec.result == 'failure')
+    permissions:
+      issues: write
+    steps:
+      - name: Create or update rolling GitHub issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CARGO_DENY_RESULT: ${{ needs.cargo-deny.result }}
+          PNPM_AUDIT_RESULT: ${{ needs.pnpm-audit.result }}
+          AGENTSEC_RESULT: ${{ needs.agentsec.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          marker="<!-- weekly-security-scan -->"
+          label="weekly-security-scan"
+          title="Weekly security scan findings"
+          timestamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          body="$(cat <<EOF
+          ${marker}
+          ## Weekly Security Scan Failure
+
+          Latest run (#${RUN_NUMBER}) at ${timestamp}: ${RUN_URL}
+
+          | Check | Result |
+          | --- | --- |
+          | \`cargo deny\` (6 Cargo lockfiles) | \`${CARGO_DENY_RESULT}\` |
+          | \`pnpm audit\` | \`${PNPM_AUDIT_RESULT}\` |
+          | \`agentsec\` | \`${AGENTSEC_RESULT}\` |
+
+          Review the workflow run logs for unignored findings or expired 180-day waivers. Additions or renewals to \`deny.toml\` or \`.security/agentsec-exceptions.json\` require an operator-approved PR.
+          EOF
+          )"
+
+          gh label create "$label" \
+            --repo "$GITHUB_REPOSITORY" \
+            --color B60205 \
+            --description "Automated weekly security scan findings" \
+            --force
+
+          existing_number="$(gh issue list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state open \
+            --label "$label" \
+            --limit 100 \
+            --json number,body \
+            --jq '[.[] | select((.body // "") | contains("<!-- weekly-security-scan -->"))][0].number // empty')"
+
+          if [[ -n "$existing_number" ]]; then
+            gh issue edit "$existing_number" --repo "$GITHUB_REPOSITORY" --body "$body"
+            gh issue comment "$existing_number" --repo "$GITHUB_REPOSITORY" --body "Updated from weekly security scan run #${RUN_NUMBER} (${timestamp}): ${RUN_URL}"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --label "$label" --title "$title" --body "$body"
+          fi

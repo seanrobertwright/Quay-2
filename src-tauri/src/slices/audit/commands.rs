@@ -14,6 +14,7 @@ pub async fn run_pre_pr_audit(
 }
 
 pub(crate) fn run_pre_pr_audit_sync(project_path: &str, base_branch: Option<&str>) -> Result<AuditReport, String> {
+    let diff_args = build_git_diff_args(base_branch)?;
     let mut violations = Vec::new();
     let mut files_scanned_set = HashSet::new();
 
@@ -70,7 +71,7 @@ pub(crate) fn run_pre_pr_audit_sync(project_path: &str, base_branch: Option<&str
     // 2. Run git diff
     // Determine diff args: if base_branch is supplied, diff against that;
     // otherwise check HEAD (working tree vs HEAD). If that's empty, try HEAD~1.
-    let diff_output = get_git_diff_output(project_path, base_branch)?;
+    let diff_output = get_git_diff_output(project_path, &diff_args, base_branch.is_none())?;
     scan_diff_content(&diff_output, &mut violations, &mut files_scanned_set);
 
     let blocker_count = violations.iter().filter(|v| v.severity == "blocker").count();
@@ -91,28 +92,40 @@ pub(crate) fn run_pre_pr_audit_sync(project_path: &str, base_branch: Option<&str
     })
 }
 
-fn get_git_diff_output(project_path: &str, base_branch: Option<&str>) -> Result<String, String> {
-    let mut args = vec!["diff"];
+fn build_git_diff_args(base_branch: Option<&str>) -> Result<Vec<String>, String> {
+    let target_ref = match base_branch {
+        Some(base) => {
+            let trimmed = base.trim();
+            if trimmed.is_empty() || base.starts_with('-') || trimmed.starts_with('-') {
+                return Err(format!("Invalid base branch: '{}'", base));
+            }
+            format!("{}...HEAD", trimmed)
+        }
+        None => "HEAD".to_string(),
+    };
+    Ok(vec![
+        "diff".to_string(),
+        "--no-ext-diff".to_string(),
+        "--no-textconv".to_string(),
+        "--end-of-options".to_string(),
+        target_ref,
+    ])
+}
 
-    let target_ref;
-    if let Some(base) = base_branch {
-        target_ref = format!("{}...HEAD", base);
-        args.push(&target_ref);
-    } else {
-        args.push("HEAD");
-    }
-
+fn get_git_diff_output(project_path: &str, diff_args: &[String], fallback_to_head_parent: bool) -> Result<String, String> {
     let mut cmd = hidden_command("git");
-    cmd.args(&args).current_dir(project_path);
+    cmd.args(diff_args).current_dir(project_path);
 
     let output = cmd.output_tied().map_err(|e| format!("Failed to execute git diff: {}", e))?;
     let mut diff_str = String::from_utf8_lossy(&output.stdout).to_string();
 
     // If working tree vs HEAD diff is completely empty and no base branch was specified,
     // also check HEAD~1 to audit the most recent commit on the branch
-    if diff_str.trim().is_empty() && base_branch.is_none() {
+    if diff_str.trim().is_empty() && fallback_to_head_parent {
         let mut head_cmd = hidden_command("git");
-        head_cmd.args(["diff", "HEAD~1"]).current_dir(project_path);
+        head_cmd
+            .args(["diff", "--no-ext-diff", "--no-textconv", "--end-of-options", "HEAD~1"])
+            .current_dir(project_path);
         if let Ok(head_output) = head_cmd.output_tied() {
             diff_str = String::from_utf8_lossy(&head_output.stdout).to_string();
         }
@@ -385,5 +398,31 @@ diff --git a/src/client.ts b/src/client.ts
         assert_eq!(violations.len(), 1);
         assert_eq!(violations[0].severity, "blocker");
         assert_eq!(violations[0].category, "leak_secret");
+    }
+
+    #[test]
+    fn test_run_pre_pr_audit_rejects_empty_and_leading_hyphen_base_branch() {
+        for bad in ["", "   ", "-main", "--output=/tmp/pwn", " --ext-diff"] {
+            assert!(
+                build_git_diff_args(Some(bad)).is_err(),
+                "build_git_diff_args should reject {bad:?}"
+            );
+            assert!(
+                run_pre_pr_audit_sync(".", Some(bad)).is_err(),
+                "run_pre_pr_audit_sync should reject {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_build_git_diff_args_includes_hardening_flags() {
+        assert_eq!(
+            build_git_diff_args(Some("main")).unwrap(),
+            vec!["diff", "--no-ext-diff", "--no-textconv", "--end-of-options", "main...HEAD"]
+        );
+        assert_eq!(
+            build_git_diff_args(None).unwrap(),
+            vec!["diff", "--no-ext-diff", "--no-textconv", "--end-of-options", "HEAD"]
+        );
     }
 }

@@ -33,6 +33,17 @@ pub struct BridgeState {
 /// comes (the session died) is dropped once this many newer ones started.
 pub const MAX_OPEN_TOOL_CALLS: usize = 256;
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 impl BridgeState {
     pub fn new() -> Self {
         Self {
@@ -73,19 +84,9 @@ impl BridgeState {
 
     pub fn verify_token(&self, terminal_id: &str, candidate_token: &str) -> bool {
         let tokens = self.tokens.lock();
-        if let Some(expected) = tokens.get(terminal_id) {
-            // Constant-time byte comparison
-            if expected.len() != candidate_token.len() {
-                return false;
-            }
-            let mut diff = 0u8;
-            for (a, b) in expected.as_bytes().iter().zip(candidate_token.as_bytes().iter()) {
-                diff |= a ^ b;
-            }
-            diff == 0
-        } else {
-            false
-        }
+        tokens.get(terminal_id).is_some_and(|expected| {
+            constant_time_eq(expected.as_bytes(), candidate_token.as_bytes())
+        })
     }
 
     pub fn enqueue_command(&self, terminal_id: &str, cmd: Command) {

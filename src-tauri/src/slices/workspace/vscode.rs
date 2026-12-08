@@ -263,8 +263,28 @@ mod win32 {
     }
 }
 
+/// Validates that `path` is an existing absolute path and does not start with `-`.
+pub fn validate_vscode_path(path: &str) -> Result<PathBuf, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("VS Code path cannot be empty".to_string());
+    }
+    if path.starts_with('-') || trimmed.starts_with('-') {
+        return Err(format!("VS Code path cannot start with '-': '{}'", path));
+    }
+    let p = PathBuf::from(path);
+    if !p.is_absolute() {
+        return Err(format!("VS Code path must be absolute: '{}'", path));
+    }
+    if !p.exists() {
+        return Err(format!("VS Code path does not exist: '{}'", path));
+    }
+    Ok(p)
+}
+
 /// Opens or focuses VS Code in the given path.
 pub fn open_or_focus_vscode(path: &str) -> Result<VscodeOpenResult, String> {
+    validate_vscode_path(path)?;
     let (target_path, target_name) = resolve_target(path);
     let target_str = target_path.to_string_lossy().to_string();
 
@@ -348,5 +368,37 @@ mod tests {
         let (ws_target, ws_name) = resolve_target(temp_dir.to_str().unwrap());
         assert_eq!(ws_target, ws_file);
         assert_eq!(ws_name, "my-cool-project");
+    }
+
+    #[tokio::test]
+    async fn open_in_vscode_rejects_relative_missing_and_flag_like_paths() {
+        let temp_dir = TempDir::new("vscode-validate");
+        assert!(validate_vscode_path(temp_dir.to_str().unwrap()).is_ok());
+
+        let missing = temp_dir.join("does-not-exist").to_string_lossy().to_string();
+        for bad in [
+            "",
+            "   ",
+            "-r",
+            "--install-extension=evil",
+            " --reuse-window",
+            "relative/path",
+            ".",
+            "../parent",
+            &missing,
+        ] {
+            assert!(
+                validate_vscode_path(bad).is_err(),
+                "validate_vscode_path should reject {bad:?}"
+            );
+            assert!(
+                open_or_focus_vscode(bad).is_err(),
+                "open_or_focus_vscode should reject {bad:?}"
+            );
+            assert!(
+                super::super::commands::open_in_vscode(bad.to_string()).await.is_err(),
+                "open_in_vscode should reject {bad:?}"
+            );
+        }
     }
 }

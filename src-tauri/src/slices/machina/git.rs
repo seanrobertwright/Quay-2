@@ -78,8 +78,9 @@ pub fn native_path(s: &str) -> PathBuf {
 
 /// Lowercased, forward-slash form for comparing paths.
 pub fn path_key(p: &Path) -> String {
-    p.to_string_lossy()
-        .replace('\\', "/")
+    let s = p.to_string_lossy().replace('\\', "/");
+    s.strip_prefix("//?/")
+        .unwrap_or(&s)
         .trim_end_matches('/')
         .to_lowercase()
 }
@@ -143,11 +144,11 @@ pub fn validate_branch_name(repo: &Path, name: &str) -> Result<String, String> {
 }
 
 pub fn resolve_commit(repo: &Path, rev: &str) -> Result<String, String> {
-    if rev.starts_with('-') {
+    if rev.is_empty() || rev.starts_with('-') {
         return Err(format!("'{}' is not a revision", rev));
     }
     let spec = format!("{}^{{commit}}", rev);
-    let out = run(repo, &["rev-parse", "--verify", "--quiet", &spec])?;
+    let out = run(repo, &["rev-parse", "--verify", "--quiet", "--end-of-options", &spec])?;
     if out.ok() {
         Ok(out.stdout.trim().to_string())
     } else {
@@ -156,8 +157,11 @@ pub fn resolve_commit(repo: &Path, rev: &str) -> Result<String, String> {
 }
 
 pub fn branch_exists(repo: &Path, name: &str) -> bool {
+    if name.is_empty() || name.starts_with('-') {
+        return false;
+    }
     let r = format!("refs/heads/{}", name);
-    run(repo, &["show-ref", "--verify", "--quiet", &r]).is_ok_and(|o| o.ok())
+    run(repo, &["show-ref", "--verify", "--quiet", "--", &r]).is_ok_and(|o| o.ok())
 }
 
 pub fn head_sha(dir: &Path) -> Result<String, String> {
@@ -186,11 +190,17 @@ pub fn add_worktree(
     start: &str,
     create: bool,
 ) -> Result<(), String> {
+    if branch.is_empty() || branch.starts_with('-') {
+        return Err(format!("'{}' is not a valid branch name", branch));
+    }
     let wt_s = wt.to_string_lossy().to_string();
     if create {
-        run_ok(repo, &["worktree", "add", "-b", branch, &wt_s, start])?;
+        if start.is_empty() || start.starts_with('-') {
+            return Err(format!("'{}' is not a valid start revision", start));
+        }
+        run_ok(repo, &["worktree", "add", "-b", branch, "--", &wt_s, start])?;
     } else {
-        run_ok(repo, &["worktree", "add", &wt_s, branch])?;
+        run_ok(repo, &["worktree", "add", "--", &wt_s, branch])?;
     }
     Ok(())
 }
@@ -201,6 +211,7 @@ pub fn remove_worktree(repo: &Path, wt: &Path, force: bool) -> Result<(), String
     if force {
         args.push("--force");
     }
+    args.push("--");
     args.push(&wt_s);
     run_ok(repo, &args)?;
     let _ = run(repo, &["worktree", "prune"]);
@@ -307,11 +318,28 @@ pub fn commit_all(dir: &Path, message: &str, excludes: &[&str]) -> Result<bool, 
 /// Files changed between the merge base of `base` and `head`, and `head`. Renames are
 /// reported as a delete plus an add so both paths are checked.
 pub fn changed_files(dir: &Path, base: &str, head: &str) -> Result<Vec<String>, String> {
-    let mb = run_ok(dir, &["merge-base", base, head])?;
+    if base.is_empty() || base.starts_with('-') {
+        return Err(format!("'{}' is not a valid base revision", base));
+    }
+    if head.is_empty() || head.starts_with('-') {
+        return Err(format!("'{}' is not a valid head revision", head));
+    }
+    let mb = run_ok(dir, &["merge-base", "--end-of-options", base, head])?;
     let mb = mb.trim();
     Ok(split_nul(&run_ok(
         dir,
-        &["diff", "--name-only", "--no-renames", "-z", mb, head],
+        &[
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--end-of-options",
+            mb,
+            head,
+            "--",
+        ],
     )?))
 }
 
@@ -324,6 +352,9 @@ pub fn squash_merge(
     branch: &str,
     message: &str,
 ) -> Result<String, String> {
+    if branch.is_empty() || branch.starts_with('-') {
+        return Err(format!("'{}' is not a valid branch name", branch));
+    }
     match current_branch(repo) {
         Some(b) if b == base_branch => {}
         Some(b) => {
@@ -349,7 +380,7 @@ pub fn squash_merge(
     let abort = || {
         let _ = run(repo, &["reset", "--merge"]);
     };
-    if let Err(e) = run_ok(repo, &["merge", "--squash", branch]) {
+    if let Err(e) = run_ok(repo, &["merge", "--squash", "--end-of-options", branch]) {
         abort();
         return Err(e);
     }
@@ -369,4 +400,57 @@ pub fn squash_merge(
         return Err(e);
     }
     head_sha(repo)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TempDir;
+
+    fn init_repo() -> TempDir {
+        let dir = TempDir::new("machina-git");
+        run_ok(&dir, &["init", "-q", "-b", "main"]).unwrap();
+        for (k, v) in [
+            ("user.name", "Quay Test"),
+            ("user.email", "quay@example.invalid"),
+            ("core.hooksPath", ".git/no-hooks"),
+            ("core.autocrlf", "false"),
+            ("commit.gpgSign", "false"),
+        ] {
+            run_ok(&dir, &["config", k, v]).unwrap();
+        }
+        fs::write(dir.join("README.md"), "hello\n").unwrap();
+        run_ok(&dir, &["add", "-A"]).unwrap();
+        run_ok(&dir, &["commit", "-q", "-m", "init"]).unwrap();
+        dir
+    }
+
+    #[test]
+    fn machina_git_helpers_reject_flag_like_inputs() {
+        let repo = init_repo();
+
+        assert!(validate_branch_name(&repo, "-evil").is_err());
+        assert!(validate_branch_name(&repo, "--orphan").is_err());
+        assert!(validate_branch_name(&repo, "").is_err());
+
+        assert!(resolve_commit(&repo, "").is_err());
+        assert!(resolve_commit(&repo, "--all").is_err());
+        assert!(resolve_commit(&repo, "HEAD").is_ok());
+
+        assert!(!branch_exists(&repo, ""));
+        assert!(!branch_exists(&repo, "--heads"));
+        assert!(branch_exists(&repo, "main"));
+
+        let wt = repo.join("wt-neg");
+        assert!(add_worktree(&repo, &wt, "--orphan", "main", true).is_err());
+        assert!(add_worktree(&repo, &wt, "feat-1", "--detach", true).is_err());
+        assert!(add_worktree(&repo, &wt, "--detach", "main", false).is_err());
+
+        assert!(changed_files(&repo, "--all", "HEAD").is_err());
+        assert!(changed_files(&repo, "HEAD", "--output=/tmp/pwn").is_err());
+        assert!(changed_files(&repo, "HEAD", "HEAD").unwrap().is_empty());
+
+        assert!(squash_merge(&repo, "main", "--allow-unrelated-histories", "msg").is_err());
+        assert!(squash_merge(&repo, "main", "", "msg").is_err());
+    }
 }

@@ -10,6 +10,8 @@ pub mod port;
 #[cfg(test)]
 mod relay_tests;
 pub mod routes;
+#[cfg(test)]
+mod security_tests;
 pub mod server;
 pub mod state;
 

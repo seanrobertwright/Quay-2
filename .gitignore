@@ -42,3 +42,9 @@ src-tauri/.omo/
 
 # zvec-grep search index and locks
 .zvec-grep/
+
+# Local agentsec pointer to gitignored .security/runs/
+.security/latest.json
+
+# lril-implement-flow runtime state
+.lril/

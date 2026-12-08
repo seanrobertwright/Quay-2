@@ -18,8 +18,6 @@ fn plain(path: &Path) -> PathBuf {
 
 struct Quay {
     terminals: PtyManager,
-    /// The folders of the projects added to Quay.
-    projects: Vec<String>,
     revealed: Mutex<Vec<PathBuf>>,
     dir: TempDir,
 }
@@ -35,7 +33,7 @@ impl Quay {
             let project_path = plain(&dir.join(id)).to_str().unwrap().to_string();
             terminals.insert_test_terminal(crate::slices::pty::models::TerminalInfo { project_path, ..info });
         }
-        Self { terminals, projects: Vec::new(), revealed: Mutex::default(), dir }
+        Self { terminals, revealed: Mutex::default(), dir }
     }
 
     fn file(&self, path: &str) -> PathBuf {
@@ -90,8 +88,8 @@ impl Quay {
     }
 
     fn show_line(&self, terminal: &str, path: &str, line: Option<u32>) -> Result<Shown, String> {
-        show_file(&self.terminals, &self.projects, terminal, path, line, |path| {
-            self.revealed.lock().push(path.to_path_buf());
+        show_file(&self.terminals, terminal, path, line, |path| {
+            self.revealed.lock().push(plain(path));
             Ok(())
         })
     }
@@ -125,10 +123,24 @@ fn a_file_is_revealed_in_its_own_terminals_folder_and_never_in_anothers() {
     assert_eq!(quay.show("one", "only.rs"), Err("Not opened: there is no only.rs.".to_string()));
     assert_eq!(quay.show("three", "only.rs"), Err("Not opened: Quay no longer has this terminal.".to_string()));
     assert!(quay.revealed().is_empty());
-    // An absolute path is allowed outside the project
-    let path = quay.file("two/only.rs");
-    assert_eq!(quay.show("one", path.to_str().unwrap()), revealed(path.to_str().unwrap(), None));
-    assert_eq!(quay.revealed(), [path]);
+    // Absolute paths and .. traversal outside the project are refused
+    let outside = quay.file("two/only.rs");
+    let outside_str = outside.to_str().unwrap();
+    assert_eq!(
+        quay.show("one", outside_str),
+        Err(format!("Not opened: {outside_str} is outside this terminal's project folder."))
+    );
+    assert_eq!(
+        quay.show("one", "../two/only.rs"),
+        Err("Not opened: ../two/only.rs is outside this terminal's project folder.".to_string())
+    );
+    let inside_abs = quay.file("one/src/a.rs");
+    let inside_abs_str = inside_abs.to_str().unwrap();
+    assert_eq!(
+        quay.show("one", inside_abs_str),
+        Err(format!("Not opened: {inside_abs_str} is outside this terminal's project folder."))
+    );
+    assert!(quay.revealed().is_empty());
     assert_eq!(quay.show("one", "src"), revealed("src", None));
     assert_eq!(quay.revealed(), [quay.file("one/src")]);
 }
@@ -150,18 +162,34 @@ fn a_file_with_uncommitted_changes_opens_the_diff_view_at_its_line() {
     assert_eq!(quay.show("one", "src/a.rs:12"), quay.diff("src/a.rs", "unstaged", Some(12)));
     assert_eq!(quay.show_line("one", "src/a.rs:12", Some(7)), quay.diff("src/a.rs", "unstaged", Some(7)));
     assert_eq!(quay.show("one", "./src/../src/b.rs"), quay.diff("src/b.rs", "staged", None));
-    assert_eq!(quay.show("one", quay.file("one/new/c.rs").to_str().unwrap()), quay.diff("new/c.rs", "unstaged", None));
+    assert_eq!(quay.show("one", "new/c.rs"), quay.diff("new/c.rs", "unstaged", None));
     assert!(quay.revealed().is_empty());
 
     assert_eq!(quay.show("one", "x.log"), revealed("x.log", None), "git ignores it");
     assert_eq!(quay.show("one", "src"), revealed("src", None), "a folder has no diff");
     let elsewhere = quay.file("one/src/a.rs");
     let elsewhere = elsewhere.to_str().unwrap();
-    assert_eq!(quay.show("two", elsewhere), revealed(elsewhere, None), "another terminal's worktree");
-    assert_eq!(quay.revealed().len(), 3);
+    assert_eq!(
+        quay.show("two", elsewhere),
+        Err(format!("Not opened: {elsewhere} is outside this terminal's project folder.")),
+        "another terminal's worktree is refused"
+    );
+    assert_eq!(quay.revealed().len(), 2);
 
     std::fs::remove_file(quay.file("one/src/a.rs")).unwrap();
     assert_eq!(quay.show("one", "src/a.rs"), Err("Not opened: there is no src/a.rs.".to_string()));
+}
+
+#[test]
+fn diff_lookup_does_not_leave_the_project_even_within_the_same_git_worktree() {
+    use crate::slices::git::file_change::file_change;
+
+    let quay = Quay::new();
+    quay.repository();
+    quay.write("one/top.rs", "new\n");
+    let project = quay.file("one/src").canonicalize().unwrap();
+    let outside = quay.file("one/top.rs").canonicalize().unwrap();
+    assert_eq!(file_change(&project, &outside), None);
 }
 
 #[test]
@@ -191,55 +219,34 @@ fn a_changed_file_opens_the_diff_view_under_a_terminal_in_a_subfolder() {
     quay.run_in("two", "one/src");
 
     assert_eq!(quay.show("two", "b.rs"), quay.diff("src/b.rs", "unstaged", None));
-    assert_eq!(quay.show("two", "../top.rs"), quay.diff("top.rs", "unstaged", None));
+    assert_eq!(
+        quay.show("two", "../top.rs"),
+        Err("Not opened: ../top.rs is outside this terminal's project folder.".to_string())
+    );
     assert!(quay.revealed().is_empty());
 }
 
 #[test]
-fn a_changed_file_in_another_worktree_of_the_terminals_repository_opens_the_diff_view_there() {
+fn a_path_escaping_to_another_worktree_or_repository_is_refused_without_running_git() {
     let quay = Quay::new();
     quay.repository();
     quay.git("one", &["worktree", "add", "-q", "../linked", "-b", "linked"]);
     quay.write("linked/src/a.rs", "changed\n");
-    quay.write("one/src/b.rs", "changed\n");
-    quay.run_in("two", "linked");
-
-    for (terminal, written, dir, path) in [("one", "../linked/src/a.rs", "linked", "src/a.rs"), ("two", "../one/src/b.rs", "one", "src/b.rs")] {
-        let shown = quay.show(terminal, written);
-        let Ok(Shown::Diff { worktree, path: shown, .. }) = shown else { panic!("{shown:?}") };
-        // As git spells it, which is with `/` on every system
-        assert_eq!((PathBuf::from(worktree), shown.as_str()), (quay.file(dir), path));
-    }
-    assert!(quay.revealed().is_empty());
-}
-
-#[test]
-fn a_changed_file_in_another_repository_opens_the_diff_view_only_when_that_is_a_project_of_quays() {
-    let mut quay = Quay::new();
-    quay.repository();
     quay.repository_in("other");
     quay.write("other/src/a.rs", "changed\n");
     // A program git runs where it looks for changes, as any repository can name one
     quay.git("other", &["config", "core.fsmonitor", "echo ran > ran.log; false"]);
 
-    assert_eq!(quay.show("one", "../other/src/a.rs"), revealed("../other/src/a.rs", None));
-    assert_eq!(quay.revealed(), [quay.file("other/src/a.rs")]);
-    assert!(!quay.file("other/ran.log").exists(), "git was run in it");
-
-    let project = |dir: &str| quay.file(dir).to_str().unwrap().to_string();
-    quay.projects = vec!["//host/share/gone".to_string(), project("nowhere"), project("other")];
-    assert_eq!(quay.show("one", "../other/src/a.rs"), quay.diff_in("other", "src/a.rs", "unstaged", None));
+    assert_eq!(
+        quay.show("one", "../linked/src/a.rs"),
+        Err("Not opened: ../linked/src/a.rs is outside this terminal's project folder.".to_string())
+    );
+    assert_eq!(
+        quay.show("one", "../other/src/a.rs"),
+        Err("Not opened: ../other/src/a.rs is outside this terminal's project folder.".to_string())
+    );
     assert!(quay.revealed().is_empty());
-    assert!(quay.file("other/ran.log").exists(), "the probe is one git runs");
-}
-
-#[test]
-fn a_folder_that_only_claims_to_be_a_worktree_of_the_terminals_repository_has_no_diff() {
-    let quay = Quay::new();
-    quay.repository();
-    quay.write("forged/src/a.rs", "new\n");
-    quay.write("forged/.git", &format!("gitdir: {}\n", quay.file("one/.git").to_str().unwrap()));
-    assert_eq!(quay.show("one", "../forged/src/a.rs"), revealed("../forged/src/a.rs", None));
+    assert!(!quay.file("other/ran.log").exists(), "git must never run in another repository");
 }
 
 #[test]
@@ -263,7 +270,7 @@ fn a_path_that_is_not_opened_says_so_and_nothing_is_revealed() {
 fn what_the_file_manager_would_not_show_is_said() {
     let quay = Quay::new();
     quay.write("one/a", "a");
-    let said = show_file(&quay.terminals, &quay.projects, "one", "a", None, |_| Err("no window".to_string()));
+    let said = show_file(&quay.terminals, "one", "a", None, |_| Err("no window".to_string()));
     assert_eq!(said, Err("Not opened: the file manager could not show a (no window).".to_string()));
 }
 

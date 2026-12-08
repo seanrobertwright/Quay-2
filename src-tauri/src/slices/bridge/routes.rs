@@ -1,8 +1,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, Query, Request, State},
     http::{HeaderMap, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -41,16 +42,42 @@ pub struct CommandsQuery {
     pub after: Option<String>,
 }
 
+fn is_loopback_host(host: &str) -> bool {
+    let (name, port) = match host.split_once(':') {
+        Some((name, port)) => (name, Some(port)),
+        None => (host, None),
+    };
+    let is_loopback_name = name == "127.0.0.1" || name.eq_ignore_ascii_case("localhost");
+    let port_ok = match port {
+        None => true,
+        Some(p) => !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok(),
+    };
+    is_loopback_name && port_ok
+}
+
 fn validate_host_and_origin(headers: &HeaderMap) -> Result<(), (StatusCode, &'static str)> {
     if headers.contains_key("origin") {
         return Err((StatusCode::FORBIDDEN, "Forbidden: Origin header not allowed"));
     }
-    if let Some(host) = headers.get("host").and_then(|h| h.to_str().ok()) {
-        if !host.starts_with("127.0.0.1") && !host.starts_with("localhost") {
-            return Err((StatusCode::FORBIDDEN, "Forbidden: Host must be loopback"));
-        }
+    let mut hosts = headers.get_all("host").iter();
+    let host = match (hosts.next(), hosts.next()) {
+        (Some(host), None) => host
+            .to_str()
+            .map_err(|_| (StatusCode::FORBIDDEN, "Forbidden: Host must be loopback"))?,
+        _ => return Err((StatusCode::FORBIDDEN, "Forbidden: Host must be loopback")),
+    };
+    if !is_loopback_host(host) {
+        return Err((StatusCode::FORBIDDEN, "Forbidden: Host must be loopback"));
     }
     Ok(())
+}
+
+/// Covers the complete bridge router, before handlers extract bodies or authenticate callers.
+async fn host_and_origin_middleware(request: Request, next: Next) -> Response {
+    if let Err(rejection) = validate_host_and_origin(request.headers()) {
+        return rejection.into_response();
+    }
+    next.run(request).await
 }
 
 fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
@@ -69,14 +96,20 @@ fn loopback_bearer(headers: &HeaderMap) -> Result<&str, (StatusCode, &'static st
 
 /// Checks a `/v1/events` batch before any of it is applied: the request must be
 /// loopback, carry a bearer token, and every event's `tag` must name the terminal
-/// that token belongs to. One failing event rejects the whole batch.
+/// that token belongs to. One failing event rejects the whole batch. When the batch
+/// is empty, the token must belong to one of the live `terminal_ids`.
 pub fn authorize_events(
     bridge_state: &BridgeState,
     headers: &HeaderMap,
     events: &[Envelope],
+    terminal_ids: impl IntoIterator<Item = String>,
 ) -> Result<(), (StatusCode, &'static str)> {
-    let token = loopback_bearer(headers)?;
+    if events.is_empty() {
+        authenticate_mcp_caller(bridge_state, headers, terminal_ids)?;
+        return Ok(());
+    }
 
+    let token = loopback_bearer(headers)?;
     for envelope in events {
         let tag = envelope.tag.as_deref().unwrap_or("");
         if !bridge_state.verify_token(tag, token) {
@@ -213,7 +246,12 @@ pub async fn handle_events(
     headers: HeaderMap,
     Json(payload): Json<EventsBatchRequest>,
 ) -> Result<Response, (StatusCode, &'static str)> {
-    authorize_events(&ctx.bridge_state, &headers, &payload.events)?;
+    authorize_events(
+        &ctx.bridge_state,
+        &headers,
+        &payload.events,
+        ctx.pty_manager.mcp_caller_ids(),
+    )?;
 
     for envelope in payload.events {
         apply_event(&ctx, envelope);
@@ -347,15 +385,12 @@ pub async fn handle_commands(
     headers: HeaderMap,
     Query(query): Query<CommandsQuery>,
 ) -> Result<Response, (StatusCode, &'static str)> {
-    validate_host_and_origin(&headers)?;
+    let token = loopback_bearer(&headers)?;
 
     let tag = query
         .tag
         .as_deref()
         .ok_or((StatusCode::BAD_REQUEST, "Missing 'tag' parameter"))?;
-
-    let token = extract_bearer_token(&headers)
-        .ok_or((StatusCode::UNAUTHORIZED, "Missing or invalid Authorization header"))?;
 
     if !ctx.bridge_state.verify_token(tag, token) {
         return Err((StatusCode::UNAUTHORIZED, "Invalid Bearer token"));
@@ -530,6 +565,7 @@ pub fn create_router(ctx: AppContext) -> Router {
         .route("/a2a/machina-praxis", get(handle_machina_agent_card))
         .with_state(Arc::new(ctx))
         .merge(mcp)
+        .layer(middleware::from_fn(host_and_origin_middleware))
 }
 
 #[cfg(test)]
@@ -644,7 +680,12 @@ mod tests {
         let state = BridgeState::new();
         state.token_for("term-a");
 
-        let result = authorize_events(&state, &loopback_headers(None), &[event_for("term-a")]);
+        let result = authorize_events(
+            &state,
+            &loopback_headers(None),
+            &[event_for("term-a")],
+            open_terminals(),
+        );
 
         assert_eq!(result.unwrap_err().0, StatusCode::UNAUTHORIZED);
     }
@@ -658,6 +699,7 @@ mod tests {
             &state,
             &loopback_headers(Some("not-the-token")),
             &[event_for("term-a")],
+            open_terminals(),
         );
 
         assert_eq!(result.unwrap_err().0, StatusCode::UNAUTHORIZED);
@@ -673,6 +715,7 @@ mod tests {
             &state,
             &loopback_headers(Some(&token_a)),
             &[event_for("term-b")],
+            open_terminals(),
         );
 
         assert_eq!(result.unwrap_err().0, StatusCode::UNAUTHORIZED);
@@ -688,6 +731,7 @@ mod tests {
             &state,
             &loopback_headers(Some(&token_a)),
             &[event_for("term-a"), event_for("term-b")],
+            open_terminals(),
         );
 
         assert_eq!(result.unwrap_err().0, StatusCode::UNAUTHORIZED);
@@ -703,6 +747,7 @@ mod tests {
             &state,
             &loopback_headers(Some(&token_a)),
             &[event_for("term-a"), event_for("term-a")],
+            open_terminals(),
         );
 
         assert!(result.is_ok());
@@ -891,6 +936,128 @@ mod tests {
         );
 
         assert_eq!(result.unwrap().id(), "term-b");
+    }
+
+    #[test]
+    fn empty_event_batches_require_a_live_terminals_token() {
+        let state = BridgeState::new();
+        let token_a = state.token_for("term-a");
+        let closed_token = state.token_for("term-closed");
+
+        assert_eq!(
+            authorize_events(&state, &loopback_headers(None), &[], open_terminals())
+                .unwrap_err()
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            authorize_events(
+                &state,
+                &loopback_headers(Some("not-a-token")),
+                &[],
+                open_terminals(),
+            )
+            .unwrap_err()
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            authorize_events(
+                &state,
+                &loopback_headers(Some(&closed_token)),
+                &[],
+                open_terminals(),
+            )
+            .unwrap_err()
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert!(authorize_events(
+            &state,
+            &loopback_headers(Some(&token_a)),
+            &[],
+            open_terminals(),
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn host_and_origin_validation_is_strict_and_fail_closed() {
+        for valid_host in [
+            "127.0.0.1",
+            "127.0.0.1:4000",
+            "localhost",
+            "localhost:4000",
+            "LOCALHOST:8080",
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert("host", valid_host.parse().unwrap());
+            assert!(
+                validate_host_and_origin(&headers).is_ok(),
+                "expected {valid_host:?} to be accepted"
+            );
+        }
+
+        // Missing Host header (e.g. HTTP/1.0)
+        assert_eq!(
+            validate_host_and_origin(&HeaderMap::new()).unwrap_err().0,
+            StatusCode::FORBIDDEN
+        );
+
+        // Non-UTF-8 Host header
+        let mut non_utf8 = HeaderMap::new();
+        non_utf8.insert(
+            "host",
+            axum::http::HeaderValue::from_bytes(b"127.0.0.1:\xff").unwrap(),
+        );
+        assert_eq!(
+            validate_host_and_origin(&non_utf8).unwrap_err().0,
+            StatusCode::FORBIDDEN
+        );
+
+        // Duplicate Host headers
+        let mut dup = HeaderMap::new();
+        dup.append("host", "127.0.0.1:4000".parse().unwrap());
+        dup.append("host", "evil.example:4000".parse().unwrap());
+        assert_eq!(
+            validate_host_and_origin(&dup).unwrap_err().0,
+            StatusCode::FORBIDDEN
+        );
+
+        for invalid_host in [
+            "",
+            "localhost.attacker.example",
+            "localhost.attacker.example:4000",
+            "127.0.0.1.attacker.example",
+            "127.0.0.1.attacker.example:4000",
+            "127.0.0.1:",
+            "127.0.0.1:abc",
+            "127.0.0.1:99999",
+            "127.0.0.1:4000:80",
+            "127.0.0.1:+80",
+            "evil.example:4000",
+            "[::1]:4000",
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert("host", invalid_host.parse().unwrap());
+            assert_eq!(
+                validate_host_and_origin(&headers).unwrap_err().0,
+                StatusCode::FORBIDDEN,
+                "expected {invalid_host:?} to be forbidden"
+            );
+        }
+
+        // Any Origin header is forbidden even with a valid loopback Host
+        for origin in ["http://evil.example", "http://127.0.0.1:4000", "null", ""] {
+            let mut headers = HeaderMap::new();
+            headers.insert("host", "127.0.0.1:4000".parse().unwrap());
+            headers.insert("origin", origin.parse().unwrap());
+            assert_eq!(
+                validate_host_and_origin(&headers).unwrap_err().0,
+                StatusCode::FORBIDDEN,
+                "expected Origin {origin:?} to be forbidden"
+            );
+        }
     }
 
     #[tokio::test]

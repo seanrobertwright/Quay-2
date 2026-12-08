@@ -535,7 +535,6 @@ async fn check_machina_mcp_scope(separate_git_directory: bool) {
     .await;
     let foreign_msg = deliver_foreign["error"]["message"].as_str().unwrap_or_default();
     assert!(foreign_msg.contains("only the bound author terminal"), "expected foreign-bound refusal: {deliver_foreign}");
-
     // The operator admits the order; only its bound author may start the gate.
     bridge.machina_manager.resolve_hold(
         crate::slices::machina::models::ResolveHoldRequest {
@@ -567,5 +566,6 @@ async fn check_machina_mcp_scope(separate_git_directory: bool) {
         assert!(std::time::Instant::now() < deadline, "gate did not finish");
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
+
 
 }

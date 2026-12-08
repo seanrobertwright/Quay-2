@@ -1,0 +1,50 @@
+# Cargo dependency security policy for Quay 2.
+# Run per manifest: `cargo deny --config deny.toml --manifest-path <Cargo.toml> check advisories bans sources`
+# [licenses] is intentionally omitted per policy; run the advisories, bans, and sources checks.
+#
+# Review cadence: all accepted advisories below carry a 180-day review expiry (2027-06-04)
+# and require an operator-approved PR to add or renew.
+#
+# Companion npm accepted advisories (review expiry 2027-06-04):
+# - zod 3.x (GHSA-mrhx-c7xc-m3w5): mitigated by explicit `.max(...)` bounds on Quay's ChoicePicker and Steps A2UI schemas.
+#   Upgrade trigger: upgrade to zod 4 once `@a2ui/web_core` supports zod 4.
+# - vite 5 / esbuild 0.21 (via vitepress): docs dev-only dependency, never bundled in Quay's desktop app.
+#   Upgrade trigger: upgrade once VitePress 2 is stable.
+
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+  # zip 4.6.1 (pulled in by tauri-plugin-updater 2.14.0): updater archives are signature-gated by
+  # TAURI_SIGNING_PRIVATE_KEY before extraction.
+  # Review expiry: 2027-06-04. Upgrade trigger: when tauri-plugin-updater v2 bumps zip >= 9.0.5.
+  { id = "RUSTSEC-2026-0367", reason = "zip 4.6.1 via tauri-plugin-updater is signature-gated; upgrade trigger: tauri-plugin-updater v2 bumps zip >= 9.0.5", expiry = "2027-06-04" },
+  { id = "RUSTSEC-2026-0368", reason = "zip 4.6.1 via tauri-plugin-updater is signature-gated; upgrade trigger: tauri-plugin-updater v2 bumps zip >= 9.0.5", expiry = "2027-06-04" },
+  { id = "RUSTSEC-2026-0369", reason = "zip 4.6.1 via tauri-plugin-updater is signature-gated; upgrade trigger: tauri-plugin-updater v2 bumps zip >= 9.0.5", expiry = "2027-06-04" },
+  { id = "RUSTSEC-2026-0429", reason = "zip 4.6.1 via tauri-plugin-updater is signature-gated; upgrade trigger: tauri-plugin-updater v2 bumps zip >= 9.0.5", expiry = "2027-06-04" },
+  { id = "RUSTSEC-2026-0545", reason = "zip 4.6.1 via tauri-plugin-updater is signature-gated; upgrade trigger: tauri-plugin-updater v2 bumps zip >= 9.0.5", expiry = "2027-06-04" },
+  { id = "RUSTSEC-2026-0548", reason = "zip 4.6.1 via tauri-plugin-updater is signature-gated; upgrade trigger: tauri-plugin-updater v2 bumps zip >= 9.0.5", expiry = "2027-06-04" },
+
+  # libsqlite3-sys 0.38.2 (via vendored aiws-sdk): unreachable under Quay's desktop trust boundary.
+  # Review expiry: 2027-06-04. Upgrade trigger: pick up on next aiws-sdk sync after rusqlite >= 0.41.
+  { id = "RUSTSEC-2026-0459", reason = "libsqlite3-sys in vendored aiws-sdk is unreachable under Quay's trust boundary; upgrade trigger: next aiws-sdk sync after rusqlite >= 0.41", expiry = "2027-06-04" },
+
+  # tokio 1.53.2 AsyncFd (Unix-only API, not compiled on x86_64-pc-windows-msvc).
+  # Review expiry: 2027-06-04. Upgrade trigger: upgrade tokio >= 1.53.3 when bumping tokio.
+  { id = "RUSTSEC-2026-0386", reason = "tokio::io::unix::AsyncFd is Unix-only and not present on x86_64-pc-windows-msvc; upgrade trigger: tokio >= 1.53.3", expiry = "2027-06-04" },
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Pinned git dependency used by src-tauri/sidecars/pig-bridge (tag v0.5.1).
+allow-git = ["https://github.com/MichaelKinsy/PiG"]

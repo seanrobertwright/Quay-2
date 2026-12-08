@@ -138,6 +138,75 @@ pub async fn list_git_worktrees(project_path: String) -> Result<Vec<GitWorktree>
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
+fn validate_worktree_branch_name(repo_path: &str, branch: &str) -> Result<String, String> {
+    let trimmed = branch.trim();
+    if trimmed.is_empty() {
+        return Err("Branch name cannot be empty".to_string());
+    }
+    if trimmed.starts_with('-') {
+        return Err(format!("Invalid branch name (cannot start with '-'): '{}'", trimmed));
+    }
+    let output = create_git_command(repo_path)
+        .args(["check-ref-format", "--branch", trimmed])
+        .output_tied()
+        .map_err(|e| format!("Failed to validate branch name: {}", e))?;
+    let checked = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if !output.status.success() || checked != trimmed {
+        return Err(format!("Invalid branch name: '{}'", trimmed));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_worktree_base_branch(repo_path: &str, base: &str) -> Result<String, String> {
+    let trimmed = base.trim();
+    if trimmed.is_empty() || trimmed.starts_with('-') {
+        return Err(format!("Invalid base branch: '{}'", trimmed));
+    }
+    let output = create_git_command(repo_path)
+        .args(["check-ref-format", "--allow-onelevel", trimmed])
+        .output_tied()
+        .map_err(|e| format!("Failed to validate base branch: {}", e))?;
+    if !output.status.success() {
+        return Err(format!("Invalid base branch: '{}'", trimmed));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn derive_worktree_folder_name(branch_name: &str) -> Result<String, String> {
+    let folder_name: String = branch_name
+        .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "-")
+        .chars()
+        .filter(|c| !matches!(c, '&' | '^' | '%' | '!' | ';' | '$'))
+        .collect();
+    if folder_name.is_empty() || folder_name == "." || folder_name == ".." {
+        return Err(format!("Derived worktree folder name is invalid for branch '{}'", branch_name));
+    }
+    Ok(folder_name)
+}
+
+fn build_worktree_add_args(
+    target_str: &str,
+    branch_name: &str,
+    new_branch: bool,
+    base_branch: Option<&str>,
+) -> Vec<String> {
+    let mut args: Vec<String> = vec!["worktree".to_string(), "add".to_string()];
+    if new_branch {
+        args.push("-b".to_string());
+        args.push(branch_name.to_string());
+        args.push("--".to_string());
+        args.push(target_str.to_string());
+        if let Some(base) = base_branch {
+            args.push(base.to_string());
+        }
+    } else {
+        args.push("--".to_string());
+        args.push(target_str.to_string());
+        args.push(branch_name.to_string());
+    }
+    args
+}
+
 #[tauri::command]
 pub async fn create_git_worktree(
     request: CreateWorktreeRequest,
@@ -148,17 +217,30 @@ pub async fn create_git_worktree(
             return Err(format!("Repository path does not exist: {}", request.repo_path));
         }
 
-        let branch_name = request.branch.trim();
-        if branch_name.is_empty() {
-            return Err("Branch name cannot be empty".to_string());
-        }
+        let branch_name = validate_worktree_branch_name(&request.repo_path, &request.branch)?;
+        let validated_base = match request
+            .base_branch
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(base) => Some(validate_worktree_base_branch(&request.repo_path, base)?),
+            None => None,
+        };
 
         // Determine destination folder
         let worktree_dir: PathBuf = if let Some(custom) = request.custom_path {
+            let trimmed_custom = custom.trim();
+            if trimmed_custom.is_empty()
+                || trimmed_custom.starts_with('-')
+                || !Path::new(&custom).is_absolute()
+            {
+                return Err(format!("Custom worktree path must be an absolute path: '{}'", custom));
+            }
             PathBuf::from(custom)
         } else {
             // Sanitize branch name for folder name (e.g. feat/issue-86 -> feat-issue-86)
-            let folder_name = branch_name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "-");
+            let folder_name = derive_worktree_folder_name(&branch_name)?;
             repo_path.join(".worktrees").join(&folder_name)
         };
 
@@ -168,22 +250,13 @@ pub async fn create_git_worktree(
         }
 
         let mut cmd = create_git_command(&request.repo_path);
-        let mut args: Vec<String> = vec!["worktree".to_string(), "add".to_string()];
-
         let target_str = worktree_dir.to_string_lossy().to_string();
-        args.push(target_str.clone());
-
-        if request.new_branch {
-            args.push("-b".to_string());
-            args.push(branch_name.to_string());
-            if let Some(base) = request.base_branch {
-                if !base.trim().is_empty() {
-                    args.push(base.trim().to_string());
-                }
-            }
-        } else {
-            args.push(branch_name.to_string());
-        }
+        let args = build_worktree_add_args(
+            &target_str,
+            &branch_name,
+            request.new_branch,
+            validated_base.as_deref(),
+        );
 
         cmd.args(&args);
         let output = cmd
@@ -662,5 +735,89 @@ detached
         let root = TempDir::new("nogit");
         let res = list_git_worktrees(root.to_string_lossy().to_string()).await.unwrap();
         assert!(res.is_empty());
+    }
+
+    #[tokio::test]
+    async fn create_git_worktree_rejects_flag_like_and_invalid_branch_and_base_and_relative_custom_path() {
+        let (_root, repo, _wt) = repo_with_worktree();
+        let repo_path = repo.to_string_lossy().to_string();
+
+        for bad_branch in ["", "   ", "-evil", "--orphan", "bad..ref", "a b", "bad~1", "@{-1}"] {
+            let err = create_git_worktree(CreateWorktreeRequest {
+                repo_path: repo_path.clone(),
+                branch: bad_branch.to_string(),
+                new_branch: true,
+                base_branch: Some("main".to_string()),
+                custom_path: None,
+            })
+            .await
+            .expect_err(&format!("branch {bad_branch:?} should be rejected"));
+            assert!(!err.is_empty());
+        }
+
+        for bad_base in ["-evil", "--detach", "bad..ref", "a b"] {
+            let err = create_git_worktree(CreateWorktreeRequest {
+                repo_path: repo_path.clone(),
+                branch: "valid-branch".to_string(),
+                new_branch: true,
+                base_branch: Some(bad_base.to_string()),
+                custom_path: None,
+            })
+            .await
+            .expect_err(&format!("base_branch {bad_base:?} should be rejected"));
+            assert!(!err.is_empty());
+        }
+
+        for bad_custom in ["", "relative/wt", "../escape", "-flag-dir"] {
+            let err = create_git_worktree(CreateWorktreeRequest {
+                repo_path: repo_path.clone(),
+                branch: "valid-branch".to_string(),
+                new_branch: true,
+                base_branch: Some("main".to_string()),
+                custom_path: Some(bad_custom.to_string()),
+            })
+            .await
+            .expect_err(&format!("custom_path {bad_custom:?} should be rejected"));
+            assert!(err.contains("absolute"), "unexpected error for {bad_custom:?}: {err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn create_git_worktree_strips_shell_special_chars_from_derived_folder_name() {
+        assert_eq!(derive_worktree_folder_name("feat/a&b^c%d!e;f$g").unwrap(), "feat-abcdefg");
+        assert!(derive_worktree_folder_name("&^%!;$").is_err());
+
+        assert_eq!(
+            build_worktree_add_args("C:/wt", "feat/x", true, Some("main")),
+            vec!["worktree", "add", "-b", "feat/x", "--", "C:/wt", "main"]
+        );
+        assert_eq!(
+            build_worktree_add_args("C:/wt", "feat/x", false, None),
+            vec!["worktree", "add", "--", "C:/wt", "feat/x"]
+        );
+
+        let (_root, repo, _wt) = repo_with_worktree();
+        let repo_path = repo.to_string_lossy().to_string();
+
+        let created = create_git_worktree(CreateWorktreeRequest {
+            repo_path,
+            branch: "topic/a&b%c!d;e$f".to_string(),
+            new_branch: true,
+            base_branch: Some("main".to_string()),
+            custom_path: None,
+        })
+        .await
+        .expect("valid git branch with shell-special chars should create worktree safely");
+
+        assert!(
+            created.path.ends_with("/.worktrees/topic-abcdef"),
+            "derived path should strip &%!;$: {}",
+            created.path
+        );
+        assert!(
+            !created.path.chars().any(|c| matches!(c, '&' | '^' | '%' | '!' | ';' | '$')),
+            "derived path must not contain shell-special chars: {}",
+            created.path
+        );
     }
 }

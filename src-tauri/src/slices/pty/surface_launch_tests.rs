@@ -35,6 +35,7 @@ fn request(run_kind: RunKind) -> SpawnTerminalRequest {
         run_kind,
         permission_mode: None,
         command_text: None,
+        archon_launch: None,
         rows: None,
         cols: None,
         env_vars: None,

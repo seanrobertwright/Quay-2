@@ -240,6 +240,8 @@ export function branchSignals(
 export interface Launch {
   /** The command line it was launched with, read for an Archon run's `ticket` input. */
   command_text?: string | null;
+  /** Structured Archon workflow launch arguments, read for its `ticket` input. */
+  archon_launch?: { inputs?: readonly { key: string; value: string }[] } | null;
   /** The ticket it was launched from: a number in the terminal's own repository, or a ref. */
   ticket?: number | LinkRef | null;
   /** The pull request it was launched to work on, such as a review started from an action card. */
@@ -253,11 +255,16 @@ export interface Launch {
  * together come back as two signals, so one resolve fills both slots.
  */
 export function launchSignals(launch: Launch, at: number): LinkSignal[] {
+  const fromStructured =
+    launch.archon_launch?.inputs
+      ?.filter((input) => input.key === "ticket")
+      .map((input) => positiveNumber(input.value.replace(/^#/, "")))
+      .find((n) => n !== null) ?? null;
   const fromRun = commands(launch.command_text ?? "")
     .filter((words) => words[0] === "archon")
     .map(archonTicket)
     .find((n) => n !== null);
-  const given = launch.ticket ?? fromRun ?? null;
+  const given = launch.ticket ?? fromStructured ?? fromRun ?? null;
   const ticket: LinkRef | null = typeof given === "number" ? { repo: null, number: given } : given;
   const signals: LinkSignal[] = [];
   if (ticket) signals.push({ slot: "ticket", source: "launch", options: [{ repo: ticket.repo, number: ticket.number }], at });

@@ -83,3 +83,50 @@ impl Drop for CatFileBatch {
         self.child.kill();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TempDir;
+
+    fn init_repo() -> TempDir {
+        let dir = TempDir::new("cat-file");
+        let run = |args: &[&str]| {
+            let out = crate::spawn::hidden_command("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(args)
+                .output()
+                .expect("git runs");
+            assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        run(&["init", "-q", "-b", "main"]);
+        for (k, v) in [
+            ("user.name", "Quay Test"),
+            ("user.email", "quay@example.invalid"),
+            ("core.hooksPath", ".git/no-hooks"),
+            ("commit.gpgSign", "false"),
+        ] {
+            run(&["config", k, v]);
+        }
+        std::fs::write(dir.join("README.md"), "hello\n").unwrap();
+        run(&["add", "-A"]);
+        run(&["commit", "-q", "-m", "init"]);
+        dir
+    }
+
+    #[test]
+    fn cat_file_rejects_newline_and_nul_smuggling_without_desyncing() {
+        let repo = init_repo();
+        let mut batch = CatFileBatch::start(&repo).unwrap();
+
+        for bad in ["", "HEAD\nHEAD", "HEAD\rHEAD", "HEAD\r\nHEAD", "HEAD\0HEAD"] {
+            assert!(batch.read(bad).is_err(), "cat-file should reject {bad:?}");
+        }
+
+        // Batch stdin/stdout must remain synchronized after rejected inputs.
+        let obj = batch.read("HEAD").unwrap().expect("HEAD commit exists");
+        assert_eq!(obj.kind, "commit");
+        assert!(String::from_utf8_lossy(&obj.bytes).contains("init"));
+    }
+}
