@@ -97,6 +97,49 @@ test("agentsec exceptions baseline records 180-day expiring waivers and operator
   assert.ok(jsxLocations.has("src/slices/surface/a2ui/components/Button.tsx:105"));
 });
 
+test("agentsec false-positive waivers link the filed upstream Zard-Lab/ai-agent-security issue URLs", () => {
+  const raw = readRepoFile(".security/agentsec-exceptions.json");
+  const baseline = JSON.parse(raw) as AgentsecBaseline;
+
+  const npmIgnoreWaiver = baseline.exceptions.find(
+    (e) => e.rule === "npm-ignore-scripts/missing-ignore-scripts",
+  );
+  assert.ok(npmIgnoreWaiver, "expected npm-ignore-scripts/missing-ignore-scripts waiver");
+  assert.ok(
+    npmIgnoreWaiver.reason.includes("https://github.com/Zard-Lab/ai-agent-security/issues/2"),
+    `npm-ignore-scripts waiver reason must link upstream issue #2, got: ${npmIgnoreWaiver.reason}`,
+  );
+
+  const safeHrefLocations = new Set([
+    "src/slices/git/topos/CommitInspector.tsx:91",
+    "src/slices/praxis-builder/NodePanel.tsx:94",
+  ]);
+  const actionPropWaivers = baseline.exceptions.filter(
+    (e) =>
+      e.rule === "jsx-href-scheme/href-dynamic-no-scheme-check" &&
+      !safeHrefLocations.has(e.location),
+  );
+  assert.equal(
+    actionPropWaivers.length,
+    14,
+    "expected 14 custom React action= prop waivers under jsx-href-scheme/href-dynamic-no-scheme-check",
+  );
+  for (const entry of actionPropWaivers) {
+    assert.ok(
+      entry.reason.includes("https://github.com/Zard-Lab/ai-agent-security/issues/1"),
+      `waiver at ${entry.location} must link upstream issue #1, got: ${entry.reason}`,
+    );
+  }
+
+  for (const entry of baseline.exceptions) {
+    assert.doesNotMatch(
+      entry.reason,
+      /issue planned on Zard-Lab\/ai-agent-security/i,
+      `waiver at ${entry.location} must not retain placeholder 'planned' wording`,
+    );
+  }
+});
+
 test("tutorial documentation includes an npm ci supply-chain note while keeping starter projects minimal", () => {
   const tutorialsIndex = readRepoFile("docs/tutorials/index.md");
   assert.match(
