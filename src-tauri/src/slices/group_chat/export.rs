@@ -138,18 +138,28 @@ fn entry_block(view: &RoomView, entry: &Entry) -> Option<String> {
     let name = |seat_id: &str| inline(&seat_name(view, seat_id));
     let block = match entry {
         Entry::Problem { .. } | Entry::Prompt { .. } => return None,
-        Entry::Reply { phase, seat_id, text, verdict, .. } => {
+        Entry::Reply { phase, seat_id, text, verdict, to, .. } => {
             let heading = match (phase, verdict) {
                 (Phase::Review, Some(verdict)) => format!("{}: {}", name(seat_id), verdict_words(Some(*verdict))),
                 (Phase::Review, None) => format!("{}: no verdict line", name(seat_id)),
                 _ => name(seat_id),
             };
-            format!("### {heading}\n\n{}", text.trim_end())
+            if *phase == Phase::Debate && !to.is_empty() {
+                let addressed: Vec<String> = to.iter().map(|seat| inline(seat)).collect();
+                format!("### {heading}\n\nto {}\n\n{}", addressed.join(", "), text.trim_end())
+            } else {
+                format!("### {heading}\n\n{}", text.trim_end())
+            }
         }
-        Entry::Draft { seat_id, plan, disagreements, .. } => {
+        Entry::Draft { round, seat_id, plan, disagreements, debate_outcome, .. } => {
             let mut block = format!("### {}: draft\n\n{}", name(seat_id), plan.trim_end());
             if !disagreements.trim().is_empty() {
                 block.push_str(&format!("\n\n#### Open disagreements\n\n{}", disagreements.trim_end()));
+            }
+            if *round == 1 {
+                if let Some(outcome) = debate_outcome_block(view, debate_outcome) {
+                    block.push_str(&format!("\n\n#### Debate outcome\n\n{outcome}"));
+                }
             }
             block
         }
@@ -228,6 +238,45 @@ fn entry_block(view: &RoomView, entry: &Entry) -> Option<String> {
         }
     };
     Some(block)
+}
+
+/// The body of Synthesis 1's `#### Debate outcome` block, or none when the room ran no Debate.
+/// Includes Quay's no-reply line from its own record of Debate turns, or "No seat sent a Debate
+/// reply." in the outcome's place when none replied.
+fn debate_outcome_block(view: &RoomView, debate_outcome: &str) -> Option<String> {
+    let debated = view
+        .transcript
+        .iter()
+        .any(|entry| matches!(entry, Entry::Prompt { phase: Phase::Debate, .. } | Entry::Reply { phase: Phase::Debate, .. }));
+    if !debated {
+        return None;
+    }
+    let replied = |seat_id: &str| {
+        view.transcript
+            .iter()
+            .any(|entry| matches!(entry, Entry::Reply { phase: Phase::Debate, seat_id: s, .. } if s == seat_id))
+    };
+    let any_replied = view.transcript.iter().any(|entry| matches!(entry, Entry::Reply { phase: Phase::Debate, .. }));
+    if !any_replied {
+        return Some("No seat sent a Debate reply.".to_string());
+    }
+    let body = if debate_outcome.trim().is_empty() {
+        "The Synthesizer gave no debate outcome."
+    } else {
+        debate_outcome.trim()
+    };
+    let silent: Vec<String> = view
+        .state
+        .seats
+        .iter()
+        .filter(|seat| !replied(&seat.id))
+        .map(|seat| inline(&seat.name))
+        .collect();
+    if silent.is_empty() {
+        Some(body.to_string())
+    } else {
+        Some(format!("{body}\n\nNo Debate reply from {}.", silent.join(", ")))
+    }
 }
 
 /// Each seat's spend as a table, participants first, then the Synthesizer, then every seat

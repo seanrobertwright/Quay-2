@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, OnceLock};
 
-use crate::slices::group_chat::room::{RoomState, RoomStatus, RoomView};
+use crate::slices::group_chat::room::{RoomState, RoomStatus, RoomView, SetupInput};
 use crate::slices::group_chat::store::STATE_FILE;
 use crate::test_support::TempDir;
 
@@ -212,4 +212,95 @@ fn an_export_names_a_room_by_an_id_quay_made() {
         assert!(rooms.export_target(bad, ExportKind::Plan, "2025-11-30").is_err());
     }
     assert!(!storage.join("x.md").exists());
+}
+
+fn own_name(prompt: &str) -> &str {
+    let at = prompt.find("your name is ").expect("a prompt names its seat") + "your name is ".len();
+    let rest = &prompt[at..];
+    &rest[..rest.find(['.', ',']).unwrap()]
+}
+
+fn first_addressable(prompt: &str) -> &str {
+    let at = prompt.find("and no other: ").expect("a Debate prompt lists addressable seats") + "and no other: ".len();
+    let rest = &prompt[at..];
+    let end = [rest.find(','), rest.find(" and "), rest.find('.')].into_iter().flatten().min().unwrap();
+    &rest[..end]
+}
+
+#[test]
+fn export_transcript_of_a_debate_room_carries_the_debate_replies_and_synthesis_1_outcome() {
+    let project = TempDir::new("gc-project");
+    let elsewhere = TempDir::new("gc-elsewhere");
+    let storage = TempDir::new("gc-storage");
+    let outcome = "Changed the draft:\n- Added timeout (Claude 1)\nStill unresolved:\n- None";
+    let runner = Scripted::reading(move |what, n, prompt| match what {
+        Asked::Proposal => format!("PROPOSAL-{n}"),
+        Asked::Debate => format!("## To {}\n\n- Objection: OBJECTION-FROM-{}.", first_addressable(prompt), own_name(prompt)),
+        Asked::Synthesis(1) => format!("{DRAFT}\n\n## Open disagreements\n\n- Cache TTL?\n\n## Debate outcome\n\n{outcome}"),
+        Asked::Synthesis(_) => DRAFT.to_string(),
+        Asked::Review(_) => "Fine.\nVERDICT: AGREE".to_string(),
+        Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
+    });
+    let (rooms, changes) = manager(&storage, runner);
+    let setup = SetupInput { debate: true, round_cap: Some(serde_json::json!(1)), ..claude_seats(2) };
+    let id = rooms.start(project.to_str().unwrap(), &setup).unwrap().state.id.to_string();
+    wait_for(&changes, |v| v.state.status == RoomStatus::AtTheGate);
+    let file = elsewhere.join("debate-transcript.md");
+
+    rooms.export_to(&id, ExportKind::Transcript, &file).unwrap();
+
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.contains("## Debate\n\n"), "{written}");
+    assert!(written.contains("### Claude 1\n\nto Claude 2\n\n## To Claude 2\n\n- Objection: OBJECTION-FROM-Claude 1."), "{written}");
+    assert!(written.contains("### Claude 2\n\nto Claude 1\n\n## To Claude 1\n\n- Objection: OBJECTION-FROM-Claude 2."), "{written}");
+    let dis_at = written.find("#### Open disagreements\n\n- Cache TTL?").unwrap();
+    let out_at = written.find(&format!("#### Debate outcome\n\n{outcome}")).expect(&written);
+    assert!(dis_at < out_at, "{written}");
+    assert!(!written.contains("No Debate reply from"), "{written}");
+}
+
+#[test]
+fn export_transcript_of_a_debate_room_with_a_silent_seat_names_it_under_debate_outcome() {
+    let project = TempDir::new("gc-project");
+    let elsewhere = TempDir::new("gc-elsewhere");
+    let storage = TempDir::new("gc-storage");
+    let outcome = "Changed the draft:\n- None\nStill unresolved:\n- Too slow (Claude 2)";
+    // Claude 1 breaks the Debate heading rule twice and sits out; Claude 2 and Claude 3 answer
+    let runner = Scripted::reading(move |what, n, prompt| match what {
+        Asked::Proposal if prompt.starts_with("Quay couldn't read") => "No heading.".to_string(),
+        Asked::Proposal => format!("PROPOSAL-{n}"),
+        Asked::Debate if own_name(prompt) == "Claude 1" => "No heading.".to_string(),
+        Asked::Debate => format!("## To {}\n\n- Objection: OBJECTION-FROM-{}.", first_addressable(prompt), own_name(prompt)),
+        Asked::Synthesis(1) => format!("{DRAFT}\n\n## Open disagreements\n\nNone\n\n## Debate outcome\n\n{outcome}"),
+        Asked::Synthesis(_) => DRAFT.to_string(),
+        Asked::Review(_) => "Fine.\nVERDICT: AGREE".to_string(),
+        Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
+    });
+    let (rooms, changes) = manager(&storage, runner);
+    let setup = SetupInput { debate: true, round_cap: Some(serde_json::json!(1)), ..claude_seats(3) };
+    let id = rooms.start(project.to_str().unwrap(), &setup).unwrap().state.id.to_string();
+    wait_for(&changes, |v| v.state.status == RoomStatus::AtTheGate);
+    let file = elsewhere.join("silent-debate-transcript.md");
+
+    rooms.export_to(&id, ExportKind::Transcript, &file).unwrap();
+
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.contains("## Debate\n\n"), "{written}");
+    assert!(written.contains(&format!("#### Debate outcome\n\n{outcome}\n\nNo Debate reply from Claude 1.")), "{written}");
+}
+
+#[test]
+fn export_transcript_of_a_room_without_debate_has_no_debate_section_or_outcome() {
+    let project = TempDir::new("gc-project");
+    let elsewhere = TempDir::new("gc-elsewhere");
+    let storage = TempDir::new("gc-storage");
+    let (rooms, id, _) = gate_room(&project, &storage);
+    let file = elsewhere.join("plain-transcript.md");
+
+    rooms.export_to(&id, ExportKind::Transcript, &file).unwrap();
+
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(!written.contains("## Debate"), "{written}");
+    assert!(!written.contains("#### Debate outcome"), "{written}");
+    assert!(!written.contains("No Debate reply"), "{written}");
 }
