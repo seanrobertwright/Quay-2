@@ -147,10 +147,11 @@ jobs:
           PNPM_AUDIT_RESULT: ${{ needs.pnpm-audit.result }}
           AGENTSEC_RESULT: ${{ needs.agentsec.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RUN_DATE: ${{ github.run_number }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           marker="<!-- weekly-security-scan -->"
+          label="weekly-security-scan"
           title="Weekly security scan findings"
           timestamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
@@ -158,7 +159,7 @@ jobs:
           ${marker}
           ## Weekly Security Scan Failure
 
-          Latest run (#${RUN_DATE}) at ${timestamp}: ${RUN_URL}
+          Latest run (#${RUN_NUMBER}) at ${timestamp}: ${RUN_URL}
 
           | Check | Result |
           | --- | --- |
@@ -170,16 +171,23 @@ jobs:
           EOF
           )"
 
+          gh label create "$label" \
+            --repo "$GITHUB_REPOSITORY" \
+            --color B60205 \
+            --description "Automated weekly security scan findings" \
+            --force
+
           existing_number="$(gh issue list \
             --repo "$GITHUB_REPOSITORY" \
             --state open \
-            --search "in:body ${marker}" \
-            --json number \
-            --jq '.[0].number // empty')"
+            --label "$label" \
+            --limit 100 \
+            --json number,body \
+            --jq '[.[] | select((.body // "") | contains("<!-- weekly-security-scan -->"))][0].number // empty')"
 
           if [[ -n "$existing_number" ]]; then
             gh issue edit "$existing_number" --repo "$GITHUB_REPOSITORY" --body "$body"
-            gh issue comment "$existing_number" --repo "$GITHUB_REPOSITORY" --body "Updated from weekly security scan run #${RUN_DATE} (${timestamp}): ${RUN_URL}"
+            gh issue comment "$existing_number" --repo "$GITHUB_REPOSITORY" --body "Updated from weekly security scan run #${RUN_NUMBER} (${timestamp}): ${RUN_URL}"
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+            gh issue create --repo "$GITHUB_REPOSITORY" --label "$label" --title "$title" --body "$body"
           fi

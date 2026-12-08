@@ -206,6 +206,16 @@ test("weekly security workflow runs cargo deny across all six Cargo manifests, p
     /weekly-security-scan/,
     "security-weekly.yml must track a single rolling GitHub issue marker",
   );
+  assert.doesNotMatch(
+    content,
+    /--search\b/,
+    "security-weekly.yml must not rely on tokenized GitHub --search queries to locate the rolling issue",
+  );
+  assert.match(
+    content,
+    /contains\("<!-- weekly-security-scan -->"\)/,
+    "security-weekly.yml must verify the exact HTML marker in the issue body before editing",
+  );
 });
 
 test("weekly security workflow runs OpenSSF Scorecard and uploads advisory SARIF to GitHub Security", () => {
