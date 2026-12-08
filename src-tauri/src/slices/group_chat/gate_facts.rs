@@ -110,6 +110,41 @@ pub fn spend_totals<'a>(seats: impl IntoIterator<Item = &'a Seat>) -> SpendTotal
     }
 }
 
+/// What the Debate produced, from round 1's draft and Quay's record of Debate turns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DebateOutcomeFact {
+    /// What the Synthesizer wrote under `## Debate outcome` in round 1's draft, or empty.
+    pub text: String,
+    /// Whether any participant sent a Debate reply.
+    pub any_replied: bool,
+    /// The participant seat ids that sent no Debate reply, in seat order.
+    pub no_reply: Vec<String>,
+}
+
+/// The Debate outcome fact from `transcript` and `seats`, or none when the room ran no Debate.
+pub fn debate_outcome(seats: &[Seat], transcript: &[Entry]) -> Option<DebateOutcomeFact> {
+    let debated = transcript.iter().any(|entry| matches!(entry, Entry::Prompt { phase: Phase::Debate, .. }));
+    if !debated {
+        return None;
+    }
+    let text = transcript
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Draft { round: 1, debate_outcome, .. } => Some(debate_outcome.clone()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let replied = |seat_id: &str| {
+        transcript
+            .iter()
+            .any(|entry| matches!(entry, Entry::Reply { phase: Phase::Debate, seat_id: s, .. } if s == seat_id))
+    };
+    let no_reply: Vec<String> = seats.iter().filter(|seat| !replied(&seat.id)).map(|seat| seat.id.clone()).collect();
+    let any_replied = transcript.iter().any(|entry| matches!(entry, Entry::Reply { phase: Phase::Debate, .. }));
+    Some(DebateOutcomeFact { text, any_replied, no_reply })
+}
+
 #[cfg(test)]
 #[path = "gate_facts_tests.rs"]
 mod tests;

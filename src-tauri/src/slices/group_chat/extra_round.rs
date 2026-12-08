@@ -36,6 +36,7 @@ pub(in crate::slices::group_chat) fn send_to_review(view: &mut RoomView, draft: 
         seat_id: OPERATOR_ID.to_string(),
         plan: draft.plan.clone(),
         disagreements: draft.disagreements.clone(),
+        debate_outcome: draft.debate_outcome.clone(),
         usage: Usage { input_tokens: 0, output_tokens: 0, cost_usd: Some(0.0) },
     };
     view.state.draft = Some(draft);

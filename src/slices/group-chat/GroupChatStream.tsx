@@ -295,6 +295,13 @@ function Draft({ cardKey, draft, toggles }: { cardKey: string; draft: DraftView;
         <h4 className="mb-1 text-[11px] text-[#8b949e]">Open disagreements</h4>
         <p className="whitespace-pre-wrap break-words text-xs text-[#c9d1d9]">{draft.disagreements || "None listed."}</p>
       </div>
+      {draft.debateOutcome && (
+        <div className="rounded border border-[#30363d] p-2">
+          <h4 className="mb-1 text-[11px] text-[#8b949e]">Debate outcome</h4>
+          <p className="whitespace-pre-wrap break-words text-xs text-[#c9d1d9]">{draft.debateOutcome.text}</p>
+          {draft.debateOutcome.noReply && <p className="mt-1 text-xs text-[#8b949e]">{draft.debateOutcome.noReply}</p>}
+        </div>
+      )}
     </div>
   );
 }

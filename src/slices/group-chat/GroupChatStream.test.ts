@@ -183,3 +183,23 @@ test("ids in two tabs side by side never clash, and every button has a name", as
   act(() => root.unmount());
   second.remove();
 });
+
+test("a debate room's Synthesis 1 card draws Debate outcome under Open disagreements as plain text with Quay's no-reply line", async () => {
+  const raw = rawRoom(
+    [
+      ...OPENING,
+      { kind: "prompt", atMs: 2, phase: "debate", round: 0, seatId: "seat-1", text: "Debate." },
+      { kind: "reply", atMs: 3, phase: "debate", round: 0, seatId: "seat-1", text: "## To Claude 2\n\n- Objection: slow.", truncated: false, usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.01 }, verdict: null, to: ["Claude 2"] },
+      { ...draftEntry(1, "Cache the index."), debateOutcome: "Changed the draft:\n- Added <b>retry</b> (Claude 1)" },
+    ],
+    [["seat-1", "running"]],
+  );
+  raw.setup = { ...raw.setup, debate: true } as typeof raw.setup;
+  await render({ room: parseRoom({ ...raw, phase: "review", round: 1 }) });
+  const card = cardOf("Round 1 · Synthesis");
+  const headings = [...card.querySelectorAll("h4")].map((h) => h.textContent);
+  assert.deepEqual(headings, ["Agreed approach", "Work breakdown", "Open disagreements", "Debate outcome"]);
+  assert.ok(card.textContent?.includes("Added <b>retry</b> (Claude 1)"));
+  assert.ok(card.textContent?.includes("No Debate reply from Claude 2."));
+  assert.equal(card.querySelector("b") === null, true, "Debate outcome is plain text, never markup");
+});

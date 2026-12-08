@@ -67,10 +67,24 @@ export interface DraftSection {
   runs: DraftRun[];
 }
 
+/** What a Synthesis 1 card and the gate facts show for a debate room's Debate outcome. */
+export interface DebateOutcomeView {
+  /**
+   * What the Synthesizer reported under Debate outcome, drawn as plain text, or
+   * "The Synthesizer gave no debate outcome." when seats replied and it left the section out,
+   * or "No seat sent a Debate reply." in its place when none replied.
+   */
+  text: string;
+  /** Quay's line naming the seats that sent no Debate reply ("No Debate reply from Bob, Carol."), or null when all replied or none did. */
+  noReply: string | null;
+}
+
 export interface DraftView {
   sections: DraftSection[];
   /** The open disagreements, as the Synthesizer listed them. */
   disagreements: string;
+  /** Round 1's Debate outcome in a debate room whose Debate ran, or null otherwise. */
+  debateOutcome: DebateOutcomeView | null;
   /** The round of the previous draft the changes are against, or null for the first draft. */
   changedSince: number | null;
 }
@@ -234,8 +248,33 @@ function planSections(plan: string): { heading: string; lines: string[] }[] {
   return sections;
 }
 
+/** Formats a Debate outcome from the Synthesizer's text and Quay's record of which seats sent no Debate reply. */
+export function formatDebateOutcome(room: Room, text: string, anyReplied: boolean, noReplySeatIds: readonly string[]): DebateOutcomeView {
+  if (!anyReplied) return { text: "No seat sent a Debate reply.", noReply: null };
+  const trimmed = text.trim();
+  const silent = noReplySeatIds.map((seatId) => seatName(room, seatId));
+  return {
+    text: trimmed || "The Synthesizer gave no debate outcome.",
+    noReply: silent.length > 0 ? `No Debate reply from ${silent.join(", ")}.` : null,
+  };
+}
+
+/** The Debate outcome of `room` from its transcript and `text`, or null when the room ran no Debate. */
+export function debateOutcomeFromRoom(room: Room, text: string): DebateOutcomeView | null {
+  const debated = room.transcript.some((entry) => (entry.kind === "prompt" || entry.kind === "reply") && entry.phase === "debate");
+  if (!debated) return null;
+  const replied = new Set(room.transcript.flatMap((entry) => (entry.kind === "reply" && entry.phase === "debate" ? [entry.seatId] : [])));
+  const noReplySeatIds = room.seats.filter((seat) => !replied.has(seat.id)).map((seat) => seat.id);
+  return formatDebateOutcome(room, text, replied.size > 0, noReplySeatIds);
+}
+
 /** The draft `plan`, with each line that isn't in the same section of `previous` marked changed. */
-export function draftView(plan: string, disagreements: string, previous: { round: number; plan: string } | null): DraftView {
+export function draftView(
+  plan: string,
+  disagreements: string,
+  previous: { round: number; plan: string } | null,
+  debateOutcome: DebateOutcomeView | null = null,
+): DraftView {
   const before = new Map(previous ? planSections(previous.plan).map((s) => [s.heading, new Set(s.lines.map((l) => l.trim()))]) : []);
   const sections = planSections(plan).map(({ heading, lines }): DraftSection => {
     const old = before.get(heading);
@@ -251,7 +290,7 @@ export function draftView(plan: string, disagreements: string, previous: { round
     }
     return { key: heading, heading, lead: LEAD_SECTIONS.has(heading), runs };
   });
-  return { sections, disagreements, changedSince: previous?.round ?? null };
+  return { sections, disagreements, debateOutcome, changedSince: previous?.round ?? null };
 }
 
 const usageTokens = (usage: { inputTokens: number; outputTokens: number }) => formatTokens(usage.inputTokens + usage.outputTokens);
@@ -467,7 +506,8 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     card.synthesizer = synthesizer;
     if (draft) {
       const previous = lastOf(context.drafts.filter((d) => d.round < round));
-      card.draft = draftView(draft.plan, draft.disagreements, previous ? { round: previous.round, plan: previous.plan } : null);
+      const outcome = round === 1 ? debateOutcomeFromRoom(room, draft.debateOutcome) : null;
+      card.draft = draftView(draft.plan, draft.disagreements, previous ? { round: previous.round, plan: previous.plan } : null, outcome);
       card.open = running || round === context.latestDraftRound;
     }
     card.summary = draft

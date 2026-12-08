@@ -75,6 +75,9 @@ fn good(what: Asked, n: usize, prompt: &str) -> String {
     match what {
         Asked::Proposal => format!("PROPOSAL-{n}"),
         Asked::Debate => debate_reply(prompt),
+        Asked::Synthesis(1) if prompt.contains("Debate outcome") => {
+            format!("{}\n\n## Debate outcome\n\nChanged the draft:\n- None\nStill unresolved:\n- None", draft(1))
+        }
         Asked::Synthesis(round) => draft(round),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
@@ -459,10 +462,53 @@ fn go_to_the_gate_now_mid_debate_drops_the_queued_turn_and_drafts_from_the_repli
     assert!(synthesis.contains("The Debate replies, word for word:"), "{synthesis}");
     assert_eq!(synthesis.matches("- Objection: OBJECTION-FROM-").count(), 5, "{synthesis}");
     assert!(synthesis.contains(&format!("No Debate reply came from {}.", dropped[0])), "{synthesis}");
+    assert!(synthesis.contains("`## Debate outcome`"), "{synthesis}");
     let gate = view.state.gate.as_ref().unwrap();
     assert_eq!(gate.facts.result, GateResult::NoConsensus);
     assert_eq!(gate.facts.rounds_run, 0);
     assert!(gate.plan.contains("DRAFT-ROUND-1"));
+    assert!(!gate.plan.contains("Debate outcome"));
+    let outcome = gate.facts.debate_outcome.as_ref().expect("gate facts hold Debate outcome");
+    assert!(outcome.any_replied);
+    assert_eq!(outcome.no_reply.len(), 1);
+}
+
+#[test]
+fn go_to_the_gate_now_mid_debate_with_no_debate_replies_does_not_ask_for_or_reprompt_debate_outcome() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    // Every Debate reply is unreadable so its spend crosses the budget while recording zero Debate replies
+    let runner = Gated::new(
+        Scripted::reading(|what, n, _prompt| match what {
+            Asked::Proposal => format!("PROPOSAL-{n}"),
+            Asked::Debate => "No heading at all.".to_string(),
+            Asked::Synthesis(round) => draft(round),
+            Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
+            Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
+        }),
+        0,
+    );
+    let clock = Arc::new(AtomicI64::new(NOW));
+    let (rooms, changes) = manager(&storage, runner.clone(), clock);
+    let id = mid_debate(&rooms, &project, &runner, 6.5);
+    runner.let_through(7);
+    wait_for(&changes, is_paused_at_budget);
+
+    rooms.go_to_gate_now(&id).unwrap();
+    runner.let_through(usize::MAX);
+    let view = wait_for(&changes, at_the_gate);
+
+    assert!(debate_replies(&view).is_empty());
+    let synthesis = synthesis_1(&view);
+    assert!(!synthesis.contains("Debate outcome"), "must not ask for Debate outcome when no seat replied: {synthesis}");
+    assert!(
+        view.transcript.iter().all(|e| !matches!(e, Entry::Reprompt { phase: Phase::Synthesis, .. })),
+        "must not re-prompt for Debate outcome when no seat replied"
+    );
+    let outcome = view.state.gate.as_ref().unwrap().facts.debate_outcome.as_ref().unwrap();
+    assert_eq!(outcome.text, "");
+    assert!(!outcome.any_replied);
+    assert_eq!(outcome.no_reply.len(), 6);
 }
 
 #[test]

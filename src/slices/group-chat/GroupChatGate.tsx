@@ -4,6 +4,7 @@ import { useFocusRequest } from "./useFocusRequest.ts";
 import type { HandoffWorkspace } from "./handoffApi.ts";
 import { HandoffPicker } from "./HandoffPicker.tsx";
 import type { Room } from "./roomTypes.ts";
+import type { DebateOutcomeView } from "./phaseCards.ts";
 import { gatePlanParts, type GateInterjection, type GateObjection, type GateOption, type GateView } from "./gateView.ts";
 import { reviewList } from "./workOrdersView.ts";
 
@@ -120,6 +121,7 @@ export function GroupChatGate({
               ))}
             </dl>
             {view.interjections.length > 0 && <InterjectionList interjections={view.interjections} />}
+            {view.debateOutcome && <DebateOutcomeDisclosure outcome={view.debateOutcome} />}
           </div>
           {actions && !editorOpen && !showsPicker && (
             <GateActions
@@ -162,6 +164,36 @@ export function GroupChatGate({
         <div ref={setBar} />
       </div>
     </section>
+  );
+}
+
+/** The collapsed Debate outcome section in the gate facts, using a disclosure button. */
+function DebateOutcomeDisclosure({ outcome }: { outcome: DebateOutcomeView }) {
+  const bodyId = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-3 border-t border-[#30363d] pt-2 text-xs">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen((was) => !was)}
+        className="flex w-full items-center gap-1.5 rounded text-left font-semibold text-[#c9d1d9] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--quay-accent)"
+      >
+        <span aria-hidden="true" className="text-[#8b949e]">
+          {open ? "▾" : "▸"}
+        </span>
+        <span>Debate outcome (round 1's draft)</span>
+      </button>
+      <div id={bodyId} hidden={!open} className="mt-1.5 space-y-1">
+        {open && (
+          <>
+            <p className="whitespace-pre-wrap break-words text-[#c9d1d9]">{outcome.text}</p>
+            {outcome.noReply && <p className="text-[#8b949e]">{outcome.noReply}</p>}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

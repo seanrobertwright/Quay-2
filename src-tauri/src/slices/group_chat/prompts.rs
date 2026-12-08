@@ -3,7 +3,7 @@
 
 use super::deadlock::{BACKED_BY, OPTIONS_HEADING};
 use super::debate::DEBATE_WORDS;
-use super::replies::{Draft, Verdict, DISAGREEMENTS_HEADING, DRAFT_HEADINGS};
+use super::replies::{Draft, Verdict, DEBATE_OUTCOME_HEADING, DISAGREEMENTS_HEADING, DRAFT_HEADINGS};
 use super::room::{Phase, Seat};
 
 /// The most words a Proposal should have, which the Proposals prompt states.
@@ -182,6 +182,11 @@ pub fn review_prompt(
     seat: &Seat,
 ) -> String {
     let disagreements = if draft.disagreements.trim().is_empty() { "None listed." } else { &draft.disagreements };
+    let debate_outcome = if round <= 1 && !draft.debate_outcome.trim().is_empty() {
+        format!("\n\nThe Debate outcome:\n\n{}", draft.debate_outcome.trim())
+    } else {
+        String::new()
+    };
     let last_round = if round <= 1 {
         String::new()
     } else {
@@ -207,7 +212,7 @@ pub fn review_prompt(
          `VERDICT: AGREE` or `VERDICT: OBJECT`, with nothing after it. Quay reads only that line, and \
          a reply that ends any other way counts as no answer.\n\n\
          The draft plan:\n\n{}\n\n\
-         The open disagreements:\n\n{disagreements}{last_round}",
+         The open disagreements:\n\n{disagreements}{debate_outcome}{last_round}",
         your_name_and_perspective(seat),
         in_words(REVIEW_WORDS),
         draft.plan,
@@ -220,16 +225,30 @@ pub const REPROMPT_OPENING: &str = "Quay couldn't read your last reply.";
 /// What a seat is asked, once, in the same session, when Quay couldn't read its reply in `phase`:
 /// why, given as `reason`, and the shape a reply must have for Quay to read it.
 pub fn reprompt_prompt(phase: Phase, reason: &str) -> String {
+    reprompt_prompt_for(phase, reason, false)
+}
+
+/// [`reprompt_prompt`], with `debate_outcome` set for a debate room's first draft when at least one
+/// seat replied in the Debate, so the Synthesis re-prompt names `## Debate outcome` too.
+pub fn reprompt_prompt_for(phase: Phase, reason: &str, debate_outcome: bool) -> String {
     let ask = match phase {
         Phase::Review => "Answer again in full: give your reason, then end your reply with one last line that is \
                           exactly `VERDICT: AGREE` or `VERDICT: OBJECT`, with nothing after it."
             .to_string(),
         Phase::Synthesis => {
             let headings: Vec<String> = DRAFT_HEADINGS.iter().map(|h| format!("`## {h}`")).collect();
+            let outcome = if debate_outcome {
+                format!(
+                    " After that, add the heading `## {DEBATE_OUTCOME_HEADING}` with `Changed the draft:` \
+                     and `Still unresolved:` lists."
+                )
+            } else {
+                String::new()
+            };
             format!(
                 "Write the whole draft plan again in Markdown under exactly these six headings, each once and \
                  in this order: {}. After them, add the heading `## {DISAGREEMENTS_HEADING}` and list the \
-                 points the participants still disagree on, or write None.",
+                 points the participants still disagree on, or write None.{outcome}",
                 headings.join(", ")
             )
         }

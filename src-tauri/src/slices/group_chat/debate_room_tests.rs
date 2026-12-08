@@ -31,6 +31,11 @@ fn draft(round: u32) -> String {
     )
 }
 
+/// `draft(round)` followed by a `## Debate outcome` section.
+fn draft_with_outcome(round: u32, outcome: &str) -> String {
+    format!("{}\n\n## Debate outcome\n\n{outcome}", draft(round))
+}
+
 /// The first seat a Debate prompt lets its seat address, as the prompt lists them.
 fn first_addressable(prompt: &str) -> &str {
     let at = prompt.find("and no other: ").expect("a Debate prompt lists the seats it may address") + "and no other: ".len();
@@ -56,6 +61,9 @@ fn agreeing() -> Arc<Scripted> {
             first_addressable(prompt),
             own_name(prompt)
         ),
+        Asked::Synthesis(1) if prompt.contains("Debate outcome") => {
+            draft_with_outcome(1, "Changed the draft:\n- None\nStill unresolved:\n- None")
+        }
         Asked::Synthesis(round) => draft(round),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
@@ -200,6 +208,9 @@ fn a_debate_reply_that_breaks_a_heading_rule_is_re_prompted_once_and_then_sits_o
         Asked::Proposal => format!("PROPOSAL-{n}"),
         Asked::Debate if own_name(prompt) == "Claude 1" => "## To Claude 1\n\n- Objection: me.".to_string(),
         Asked::Debate => format!("## To {}\n\nI just disagree.", first_addressable(prompt)),
+        Asked::Synthesis(1) if prompt.contains("Debate outcome") => {
+            draft_with_outcome(1, "Changed the draft:\n- None\nStill unresolved:\n- None")
+        }
         Asked::Synthesis(round) => draft(round),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
@@ -224,4 +235,148 @@ fn a_debate_reply_that_breaks_a_heading_rule_is_re_prompted_once_and_then_sits_o
     let replies = debate_replies(&view);
     assert_eq!(replies.iter().map(|(seat, _, _)| seat.as_str()).collect::<Vec<_>>(), ["seat-2", "seat-3"]);
     assert!(view.transcript.iter().any(|e| matches!(e, Entry::Draft { round: 1, .. })));
+}
+
+#[test]
+fn debate_outcome_flows_from_synthesis_1_to_round_1_review_and_gate_facts_only() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let outcome = "Changed the draft:\n- Added retry (Claude 1)\nStill unresolved:\n- Cache size (Claude 2)";
+    // Round 1 Review objects so round 2 runs; round 2 Review agrees
+    let runner = Scripted::reading(move |what, n, prompt| match what {
+        Asked::Proposal => format!("PROPOSAL-{n}"),
+        Asked::Debate => format!("## To {}\n\n- Objection: OBJECTION-{}.", first_addressable(prompt), own_name(prompt)),
+        Asked::Synthesis(1) => draft_with_outcome(1, outcome),
+        Asked::Synthesis(round) => draft(round),
+        Asked::Review(1) => "Not yet.\nVERDICT: OBJECT".to_string(),
+        Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
+        Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
+    });
+    let (rooms, changes) = manager(&storage, runner.clone());
+    rooms.start(project.to_str().unwrap(), &debating(2, 2)).unwrap();
+    let view = wait_for(&changes, at_the_gate);
+
+    // Synthesis 1 asks for Debate outcome; Synthesis 2 does not
+    let synth_prompt = |r: u32| {
+        view.transcript
+            .iter()
+            .find_map(|e| match e {
+                Entry::Prompt { phase: Phase::Synthesis, round, text, .. } if *round == r => Some(text.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let s1 = synth_prompt(1);
+    assert!(s1.contains("`## Debate outcome`") && s1.contains("`Changed the draft:`") && s1.contains("`Still unresolved:`"), "{s1}");
+    let s2 = synth_prompt(2);
+    assert!(!s2.contains("Debate outcome"), "{s2}");
+
+    // Stored on Draft 1 outside the six-section plan; empty on Draft 2
+    let draft_entry = |r: u32| {
+        view.transcript
+            .iter()
+            .find_map(|e| match e {
+                Entry::Draft { round, plan, debate_outcome, .. } if *round == r => Some((plan.clone(), debate_outcome.clone())),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (plan1, out1) = draft_entry(1);
+    assert_eq!(out1, outcome);
+    assert!(!plan1.contains("Debate outcome"), "{plan1}");
+    assert_eq!(draft_entry(2).1, "");
+
+    // Round 1 Review carries Debate outcome after Open disagreements; round 2 Review does not
+    let review_prompts = |r: u32| -> Vec<&str> {
+        view.transcript
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Prompt { phase: Phase::Review, round, text, .. } if *round == r => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    };
+    for p in review_prompts(1) {
+        let dis_at = p.find("The open disagreements:").unwrap();
+        let out_at = p.find(&format!("The Debate outcome:\n\n{outcome}")).expect(p);
+        assert!(dis_at < out_at, "{p}");
+    }
+    for p in review_prompts(2) {
+        assert!(!p.contains("The Debate outcome:"), "{p}");
+        assert!(!p.contains("Added retry (Claude 1)"), "{p}");
+    }
+
+    // Gate facts hold round 1's Debate outcome while gate plan never carries it
+    let gate = view.state.gate.as_ref().unwrap();
+    assert!(!gate.plan.contains("Debate outcome"), "{}", gate.plan);
+    let fact = gate.facts.debate_outcome.as_ref().expect("gate facts hold Debate outcome");
+    assert_eq!(fact.text, outcome);
+    assert!(fact.any_replied);
+    assert!(fact.no_reply.is_empty());
+}
+
+#[test]
+fn a_missing_debate_outcome_is_reprompted_once_and_then_accepted_empty() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    // Synthesizer omits Debate outcome both times; still has all six plan headings.
+    // Scripted classifies a corrective re-prompt as Asked::Proposal, so match its opening.
+    let runner = Scripted::reading(|what, n, prompt| match what {
+        Asked::Proposal if prompt.starts_with("Quay couldn't read") => draft(1),
+        Asked::Proposal => format!("PROPOSAL-{n}"),
+        Asked::Debate => format!("## To {}\n\n- Objection: slow.", first_addressable(prompt)),
+        Asked::Synthesis(round) => draft(round),
+        Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
+        Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
+    });
+    let (rooms, changes) = manager(&storage, runner.clone());
+    rooms.start(project.to_str().unwrap(), &debating(2, 1)).unwrap();
+    let view = wait_for(&changes, at_the_gate);
+
+    let reprompts: Vec<&str> = view
+        .transcript
+        .iter()
+        .filter_map(|e| match e {
+            Entry::Reprompt { phase: Phase::Synthesis, round: 1, text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reprompts.len(), 1, "one corrective re-prompt for missing Debate outcome");
+    assert!(reprompts[0].contains("no Debate outcome heading"), "{}", reprompts[0]);
+    assert!(reprompts[0].contains("`## Debate outcome`"), "{}", reprompts[0]);
+
+    // Accepted with debate_outcome empty
+    let saved = view
+        .transcript
+        .iter()
+        .find_map(|e| match e {
+            Entry::Draft { round: 1, debate_outcome, .. } => Some(debate_outcome.as_str()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(saved, "");
+    let fact = view.state.gate.as_ref().unwrap().facts.debate_outcome.as_ref().unwrap();
+    assert_eq!(fact.text, "");
+    assert!(fact.any_replied);
+}
+
+#[test]
+fn a_debate_outcome_heading_without_labels_is_accepted_without_reprompt() {
+    let project = TempDir::new("gc-project");
+    let storage = TempDir::new("gc-storage");
+    let runner = Scripted::reading(|what, n, prompt| match what {
+        Asked::Proposal => format!("PROPOSAL-{n}"),
+        Asked::Debate => format!("## To {}\n\n- Objection: slow.", first_addressable(prompt)),
+        Asked::Synthesis(1) => draft_with_outcome(1, "We kept Claude 1's cache key."),
+        Asked::Synthesis(round) => draft(round),
+        Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
+        Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
+    });
+    let (rooms, changes) = manager(&storage, runner);
+    rooms.start(project.to_str().unwrap(), &debating(2, 1)).unwrap();
+    let view = wait_for(&changes, at_the_gate);
+
+    assert!(view.transcript.iter().all(|e| !matches!(e, Entry::Reprompt { phase: Phase::Synthesis, .. })));
+    let fact = view.state.gate.as_ref().unwrap().facts.debate_outcome.as_ref().unwrap();
+    assert_eq!(fact.text, "We kept Claude 1's cache key.");
 }
