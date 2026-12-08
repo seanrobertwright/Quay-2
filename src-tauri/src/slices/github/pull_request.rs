@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use super::gh::{api_error, blocking, count, gh_api, pr_task, repo_slug, run_gh, text, RepoSlug};
+use super::gh::{api_error, blocking, count, gh_api, gh_api_json, pr_task, repo_slug, run_gh, text, JsonRequest, RepoSlug};
 
 /// Check runs and status contexts read per pull request; more than this are not counted.
 const CHECKS_READ: u32 = 100;
@@ -209,36 +209,27 @@ fn check_sha(sha: &str) -> Result<(), String> {
     }
 }
 
-/// The `gh` arguments for GitHub's async merge API. `sha` makes GitHub refuse the merge if the head
-/// moved since the operator looked. Rebase writes no new commit, so it sends no message, and a
-/// blank title or message is left for GitHub to fill.
-fn merge_async_args(
+/// The request to GitHub's async merge API. `sha` makes GitHub refuse the merge if the head moved
+/// since the operator looked. Rebase writes no new commit, so it sends no message, and a blank title
+/// or message is left for GitHub to fill. The message starts as the pull request's description,
+/// which can run to 65,536 characters, so it goes in the body, not on the command line.
+fn merge_async_request(
     repo: &RepoSlug,
     number: u32,
     method: MergeMethod,
     title: Option<&str>,
     message: Option<&str>,
     sha: &str,
-) -> Vec<String> {
-    let mut args: Vec<String> = vec![
-        "api".into(),
-        "--method".into(),
-        "PUT".into(),
-        format!("{}/pulls/{number}/merge-async", repo.path()),
-        "-f".into(),
-        format!("merge_method={}", method.as_str()),
-        "-f".into(),
-        format!("sha={sha}"),
-    ];
+) -> JsonRequest {
+    let mut body = serde_json::json!({ "merge_method": method.as_str(), "sha": sha });
     if method != MergeMethod::Rebase {
         for (field, value) in [("commit_title", title), ("commit_message", message)] {
             if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
-                args.push("-f".into());
-                args.push(format!("{field}={value}"));
+                body[field] = value.into();
             }
         }
     }
-    args
+    JsonRequest { method: "PUT", path: format!("{}/pulls/{number}/merge-async", repo.path()), body }
 }
 
 /// Where a pull request stands, as the REST pull request reports it.
@@ -338,8 +329,8 @@ pub async fn merge_github_pr(
     check_sha(&head_sha)?;
     let branch_path = if delete_branch { Some(branch_ref_path(&head_branch)?) } else { None };
     pr_task(repo, number, move |slug, number| {
-        let args = merge_async_args(&slug, number, method, commit_title.as_deref(), commit_message.as_deref(), &head_sha);
-        gh_api(&repo_path, &args, "Merge")?;
+        let request = merge_async_request(&slug, number, method, commit_title.as_deref(), commit_message.as_deref(), &head_sha);
+        gh_api_json(&repo_path, &request, "Merge")?;
         let pull = [String::from("api"), format!("{}/pulls/{number}", slug.path())];
         wait_for_merge(
             || {
@@ -501,22 +492,34 @@ mod tests {
     }
 
     #[test]
-    fn merge_async_args_name_the_method_the_head_and_the_message() {
+    fn the_merge_request_names_the_method_the_head_and_the_message() {
         let sha = "0123456789abcdef0123456789abcdef01234567";
-        let args = merge_async_args(&RepoSlug::Folder, 12, MergeMethod::Squash, Some("Add it (#12)"), Some("Closes #5"), sha);
+        let request = merge_async_request(&RepoSlug::Folder, 12, MergeMethod::Squash, Some("Add it (#12)"), Some("Closes #5"), sha);
         assert_eq!(
-            args,
-            [
-                "api", "--method", "PUT", "repos/{owner}/{repo}/pulls/12/merge-async",
-                "-f", "merge_method=squash", "-f", &format!("sha={sha}"),
-                "-f", "commit_title=Add it (#12)", "-f", "commit_message=Closes #5",
-            ]
+            request,
+            JsonRequest {
+                method: "PUT",
+                path: "repos/{owner}/{repo}/pulls/12/merge-async".into(),
+                body: serde_json::json!({
+                    "merge_method": "squash", "sha": sha, "commit_title": "Add it (#12)", "commit_message": "Closes #5",
+                }),
+            }
         );
-        let rebase = merge_async_args(&RepoSlug::Named("o".into(), "r".into()), 3, MergeMethod::Rebase, Some("ignored"), Some("ignored"), sha);
-        assert_eq!(rebase[3], "repos/o/r/pulls/3/merge-async");
-        assert!(!rebase.iter().any(|a| a.starts_with("commit_")));
-        let blank = merge_async_args(&RepoSlug::Folder, 3, MergeMethod::Merge, Some("  "), None, sha);
-        assert!(!blank.iter().any(|a| a.starts_with("commit_")));
+        assert_eq!(request.args(), ["api", "--method", "PUT", "repos/{owner}/{repo}/pulls/12/merge-async", "--input", "-"]);
+        let rebase = merge_async_request(&RepoSlug::Named("o".into(), "r".into()), 3, MergeMethod::Rebase, Some("ignored"), Some("ignored"), sha);
+        assert_eq!(rebase.path, "repos/o/r/pulls/3/merge-async");
+        assert_eq!(rebase.body, serde_json::json!({ "merge_method": "rebase", "sha": sha }));
+        let blank = merge_async_request(&RepoSlug::Folder, 3, MergeMethod::Merge, Some("  "), None, sha);
+        assert_eq!(blank.body, serde_json::json!({ "merge_method": "merge", "sha": sha }));
+    }
+
+    #[test]
+    fn a_message_as_long_as_a_pull_request_description_stays_off_the_command_line() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        let message = "x".repeat(65_536);
+        let request = merge_async_request(&RepoSlug::Folder, 1267, MergeMethod::Squash, Some("Bump"), Some(&message), sha);
+        assert!(request.args().iter().map(String::len).sum::<usize>() < 200, "{:?}", request.args());
+        assert_eq!(request.body["commit_message"], message.as_str());
     }
 
     #[test]

@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-use super::gh::{api_error, blocking, count, gh_api, pr_task, repo_slug, run_gh, text, RepoSlug};
+use super::gh::{api_error, blocking, count, gh_api, gh_api_json, pr_task, repo_slug, run_gh, text, JsonRequest, RepoSlug};
 use super::pull_request::{check_outcome, CheckOutcome};
 
 /// Check runs and status contexts listed per pull request; more are left out.
@@ -372,23 +372,17 @@ pub(super) fn comment_body(body: &str) -> Result<&str, String> {
     }
 }
 
-pub(super) fn comment_args(slug: &RepoSlug, number: u32, body: &str) -> Vec<String> {
-    // `-f` sends the body as a raw string, so a leading `@` is never read as a file name.
-    vec![
-        "api".into(),
-        "--method".into(),
-        "POST".into(),
-        format!("{}/issues/{number}/comments", slug.path()),
-        "-f".into(),
-        format!("body={body}"),
-    ]
+/// The request that posts `body` as a comment. The body is JSON on standard input, so a long
+/// comment can't overrun the command line, and a leading `@` is never read as a file name.
+pub(super) fn comment_request(slug: &RepoSlug, number: u32, body: &str) -> JsonRequest {
+    JsonRequest { method: "POST", path: format!("{}/issues/{number}/comments", slug.path()), body: serde_json::json!({ "body": body }) }
 }
 
 /// Adds a conversation comment to a pull request.
 #[tauri::command]
 pub async fn comment_on_github_pr(repo_path: String, repo: Option<String>, number: u32, body: String) -> Result<(), String> {
     comment_body(&body)?;
-    pr_task(repo, number, move |slug, number| gh_api(&repo_path, &comment_args(&slug, number, &body), "Comment").map(|_| ()))
+    pr_task(repo, number, move |slug, number| gh_api_json(&repo_path, &comment_request(&slug, number, &body), "Comment").map(|_| ()))
         .await
 }
 
@@ -626,10 +620,11 @@ mod tests {
 
     #[test]
     fn a_comment_is_sent_as_a_raw_body_and_must_have_text() {
-        assert_eq!(
-            comment_args(&RepoSlug::Named("o".into(), "r".into()), 12, "@file looks good"),
-            ["api", "--method", "POST", "repos/o/r/issues/12/comments", "-f", "body=@file looks good"]
-        );
+        let request = comment_request(&RepoSlug::Named("o".into(), "r".into()), 12, "@file looks good");
+        assert_eq!(request.args(), ["api", "--method", "POST", "repos/o/r/issues/12/comments", "--input", "-"]);
+        assert_eq!(request.body, serde_json::json!({ "body": "@file looks good" }));
+        let longest = "x".repeat(COMMENT_MAX_CHARS);
+        assert!(comment_request(&RepoSlug::Folder, 12, &longest).args().iter().all(|a| a.len() < 100));
         assert!(comment_body("  \n").is_err());
         assert!(comment_body(&"x".repeat(COMMENT_MAX_CHARS + 1)).is_err());
         assert_eq!(comment_body("Thanks"), Ok("Thanks"));
