@@ -74,7 +74,7 @@ windows-sys = { version = "0.52", features = [
 ] }
 # The WebView2 bindings Tauri's own webview is built on, at its versions, for its ProcessFailed event (#799)
 webview2-com = "0.39.1"
-windows-core = "0.62.2"
+windows-core = "0.101.0"
 
 [dev-dependencies]
 # Table tests run the Antigravity seat's command rule, an RE2 regex, as Antigravity would. Already in
