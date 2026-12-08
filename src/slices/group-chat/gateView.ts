@@ -10,8 +10,8 @@
 // No-consensus gate the operator first picks the leading draft or an option, and the actions apply
 // to that pick; Discard alone needs no pick.
 import { seatName, STATUS_WORDS, VERDICT_WORDS } from "./roomLabels.ts";
-import { hasUnpriced, unpricedTokens, type PlanSource, type Room } from "./roomTypes.ts";
-import { cardTitle } from "./phaseCards.ts";
+import { hasUnpriced, unpricedTokens, type PlanSource, type Room, type RoomEntry } from "./roomTypes.ts";
+import { cardTitle, debateOutcomeFromRoom, formatDebateOutcome, type DebateOutcomeView } from "./phaseCards.ts";
 import { formatCount, formatTokens, formatUsd } from "./spendView.ts";
 
 export interface GateFact {
@@ -95,6 +95,8 @@ export interface GateView {
   facts: GateFact[];
   /** Each interjection word for word, in the order sent. */
   interjections: GateInterjection[];
+  /** Round 1's Debate outcome for a debate room whose Debate ran, shown collapsed in the facts panel, or null. */
+  debateOutcome: DebateOutcomeView | null;
   /** The deadlock summary's options and objections at a No-consensus gate, otherwise null. */
   deadlock: { options: GateOption[]; objections: GateObjection[] } | null;
   /** What the operator can pick at a No-consensus gate while the room waits there, otherwise null. */
@@ -233,6 +235,11 @@ export function gateView(room: Room): GateView | null {
   const gated = unpicked ? off(PICK_FIRST) : on;
   const spending = unpicked ? off(PICK_FIRST) : room.budgetReached ? off(BUDGET_REACHED) : on;
   const recorded = recordFacts(room, gate.facts);
+  const firstDraft = room.transcript.find((entry): entry is Extract<RoomEntry, { kind: "draft" }> => entry.kind === "draft" && entry.round === 1);
+  const firstDraftOutcome = firstDraft?.debateOutcome ?? "";
+  const debateOutcome = gate.facts.debateOutcome
+    ? formatDebateOutcome(room, gate.facts.debateOutcome.text, gate.facts.debateOutcome.anyReplied, gate.facts.debateOutcome.noReply)
+    : debateOutcomeFromRoom(room, firstDraftOutcome);
   return {
     status: room.status === "planSaved" || room.status === "discarded" || room.status === "handedOff" ? STATUS_WORDS[room.status] : "At the gate",
     heading: room.status === "handedOff" ? "Approved plan" : origin.label,
@@ -259,6 +266,7 @@ export function gateView(room: Room): GateView | null {
       ...spendFacts(room, recorded),
     ],
     interjections: interjectionList(recorded),
+    debateOutcome,
     deadlock: gate.deadlock && {
       options: gate.deadlock.options.map((option) => ({
         key: `option:${option.number}`,

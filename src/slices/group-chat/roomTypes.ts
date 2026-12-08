@@ -52,7 +52,17 @@ const entry = z.discriminatedUnion("kind", [
     /** The seats a Debate reply addressed, as Quay read them from its headings; empty for any other reply. */
     to: z.array(z.string()).default([]),
   }),
-  z.object({ kind: z.literal("draft"), atMs: z.number(), round: z.number(), seatId: z.string(), plan: z.string(), disagreements: z.string(), usage }),
+  z.object({
+    kind: z.literal("draft"),
+    atMs: z.number(),
+    round: z.number(),
+    seatId: z.string(),
+    plan: z.string(),
+    disagreements: z.string(),
+    /** What the Synthesizer reported under Debate outcome in a debate room's first draft; empty otherwise. */
+    debateOutcome: z.string().default(""),
+    usage,
+  }),
   z.object({ kind: z.literal("interjection"), atMs: z.number(), phase, round: z.number(), text: z.string() }),
   z.object({
     kind: z.literal("deadlock"),
@@ -141,6 +151,15 @@ const gate = z.object({
         outputTokens: z.number(),
         costUsd: z.number(),
         unpriced: z.array(z.object({ seatId: z.string(), inputTokens: z.number(), outputTokens: z.number() })),
+      })
+      .nullable()
+      .default(null),
+    /** What the Debate produced, from round 1's draft and Quay's record of Debate turns; null when the room ran no Debate or for a gate saved before Quay wrote it. */
+    debateOutcome: z
+      .object({
+        text: z.string(),
+        anyReplied: z.boolean(),
+        noReply: z.array(z.string()),
       })
       .nullable()
       .default(null),

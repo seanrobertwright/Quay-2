@@ -22,6 +22,7 @@ fn gate(result: GateResult, source: Option<PlanSource>) -> Gate {
             sat_out: None,
             interjections: None,
             spend: None,
+            debate_outcome: None,
         },
         deadlock: (result == GateResult::NoConsensus).then(|| DeadlockSummary {
             leading_draft: plan("Cache the index."),

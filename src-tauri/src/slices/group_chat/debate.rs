@@ -4,6 +4,7 @@
 //! headings, and the replies as the first draft's prompt carries them.
 
 use super::prompts::{labelled, relayed_copy, your_name_and_perspective, Labelled, PROPOSAL_WORDS, READ_ONLY};
+use super::replies::{DEBATE_OUTCOME_HEADING, DISAGREEMENTS_HEADING};
 use super::room::Seat;
 
 /// The most words a Debate reply should have, which the Debate prompt states. Quay passes a reply
@@ -136,9 +137,21 @@ pub struct Addressed<'a> {
 
 /// `prompt`, the Synthesizer's round 1 prompt in a debate room, with the Debate replies after the
 /// proposals: each under its seat's name with its "to" line, cut at twice `DEBATE_WORDS` words.
-/// Then, when there are any, the `silent` participant seats that sent no Debate reply, named so
-/// the Synthesizer doesn't take their silence for agreement.
+/// When at least one seat replied, it asks for `## Debate outcome` after Open disagreements, with
+/// `Changed the draft:` and `Still unresolved:` lists; when no seat replied, it doesn't. Then,
+/// when there are any, the `silent` participant seats that sent no Debate reply, named so the
+/// Synthesizer doesn't take their silence for agreement.
 pub fn with_debate_replies(prompt: &str, replies: &[Addressed], silent: &[&str]) -> String {
+    let outcome = if replies.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " After `## {DISAGREEMENTS_HEADING}`, add the heading `## {DEBATE_OUTCOME_HEADING}` with \
+             two labelled lists: `Changed the draft:` (each objection, the seat that raised it, and \
+             what changed) and `Still unresolved:` (each objection and the seat that raised it). \
+             Either list may say None."
+        )
+    };
     let listed = if replies.is_empty() {
         "(none)".to_string()
     } else {
@@ -162,7 +175,7 @@ pub fn with_debate_replies(prompt: &str, replies: &[Addressed], silent: &[&str])
     };
     format!(
         "{prompt}\n\nThis room ran a Debate after Proposals: each participant answered one or two other \
-         seats' proposals. Weigh these replies when you merge the proposals. The Debate replies, word for \
+         seats' proposals. Weigh these replies when you merge the proposals.{outcome} The Debate replies, word for \
          word:\n\n{listed}{silence}"
     )
 }

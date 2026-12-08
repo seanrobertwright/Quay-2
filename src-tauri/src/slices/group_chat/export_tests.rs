@@ -108,6 +108,7 @@ fn one_round(second: Verdict) -> Vec<Entry> {
             seat_id: "synthesizer".to_string(),
             plan: plan("Cache the index."),
             disagreements: "- Hash or normalise?".to_string(),
+            debate_outcome: String::new(),
             usage: usage(300, 50, None),
         },
         Entry::Interjection { at_ms: 3, phase: Phase::Review, round: 1, text: "Mind the tests.".to_string() },
@@ -124,7 +125,8 @@ fn gate_room(second: Verdict) -> RoomView {
     view.state.status = RoomStatus::AtTheGate;
     view.state.phase = Phase::Review;
     view.state.round = 1;
-    view.state.draft = Some(Draft { plan: plan("Cache the index."), disagreements: String::new() });
+    view.state.draft =
+        Some(Draft { plan: plan("Cache the index."), disagreements: String::new(), debate_outcome: String::new() });
     view.state.gate = Some(Gate {
         plan: plan("Cache the index."),
         facts: Facts {
@@ -140,6 +142,7 @@ fn gate_room(second: Verdict) -> RoomView {
             sat_out: None,
             interjections: None,
             spend: None,
+            debate_outcome: None,
         },
         deadlock: (second == Verdict::Object).then(|| DeadlockSummary {
             leading_draft: plan("Cache the index."),
@@ -427,6 +430,7 @@ fn an_extra_round_shows_as_a_notice_and_the_plan_says_where_it_came_from() {
         seat_id: "operator".to_string(),
         plan: plan("Mine."),
         disagreements: String::new(),
+        debate_outcome: String::new(),
         usage: usage(0, 0, Some(0.0)),
     });
     view.transcript.push(Entry::ExtraRound { at_ms: 6, round: 3, action: ExtraRoundAction::AnotherRound, from_gate: GateResult::NoConsensus });

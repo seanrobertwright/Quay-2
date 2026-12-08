@@ -79,3 +79,42 @@ test("a gate with no interjections lists none, and a gate saved before Quay wrot
   assert.equal(old?.querySelector("ol")?.getAttribute("aria-label"), "Interjections, 1");
   assert.equal(old?.querySelector("li")?.textContent, "1 · For Round 1 · ReviewKeep it small.");
 });
+
+test("the gate facts hold a collapsed Debate outcome (round 1's draft) disclosure that opens to plain text and Quay's no-reply line", async () => {
+  // Non-debate room has no disclosure button in Facts
+  const plain = facts(await render(gateRoom("consensus")));
+  assert.equal(plain?.querySelector("button") === null, true);
+  act(() => mounted?.root.unmount());
+  mounted?.container.remove();
+  mounted = null;
+
+  const raw = gateRoom("consensus");
+  Object.assign(raw.gate.facts, {
+    debateOutcome: {
+      text: "Changed the draft:\n- Added <b>retry</b> (Claude 1)\nStill unresolved:\n- None",
+      anyReplied: true,
+      noReply: ["seat-2"],
+    },
+  });
+  const panel = facts(await render(raw))!;
+  const toggle = [...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+    b.textContent?.includes("Debate outcome (round 1's draft)"),
+  );
+  assert.ok(toggle, "the facts panel has a Debate outcome disclosure button");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  const controls = toggle.getAttribute("aria-controls");
+  assert.ok(controls, "the disclosure button declares aria-controls");
+  const body = document.getElementById(controls)!;
+  assert.equal(body.hidden, true, "starts collapsed");
+
+  await act(async () => toggle.click());
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(body.hidden, false);
+  assert.ok(body.textContent?.includes("Added <b>retry</b> (Claude 1)"));
+  assert.ok(body.textContent?.includes("No Debate reply from Claude 2."));
+  assert.equal(body.querySelector("b") === null, true, "Debate outcome is drawn as plain text, never markup");
+
+  await act(async () => toggle.click());
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(body.hidden, true);
+});

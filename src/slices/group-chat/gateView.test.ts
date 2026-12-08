@@ -32,6 +32,7 @@ test("a Consensus gate shows the plan word for word and the facts", () => {
       { key: "unpriced", label: "Unpriced", value: "Claude 1, 0 tokens; Claude 2, 0 tokens; Synthesizer, 0 tokens; not counted in the dollars" },
     ],
     interjections: [],
+    debateOutcome: null,
     deadlock: null,
     pick: null,
     planEdit: null,

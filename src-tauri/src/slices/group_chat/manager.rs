@@ -531,7 +531,8 @@ impl Inner {
             rounds::count_failed_run(&mut room.state, seat_id, usage);
         }
         let (entry, turn_state, verdict) = rounds::record_turn(&mut room.state, &room.transcript, at_ms, seat_id, result);
-        let (mut entries, next) = failed_turns::settle(&mut room.state, at_ms, seat_id, entry, turn_state, verdict);
+        let (mut entries, next) =
+            failed_turns::settle(&mut room.state, &room.transcript, at_ms, seat_id, entry, turn_state, verdict);
         // Once the phase is over, a change to the working tree pauses the room, before its budget can
         let phase_over = room.state.phase_over();
         if phase_over {
