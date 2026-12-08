@@ -29,6 +29,7 @@ fn input(problem: &str, clis: &[&str]) -> SetupInput {
         round_cap: None,
         budget: None,
         turn_timeout_minutes: None,
+        debate: false,
     }
 }
 
@@ -121,4 +122,42 @@ fn the_round_cap_defaults_to_3_and_is_parsed_from_1_to_5() {
 fn a_room_saved_before_it_had_a_round_cap_reads_back_with_the_default() {
     let setup: RoomSetup = serde_json::from_value(serde_json::json!({ "problem": "x" })).unwrap();
     assert_eq!(setup.round_cap, 3);
+}
+
+#[test]
+fn the_debate_round_is_off_unless_the_setup_turns_it_on_and_a_room_saved_before_it_had_one_reads_back_off() {
+    let sent = |debate: Option<bool>| {
+        let mut json = serde_json::json!({ "problem": "x", "participants": [{"cli": "claude"}, {"cli": "claude"}] });
+        if let Some(debate) = debate {
+            json["debate"] = serde_json::json!(debate);
+        }
+        let input: SetupInput = serde_json::from_value(json).unwrap();
+        parse_setup(&input).unwrap().0.debate
+    };
+    assert!(!sent(None));
+    assert!(!sent(Some(false)));
+    assert!(sent(Some(true)));
+    // Anything but a boolean is refused at the boundary
+    let bad = serde_json::json!({ "problem": "x", "participants": [{"cli": "claude"}, {"cli": "claude"}], "debate": "yes" });
+    assert!(serde_json::from_value::<SetupInput>(bad).is_err());
+    let saved: RoomSetup = serde_json::from_value(serde_json::json!({ "problem": "x", "roundCap": 2 })).unwrap();
+    assert!(!saved.debate);
+}
+
+#[test]
+fn a_reply_saved_before_debate_replies_reads_back_addressing_no_one_and_only_a_debate_reply_writes_its_targets() {
+    let old = serde_json::json!({
+        "kind": "reply", "atMs": 1, "phase": "proposals", "round": 0, "seatId": "seat-1", "text": "P",
+        "truncated": false, "usage": { "inputTokens": 1, "outputTokens": 1, "costUsd": null }
+    });
+    let entry: Entry = serde_json::from_value(old.clone()).unwrap();
+    assert!(matches!(&entry, Entry::Reply { to, .. } if to.is_empty()));
+    // A reply that addressed no one is written as before, so an older Quay still reads it
+    let mut written = serde_json::to_value(&entry).unwrap();
+    assert!(written.get("to").is_none(), "{written}");
+    written["phase"] = serde_json::json!("debate");
+    written["to"] = serde_json::json!(["Claude 2"]);
+    let debate: Entry = serde_json::from_value(written).unwrap();
+    assert!(matches!(&debate, Entry::Reply { phase: Phase::Debate, to, .. } if to == &["Claude 2".to_string()]));
+    assert_eq!(serde_json::to_value(&debate).unwrap()["to"], serde_json::json!(["Claude 2"]));
 }

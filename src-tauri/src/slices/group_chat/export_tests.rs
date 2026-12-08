@@ -37,6 +37,7 @@ fn reply(phase: Phase, round: u32, seat_id: &str, text: &str, verdict: Option<Ve
         truncated: false,
         usage: usage(100, 20, Some(0.01)),
         verdict,
+        to: Vec::new(),
     }
 }
 
@@ -57,7 +58,7 @@ fn room(transcript: Vec<Entry>) -> RoomView {
             status_since_ms: DEC_1 - 3_600_000,
             phase: Phase::Proposals,
             round: 0,
-            setup: RoomSetup { problem: PROBLEM.to_string(), round_cap: 3, turn_timeout_minutes: 10 },
+            setup: RoomSetup { problem: PROBLEM.to_string(), round_cap: 3, turn_timeout_minutes: 10, debate: false },
             seats: vec![
                 Seat::new("seat-1".to_string(), "Claude 1".to_string(), Cli::Claude),
                 Seat::new("seat-2".to_string(), "Claude 2".to_string(), Cli::Claude),

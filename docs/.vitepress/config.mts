@@ -108,6 +108,7 @@ export default ({ command }: ConfigEnv) => {
             { text: 'Agent-to-Agent (A2A) Bus', link: '/features/a2a-orchestration' },
             { text: 'Swarm Presets & Splits', link: '/features/swarm-presets' },
             { text: 'Group chat', link: '/features/group-chat' },
+            { text: 'Conversation history', link: '/features/conversation-history' },
           ],
         },
         {

@@ -72,6 +72,7 @@ pub(super) fn claude_seats(count: usize) -> SetupInput {
         round_cap: None,
         budget: None,
         turn_timeout_minutes: None,
+        debate: false,
     }
 }
 
@@ -79,6 +80,7 @@ pub(super) fn claude_seats(count: usize) -> SetupInput {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Asked {
     Proposal,
+    Debate,
     Synthesis(u32),
     Review(u32),
     Deadlock,
@@ -100,12 +102,14 @@ fn asked(prompt: &str) -> Asked {
         Asked::Synthesis(round())
     } else if prompt.contains("'s Review: answer") {
         Asked::Review(round())
+    } else if prompt.contains("This is the Debate:") {
+        Asked::Debate
     } else {
         Asked::Proposal
     }
 }
 
-type Script = dyn Fn(Asked, usize) -> String + Send + Sync;
+type Script = dyn Fn(Asked, usize, &str) -> String + Send + Sync;
 
 /// A seat runner that answers each run with `script`, given what the run was asked and its place
 /// among the runs of its room asked the same. An empty answer is a failed run. A first run gets a
@@ -119,6 +123,11 @@ pub(super) struct Scripted {
 
 impl Scripted {
     pub(super) fn new(script: impl Fn(Asked, usize) -> String + Send + Sync + 'static) -> Arc<Self> {
+        Self::reading(move |what, n, _| script(what, n))
+    }
+
+    /// A runner as `new` makes, whose `script` reads the run's prompt too.
+    pub(super) fn reading(script: impl Fn(Asked, usize, &str) -> String + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Scripted { script: Box::new(script), runs: Mutex::new(Vec::new()) })
     }
 
@@ -145,7 +154,7 @@ impl SeatRunner for Scripted {
             let session_runs = runs.iter().filter(|(_, _, s)| *s == session).count();
             (n, session, session_runs)
         };
-        let text = (self.script)(what, n);
+        let text = (self.script)(what, n, &request.prompt);
         if text.is_empty() {
             return Err("The run failed.".to_string());
         }

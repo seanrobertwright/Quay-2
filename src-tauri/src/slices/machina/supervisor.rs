@@ -1511,28 +1511,6 @@ impl MachinaManager {
     // output.
     // -----------------------------------------------------------------------
 
-    /// Whether `wo` belongs to `caller_project_path`'s repository or worktree.
-    pub fn work_order_matches_caller(wo: &MachinaWorkOrder, caller_project_path: &str) -> bool {
-        let caller_path = Path::new(caller_project_path.trim());
-        let caller_key = git::path_key(caller_path);
-        if caller_key.is_empty() {
-            return false;
-        }
-        if caller_key == git::path_key(Path::new(&wo.repo_path))
-            || caller_key == git::path_key(Path::new(&wo.worktree_path))
-        {
-            return true;
-        }
-        if let Ok(caller_repo) = git::main_repo_root(caller_path) {
-            let wo_repo = git::main_repo_root(Path::new(&wo.repo_path))
-                .unwrap_or_else(|_| PathBuf::from(&wo.repo_path));
-            if git::path_key(&caller_repo) == git::path_key(&wo_repo) {
-                return true;
-            }
-        }
-        false
-    }
-
     #[cfg(test)]
     pub fn set_test_author_terminal(&self, id: &str, terminal_id: &str) {
         let mut inner = self.inner.lock();
@@ -1547,7 +1525,10 @@ impl MachinaManager {
         caller_project_path: &str,
     ) -> Result<Value, String> {
         let wo = self.get(id)?;
-        if !Self::work_order_matches_caller(&wo, caller_project_path) {
+        if !git::same_repository(
+            Path::new(caller_project_path.trim()),
+            Path::new(&wo.repo_path),
+        )? {
             return Err(format!(
                 "Refused: work order {} does not belong to this terminal's repository.",
                 wo.id

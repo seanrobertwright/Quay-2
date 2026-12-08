@@ -6,16 +6,16 @@ import assert from "node:assert/strict";
 import { shownMenu as shown } from "../../test-support/menuEntries.ts";
 import { projectMenu, projectMenuLabel } from "./projectMenu.ts";
 
-const MIDDLE = { collapsed: false, first: false, last: false };
+const MIDDLE = { collapsed: false, first: false, last: false, hideBlocked: "" };
 
-test("an expanded project's menu lists its items in their groups, ending with the moves, Collapse and Remove workspace…", () => {
+test("an expanded project's menu lists its items in their groups, ending with the moves, Collapse, Hide project and Remove project…", () => {
   assert.deepEqual(shown(projectMenu(MIDDLE)), [
     "New terminal",
     "New worktree… [Ctrl+Shift+B w]",
     "Swarm preset…",
     "---",
     "Open Topos",
-    "Workspace settings…",
+    "Project settings…",
     "---",
     "Copy path",
     "Open folder in Explorer",
@@ -23,13 +23,14 @@ test("an expanded project's menu lists its items in their groups, ending with th
     "Move up [Alt+Up]",
     "Move down [Alt+Down]",
     "Collapse",
-    "Remove workspace…",
+    "Hide project",
+    "Remove project…",
   ]);
 });
 
 test("the first project cannot move up, nor the last down, and each says why", () => {
   const moves = (state: { first: boolean; last: boolean }) =>
-    shown(projectMenu({ collapsed: false, ...state }).filter((i) => i.action === "moveUp" || i.action === "moveDown"));
+    shown(projectMenu({ ...MIDDLE, ...state }).filter((i) => i.action === "moveUp" || i.action === "moveDown"));
   assert.deepEqual(moves({ first: true, last: false }), ["Move up (disabled: Already first)", "Move down [Alt+Down]"]);
   assert.deepEqual(moves({ first: false, last: true }), ["Move up [Alt+Up]", "Move down (disabled: Already last)"]);
 });
@@ -39,6 +40,14 @@ test("a collapsed project's menu offers Expand in Collapse's place", () => {
   assert.equal(fold?.name, "Expand");
 });
 
-test("the menu is named for the workspace it acts on", () => {
-  assert.equal(projectMenuLabel({ name: "Quay-2" }), "Workspace Quay-2");
+test("Hide project is off while the project has running work, with what runs as its reason", () => {
+  const hide = (hideBlocked: string) => shown(projectMenu({ ...MIDDLE, hideBlocked }).filter((i) => i.action === "hide"));
+  assert.deepEqual(hide(""), ["Hide project"]);
+  assert.deepEqual(hide("2 running terminals, 1 live Group chat"), [
+    "Hide project (disabled: 2 running terminals, 1 live Group chat)",
+  ]);
+});
+
+test("the menu is named for the project it acts on", () => {
+  assert.equal(projectMenuLabel({ name: "Quay-2" }), "Project Quay-2");
 });

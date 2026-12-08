@@ -12,7 +12,7 @@ use super::models::{
     TerminalInfo, TerminalLink, TerminalOutputPayload, TerminalStatusPayload, TicketLinked,
 };
 use super::osc7501::{TurnReader, TurnReport};
-use super::plugin_watch::{LaunchRef, PluginWatch, PLUGIN_SILENCE};
+use super::plugin_watch::{LaunchRef, PluginWatch, Waiter, PLUGIN_SILENCE};
 use super::opencode_serve::OpenCodeLaunch;
 use super::trust_question::TrustQuestion;
 use super::session::{opencode_launch, same_variable, ExitReport, Osc7501Hook, PtySession, TrustQuestionHook};
@@ -384,6 +384,36 @@ pub struct PtyManager {
     /// What tests typed into each test terminal, which stands in for its PTY.
     #[cfg(test)]
     test_input: Arc<Mutex<HashMap<String, Vec<String>>>>,
+}
+
+/// The `attention.notification` types that mean the operator must act, the only ones that make a
+/// Claude Code terminal Waiting (see `PtyManager::apply_notification`). Mirrors
+/// `notificationBlocks` in the frontend's terminal types.
+const BLOCKING_NOTIFICATIONS: [&str; 5] =
+    ["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "quota_auto_resume_stale", "agent_needs_input"];
+
+/// Every `attention.notification` type Quay knows Claude Code to send: the blocking ones and the
+/// informational ones that leave the status alone. Any other type is logged by name.
+const KNOWN_NOTIFICATIONS: [&str; 14] = [
+    "permission_prompt",
+    "elicitation_dialog",
+    "elicitation_url_dialog",
+    "quota_auto_resume_stale",
+    "agent_needs_input",
+    "idle_prompt",
+    "auth_success",
+    "auth_storage_failure",
+    "elicitation_complete",
+    "elicitation_response",
+    "agent_completed",
+    "quota_auto_resume_fired",
+    "quota_auto_resume_disabled",
+    "plugin_notification",
+];
+
+/// The waiter of a Waiting raised by the agent `agent`, or the main agent for `None`.
+fn by_waiter(agent: Option<&str>) -> Option<Waiter> {
+    Some(Waiter::Agent(agent.map(str::to_string)))
 }
 
 impl PtyManager {
@@ -969,6 +999,17 @@ impl PtyManager {
         *self.input_watcher.lock() = Some(Arc::new(watcher));
     }
 
+    /// The folder of each running terminal: one listed and not exited. A dormant terminal, restored
+    /// from a saved session and not relaunched, shows as exited, so it is not running.
+    pub fn running_terminal_folders(&self) -> Vec<String> {
+        self.terminals_info
+            .lock()
+            .values()
+            .filter(|info| info.claude_status != ClaudeStatus::Exited)
+            .map(|info| info.project_path.clone())
+            .collect()
+    }
+
     pub fn list(&self) -> Vec<TerminalInfo> {
         let mut list: Vec<TerminalInfo> = self.terminals_info.lock().values().cloned().collect();
         list.sort_by_key(|t| t.created_at);
@@ -1187,50 +1228,159 @@ impl PtyManager {
         Some(status_payload(info))
     }
 
-    /// Applies an authenticated event from the event-bridge plugin to the terminal's status,
-    /// and returns the status it leaves. The event marks the plugin heard for this launch
-    /// and clears the plugin hint. An `attention.notification` goes through
-    /// `apply_notification` instead. A `turn.completed` moves nothing in a launch whose own output
-    /// reports its turns: it can come before that output shows the turn over, or once the next
-    /// message is being typed in.
+    /// Applies an authenticated event from the event-bridge plugin, as `apply_agent_event` does,
+    /// for an event whose `data` the status rules don't need.
     pub fn apply_plugin_event(
         &self,
         terminal_id: &str,
         event_type: &str,
+        agent: Option<&str>,
     ) -> Option<TerminalStatusPayload> {
-        self.apply_plugin_status(terminal_id, |heard, own_turns| match event_type {
-            "turn.completed" if own_turns => heard,
-            "turn.started" | "tool.started" => ClaudeStatus::Working,
-            "turn.completed" | "session.started" => ClaudeStatus::Idle,
-            "session.ended" => ClaudeStatus::Exited,
-            _ => heard,
+        self.apply_agent_event(terminal_id, event_type, agent, &serde_json::Value::Null)
+    }
+
+    /// Applies an authenticated event from the event-bridge plugin to the terminal's status,
+    /// and returns the status it leaves. `agent` is the envelope's `agentId`, or `None` for the
+    /// main agent, and `data` the envelope's `data`. The event marks the plugin heard for this
+    /// launch and clears the plugin hint. An `attention.notification` goes through
+    /// `apply_notification` instead, and a subagent's own turn events through `apply_subagent_turn`.
+    ///
+    /// A `permission.requested` makes the terminal Waiting at once, with `agent` as its waiter.
+    /// While a Waiting holds, only its waiter moves the terminal on, and every other agent's
+    /// events leave it Waiting. For a Waiting a blocking notification or `permission.requested`
+    /// raised, the waiter's `tool.started` or `tool.finished` makes it Working, and its
+    /// `turn.started` and `turn.completed` apply as below. A Waiting raised by Quay's
+    /// permission card (see `wait_on_card`) keeps the rules below for the agent that asked, and
+    /// otherwise ends when the card is answered (see `answer_card`). A later `permission.requested`
+    /// or blocking notification takes over as the waiter and is unaffected by the card answer.
+    /// `session.started` and `session.ended` apply whoever waits.
+    ///
+    /// Otherwise `turn.started` and `tool.started` make it Working, `session.started` makes it
+    /// Idle, and `session.ended` makes it Exited. A `turn.completed` makes it Idle if no
+    /// background subagents remain. It leaves status to the launch's own turn reports when
+    /// available, since the event can arrive before the output shows the turn over or while
+    /// the next message is being typed.
+    ///
+    /// The main agent's events also keep count of the background subagents it starts (see
+    /// `BackgroundSubagents::follow_main`): an `Agent` call run with `run_in_background` set
+    /// remembers the subagent its result names, and the `<task-notification>` turn naming it
+    /// forgets it, as does `session.started` or `session.ended`. While any is remembered, the main
+    /// agent's `turn.completed` makes the terminal Working, not Idle. A background shell is not
+    /// counted, so its terminal reads Idle once the turn ends.
+    pub fn apply_agent_event(
+        &self,
+        terminal_id: &str,
+        event_type: &str,
+        agent: Option<&str>,
+        data: &serde_json::Value,
+    ) -> Option<TerminalStatusPayload> {
+        self.apply_plugin_status(terminal_id, |heard, watch| {
+            if agent.is_none() {
+                watch.subagents_mut().follow_main(event_type, data);
+            }
+            let subagents_run = watch.subagents().any_running();
+            let own_turns = watch.reports_own_turns();
+            let waiting = watch.waiter().filter(|_| heard == ClaudeStatus::Waiting).cloned();
+            match (event_type, waiting) {
+                ("permission.requested", _) => (ClaudeStatus::Waiting, by_waiter(agent)),
+                ("session.started", _) => (ClaudeStatus::Idle, None),
+                ("session.ended", _) => (ClaudeStatus::Exited, None),
+                (_, Some(waiter)) if waiter.agent() != agent => (heard, Some(waiter)),
+                ("tool.finished", Some(Waiter::Agent(_))) => (ClaudeStatus::Working, None),
+                ("turn.completed", waiting) if own_turns => (heard, waiting),
+                ("turn.started" | "tool.started", _) => (ClaudeStatus::Working, None),
+                ("turn.completed", _) if subagents_run => (ClaudeStatus::Working, None),
+                ("turn.completed", _) => (ClaudeStatus::Idle, None),
+                (_, waiting) => (heard, waiting),
+            }
+        })
+    }
+
+    /// Whether a `turn.started` with no `agentId` and this prompt is a subagent's first turn, not
+    /// the terminal's own: its prompt is exactly that of a main-agent `Agent` call still open, or of
+    /// a background one whose first turn hasn't been heard yet. A prompt is taken once (see
+    /// `BackgroundSubagents::claim_subagent_turn`).
+    pub fn claim_subagent_turn(&self, terminal_id: &str, prompt: &str) -> bool {
+        self.plugin_watches
+            .lock()
+            .get_mut(terminal_id)
+            .is_some_and(|watch| watch.subagents_mut().claim_subagent_turn(prompt))
+    }
+
+    /// Applies a subagent's own turn event, which is never the terminal's own turn, and returns
+    /// the status it leaves. `agent` is its `agentId`, which its first `turn.started` lacks. Like
+    /// every plugin event it marks the plugin heard, which moves a terminal out of Starting or
+    /// Unknown. Beyond that only a `turn.completed` with an `agentId` moves anything: it forgets
+    /// that background subagent and ends a Waiting that subagent raised. When it ends one, or forgets
+    /// the last background subagent after the main agent's turn has ended, the terminal reads
+    /// Idle once no turn or background subagent is left, and Working while one remains.
+    /// A Waiting another agent raised holds.
+    pub fn apply_subagent_turn(
+        &self,
+        terminal_id: &str,
+        event_type: &str,
+        agent: Option<&str>,
+    ) -> Option<TerminalStatusPayload> {
+        self.apply_plugin_status(terminal_id, |heard, watch| {
+            let waiting = watch.waiter().filter(|_| heard == ClaudeStatus::Waiting).cloned();
+            let Some(agent) = agent.filter(|_| event_type == "turn.completed") else {
+                return (heard, waiting);
+            };
+            let forgot = watch.subagents_mut().forget(agent);
+            let subagents = watch.subagents();
+            let work_left = subagents.main_turn_running() || subagents.any_running();
+            let settled = if work_left { ClaudeStatus::Working } else { ClaudeStatus::Idle };
+            match waiting {
+                Some(waiter) if waiter.agent() == Some(agent) => (settled, None),
+                Some(waiter) => (heard, Some(waiter)),
+                None if forgot && !work_left => (ClaudeStatus::Idle, None),
+                None => (heard, None),
+            }
         })
     }
 
     /// Applies the event-bridge plugin's `attention.notification`, as `apply_plugin_event`
-    /// does, by its `notificationType`. Claude Code's `idle_prompt`, sent about a minute after
-    /// a turn ends, and its `auth_success` leave the status as it was, so an Idle terminal
-    /// keeps taking deliveries. Any other notification, such as a permission prompt, a dialog,
-    /// or one with a type Quay doesn't know or no type, makes the terminal Waiting, which
-    /// holds its deliveries.
+    /// does, by its `notificationType`. Only the allowlist in `BLOCKING_NOTIFICATIONS`
+    /// (`permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`,
+    /// `quota_auto_resume_stale` and `agent_needs_input`) makes the terminal Waiting, which holds
+    /// its deliveries, whichever agent sent it, and that agent becomes the waiter. An
+    /// `elicitation_response` or `elicitation_complete` from the waiter makes the terminal Working.
+    /// Once the plugin has been heard, every other notification leaves the status as it was, so
+    /// an Idle terminal keeps taking deliveries. A type outside `KNOWN_NOTIFICATIONS` is logged by
+    /// name, and a notification with no type is logged as having none, so a new blocking type
+    /// gets noticed and added.
     pub fn apply_notification(
         &self,
         terminal_id: &str,
         notification_type: Option<&str>,
+        agent: Option<&str>,
     ) -> Option<TerminalStatusPayload> {
-        self.apply_plugin_status(terminal_id, |heard, _| match notification_type {
-            Some("idle_prompt") | Some("auth_success") => heard,
-            _ => ClaudeStatus::Waiting,
+        match notification_type {
+            None => tracing::info!("{terminal_id} sent an attention.notification with no notificationType"),
+            Some(kind) if !KNOWN_NOTIFICATIONS.contains(&kind) => {
+                tracing::info!("{terminal_id} sent an attention.notification of unknown type {kind:?}")
+            }
+            Some(_) => {}
+        }
+        self.apply_plugin_status(terminal_id, |heard, watch| {
+            let waiter = watch.waiter();
+            let from_waiter = heard == ClaudeStatus::Waiting && waiter == by_waiter(agent).as_ref();
+            match notification_type {
+                Some(kind) if BLOCKING_NOTIFICATIONS.contains(&kind) => (ClaudeStatus::Waiting, by_waiter(agent)),
+                Some("elicitation_response" | "elicitation_complete") if from_waiter => (ClaudeStatus::Working, None),
+                _ => (heard, waiter.cloned()),
+            }
         })
     }
 
     /// Marks the plugin heard for the terminal's launch, clears the plugin hint, and sets
-    /// the status `status_for` gives from the heard status and whether the launch's own output
-    /// reports its turns, unless the process has exited.
+    /// the status `status_for` gives from the heard status and the launch's watch, unless the
+    /// process has exited. `status_for` also gives the waiter the new status keeps, which is
+    /// recorded only while that status is Waiting.
     fn apply_plugin_status(
         &self,
         terminal_id: &str,
-        status_for: impl FnOnce(ClaudeStatus, bool) -> ClaudeStatus,
+        status_for: impl FnOnce(ClaudeStatus, &mut PluginWatch) -> (ClaudeStatus, Option<Waiter>),
     ) -> Option<TerminalStatusPayload> {
         let mut watches = self.plugin_watches.lock();
         let mut info_map = self.terminals_info.lock();
@@ -1243,13 +1393,50 @@ impl PtyManager {
             return Some(status_payload(info));
         }
         let heard = watch.hear(&info.status_without_trust_question());
-        let status = status_for(heard.clone(), watch.reports_own_turns());
+        let (status, waiter) = status_for(heard.clone(), watch);
         // Working kept from a delivered message is no turn the CLI reported
         if status == ClaudeStatus::Working && heard != ClaudeStatus::Working {
             watch.start_turn();
         }
+        watch.wait_on(waiter.filter(|_| status == ClaudeStatus::Waiting));
         info.set_claude_status(status);
         Some(status_payload(info))
+    }
+
+    /// Shows the terminal Waiting on Quay's permission card for a request from `agent`, or the
+    /// main agent, as that card's waiter (see `apply_plugin_event`). A terminal that shows Exited
+    /// stays so.
+    pub fn wait_on_card(&self, terminal_id: &str, agent: Option<&str>) {
+        let mut watches = self.plugin_watches.lock();
+        let mut info_map = self.terminals_info.lock();
+        let Some(info) = info_map.get_mut(terminal_id).filter(|info| info.claude_status != ClaudeStatus::Exited) else {
+            return;
+        };
+        if let Some(watch) = watches.get_mut(terminal_id) {
+            watch.wait_on(Some(Waiter::Card(agent.map(str::to_string))));
+        }
+        info.set_claude_status(ClaudeStatus::Waiting);
+    }
+
+    /// Sets the status an answer on Quay's permission card leaves, `status`, unless an agent has
+    /// raised a Waiting of its own since the card did, which ends only as `apply_plugin_event`
+    /// says, or the terminal shows Exited.
+    pub fn answer_card(&self, terminal_id: &str, status: ClaudeStatus) {
+        let mut watches = self.plugin_watches.lock();
+        let mut info_map = self.terminals_info.lock();
+        let Some(info) = info_map.get_mut(terminal_id).filter(|info| info.claude_status != ClaudeStatus::Exited) else {
+            return;
+        };
+        let watch = watches.get_mut(terminal_id);
+        let agent_waits = info.claude_status == ClaudeStatus::Waiting
+            && watch.as_ref().is_some_and(|watch| matches!(watch.waiter(), Some(Waiter::Agent(_))));
+        if agent_waits {
+            return;
+        }
+        if let Some(watch) = watch {
+            watch.wait_on(None);
+        }
+        info.set_claude_status(status);
     }
 
     /// What a launch's PTY reader runs with each OSC 7501 sequence, for a CLI whose sequences Quay
@@ -1642,6 +1829,27 @@ mod tests {
             created_at: 1,
             link: None,
         }
+    }
+
+    #[test]
+    fn only_terminals_that_have_not_exited_count_as_running() {
+        let manager = PtyManager::new();
+        let at = |mut info: TerminalInfo, folder: &str| {
+            info.project_path = folder.to_string();
+            info
+        };
+        manager.insert_test_terminal(at(test_terminal("run-working", RunKind::Claude, ClaudeStatus::Working), "C:\\Working"));
+        manager.insert_test_terminal(at(test_terminal("run-idle", RunKind::Codex, ClaudeStatus::Idle), "C:\\Idle"));
+        manager.insert_test_terminal(at(test_terminal("run-exited", RunKind::Claude, ClaudeStatus::Exited), "C:\\Exited"));
+        let mut dormant = persisted("run-dormant");
+        dormant.project_path = "C:\\Dormant".to_string();
+        manager.insert_test_terminal(restored_terminal(dormant, 1));
+
+        let mut running = manager.running_terminal_folders();
+        running.retain(|folder| folder.starts_with("C:\\"));
+        running.sort();
+
+        assert_eq!(running, vec!["C:\\Idle".to_string(), "C:\\Working".to_string()]);
     }
 
     #[test]
@@ -2293,7 +2501,7 @@ mod tests {
         let manager = PtyManager::new();
         launched(&manager, "term-plugin-first", RunKind::Claude);
 
-        manager.apply_plugin_event("term-plugin-first", "boot.started");
+        manager.apply_plugin_event("term-plugin-first", "boot.started", None);
 
         assert_eq!(status_of(&manager, "term-plugin-first"), ClaudeStatus::Idle);
     }
@@ -2302,9 +2510,9 @@ mod tests {
     fn a_plugin_reload_during_a_turn_leaves_the_terminal_working() {
         let manager = PtyManager::new();
         launched(&manager, "term-plugin-reload", RunKind::Claude);
-        manager.apply_plugin_event("term-plugin-reload", "turn.started");
+        manager.apply_plugin_event("term-plugin-reload", "turn.started", None);
 
-        manager.apply_plugin_event("term-plugin-reload", "boot.started");
+        manager.apply_plugin_event("term-plugin-reload", "boot.started", None);
 
         assert_eq!(status_of(&manager, "term-plugin-reload"), ClaudeStatus::Working);
     }
@@ -2355,7 +2563,7 @@ mod tests {
         silent_for_thirty_seconds(&manager, &launch, Instant::now());
         assert!(manager.get_info("term-pig-late").unwrap().plugin_silent());
 
-        manager.apply_plugin_event("term-pig-late", "session.started");
+        manager.apply_plugin_event("term-pig-late", "session.started", None);
 
         let info = manager.get_info("term-pig-late").unwrap();
         assert_eq!(info.claude_status, ClaudeStatus::Idle);
@@ -2375,7 +2583,7 @@ mod tests {
         let launch = launched(&manager, "term-plugin-reloaded", RunKind::Claude);
         silent_for_thirty_seconds(&manager, &launch, Instant::now());
 
-        manager.apply_plugin_event("term-plugin-reloaded", "boot.started");
+        manager.apply_plugin_event("term-plugin-reloaded", "boot.started", None);
 
         let info = manager.get_info("term-plugin-reloaded").unwrap();
         assert_eq!(info.claude_status, ClaudeStatus::Idle);
@@ -2388,7 +2596,7 @@ mod tests {
         let launch = launched(&manager, "term-plugin-heard", RunKind::Claude);
         let first_output = Instant::now();
         manager.note_first_output(&launch, first_output);
-        manager.apply_plugin_event("term-plugin-heard", "session.started");
+        manager.apply_plugin_event("term-plugin-heard", "session.started", None);
 
         manager.check_plugin_silence(&launch, first_output + Duration::from_secs(300));
 
@@ -2429,7 +2637,7 @@ mod tests {
         let first = launched(&manager, "term-plugin-relaunch", RunKind::Claude);
         let first_output = Instant::now();
         manager.note_first_output(&first, first_output);
-        manager.apply_plugin_event("term-plugin-relaunch", "boot.started");
+        manager.apply_plugin_event("term-plugin-relaunch", "boot.started", None);
 
         manager.update_status("term-plugin-relaunch", ClaudeStatus::Starting);
         let second = manager.begin_launch("term-plugin-relaunch", RunKind::Claude);
@@ -2522,7 +2730,7 @@ mod tests {
     fn a2a_delivery_sets_a_terminal_working_but_leaves_an_unknown_one_alone() {
         let manager = PtyManager::new();
         launched(&manager, "term-a2a-heard", RunKind::Claude);
-        manager.apply_plugin_event("term-a2a-heard", "boot.started");
+        manager.apply_plugin_event("term-a2a-heard", "boot.started", None);
         let launch = launched(&manager, "term-a2a-unknown", RunKind::Claude);
         silent_for_thirty_seconds(&manager, &launch, Instant::now());
 
@@ -2541,7 +2749,7 @@ mod tests {
         manager.mark_a2a_delivered("term-status-since");
         let working_since = manager.get_info("term-status-since").unwrap().status_since;
 
-        let sent = manager.apply_plugin_event("term-status-since", "turn.completed").unwrap();
+        let sent = manager.apply_plugin_event("term-status-since", "turn.completed", None).unwrap();
 
         assert_eq!(sent.claude_status, ClaudeStatus::Idle);
         assert!(sent.status_since >= working_since, "{} < {}", sent.status_since, working_since);
@@ -2557,7 +2765,7 @@ mod tests {
         manager.mark_a2a_delivered("term-a2a-codex");
         assert_eq!(status_of(&manager, "term-a2a-codex"), ClaudeStatus::Working);
 
-        let sent = manager.apply_plugin_event("term-a2a-codex", "turn.completed").unwrap();
+        let sent = manager.apply_plugin_event("term-a2a-codex", "turn.completed", None).unwrap();
         assert_eq!(sent.claude_status, ClaudeStatus::Idle);
     }
 
@@ -2568,7 +2776,7 @@ mod tests {
         first_output(&manager, &launch);
         manager.exit_launch(&launch, Some(0));
 
-        let sent = manager.apply_plugin_event("term-late-codex", "turn.completed").unwrap();
+        let sent = manager.apply_plugin_event("term-late-codex", "turn.completed", None).unwrap();
 
         assert_eq!(sent.claude_status, ClaudeStatus::Exited);
     }
@@ -2576,9 +2784,9 @@ mod tests {
     /// A Claude terminal whose plugin reported a session and one finished turn.
     fn after_a_turn(manager: &PtyManager, id: &str) -> LaunchRef {
         let launch = launched(manager, id, RunKind::Claude);
-        manager.apply_plugin_event(id, "session.started");
-        manager.apply_plugin_event(id, "turn.started");
-        manager.apply_plugin_event(id, "turn.completed");
+        manager.apply_plugin_event(id, "session.started", None);
+        manager.apply_plugin_event(id, "turn.started", None);
+        manager.apply_plugin_event(id, "turn.completed", None);
         launch
     }
 
@@ -2587,7 +2795,7 @@ mod tests {
         let manager = PtyManager::new();
         after_a_turn(&manager, "term-idle-prompt");
 
-        let sent = manager.apply_notification("term-idle-prompt", Some("idle_prompt")).unwrap();
+        let sent = manager.apply_notification("term-idle-prompt", Some("idle_prompt"), None).unwrap();
 
         assert_eq!(sent.claude_status, ClaudeStatus::Idle);
         assert!(!manager.get_info("term-idle-prompt").unwrap().holds_deliveries());
@@ -2598,12 +2806,12 @@ mod tests {
         // A late idle prompt must not let a held message into a turn that just began
         let manager = PtyManager::new();
         launched(&manager, "term-idle-working", RunKind::Claude);
-        manager.apply_plugin_event("term-idle-working", "turn.started");
+        manager.apply_plugin_event("term-idle-working", "turn.started", None);
         after_a_turn(&manager, "term-idle-ended");
-        manager.apply_plugin_event("term-idle-ended", "session.ended");
+        manager.apply_plugin_event("term-idle-ended", "session.ended", None);
 
-        manager.apply_notification("term-idle-working", Some("idle_prompt"));
-        manager.apply_notification("term-idle-ended", Some("idle_prompt"));
+        manager.apply_notification("term-idle-working", Some("idle_prompt"), None);
+        manager.apply_notification("term-idle-ended", Some("idle_prompt"), None);
 
         assert_eq!(status_of(&manager, "term-idle-working"), ClaudeStatus::Working);
         assert_eq!(status_of(&manager, "term-idle-ended"), ClaudeStatus::Exited);
@@ -2614,9 +2822,9 @@ mod tests {
         for kind in ["permission_prompt", "elicitation_dialog"] {
             let manager = PtyManager::new();
             launched(&manager, "term-blocked", RunKind::Claude);
-            manager.apply_plugin_event("term-blocked", "turn.started");
+            manager.apply_plugin_event("term-blocked", "turn.started", None);
 
-            manager.apply_notification("term-blocked", Some(kind));
+            manager.apply_notification("term-blocked", Some(kind), None);
 
             let info = manager.get_info("term-blocked").unwrap();
             assert_eq!(info.claude_status, ClaudeStatus::Waiting, "{kind}");
@@ -2628,10 +2836,10 @@ mod tests {
     fn an_idle_prompt_leaves_a_terminal_waiting_on_a_permission_waiting() {
         let manager = PtyManager::new();
         launched(&manager, "term-still-blocked", RunKind::Claude);
-        manager.apply_plugin_event("term-still-blocked", "turn.started");
-        manager.apply_notification("term-still-blocked", Some("permission_prompt"));
+        manager.apply_plugin_event("term-still-blocked", "turn.started", None);
+        manager.apply_notification("term-still-blocked", Some("permission_prompt"), None);
 
-        manager.apply_notification("term-still-blocked", Some("idle_prompt"));
+        manager.apply_notification("term-still-blocked", Some("idle_prompt"), None);
 
         assert_eq!(status_of(&manager, "term-still-blocked"), ClaudeStatus::Waiting);
     }
@@ -2641,25 +2849,64 @@ mod tests {
         let manager = PtyManager::new();
         after_a_turn(&manager, "term-auth-idle");
         launched(&manager, "term-auth-working", RunKind::Claude);
-        manager.apply_plugin_event("term-auth-working", "turn.started");
+        manager.apply_plugin_event("term-auth-working", "turn.started", None);
 
-        manager.apply_notification("term-auth-idle", Some("auth_success"));
-        manager.apply_notification("term-auth-working", Some("auth_success"));
+        manager.apply_notification("term-auth-idle", Some("auth_success"), None);
+        manager.apply_notification("term-auth-working", Some("auth_success"), None);
 
         assert_eq!(status_of(&manager, "term-auth-idle"), ClaudeStatus::Idle);
         assert_eq!(status_of(&manager, "term-auth-working"), ClaudeStatus::Working);
     }
 
-    #[test]
-    fn a_notification_of_an_unknown_type_or_none_makes_the_terminal_waiting() {
-        for kind in [Some("something_new"), None] {
-            let manager = PtyManager::new();
-            after_a_turn(&manager, "term-unknown-notice");
-
-            manager.apply_notification("term-unknown-notice", kind);
-
-            assert_eq!(status_of(&manager, "term-unknown-notice"), ClaudeStatus::Waiting, "{kind:?}");
+    /// What `run` logs, as plain text.
+    fn logged_by(run: impl FnOnce()) -> String {
+        #[derive(Clone)]
+        struct Captured(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Captured {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
         }
+        let captured = Captured(Arc::new(Mutex::new(Vec::new())));
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        tracing::subscriber::with_default(subscriber, run);
+        let bytes = captured.0.lock().clone();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn a_notification_of_an_unknown_type_or_none_leaves_the_status_and_is_logged() {
+        let manager = PtyManager::new();
+        after_a_turn(&manager, "term-unknown-notice");
+
+        let unknown = logged_by(|| {
+            manager.apply_notification("term-unknown-notice", Some("something_new"), None);
+        });
+        let untyped = logged_by(|| {
+            manager.apply_notification("term-unknown-notice", None, None);
+        });
+
+        assert_eq!(status_of(&manager, "term-unknown-notice"), ClaudeStatus::Idle);
+        assert!(unknown.contains("unknown type \"something_new\""), "{unknown}");
+        assert!(untyped.contains("no notificationType"), "{untyped}");
+    }
+
+    #[test]
+    fn a_known_informational_notification_is_not_logged() {
+        let manager = PtyManager::new();
+        after_a_turn(&manager, "term-known-notice");
+
+        let logged = logged_by(|| {
+            manager.apply_notification("term-known-notice", Some("elicitation_response"), None);
+        });
+
+        assert_eq!(logged, "");
+        assert_eq!(status_of(&manager, "term-known-notice"), ClaudeStatus::Idle);
     }
 
     #[test]
@@ -2668,7 +2915,7 @@ mod tests {
         let launch = after_a_turn(&manager, "term-late-notice");
         manager.exit_launch(&launch, Some(0));
 
-        let sent = manager.apply_notification("term-late-notice", Some("permission_prompt")).unwrap();
+        let sent = manager.apply_notification("term-late-notice", Some("permission_prompt"), None).unwrap();
 
         assert_eq!(sent.claude_status, ClaudeStatus::Exited);
     }

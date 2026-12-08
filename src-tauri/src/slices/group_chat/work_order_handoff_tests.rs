@@ -51,6 +51,7 @@ impl Drafting {
             Asked::Synthesis(_) => plan_draft(),
             Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
             Asked::Deadlock => String::new(),
+            Asked::Debate => unreachable!("this room runs no Debate"),
         });
         Arc::new(Drafting { room, drafts: Box::new(drafts), prompts: Mutex::new(Vec::new()) })
     }

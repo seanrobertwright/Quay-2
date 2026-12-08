@@ -23,14 +23,16 @@ import { reportTerminalRelaunched } from "../terminal/terminalRelaunched";
 import { focusTerminal } from "../terminal/terminalRequests";
 import { removeWorktreeSafely, WorktreeRemovalResult } from "./worktreeRemoval";
 import { stopRoomsIn } from "../group-chat/groupChatApi";
-import { projectFolders, removeProjectSafely } from "./projectRemoval";
-import { isUsable, launchProject } from "./projectFolder";
+import { removeProjectSafely } from "./projectRemoval";
+import { projectFolders } from "./projectFolder";
+import { isUsable } from "./projectFolder";
+import { emptyStageReason, launchProject, projectToOpen, PROJECT_LIST_CHANGED_EVENT } from "./projectVisibility.ts";
 import { createCtrlBKeyHandler, type CtrlBActions } from "./ctrlBPrefix";
 import { useCtrlBPrefix } from "./useCtrlBPrefix";
 import { taskTitle } from "./taskTitle";
 import { opensCommandPalette, opensSettingsDialog } from "./paletteKey";
 import { chooseGridSlots } from "./gridSlots";
-import { areWorktreesEqual, findProjectsNeedingWorktreeRefresh } from "./worktreeSync";
+import { areWorktreesEqual, findProjectsNeedingWorktreeRefresh, projectsToListWorktrees } from "./worktreeSync";
 import {
   ProjectView,
   StoredProjectView,
@@ -275,6 +277,15 @@ export function useWorkspace() {
     refreshClaudeStats();
   }, [refreshProjects, refreshTerminals, refreshClaudeStats]);
 
+  // The backend changed the project list itself, as when work starting in a hidden project shows
+  // it. Reading the list again leaves the selection where it is.
+  useEffect(() => {
+    const unlistenPromise = listen(PROJECT_LIST_CHANGED_EVENT, () => void refreshProjects());
+    return () => {
+      unlistenPromise.then((unlisten) => unlisten());
+    };
+  }, [refreshProjects]);
+
   // Keep the spend figure current; rescans only re-read transcripts that changed
   useEffect(() => {
     const timer = setInterval(refreshClaudeStats, 120_000);
@@ -299,7 +310,7 @@ export function useWorkspace() {
     };
   }, []);
 
-  // Listen for claude-mod-events bridge telemetry for live status, tool badges, and auto-naming
+  // Bridge telemetry updates titles, tool badges, and chimes. Status comes from terminal-status.
   useEffect(() => {
     const unlistenPromise = listen<Envelope>("bridge-event", (event) => {
       const envelope = event.payload;
@@ -314,7 +325,6 @@ export function useWorkspace() {
           const updated = { ...t };
           switch (envelope.type) {
             case "turn.started": {
-              updated.claude_status = "working";
               const rawPrompt =
                 envelope.data?.prompt ||
                 envelope.data?.text ||
@@ -339,15 +349,12 @@ export function useWorkspace() {
               break;
             }
             case "turn.completed": {
-              // Its status comes in the `terminal-status` that the backend sends. A Codex turn can
-              // be reported while its terminal is still Working, or is already again
               playTurnCompletedChime();
               updated.current_tool = null;
               updated.tool_detail = null;
               break;
             }
             case "tool.started": {
-              updated.claude_status = "working";
               const tool = envelope.data?.tool || "Tool";
               let detail = "";
               if (envelope.data?.input) {
@@ -381,16 +388,10 @@ export function useWorkspace() {
             case "attention.notification": {
               if (notificationBlocks(envelope.data?.notificationType)) {
                 playAttentionChime();
-                updated.claude_status = "waiting";
               }
               break;
             }
-            case "session.started": {
-              updated.claude_status = "idle";
-              break;
-            }
             case "session.ended": {
-              updated.claude_status = "exited";
               updated.current_tool = null;
               updated.tool_detail = null;
               break;
@@ -522,11 +523,29 @@ export function useWorkspace() {
 
     if (projectRefusal && isSamePath(projectRefusal.path, path)) setProjectRefusal(null);
     if (isSamePath(activeProject, path)) {
-      const next = launchProject(updated, null);
+      const next = projectToOpen(updated);
       enterProject(next.path, terminals.filter((t) => !projectTerms.includes(t)));
       setNoProjectReason(next.reason);
     }
     return true;
+  };
+
+  /**
+   * Hides (`hidden` true) or shows the project at `path`. Hiding the selected project, or the
+   * project of the selected worktree, opens the first visible project whose folder can be used, or
+   * leaves the stage empty and says why. Showing never changes the selection. Rejects with the
+   * backend's words when the change is refused or can't be saved, and the project stays as it was.
+   */
+  const setProjectHidden = async (path: string, hidden: boolean): Promise<void> => {
+    const updated = await invoke<Project[]>("set_project_hidden", { path, hidden });
+    setProjects(updated);
+    if (!hidden) return;
+    const folders = projectFolders(path, projectWorktrees[path] ?? []);
+    if (folders.some((folder) => isSubpathOf(activeProject, folder))) {
+      const next = projectToOpen(updated);
+      enterProject(next.path, terminals);
+      setNoProjectReason(next.reason);
+    }
   };
 
   /**
@@ -663,10 +682,10 @@ export function useWorkspace() {
     return promise;
   }, []);
 
-  // Auto-refresh worktrees when projects update
+  // Auto-refresh worktrees when projects update: those of visible projects, so a project shown again lists them anew
   useEffect(() => {
-    projects.forEach((p) => {
-      refreshWorktrees(p.path);
+    projectsToListWorktrees(projects).forEach((path) => {
+      refreshWorktrees(path);
     });
   }, [projects, refreshWorktrees]);
 
@@ -1474,7 +1493,7 @@ export function useWorkspace() {
     activeProject,
     projectRefusal,
     dismissProjectRefusal: () => setProjectRefusal(null),
-    noProjectReason,
+    noProjectReason: emptyStageReason(noProjectReason, projects),
     terminals,
     /** Whether Quay has listed its terminals once, so `terminals` holds every one. */
     terminalsLoaded,
@@ -1554,6 +1573,7 @@ export function useWorkspace() {
     adoptTerminal,
     addProject,
     removeProject,
+    setProjectHidden,
     reorderProjects,
     renameTerminal,
     spawnTerminal,

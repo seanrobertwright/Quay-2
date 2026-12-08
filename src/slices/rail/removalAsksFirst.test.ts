@@ -87,7 +87,7 @@ function trashWorktree() {
 for (const answer of [false, "escape"] as const) {
   test(`declining Remove project (${answer === false ? "Cancel" : "Escape"}) leaves the project as it was`, async () => {
     renderRail();
-    press("Remove workspace beta");
+    press("Remove project beta");
     await answerConfirm(answer);
     assert.deepEqual(calls, []);
     assert.equal(confirmPrompt() === null, true, "the prompt closes");
@@ -104,7 +104,7 @@ for (const answer of [false, "escape"] as const) {
 
 test("confirming Remove project removes it once, after asking the unchanged question", async () => {
   renderRail();
-  press("Remove workspace beta");
+  press("Remove project beta");
   assert.deepEqual(calls, [], "nothing is removed before the operator answers");
   const question = await answerConfirm(true);
   assert.equal(question, `Remove project "beta"? Any active terminals in this project will be closed.${NOTE}`);

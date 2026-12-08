@@ -145,12 +145,27 @@ export type ClaudeStatus =
   | "unknown";
 
 /**
- * Whether an `attention.notification` of this `notificationType` blocks the agent and makes
- * its terminal Waiting: anything but Claude Code's `idle_prompt` and `auth_success`, which
- * leave the status as it was. Mirrors `PtyManager::apply_notification` in the backend.
+ * The `attention.notification` types that mean the operator must act: a permission prompt, an
+ * MCP server's form or URL request, a usage-limit resume waiting for Enter, and a background
+ * session or teammate that needs input. Mirrors `BLOCKING_NOTIFICATIONS` in the backend.
+ */
+const BLOCKING_NOTIFICATION_TYPES: readonly unknown[] = [
+  "permission_prompt",
+  "elicitation_dialog",
+  "elicitation_url_dialog",
+  "quota_auto_resume_stale",
+  "agent_needs_input",
+];
+
+/**
+ * Whether an `attention.notification` of this `notificationType` blocks the agent, which
+ * decides whether the attention chime plays. Only the five types in the allowlist
+ * (`permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`,
+ * `quota_auto_resume_stale` and `agent_needs_input`) block; any other type, one Quay doesn't
+ * know, and a missing type do not. Mirrors `PtyManager::apply_notification` in the backend.
  */
 export function notificationBlocks(notificationType: unknown): boolean {
-  return notificationType !== "idle_prompt" && notificationType !== "auth_success";
+  return BLOCKING_NOTIFICATION_TYPES.includes(notificationType);
 }
 // Kept on one line: the saved-swarm store's `stage_layouts_match_the_launcher` test reads it.
 export const STAGE_LAYOUTS = ["single", "split-horizontal", "split-vertical", "grid"] as const;

@@ -1,0 +1,7 @@
+[
+  {"v":1,"boot":"claude-plugin-boot","seq":1,"ts":1000,"sessionId":"real-session","tag":"agent","type":"turn.started","data":{"prompt":"What changed?"}},
+  {"v":1,"boot":"claude-plugin-boot","seq":2,"ts":1001,"sessionId":"real-session","tag":"agent","type":"turn.completed","data":{"answer":"The tests pass."}},
+  {"v":1,"boot":"codex-notify-boot","seq":1,"ts":1002,"sessionId":"real-session","tag":"agent","type":"turn.completed","data":{"turnId":"01900000-0000-7000-8000-000000000001","inputMessages":["An earlier, uncaptured prompt","What changed?"],"answer":"The tests pass."}},
+  {"v":1,"boot":"opencode-watch","seq":1,"ts":1003,"sessionId":"agent","tag":"agent","type":"turn.started","data":{}},
+  {"v":1,"boot":"pig-process","seq":1,"ts":1004,"sessionId":"pig-process","tag":"agent","type":"turn.started","data":{}}
+]

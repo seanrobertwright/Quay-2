@@ -42,6 +42,7 @@ fn runner(split: bool) -> Arc<Scripted> {
         Asked::Review(_) if split && n == 0 => "No.\nVERDICT: OBJECT".to_string(),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => "## Competing options\n\n### Option 1: Keep it\n\nAs is.\n\nBacked by: Claude 1".to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     })
 }
 

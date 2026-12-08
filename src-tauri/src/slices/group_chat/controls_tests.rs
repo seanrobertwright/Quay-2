@@ -148,6 +148,7 @@ fn two_seats() -> SetupInput {
         round_cap: None,
         budget: None,
         turn_timeout_minutes: None,
+        debate: false,
     }
 }
 
@@ -245,6 +246,24 @@ fn stop_kills_running_turns_discards_their_partial_replies_and_ends_the_room_as_
         serde_json::from_slice(&std::fs::read(storage.join(&id).join("state.json")).unwrap()).unwrap();
     assert_eq!(saved["status"], "stopped");
     assert!(replies(&rooms.room(&id).unwrap()).is_empty());
+}
+
+#[test]
+fn only_live_rooms_are_listed_by_folder_and_a_stopped_one_is_not() {
+    let live = TempDir::new("gc-live");
+    let ended = TempDir::new("gc-ended");
+    let storage = TempDir::new("gc-storage");
+    let runner = Gated::new();
+    let (rooms, changes) = manager(&storage, runner.clone(), Arc::new(AtomicI64::new(NOW)));
+    rooms.start(live.to_str().unwrap(), &two_seats()).unwrap();
+    let id = rooms.start(ended.to_str().unwrap(), &two_seats()).unwrap().state.id.to_string();
+    runner.wait_for_runs(4);
+
+    rooms.stop(&id).unwrap();
+    wait_for(&changes, stopped);
+
+    assert_eq!(rooms.live_room_folders(), vec![live.to_str().unwrap().to_string()]);
+    runner.open_gate();
 }
 
 #[test]

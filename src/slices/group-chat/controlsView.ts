@@ -48,14 +48,18 @@ const PAUSED: Record<PauseReason, ControlsView["status"]> = {
 
 /**
  * The phase, and its round, that follows `phase` in `round` in a room whose last round is
- * `lastRound`, its round cap or the extra round the operator granted at the gate: the one a message
- * sent now joins. After the Review of the last round that is the deadlock summary. Null during the deadlock summary, which only the gate follows.
+ * `lastRound`, its round cap or the extra round the operator granted at the gate, and that runs a
+ * Debate when `debate` is set: the one a message sent now joins. Proposals goes to the Debate in a
+ * debate room. After the Review of the last round that is the deadlock summary. Null during the
+ * deadlock summary, which only the gate follows.
  */
-function nextPhase(phase: Phase, round: number, lastRound: number): [Phase, number] | null {
+function nextPhase(phase: Phase, round: number, lastRound: number, debate: boolean): [Phase, number] | null {
   switch (phase) {
     case "opening":
       return ["proposals", 0];
     case "proposals":
+      return debate ? ["debate", 0] : ["synthesis", 1];
+    case "debate":
       return ["synthesis", 1];
     case "synthesis":
       return ["review", round];
@@ -70,7 +74,7 @@ export function controlsView(room: Room): ControlsView {
   // Pause, Resume, Stop and interjections apply to a running or paused room that isn't stopping
   const controllable = (room.status === "running" || room.status === "paused") && !room.stopping;
   const budgetPaused = room.status === "paused" && room.pauseReason === "budget";
-  const joins = nextPhase(room.phase, room.round, room.roundLimit ?? room.setup.roundCap);
+  const joins = nextPhase(room.phase, room.round, room.roundLimit ?? room.setup.roundCap, room.setup.debate);
   // After a Review the room may go to its gate instead, and then the message joins no phase
   const unlessGate = room.phase === "review" ? ", if the room goes on. If it goes to its gate instead, no seat gets it." : ".";
   const hint = controllable

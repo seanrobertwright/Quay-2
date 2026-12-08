@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { HistoryButton } from "../conversation-history/ConversationHistory.tsx";
 import { controlsView } from "./controlsView.ts";
 import { gateAnnouncement, gateView } from "./gateView.ts";
 import { GroupChatBand } from "./GroupChatBand.tsx";
@@ -211,6 +212,7 @@ export const GroupChatTab = memo(({ room, views, reveal = 0, onViewChange, onNew
             <p data-gate-announcement="" aria-live="polite" className="sr-only">
               {gateAnnouncement(room)}
             </p>
+            <div className="mx-auto mb-3 w-full max-w-3xl"><HistoryButton folder={room.folder} id={`room:${room.id}`} /></div>
             <CodexSandboxLine room={room} />
             {gate && <GateSwitch shows={gateShows} onShow={setGateShows} />}
             {showsGate ? <GroupChatGate room={room} view={gate} handoff={handoff} onLeftGate={focusStatus} /> : <GroupChatStream items={items} toggled={toggled} onToggle={onToggle} idBase={idBase} />}

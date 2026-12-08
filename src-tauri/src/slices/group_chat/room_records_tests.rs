@@ -31,6 +31,7 @@ fn agreeing() -> Arc<Scripted> {
         Asked::Synthesis(_) => DRAFT.to_string(),
         Asked::Review(_) => "Yes.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     })
 }
 
@@ -284,4 +285,19 @@ fn the_section_loads_each_folders_newest_room_records_up_to_the_cap_and_every_li
     assert!(copies.iter().all(|id| listed.contains(id)), "alpha's newest room records are loaded");
     assert!(listed.contains(&live), "a live room is always loaded");
     assert!(listed.contains(&beta_record), "each folder has its own cap");
+    let mut after = String::new();
+    let mut history = Vec::new();
+    loop {
+        let page = rooms.history_list(alpha.to_str().unwrap(), &after);
+        if page.is_empty() { break; }
+        assert!(page.len() <= 40);
+        after = page.last().unwrap().id.clone();
+        history.extend(page.into_iter().map(|c| c.id));
+    }
+    assert_eq!(history.len(), ROOM_RECORDS_LISTED + 2);
+    assert!(history.contains(&format!("room:{oldest}")), "conversation history reaches records past the panel cap");
+    let (_, transcript, _) = rooms.history_page(&oldest, None).unwrap();
+    assert!(transcript.iter().any(|e| e.speaker == "Operator"));
+    assert!(transcript.iter().any(|e| e.speaker == "Moderator"));
+    assert!(transcript.iter().any(|e| e.speaker == "Synthesizer"));
 }

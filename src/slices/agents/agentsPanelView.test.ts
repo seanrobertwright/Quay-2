@@ -107,11 +107,11 @@ function button(scope: ParentNode, name: string): HTMLButtonElement {
   return found[0];
 }
 
-test("the panel holds Waiting on you, agents in the project, saved swarms and session history, top to bottom", async () => {
+test("the panel holds Waiting on you, agents, Conversation history, saved swarms and Session history, top to bottom", async () => {
   const { container } = await render();
   assert.deepEqual(
     [...container.querySelectorAll("section")].map((s) => s.getAttribute("aria-label")),
-    ["Waiting on you", "Agents in the project", "Saved swarms", "Session history"],
+    ["Waiting on you", "Agents in the project", "Conversation history", "Saved swarms", "Session history"],
   );
   assert.match(section("Waiting on you").textContent ?? "", /Nothing is waiting on you/);
 });

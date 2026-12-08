@@ -14,6 +14,7 @@ use crate::slices::bridge::state::BridgeState;
 use crate::slices::pty::manager::PtyManager;
 use crate::slices::pty::models::{SpawnTerminalRequest, TerminalInfo};
 use crate::slices::workspace::manager::WorkspaceManager;
+use crate::slices::workspace::show_project_for_work;
 
 /// What a handoff to a terminal answers: the room, now Handed off, and the terminal it opened.
 #[derive(Debug, Clone, Serialize)]
@@ -78,8 +79,9 @@ pub async fn group_chat_hand_off_to_terminal(
     let pty_manager = pty_manager.inner().clone();
     let bridge = bridge_state.inner().clone();
     let workspace = workspace_manager.inner().clone();
+    let app = app_handle.clone();
     // Off the async runtime: an OpenCode launch waits for its server
-    tokio::task::spawn_blocking(move || {
+    let handed_off = tokio::task::spawn_blocking(move || -> Result<HandedOffToTerminal, String> {
         let mut opened: Option<TerminalInfo> = None;
         let open = |launch: &TerminalLaunch| -> Result<String, String> {
             let terminal_id = format!("term-{}", uuid::Uuid::new_v4().simple());
@@ -120,7 +122,10 @@ pub async fn group_chat_hand_off_to_terminal(
         Ok(HandedOffToTerminal { room, terminal })
     })
     .await
-    .map_err(|e| format!("The plan couldn't be handed off: {e}"))?
+    .map_err(|e| format!("The plan couldn't be handed off: {e}"))??;
+    // A hidden project never has a running terminal: the handoff's terminal shows it again
+    show_project_for_work(&app, handed_off.terminal.project_path.clone()).await;
+    Ok(handed_off)
 }
 
 #[cfg(test)]

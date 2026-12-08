@@ -33,6 +33,7 @@ fn agreeing() -> Arc<Scripted> {
         Asked::Synthesis(_) => DRAFT.to_string(),
         Asked::Review(_) => "Fine.\nVERDICT: AGREE".to_string(),
         Asked::Deadlock => "## Competing options\n\nNone.".to_string(),
+        Asked::Debate => unreachable!("this room runs no Debate"),
     })
 }
 
@@ -51,6 +52,7 @@ fn codex_seats(count: usize) -> SetupInput {
         synthesizer: None,
         round_cap: None,
         turn_timeout_minutes: None,
+        debate: false,
         budget: None,
     }
 }

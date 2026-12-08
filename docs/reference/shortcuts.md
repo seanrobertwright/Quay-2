@@ -21,7 +21,7 @@ While a terminal pane has focus, the shell's control keys reach it, as in any ot
 
 ---
 
-## Workspace & Terminal Switching
+## Terminal Switching
 
 | Shortcut | Action | Description |
 | :--- | :--- | :--- |
@@ -64,7 +64,7 @@ While a terminal pane has focus, the shell's control keys reach it, as in any ot
 | `Ctrl+Shift+B A` | **Pre-PR Audit** | Opens the Source control panel and runs the Pre-PR Audit Gate: scans changed file names and the git diff for secrets, key files and personal paths |
 | `Ctrl+Shift+B H` | **Session History** | Opens the Agents panel on its Session history: search the project's Claude Code sessions, at most 100, and **Resume** one. Group chat seats' sessions are left out |
 | `Ctrl+Shift+B Q` | **Next waiting terminal** | Selects the next terminal waiting on you, the next amber dot in the module bar's terminal status list: those waiting on a decision (a haloed dot) first, then agents ready for their next prompt (a plain dot). Every session waiting on you is a row in the Agents panel's **Waiting on you**, in the same order; picking a permission request there opens it in the companion's Activity view, with **Allow once**, **Allow for session** and **Deny**. The count on the module bar's **Agents** icon shows how many wait |
-| `Ctrl+Shift+B T` | **Project panel** | Opens the Project panel with its **This project** group focused: workspace settings, Open in VS Code, token spend and the logs folder. `Ctrl+Shift+B $` does the same |
+| `Ctrl+Shift+B T` | **Project panel** | Opens the Project panel with its **This project** group focused: Project settings, Open in VS Code, token spend and the logs folder. `Ctrl+Shift+B $` does the same |
 | `Ctrl+Shift+B U` | **Check for updates** | Opens the Project panel with **Check for updates** focused, in its **Quay · every project** group |
 | `Ctrl+Shift+B R` | **Workflows** | Opens the Workflows panel: the engine strip, then Archon runs, [Machina](../features/machina-praxis.md) work orders and Praxis runs under **Needs you**, **Running** and **Recent**, with **Start** between them. Picking one shows its decision, a card with the **QUAY** badge, in the companion's Run view |
 | `Ctrl+Shift+B F` | **Engine strip** | Opens the Workflows panel with its engine strip focused: Archon online or offline, the Factory's Active or Paused switch, Halt (press twice), today's Factory spend and Praxis sign-in |

@@ -1,15 +1,4 @@
-import type { GitWorktree } from "../git/types.ts";
 import { askToConfirm } from "../overlay/confirmPrompt.ts";
-import { secondaryWorktrees } from "../shell/terminalStatus.ts";
-
-/**
- * The folders removing the project at `projectPath` removes from Quay: the project and each of its
- * worktrees other than the main one. Its confirmation names the live Group chats in these, and its
- * removal stops them.
- */
-export function projectFolders(projectPath: string, worktrees: readonly GitWorktree[]): string[] {
-  return [projectPath, ...secondaryWorktrees(projectPath, worktrees).map((wt) => wt.path)];
-}
 
 /**
  * Asks the operator before the project `name` is removed, from the Projects panel or the notice for

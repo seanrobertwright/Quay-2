@@ -2,6 +2,9 @@
 
 Quay 2 keeps its state in your user profile. Each project can carry its own environment variables and default CLI flags, and each agent terminal gets the variables that put it on the A2A bus.
 
+[Conversation history](../features/conversation-history.md) has app-wide retention and storage controls
+in **Settings → General**, with defaults of 90 days and 1 GiB and an export choice before destructive reductions.
+
 ---
 
 ## File System Locations
@@ -26,12 +29,12 @@ On Windows, one Quay runs per data folder. Starting Quay again while it runs bri
 
 ---
 
-## Workspace Settings
+## Project Settings
 
 Each project has its own settings:
 
 - **Default Claude CLI Flags**: the custom flags a terminal in this project gets when it is launched without any.
-- **Workspace Environment Variables**: set in every terminal launched in this project, before Quay's own variables, so a workspace variable never replaces one of Quay's.
+- **Project Environment Variables**: set in every terminal launched in this project, before Quay's own variables, so a project variable never replaces one of Quay's.
 
 ---
 
@@ -56,7 +59,7 @@ Every agent terminal on the A2A bus, whatever its CLI and its level (full peer, 
 | `QUAY_MCP_URL` | Quay's MCP server (`http://127.0.0.1:<port>/mcp/<launch>`) |
 | `QUAY_EVENTS_URL` | The bridge's event endpoint (`http://127.0.0.1:<port>/v1/events`) |
 
-A workspace environment variable with one of these names doesn't replace it. The [CLI flags reference](../reference/cli-flags.md#injected-environment-variables) lists the variables each CLI gets besides these.
+A project environment variable with one of these names doesn't replace it. The [CLI flags reference](../reference/cli-flags.md#injected-environment-variables) lists the variables each CLI gets besides these.
 
 Quay 2 also reads `QUAY_BRIDGE_PORT` from its own environment at startup to pin the bridge port. It is not passed to terminals. See [Quay Startup Environment Variables](../reference/cli-flags.md#quay-startup-environment-variables).
 

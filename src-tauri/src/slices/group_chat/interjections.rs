@@ -20,13 +20,15 @@ pub fn parse_interjection(text: &str) -> Result<String, String> {
 }
 
 /// The phase, and its round, that follows `phase` in `round` in a room whose last round is
-/// `last_round` (`RoomState::last_round`): the one an interjection sent now joins, unless the room
-/// goes to its gate instead. After the Review of the last round that is the deadlock summary. None
-/// during the deadlock summary, which only the gate follows.
-pub fn next_phase(phase: Phase, round: u32, last_round: u32) -> Option<(Phase, u32)> {
+/// `last_round` (`RoomState::last_round`) and that runs a Debate when `debate` is set: the one an
+/// interjection sent now joins, unless the room goes to its gate instead. Proposals goes to the
+/// Debate in a debate room, and nothing after round 0 does. After the Review of the last round that
+/// is the deadlock summary. None during the deadlock summary, which only the gate follows.
+pub fn next_phase(phase: Phase, round: u32, last_round: u32, debate: bool) -> Option<(Phase, u32)> {
     match phase {
         Phase::Opening => Some((Phase::Proposals, 0)),
-        Phase::Proposals => Some((Phase::Synthesis, 1)),
+        Phase::Proposals if debate => Some((Phase::Debate, 0)),
+        Phase::Proposals | Phase::Debate => Some((Phase::Synthesis, 1)),
         Phase::Synthesis => Some((Phase::Review, round)),
         Phase::Review if round >= last_round => Some((Phase::Deadlock, round)),
         Phase::Review => Some((Phase::Synthesis, round + 1)),
@@ -78,7 +80,23 @@ mod tests {
             ((Phase::Deadlock, 3), None),
         ];
         for ((phase, round), expected) in table {
-            assert_eq!(next_phase(phase, round, 3), expected, "after {phase:?} {round}");
+            assert_eq!(next_phase(phase, round, 3, false), expected, "after {phase:?} {round}");
+        }
+    }
+
+    #[test]
+    fn in_a_debate_room_proposals_lead_to_the_debate_and_nothing_after_round_0_does() {
+        let table = [
+            ((Phase::Opening, 0), Some((Phase::Proposals, 0))),
+            ((Phase::Proposals, 0), Some((Phase::Debate, 0))),
+            ((Phase::Debate, 0), Some((Phase::Synthesis, 1))),
+            ((Phase::Synthesis, 1), Some((Phase::Review, 1))),
+            ((Phase::Review, 1), Some((Phase::Synthesis, 2))),
+            ((Phase::Review, 3), Some((Phase::Deadlock, 3))),
+            ((Phase::Deadlock, 3), None),
+        ];
+        for ((phase, round), expected) in table {
+            assert_eq!(next_phase(phase, round, 3, true), expected, "after {phase:?} {round}");
         }
     }
 

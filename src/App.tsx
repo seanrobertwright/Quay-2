@@ -57,7 +57,8 @@ import { useTrailMessages } from "./slices/orchestrator/trailMessages";
 import { BroadcastDialog } from "./slices/orchestrator/BroadcastDialog";
 import { GroupChatNotice } from "./slices/group-chat/GroupChatNotice";
 import { ProjectRefusalNotice } from "./slices/workspace/ProjectRefusalNotice";
-import { confirmProjectRemoval, projectFolders } from "./slices/workspace/projectRemoval";
+import { confirmProjectRemoval } from "./slices/workspace/projectRemoval";
+import { projectFolders } from "./slices/workspace/projectFolder";
 import { NewGroupChatDialog } from "./slices/group-chat/NewGroupChatDialog";
 import { removalWords, type ShownFolders } from "./slices/group-chat/roomFolders";
 import { useGroupChatTabs } from "./slices/group-chat/useGroupChatTabs";
@@ -229,6 +230,7 @@ export function App() {
     adoptTerminal,
     addProject,
     removeProject,
+    setProjectHidden,
     reorderProjects,
     renameTerminal,
     spawnTerminal,
@@ -1478,6 +1480,8 @@ export function App() {
               onAddProject={() => setIsAddProjectOpen(true)}
               onRemoveProject={removeProjectAndHistories}
               onReorderProjects={reorderProjects}
+              onSetProjectHidden={setProjectHidden}
+              liveRoomCount={(folders) => groupChatTabs.liveRoomsIn(folders).length}
               onRenameTerminal={renameTerminal}
               onOpenSettings={(proj) => openWorkspaceSettings(proj)}
               onOpenSwarm={openSwarmBuilder}
@@ -1785,7 +1789,7 @@ export function App() {
         runnerRef={paletteRunner}
       />
 
-      {/* Workspace Settings Modal (Env Vars & Default Launch Flags) */}
+      {/* Project Settings Modal (Env Vars & Default Launch Flags) */}
       <WorkspaceSettingsModal
         isOpen={isWorkspaceSettingsOpen}
         project={activeProjectObj}
@@ -1839,6 +1843,7 @@ export function App() {
         projects={projects}
         onAddProject={addProject}
         onSelectProject={(path) => setActiveProject(path)}
+        onShowProject={(path) => setProjectHidden(path, false)}
       />
 
       {/* New Terminal Dialog (Ctrl+Shift+B n) */}

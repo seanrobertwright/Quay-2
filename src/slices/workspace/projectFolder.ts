@@ -1,5 +1,6 @@
-import type { FolderState, Project } from "./types.ts";
 import { isSamePath } from "../../utils/paths.ts";
+import type { GitWorktree } from "../git/types.ts";
+import type { FolderState, Project } from "./types.ts";
 
 /** What the project list says beside a project in each folder state: null for a folder that can be used. */
 const FOLDER_MARKS: Record<FolderState, string | null> = {
@@ -18,19 +19,20 @@ export function isUsable(project: Project): boolean {
   return folderMark(project) === null;
 }
 
-/** Why the stage is empty at launch when there are projects but none can be opened. */
-export const NO_USABLE_PROJECT =
-  "None of your projects can be opened: each one's folder is missing, can't be read, or has an invalid path. Remove them from the Projects panel, or reconnect the drive they are on.";
+/**
+ * The worktrees of the project at `projectPath` that are listed under it as worktrees: not the main
+ * one, and not the project's own folder. A project registered from a linked worktree lists that
+ * folder in its own worktree list, and its terminals already belong to the project itself.
+ */
+export function secondaryWorktrees(projectPath: string, worktrees: readonly GitWorktree[]): GitWorktree[] {
+  return worktrees.filter((wt) => !wt.is_main && !isSamePath(wt.path, projectPath));
+}
 
 /**
- * The project the stage opens at launch: the saved active project when its folder can be used,
- * otherwise the first project whose folder can. With none, `path` is "" and `reason` says why,
- * unless there are no projects at all. A saved path the list doesn't hold opens as it is.
+ * The folders that belong to the project at `projectPath`: its own and each of its worktrees other
+ * than the main one. Removing the project removes these from Quay and stops their live Group chats,
+ * and hiding it takes the terminals in them out of the palette and the status list.
  */
-export function launchProject(projects: readonly Project[], saved: string | null): { path: string; reason: string | null } {
-  const savedProject = saved ? projects.find((p) => isSamePath(p.path, saved)) : undefined;
-  if (saved && (!savedProject || isUsable(savedProject))) return { path: saved, reason: null };
-  const first = projects.find(isUsable);
-  if (first) return { path: first.path, reason: null };
-  return { path: "", reason: projects.length > 0 ? NO_USABLE_PROJECT : null };
+export function projectFolders(projectPath: string, worktrees: readonly GitWorktree[]): string[] {
+  return [projectPath, ...secondaryWorktrees(projectPath, worktrees).map((wt) => wt.path)];
 }

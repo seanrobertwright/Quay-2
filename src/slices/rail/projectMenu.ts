@@ -16,6 +16,7 @@ export type ProjectMenuAction =
   | "moveUp"
   | "moveDown"
   | "toggleCollapse"
+  | "hide"
   | "remove";
 
 /** One item of the project menu, before its action is bound to a handler. */
@@ -25,19 +26,21 @@ export type ProjectMenuEntry = Omit<ContextMenuItem, "onChoose"> & { action: Pro
 export interface ProjectMenuState {
   /** Whether its terminals and worktrees are folded away. */
   collapsed: boolean;
-  /** Whether it is the first project in the project order, or the last. */
+  /** Whether it is the first visible project in the project order, or the last. */
   first: boolean;
   last: boolean;
+  /** What runs in the project's folders and keeps it from being hidden, in words, or "" when nothing does. */
+  hideBlocked: string;
 }
 
 /** The project menu for a row in `state`, in order, its groups kept together. */
-export function projectMenu({ collapsed, first, last }: ProjectMenuState): ProjectMenuEntry[] {
+export function projectMenu({ collapsed, first, last, hideBlocked }: ProjectMenuState): ProjectMenuEntry[] {
   return [
     { action: "newTerminal", name: "New terminal", group: "new", enabled: true },
     { action: "newWorktree", name: "New worktree…", group: "new", enabled: true, hint: "Ctrl+Shift+B w" },
     { action: "swarm", name: "Swarm preset…", group: "new", enabled: true },
     { action: "topos", name: "Open Topos", group: "tools", enabled: true },
-    { action: "settings", name: "Workspace settings…", group: "tools", enabled: true },
+    { action: "settings", name: "Project settings…", group: "tools", enabled: true },
     { action: "copyPath", name: "Copy path", group: "folder", enabled: true },
     { action: "openFolder", name: "Open folder in Explorer", group: "folder", enabled: true },
     first
@@ -47,11 +50,14 @@ export function projectMenu({ collapsed, first, last }: ProjectMenuState): Proje
       ? { action: "moveDown", name: "Move down", group: "row", enabled: false, hint: "Already last" }
       : { action: "moveDown", name: "Move down", group: "row", enabled: true, hint: "Alt+Down", ariaKeyShortcuts: "Alt+ArrowDown" },
     { action: "toggleCollapse", name: collapsed ? "Expand" : "Collapse", group: "row", enabled: true },
-    { action: "remove", name: "Remove workspace…", group: "row", enabled: true },
+    hideBlocked
+      ? { action: "hide", name: "Hide project", group: "row", enabled: false, hint: hideBlocked }
+      : { action: "hide", name: "Hide project", group: "row", enabled: true },
+    { action: "remove", name: "Remove project…", group: "row", enabled: true },
   ];
 }
 
-/** The menu's accessible name, which names the workspace it acts on. */
+/** The menu's accessible name, which names the project it acts on. */
 export function projectMenuLabel(project: Pick<Project, "name">): string {
-  return `Workspace ${project.name}`;
+  return `Project ${project.name}`;
 }

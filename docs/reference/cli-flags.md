@@ -15,7 +15,7 @@ Every agent terminal's command line is built in the same order:
 5. a swarm agent's launch prompt, for a CLI that takes one;
 6. `--allowedTools <tools>` and `--mcp-config <json>`, for a Claude Code terminal.
 
-**Custom flags** are the model chosen in the New Terminal dialog followed by its **Custom CLI Arguments**, or a swarm agent's flags. A terminal launched with none gets the project's **Default Claude CLI Flags** from Workspace Settings, whatever its CLI. Quay splits custom flags on whitespace, so a flag's value can't contain a space, and quotes are passed on as they are. Quay adds custom flags to agent terminals only, never to a PowerShell or Custom Command terminal.
+**Custom flags** are the model chosen in the New Terminal dialog followed by its **Custom CLI Arguments**, or a swarm agent's flags. A terminal launched with none gets the project's **Default Claude CLI Flags** from Project Settings, whatever its CLI. Quay splits custom flags on whitespace, so a flag's value can't contain a space, and quotes are passed on as they are. Quay adds custom flags to agent terminals only, never to a PowerShell or Custom Command terminal.
 
 The launch prompt is always one argument, so a multi-line prompt arrives intact.
 
@@ -82,7 +82,7 @@ codex.exe [--dangerously-bypass-approvals-and-sandbox] -c check_for_update_on_st
 
 ## OpenCode CLI Arguments
 
-Quay looks for OpenCode in each folder on the terminal's `PATH`, in order, so a workspace's own `PATH` variable can point it at another copy. On Windows it looks for `opencode.exe` and then `opencode.cmd`, the shim npm installs; on macOS and Linux for `opencode`. Only when no folder on that `PATH` holds one does Quay fall back to bun's install in `%USERPROFILE%\.bun\bin`. Quay starts the copy it found by its full path, and an `opencode.cmd` through `cmd.exe /c`. With a launch prompt, an `opencode.cmd` runs through pwsh as the `opencode.ps1` beside it, so a multi-line prompt arrives intact.
+Quay looks for OpenCode in each folder on the terminal's `PATH`, in order, so a project's own `PATH` variable can point it at another copy. On Windows it looks for `opencode.exe` and then `opencode.cmd`, the shim npm installs; on macOS and Linux for `opencode`. Only when no folder on that `PATH` holds one does Quay fall back to bun's install in `%USERPROFILE%\.bun\bin`. Quay starts the copy it found by its full path, and an `opencode.cmd` through `cmd.exe /c`. With a launch prompt, an `opencode.cmd` runs through pwsh as the `opencode.ps1` beside it, so a multi-line prompt arrives intact.
 
 Before each launch, a relaunch included, Quay runs that same copy with `--version`, with the terminal's variables, and gives it 10 seconds. A run that doesn't finish in that time, as a cold start on a busy machine may not, is run once more with another 10 seconds. A copy that can't be started isn't run again. A version below 2 gets the OpenCode 1.x launch. Any other version gets the 2.x launch, and so does a probe that prints no version, can't start, or doesn't finish either run in time.
 
@@ -107,7 +107,7 @@ opencode.exe --server http://127.0.0.1:<free_port> <project_path> [--auto] [CUST
 ```
 
 - The server runs in the terminal's folder, with the same environment as the terminal. It has no window, and Quay reads its output and discards it.
-- The server listens on loopback only and asks for a password. Quay makes a new random one for each launch, a relaunch included, and passes it to the server and the TUI as `OPENCODE_PASSWORD` in their environment, which replaces any `OPENCODE_PASSWORD` the workspace sets. It is never on a command line, and Quay never logs, shows or stores it. OpenCode keeps it out of the shells its tools run.
+- The server listens on loopback only and asks for a password. Quay makes a new random one for each launch, a relaunch included, and passes it to the server and the TUI as `OPENCODE_PASSWORD` in their environment, which replaces any `OPENCODE_PASSWORD` the project sets. It is never on a command line, and Quay never logs, shows or stores it. OpenCode keeps it out of the shells its tools run.
 - Quay waits up to 10 seconds for the server's `GET /api/config` to take the password and list this launch's own `mcp.quay` entry. Then it waits, within the same 10 seconds, until the server's default model has stayed the same for a second, and only then starts the TUI in the terminal. OpenCode 2.4.1 answers before it has loaded the providers your configuration names, and until then its default model is one of OpenCode's own free ones, which a launch prompt would go to.
 - If the server exits first, doesn't answer in time, or another process answers on the port, the terminal prints why, with the end of what the server printed, and exits. Relaunch it to try again on a new port.
 - The server ends when the terminal's process exits, when you close or relaunch the terminal, and when Quay exits. On Windows it also ends if Quay is stopped abruptly, and Quay ends everything the server started, too.
@@ -136,7 +136,7 @@ Quay's MCP server reaches OpenCode, 1.x or 2.x, through `OPENCODE_CONFIG_CONTENT
 }
 ```
 
-`permission` has such a rule for each of the [surface tools](../features/a2a-orchestration.md#the-surface-tools), so OpenCode runs them without asking you. An agent's own `permission` in your OpenCode configuration wins over these rules. A tool that your configuration denies gets none, and neither does any tool while Quay can't read that configuration. `timeout` is how long OpenCode waits on a call to this server, in milliseconds. OpenCode fills the header from the terminal's `QUAY_A2A_TOKEN`, so the token stays out of the config. If the workspace sets its own `OPENCODE_CONFIG_CONTENT` to a JSON object, which may have comments and trailing commas, Quay keeps it and adds `mcp.quay` and these rules to it.
+`permission` has such a rule for each of the [surface tools](../features/a2a-orchestration.md#the-surface-tools), so OpenCode runs them without asking you. An agent's own `permission` in your OpenCode configuration wins over these rules. A tool that your configuration denies gets none, and neither does any tool while Quay can't read that configuration. `timeout` is how long OpenCode waits on a call to this server, in milliseconds. OpenCode fills the header from the terminal's `QUAY_A2A_TOKEN`, so the token stays out of the config. If the project sets its own `OPENCODE_CONFIG_CONTENT` to a JSON object, which may have comments and trailing commas, Quay keeps it and adds `mcp.quay` and these rules to it.
 
 ---
 
@@ -147,9 +147,9 @@ Quay 2 starts Antigravity as `agy.exe`, with `--dangerously-skip-permissions` wh
 | Variable | Value | Purpose |
 | :--- | :--- | :--- |
 | `AGY_CLI_OSC7501` | `on` | Makes `agy` print an OSC 7501 sequence each time its turn moves, which Quay reads for the terminal's status and for the answer to a sender who waits (see [Antigravity on the A2A bus](../features/agent-support.md#antigravity-on-the-a2a-bus)) |
-| `AGY_CLI_OSC7501_MESSAGES` | unset | Its `brief` setting drops the text from each sequence, so Quay removes it even when the workspace or Quay's own environment sets it |
+| `AGY_CLI_OSC7501_MESSAGES` | unset | Its `brief` setting drops the text from each sequence, so Quay removes it even when the project or Quay's own environment sets it |
 
-Both are applied after the workspace's own variables, so none of those can replace them.
+Both are applied after the project's own variables, so none of those can replace them.
 
 Quay passes Antigravity no MCP server. It reaches Quay's through the relay, `quay-relay.exe`, once you [connect it](../guide/surfaces.md#connect-antigravity), and the relay reads `QUAY_MCP_URL` and `QUAY_A2A_TOKEN` from the terminal's environment.
 
@@ -193,7 +193,7 @@ There is no fallback to Windows PowerShell (`powershell.exe`): `pwsh.exe` must b
 
 ## Injected Environment Variables
 
-Every terminal gets the project's **Workspace Environment Variables** first. Quay sets its own variables after them, so a workspace variable with the same name never replaces one of Quay's.
+Every terminal gets its project's **Project Environment Variables** first. Quay sets its own variables after them, so a project variable with the same name never replaces one of Quay's.
 
 ### Claude Code Terminals
 

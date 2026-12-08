@@ -362,19 +362,11 @@ pub async fn handle_mcp_request(
                         (_, Err(e)) => Err(e),
                         (Some(caller_project), Ok(req)) => {
                             match tokio::task::spawn_blocking(move || {
-                                let caller_repo = crate::slices::machina::git::main_repo_root(
+                                if !crate::slices::machina::git::same_repository(
                                     std::path::Path::new(&caller_project),
-                                )?;
-                                let target_repo = crate::slices::machina::git::main_repo_root(
                                     std::path::Path::new(req.project_path.trim()),
-                                )?;
-                                if crate::slices::machina::git::path_key(&target_repo)
-                                    != crate::slices::machina::git::path_key(&caller_repo)
-                                {
-                                    return Err(format!(
-                                        "Refused: project_path must match this terminal's repository ({}).",
-                                        caller_repo.display()
-                                    ));
+                                )? {
+                                    return Err("Refused: project_path must match this terminal's repository.".to_string());
                                 }
                                 mgr.submit_work_order(req, Some(submitted_by))
                             })

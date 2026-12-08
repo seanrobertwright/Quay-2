@@ -404,12 +404,33 @@ fn init_test_git_repo(dir: &std::path::Path) {
 
 #[tokio::test]
 async fn machina_mcp_tools_enforce_repository_worktree_and_author_terminal_scoping() {
+    check_machina_mcp_scope(false).await;
+}
+
+#[tokio::test]
+async fn machina_mcp_tools_accept_worktrees_with_a_separate_git_directory() {
+    check_machina_mcp_scope(true).await;
+}
+
+async fn check_machina_mcp_scope(separate_git_directory: bool) {
     let dir = crate::test_support::TempDir::new("machina-mcp-scope");
     let repo_a = dir.join("repo-a");
-    let repo_b = dir.join("repo-b");
     let wt_a = dir.join("wt-a");
     init_test_git_repo(&repo_a);
+    // Case-distinct directories must remain distinct on filesystems that support them.
+    let case_variant = dir.join("REPO-A");
+    let repo_b = if case_variant.exists() { dir.join("repo-b") } else { case_variant };
     init_test_git_repo(&repo_b);
+    if separate_git_directory {
+        let git_store = dir.join("git-store");
+        let out = crate::slices::git::op_runner::headless_git()
+            .current_dir(&repo_a)
+            .args(["init", "-q", "--separate-git-dir"])
+            .arg(git_store)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
 
     // Create a linked worktree of repo_a
     let mut git = crate::slices::git::op_runner::headless_git();
@@ -505,13 +526,46 @@ async fn machina_mcp_tools_enforce_repository_worktree_and_author_terminal_scopi
     let unbound_msg = deliver_unbound["error"]["message"].as_str().unwrap_or_default();
     assert!(unbound_msg.contains("has no bound author terminal"), "expected unbound refusal: {deliver_unbound}");
 
-    bridge.machina_manager.set_test_author_terminal(&wo_b.id, "term-other-author");
+    bridge.machina_manager.set_test_author_terminal("WO-1", "term-other-author");
     let deliver_foreign = reply(
         &bridge,
         "tools/call",
-        json!({ "name": "machina_submit_deliverable", "arguments": { "work_order_id": wo_b.id } }),
+        json!({ "name": "machina_submit_deliverable", "arguments": { "work_order_id": "WO-1" } }),
     )
     .await;
     let foreign_msg = deliver_foreign["error"]["message"].as_str().unwrap_or_default();
     assert!(foreign_msg.contains("only the bound author terminal"), "expected foreign-bound refusal: {deliver_foreign}");
+    // The operator admits the order; only its bound author may start the gate.
+    bridge.machina_manager.resolve_hold(
+        crate::slices::machina::models::ResolveHoldRequest {
+            work_order_id: "WO-1".to_string(),
+            option_id: "admit_anyway".to_string(),
+        },
+    ).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let wo = bridge.machina_manager.get_work_order("WO-1").unwrap();
+        if wo.status != crate::slices::machina::models::WorkOrderStatus::SCAFFOLDING {
+            assert_eq!(wo.status, crate::slices::machina::models::WorkOrderStatus::IN_PROGRESS, "{:?}", wo.error);
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "work order never finished scaffolding");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    bridge.machina_manager.set_test_author_terminal("WO-1", "term-mcp");
+    let deliver_bound = result(
+        &bridge,
+        "tools/call",
+        json!({ "name": "machina_submit_deliverable", "arguments": { "work_order_id": "WO-1" } }),
+    ).await;
+    assert!(deliver_bound["content"][0]["text"].as_str().unwrap().contains("Gate attempt 1 for WO-1 started"), "{deliver_bound}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while bridge.machina_manager.get_work_order("WO-1").unwrap().status
+        == crate::slices::machina::models::WorkOrderStatus::GATING
+    {
+        assert!(std::time::Instant::now() < deadline, "gate did not finish");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+
+
 }

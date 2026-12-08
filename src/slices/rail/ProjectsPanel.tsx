@@ -1,7 +1,16 @@
-import { Fragment, useState, useId, type MouseEvent, type KeyboardEvent } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, useId, type MouseEvent, type KeyboardEvent } from "react";
 import type { PermissionMode, TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
-import { confirmProjectRemoval, projectFolders, projectRemovalFailure } from "../workspace/projectRemoval.ts";
+import { confirmProjectRemoval, projectRemovalFailure } from "../workspace/projectRemoval.ts";
+import {
+  anchoredOrder,
+  hiddenProjects,
+  inHiddenProject,
+  runningTerminalsIn,
+  runningWorkWords,
+  visibleEnds,
+  visibleProjects,
+} from "../workspace/projectVisibility.ts";
 import { folderMark } from "../workspace/projectFolder.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { SurfaceKey } from "../surface/surfaceTypes.ts";
@@ -30,7 +39,7 @@ import {
 import { VsCodeIcon } from "../workspace/VsCodeIcon.tsx";
 import type { ClaudeTokenStats } from "../sessions/types.ts";
 import { isSamePath, isSubpathOf, normalizePath } from "../../utils/paths.ts";
-import { secondaryWorktrees } from "../shell/terminalStatus.ts";
+import { projectFolders, secondaryWorktrees } from "../workspace/projectFolder.ts";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
 import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";
@@ -56,6 +65,13 @@ interface ProjectsPanelProps {
   onRemoveProject: (path: string) => void | Promise<boolean | void>;
   /** Saves a new project order: every project's path, once. Without it, projects cannot be reordered. */
   onReorderProjects?: (order: string[]) => Promise<void>;
+  /**
+   * Hides (`hidden` true) or shows a project. Rejects with the words to show when it is refused or
+   * can't be saved. Without it, the menu offers no Hide project.
+   */
+  onSetProjectHidden?: (path: string, hidden: boolean) => Promise<void>;
+  /** How many live rooms the app sees in `folders`, which keep a project from being hidden. */
+  liveRoomCount?: (folders: readonly string[]) => number;
   onRenameTerminal?: (id: string, name: string) => void;
   onOpenSettings?: (project: Project) => void;
   onOpenSwarm?: () => void;
@@ -105,6 +121,8 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   onAddProject,
   onRemoveProject,
   onReorderProjects,
+  onSetProjectHidden,
+  liveRoomCount,
   onRenameTerminal,
   onRelaunchTerminal,
   onToggleTerminalAsk,
@@ -123,7 +141,37 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   // Worktree lists start collapsed; an entry of `false` means the user expanded it
   const [collapsedWorktrees, setCollapsedWorktrees] = useState<Record<string, boolean>>({});
   const railId = useId();
-  const reorder = useProjectReorder({ projects, onReorder: onReorderProjects });
+  // The panel lists visible projects only. Its moves reorder them, and each saved order keeps every
+  // hidden project in its anchored place.
+  const shown = visibleProjects(projects);
+  const hidden = hiddenProjects(projects);
+  const reorder = useProjectReorder({
+    projects: shown,
+    onReorder:
+      onReorderProjects &&
+      ((order: string[]) => {
+        const full = anchoredOrder(projects, order);
+        return full ? onReorderProjects(full) : Promise.reject(new Error("The project list changed during the move"));
+      }),
+  });
+  // Folded at every launch; whether it is open is never saved.
+  const [hiddenOpen, setHiddenOpen] = useState(false);
+  const hiddenLineRef = useRef<HTMLButtonElement>(null);
+  /**
+   * Where focus goes once a hide or show shows, since either takes away the element that had it:
+   * the hidden line after a hide, where it can be undone, or the shown project's row after a show.
+   */
+  const refocus = useRef<{ to: "hiddenLine" } | { to: "row"; path: string } | null>(null);
+  useLayoutEffect(() => {
+    const target = refocus.current;
+    if (!target) return;
+    refocus.current = null;
+    if (target.to === "hiddenLine") hiddenLineRef.current?.focus();
+    else
+      [...(reorder.listRef.current?.querySelectorAll<HTMLElement>("[data-project-header]") ?? [])]
+        .find((el) => el.dataset.projectHeader === target.path)
+        ?.focus();
+  }, [projects, reorder.listRef]);
   const toggleCollapse = (path: string, e?: MouseEvent) => {
     e?.stopPropagation();
     setCollapsedProjects((prev) => ({
@@ -145,17 +193,41 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     }));
   };
 
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   /** What the panel could not do, shown at the top of the list until dismissed. */
-  const panelError = removeError ?? reorder.error;
+  const panelError = actionError ?? reorder.error;
 
-  // Removing a workspace or a worktree asks first. The trash buttons and the row menus both
+  /** The folders a project's work can run in: its own and each of its worktrees'. */
+  const foldersOf = (proj: Project) => projectFolders(proj.path, projectWorktrees?.[proj.path] ?? []);
+
+  /** What runs in `proj` and keeps it from being hidden, in words, or "" when nothing does. */
+  const hideBlocked = (proj: Project) => {
+    const folders = foldersOf(proj);
+    return runningWorkWords({ terminals: runningTerminalsIn(folders, terminals), rooms: liveRoomCount?.(folders) ?? 0 });
+  };
+
+  // Hiding asks nothing: Show undoes it. The backend checks for running work again and has the
+  // last word; its refusal shows in the error line.
+  const setHidden = async (proj: Project, hide: boolean) => {
+    if (!onSetProjectHidden) return;
+    setActionError(null);
+    refocus.current = hide ? { to: "hiddenLine" } : { to: "row", path: proj.path };
+    try {
+      await onSetProjectHidden(proj.path, hide);
+      if (hide) reorder.announce(`Hid ${proj.name}. Show it from the hidden list at the bottom of the panel.`);
+    } catch (err) {
+      refocus.current = null;
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  // Removing a project or a worktree asks first. The trash buttons and the row menus both
   // remove through these, so the question is asked in one place.
   const removeProject = async (proj: Project) => {
     const note = removalNote?.(projectFolders(proj.path, projectWorktrees?.[proj.path] ?? [])) ?? "";
     if (!(await confirmProjectRemoval(proj.name, note))) return;
-    setRemoveError(null);
-    if ((await onRemoveProject(proj.path)) === false) setRemoveError(projectRemovalFailure(proj.name));
+    setActionError(null);
+    if ((await onRemoveProject(proj.path)) === false) setActionError(projectRemovalFailure(proj.name));
   };
 
   const removeWorktree = async (repoPath: string, wt: GitWorktree) => {
@@ -191,7 +263,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
       activate();
     } else if (e.altKey && target.kind === "project" && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       e.preventDefault();
-      const proj = projects.find((p) => p.path === target.path);
+      const proj = shown.find((p) => p.path === target.path);
       if (proj) reorder.moveBy(proj, e.key === "ArrowUp" ? -1 : 1, true);
     } else {
       rowMenu.onKeyDown(e, target);
@@ -221,15 +293,14 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     if (!open) return null;
     if (open.target.kind === "project") {
       const path = open.target.path;
-      const index = projects.findIndex((p) => p.path === path);
-      const proj = projects[index];
+      const proj = shown.find((p) => p.path === path);
       if (!proj) return null;
       return (
         <ProjectMenu
           project={proj}
           collapsed={!!collapsedProjects[proj.path]}
-          first={index === 0}
-          last={index === projects.length - 1}
+          {...visibleEnds(projects, proj.path)}
+          hideBlocked={hideBlocked(proj)}
           at={open.at}
           onClose={rowMenu.close}
           handlers={{
@@ -241,6 +312,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             moveUp: reorder.canReorder ? () => reorder.moveBy(proj, -1) : undefined,
             moveDown: reorder.canReorder ? () => reorder.moveBy(proj, 1) : undefined,
             toggleCollapse: () => toggleCollapse(proj.path),
+            hide: onSetProjectHidden && (() => void setHidden(proj, true)),
             remove: () => void removeProject(proj),
           }}
         />
@@ -272,6 +344,8 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     if (allWorktrees.some((wt) => isSamePath(t.project_path, wt.path))) return false;
     // Check if terminal is located within any project directory tree (e.g. newly created Archon worktree)
     if (projects.some((p) => isSubpathOf(t.project_path, p.path))) return false;
+    // A hidden project's worktrees are not listed, but the ones saved when it was hidden are still its own
+    if (inHiddenProject(t.project_path, projects, projectWorktrees ?? {})) return false;
     return true;
   });
 
@@ -296,9 +370,9 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
         {/* Section Header */}
         <div className="px-3 py-2 border-b border-[#30363d] bg-[#161b22]/50 flex items-center justify-between">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-[#8b949e] uppercase tracking-wider">
-            <span>Workspaces</span>
+            <span>Projects</span>
             <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#21262d] text-[#c9d1d9] font-mono">
-              {projects.length}
+              {shown.length}
             </span>
           </div>
 
@@ -324,7 +398,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             <button
               onClick={onAddProject}
               className="flex items-center gap-1 px-1.5 py-0.5 hover:bg-[#21262d] text-[#58a6ff] hover:text-white rounded text-xs transition-colors"
-              title="Add Project Workspace"
+              title="Add Project"
             >
               <FolderPlus className="w-3.5 h-3.5" />
               <span>Add</span>
@@ -355,7 +429,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setRemoveError(null);
+                  setActionError(null);
                   reorder.dismissError();
                 }}
                 aria-label="Dismiss"
@@ -365,7 +439,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
               </button>
             </div>
           )}
-          {projects.map((proj, projIdx) => {
+          {shown.map((proj, projIdx) => {
             const isCollapsed = !!collapsedProjects[proj.path];
             const isProjectActive = isSamePath(proj.path, activeProject);
             const mark = folderMark(proj);
@@ -488,7 +562,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                           onOpenSettings(proj);
                         }}
                         className="opacity-0 group-hover:opacity-100 p-0.5 hover:bg-[#30363d] text-[#8b949e] hover:text-[#58a6ff] rounded transition-all"
-                        title={`Workspace Settings (Env Vars & Flags) for ${proj.name}`}
+                        title={`Project Settings (Env Vars & Flags) for ${proj.name}`}
                       >
                         <Settings className="w-3.5 h-3.5" />
                       </button>
@@ -517,7 +591,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       }}
                       // A project whose folder can't be used shows its Remove button without a hover
                       className={`${mark ? "" : "opacity-0 group-hover:opacity-100 "}p-0.5 hover:bg-[#30363d] text-[#8b949e] hover:text-[#f85149] rounded transition-all`}
-                      title={`Remove workspace ${proj.name}`}
+                      title={`Remove project ${proj.name}`}
                       aria-label={`Remove project ${proj.name}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -699,6 +773,49 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
               </div>
             );
           })}
+
+          {hidden.length > 0 && (
+            <div data-hidden-projects>
+              <button
+                ref={hiddenLineRef}
+                type="button"
+                onClick={() => setHiddenOpen((open) => !open)}
+                aria-expanded={hiddenOpen}
+                aria-controls={`${railId}-hidden`}
+                className="flex items-center gap-1 px-1.5 py-1 rounded text-[11px] text-[#8b949e] hover:text-white hover:bg-[#161b22] transition-colors"
+              >
+                {hiddenOpen ? (
+                  <ChevronDown className="w-3 h-3" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="w-3 h-3" aria-hidden="true" />
+                )}
+                <span>{hidden.length} hidden</span>
+              </button>
+              {hiddenOpen && (
+                <ul id={`${railId}-hidden`} aria-label="Hidden projects" className="mt-1 space-y-1">
+                  {hidden.map((proj) => (
+                    <li
+                      key={proj.path}
+                      data-hidden-project
+                      className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-md border border-[#30363d]/40 text-xs text-[#8b949e]"
+                    >
+                      <span data-hidden-project-name className="truncate" title={proj.path ? `${proj.name}: ${proj.path}` : proj.name}>
+                        {proj.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void setHidden(proj, false)}
+                        aria-label={`Show ${proj.name}`}
+                        className="shrink-0 px-1.5 py-0.5 rounded text-[#58a6ff] hover:text-white hover:bg-[#21262d] transition-colors"
+                      >
+                        Show
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           {/* Any Terminals without an explicitly matching Project folder */}
           {orphanTerminals.length > 0 && (

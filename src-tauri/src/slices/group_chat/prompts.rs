@@ -2,6 +2,7 @@
 //! each prompt in the stream word for word, as its moderator.
 
 use super::deadlock::{BACKED_BY, OPTIONS_HEADING};
+use super::debate::DEBATE_WORDS;
 use super::replies::{Draft, Verdict, DISAGREEMENTS_HEADING, DRAFT_HEADINGS};
 use super::room::{Phase, Seat};
 
@@ -237,6 +238,12 @@ pub fn reprompt_prompt(phase: Phase, reason: &str) -> String {
              heading `### Option N: <a short title>`, each ending with one line that starts `{BACKED_BY}` \
              followed by the names of the seats that back it. If no seat backs any option, write None under \
              the heading."
+        ),
+        Phase::Debate => format!(
+            "Write your Debate reply again in full: one or two sections, each under a heading `## To <seat \
+             name>` that names another seat that made a proposal, with no seat named twice. Under each \
+             heading, write a list whose items each start with `Objection:`, `Question:` or `Concession:`. \
+             Use at most {DEBATE_WORDS} words in all."
         ),
         Phase::Opening | Phase::Proposals => "Answer the last prompt again in full.".to_string(),
     };

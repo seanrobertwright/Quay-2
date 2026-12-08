@@ -57,6 +57,13 @@ _Avoid_: workspace, repo
 The order of the projects in the Projects panel, set by the user and kept between launches.
 _Avoid_: sort order, ranking
 
+**Hidden project**:
+A project taken out of the Projects panel but kept in Quay, with its views and its place in the
+project order, until the operator shows it again, or until a terminal starts or a room opens in it,
+which shows it at once. A project with a running terminal or a live room, in its own folder or one
+of its worktrees, cannot be hidden; its dormant terminals stay saved while it is hidden.
+_Avoid_: archived, removed, which deletes the project; folded or collapsed, which are other things
+
 **Selected repository**:
 The root repository of the selected project; for a worktree, the repository it was made from. The
 Source control module shows it. Selecting another worktree of the same repository does not change it.
@@ -152,6 +159,13 @@ _Avoid_: spinner, loader, loading dot
 The modal dialog for Quay's app-wide settings, opened from the module bar. Distinct from the
 Project panel, which holds actions and settings for the selected project.
 _Avoid_: preferences modal, options, config
+
+**Conversation history**:
+The Agents panel entry for browsing the selected project folder's retained Group chat
+records, A2A exchanges and agent/operator sessions in a shared read-only dialog (#1174). A room
+remains a room; an agent/operator history belongs to one agent session, and an A2A history belongs
+to one project folder. Distinct from Session history, which offers to resume past Claude sessions.
+_Avoid_: chat room, session history
 
 **Status bar**:
 The optional full-width bar along the bottom edge of Quay's window that shows app-wide signals
@@ -326,13 +340,20 @@ limits.
 _Avoid_: swarm preset, which is another catalog; template
 
 **Phase**:
-One step of a deliberation: Opening, Proposals, Synthesis or Review. Quay moves the room from one to
-the next, and no model does.
+One step of a deliberation: Opening, Proposals, Debate, Synthesis or Review. Quay moves the room from
+one to the next, and no model does.
 _Avoid_: stage, which is the middle of the window; step; and node phase, which is a graph run's
 
 **Proposals**:
 The phase in which every participant answers the problem in parallel, without seeing another's answer.
 _Avoid_: brainstorm, first round (a round starts with a Synthesis)
+
+**Debate**:
+The optional phase between Proposals and the first Synthesis, in which each participant answers one
+or two other seats' proposals. Only the Synthesizer reads the replies. The New Group chat dialog's
+option for it is named **Debate round**, but the Debate is not a round in the round cap's sense: it
+comes before round 1 and never counts toward the cap.
+_Avoid_: debate turn for the whole phase; cross-examination, rebuttal round
 
 **Synthesis**:
 The phase in which the Synthesizer writes a draft plan from the proposals or from the last Review.
