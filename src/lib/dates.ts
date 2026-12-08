@@ -13,6 +13,11 @@ export function formatClock(ms: number): string {
   });
 }
 
+/** Local wall-clock time to the minute, in the locale's own clock, e.g. "2:14 PM". */
+export function formatShortClock(ms: number): string {
+  return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
 /** Local date and time, e.g. "10/18/2026, 2:06:11 PM". */
 export function formatDateTime(ms: number): string {
   return new Date(ms).toLocaleString();

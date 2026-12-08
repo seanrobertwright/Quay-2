@@ -2,11 +2,13 @@ pub mod commands;
 pub mod gh;
 pub mod issue;
 pub mod models;
+pub mod poll;
 pub mod pull_request;
 pub mod pull_request_detail;
 
 pub use commands::*;
 pub use issue::*;
 pub use models::*;
+pub use poll::probe_github_changes;
 pub use pull_request::*;
 pub use pull_request_detail::*;

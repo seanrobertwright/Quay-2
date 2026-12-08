@@ -17,6 +17,7 @@ import { ModuleBar } from "./slices/shell/ModuleBar";
 import { TerminalStatusList } from "./slices/shell/TerminalStatusList";
 import { waitingTerminals, nextWaitingTerminal, prevWaitingTerminal, statusRows, terminalDot, waitsOnYou } from "./slices/shell/terminalStatus";
 import { useOpenPrCount } from "./slices/github/useOpenPrCount";
+import { useGithubPoll } from "./slices/github/useGithubPoll";
 import { ModulePanel } from "./slices/shell/ModulePanel";
 import { ProjectPanel, type ProjectPanelFocus } from "./slices/shell/ProjectPanel";
 import { SettingsDialog, type SettingsFocusRequest } from "./slices/shell/SettingsDialog";
@@ -663,6 +664,8 @@ export function App() {
   );
   const [openPrCountSeq, setOpenPrCountSeq] = useState(0);
   const openPrCount = useOpenPrCount(activeRootRepo, openPrCountSeq);
+  // The shared GitHub poll: it checks the selected project for changes and bumps githubChangeSeq.
+  const { changeSeq: githubChangeSeq, marker: githubPollMarker } = useGithubPoll(activeRootRepo);
   const spendTodayUsd = claudeStats?.windows?.find((w) => w.key === "today")?.cost_usd ?? null;
 
   const selectedTerminal = useMemo(
@@ -1508,6 +1511,8 @@ export function App() {
               onOpenPrePrAudit={openPrePrAudit}
               onResolveConflicts={handleResolvePrConflicts}
               onRefresh={() => setOpenPrCountSeq((n) => n + 1)}
+              changeSeq={githubChangeSeq}
+              pollMarker={githubPollMarker}
             />
           ),
           agents: (
