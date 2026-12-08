@@ -82,13 +82,6 @@ impl BridgeState {
         })
     }
 
-    pub fn verify_any_token(&self, candidate_token: &str) -> bool {
-        let tokens = self.tokens.lock();
-        tokens
-            .values()
-            .any(|expected| constant_time_eq(expected.as_bytes(), candidate_token.as_bytes()))
-    }
-
     pub fn enqueue_command(&self, terminal_id: &str, cmd: Command) {
         {
             let mut queues = self.command_queues.lock();

@@ -107,16 +107,17 @@ Tutorial screenshots are taken by hand, so a release only touches the tutorials 
 
 A tutorial that no longer works holds the release. The draft stays unpublished until the app or the tutorial is fixed.
 
-* **The app is at fault.** Fix it on `master`, then replace the draft. Delete the draft and its tag, tag the fixed commit, and push the tag:
+* **The app is at fault.** Fix it on `master`, then replace the draft. Because the repository's `v*` tag ruleset blocks tag deletion and force-updates on `origin`, delete the draft release without deleting its tag, bump the patch version (for example `0.2.0` -> `0.2.1`) via Step 1, and push the new tag:
 
   ```powershell
-  gh release delete v0.2.0 --cleanup-tag --yes
+  gh release delete v0.2.0 --yes
   git fetch origin
-  git tag -f v0.2.0 origin/master
-  git push origin v0.2.0
+  # Bump the patch version on master (Step 1), then tag and push the new version:
+  git tag v0.2.1 origin/master
+  git push origin v0.2.1
   ```
 
-  The workflow builds a new draft. Walk through the listed tutorials again, since the fix can change what a screenshot shows.
+  If reusing the original tag is strictly required, a repository administrator must temporarily bypass the `v*` tag ruleset before deleting and re-pushing it. The workflow builds a new draft. Walk through the listed tutorials again, since the fix can change what a screenshot shows.
 * **The tutorial is at fault.** Fix its page on a branch. The fix merges when the release is published.
 
 ---

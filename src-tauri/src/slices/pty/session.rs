@@ -929,7 +929,7 @@ pub(crate) fn build_command(
             if let Some(launch) = &request.archon_launch {
                 c.arg("workflow");
                 c.arg("run");
-                c.arg(&launch.workflow);
+                c.arg(guard_positional_prompt(&launch.workflow).as_ref());
                 c.arg("--cwd");
                 c.arg(launch.cwd.as_deref().unwrap_or(&request.project_path));
                 if launch.no_worktree {
@@ -3311,6 +3311,16 @@ mod tests {
         let last = guarded_args.last().unwrap();
         assert!(!last.starts_with('-'), "leading-hyphen archon message must be guarded: {:?}", guarded_args);
         assert_eq!(last.trim_start(), "--dry-run");
+
+        // Leading-hyphen workflow name must also be guarded against CLI flag injection
+        request.archon_launch.as_mut().unwrap().workflow = "--help".to_string();
+        let guarded_wf_args = argv(&build_command(&request, "term-archon-wf-hyphen", 1234, "tok", None));
+        assert!(
+            !guarded_wf_args[3].starts_with('-'),
+            "leading-hyphen archon workflow must be guarded: {:?}",
+            guarded_wf_args
+        );
+        assert_eq!(guarded_wf_args[3].trim_start(), "--help");
     }
 
     #[cfg(windows)]

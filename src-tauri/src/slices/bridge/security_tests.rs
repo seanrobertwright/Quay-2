@@ -20,9 +20,10 @@ use crate::webview::WebviewEvents;
 struct TestBridge {
     port: u16,
     token: String,
+    foreign_token: String,
     bridge_state: BridgeState,
     server: tokio::task::JoinHandle<()>,
-    _dir: TempDir,
+    dir: TempDir,
 }
 
 impl Drop for TestBridge {
@@ -46,7 +47,7 @@ impl TestBridge {
             RunKind::Claude,
             ClaudeStatus::Idle,
         ));
-        bridge_state.token_for("term-foreign");
+        let foreign_token = bridge_state.token_for("term-foreign");
         let listener = bind_bridge_listener(None).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         bridge_state.set_port(port);
@@ -66,9 +67,10 @@ impl TestBridge {
         Self {
             port,
             token,
+            foreign_token,
             bridge_state,
             server,
-            _dir: dir,
+            dir,
         }
     }
 
@@ -126,9 +128,17 @@ fn routes() -> Vec<RouteCase> {
         "v": 1, "boot": "test-boot", "seq": 1, "ts": 0, "sessionId": "private-session",
         "tag": "term-private", "type": "test.event", "data": {}
     }]});
+    let foreign_events = json!({"events": [{
+        "v": 1, "boot": "test-boot", "seq": 1, "ts": 0, "sessionId": "private-session",
+        "tag": "term-foreign", "type": "test.event", "data": {}
+    }]});
     let permission = json!({
         "requestId": "private-request", "sessionId": "private-session",
         "tag": "term-private", "tool": "Read", "input": {}
+    });
+    let foreign_permission = json!({
+        "requestId": "foreign-request", "sessionId": "private-session",
+        "tag": "term-foreign", "tool": "Read", "input": {}
     });
     let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
     vec![
@@ -138,6 +148,13 @@ fn routes() -> Vec<RouteCase> {
             body: events,
             without_token: 401,
             with_token: 200,
+        },
+        RouteCase {
+            method: "POST",
+            path: "/v1/events",
+            body: foreign_events,
+            without_token: 401,
+            with_token: 401,
         },
         RouteCase {
             method: "POST",
@@ -166,6 +183,13 @@ fn routes() -> Vec<RouteCase> {
             body: permission,
             without_token: 401,
             with_token: 200,
+        },
+        RouteCase {
+            method: "POST",
+            path: "/v1/permission",
+            body: foreign_permission,
+            without_token: 401,
+            with_token: 401,
         },
         RouteCase {
             method: "POST",
@@ -218,6 +242,7 @@ async fn every_route_enforces_loopback_headers_before_authentication_or_body_par
     let forbidden_headers: &[&[u8]] = &[
         b"",
         b"Host: \xff\r\n",
+        b"Host: 127.0.0.1\xff\r\n",
         b"Host: localhost.attacker.example\r\n",
         b"Host: 127.0.0.1.attacker.example\r\n",
         b"Host: 127.0.0.10\r\n",
@@ -291,8 +316,11 @@ async fn every_route_pins_authentication_and_never_enables_cors() {
                     let card: Value = serde_json::from_str(&reply.body).unwrap();
                     assert_eq!(card["name"], "machina");
                     assert_eq!(card["url"], format!("http://127.0.0.1:{}/mcp", bridge.port));
+                    let dir_path = bridge.dir.path().to_string_lossy();
                     for private in [
                         bridge.token.as_str(),
+                        bridge.foreign_token.as_str(),
+                        dir_path.as_ref(),
                         "term-private",
                         "term-foreign",
                         "Private Project",
@@ -301,6 +329,10 @@ async fn every_route_pins_authentication_and_never_enables_cors() {
                         "private-session",
                     ] {
                         assert!(!reply.body.contains(private), "agent card leaked {private}");
+                    }
+                    let lower = reply.body.to_ascii_lowercase();
+                    for marker in ["token", "secret", "projectpath", "terminalid", "e:\\", "c:\\"] {
+                        assert!(!lower.contains(marker), "agent card leaked marker {marker}");
                     }
                 }
             }

@@ -96,21 +96,20 @@ fn loopback_bearer(headers: &HeaderMap) -> Result<&str, (StatusCode, &'static st
 
 /// Checks a `/v1/events` batch before any of it is applied: the request must be
 /// loopback, carry a bearer token, and every event's `tag` must name the terminal
-/// that token belongs to. One failing event rejects the whole batch.
+/// that token belongs to. One failing event rejects the whole batch. When the batch
+/// is empty, the token must belong to one of the live `terminal_ids`.
 pub fn authorize_events(
     bridge_state: &BridgeState,
     headers: &HeaderMap,
     events: &[Envelope],
+    terminal_ids: impl IntoIterator<Item = String>,
 ) -> Result<(), (StatusCode, &'static str)> {
-    let token = loopback_bearer(headers)?;
-
     if events.is_empty() {
-        if !bridge_state.verify_any_token(token) {
-            return Err((StatusCode::UNAUTHORIZED, "Invalid Bearer token"));
-        }
+        authenticate_mcp_caller(bridge_state, headers, terminal_ids)?;
         return Ok(());
     }
 
+    let token = loopback_bearer(headers)?;
     for envelope in events {
         let tag = envelope.tag.as_deref().unwrap_or("");
         if !bridge_state.verify_token(tag, token) {
@@ -228,12 +227,12 @@ pub async fn handle_events(
     headers: HeaderMap,
     Json(payload): Json<EventsBatchRequest>,
 ) -> Result<Response, (StatusCode, &'static str)> {
-    if payload.events.is_empty() {
-        // With no event tag to verify, identify a known terminal just as an MCP call does.
-        authenticate_mcp_caller(&ctx.bridge_state, &headers, ctx.pty_manager.mcp_caller_ids())?;
-    } else {
-        authorize_events(&ctx.bridge_state, &headers, &payload.events)?;
-    }
+    authorize_events(
+        &ctx.bridge_state,
+        &headers,
+        &payload.events,
+        ctx.pty_manager.mcp_caller_ids(),
+    )?;
 
     for envelope in payload.events {
         apply_event(&ctx, envelope);
@@ -600,7 +599,12 @@ mod tests {
         let state = BridgeState::new();
         state.token_for("term-a");
 
-        let result = authorize_events(&state, &loopback_headers(None), &[event_for("term-a")]);
+        let result = authorize_events(
+            &state,
+            &loopback_headers(None),
+            &[event_for("term-a")],
+            open_terminals(),
+        );
 
         assert_eq!(result.unwrap_err().0, StatusCode::UNAUTHORIZED);
     }
@@ -614,6 +618,7 @@ mod tests {
             &state,
             &loopback_headers(Some("not-the-token")),
             &[event_for("term-a")],
+            open_terminals(),
         );
 
         assert_eq!(result.unwrap_err().0, StatusCode::UNAUTHORIZED);
@@ -629,6 +634,7 @@ mod tests {
             &state,
             &loopback_headers(Some(&token_a)),
             &[event_for("term-b")],
+            open_terminals(),
         );
 
         assert_eq!(result.unwrap_err().0, StatusCode::UNAUTHORIZED);
@@ -644,6 +650,7 @@ mod tests {
             &state,
             &loopback_headers(Some(&token_a)),
             &[event_for("term-a"), event_for("term-b")],
+            open_terminals(),
         );
 
         assert_eq!(result.unwrap_err().0, StatusCode::UNAUTHORIZED);
@@ -659,6 +666,7 @@ mod tests {
             &state,
             &loopback_headers(Some(&token_a)),
             &[event_for("term-a"), event_for("term-a")],
+            open_terminals(),
         );
 
         assert!(result.is_ok());
@@ -850,21 +858,46 @@ mod tests {
     }
 
     #[test]
-    fn empty_event_batches_require_a_known_terminals_token() {
+    fn empty_event_batches_require_a_live_terminals_token() {
         let state = BridgeState::new();
         let token_a = state.token_for("term-a");
+        let closed_token = state.token_for("term-closed");
 
         assert_eq!(
-            authorize_events(&state, &loopback_headers(None), &[]).unwrap_err().0,
-            StatusCode::UNAUTHORIZED
-        );
-        assert_eq!(
-            authorize_events(&state, &loopback_headers(Some("not-a-token")), &[])
+            authorize_events(&state, &loopback_headers(None), &[], open_terminals())
                 .unwrap_err()
                 .0,
             StatusCode::UNAUTHORIZED
         );
-        assert!(authorize_events(&state, &loopback_headers(Some(&token_a)), &[]).is_ok());
+        assert_eq!(
+            authorize_events(
+                &state,
+                &loopback_headers(Some("not-a-token")),
+                &[],
+                open_terminals(),
+            )
+            .unwrap_err()
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            authorize_events(
+                &state,
+                &loopback_headers(Some(&closed_token)),
+                &[],
+                open_terminals(),
+            )
+            .unwrap_err()
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert!(authorize_events(
+            &state,
+            &loopback_headers(Some(&token_a)),
+            &[],
+            open_terminals(),
+        )
+        .is_ok());
     }
 
     #[test]
