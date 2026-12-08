@@ -1,3 +1,9 @@
+# Dependabot opens few pull requests on purpose.
+# - Majors are ignored: each needs a person to port the code (as @xyflow/react 13 did), so
+#   upgrade one deliberately when there's a reason to. Its first run (2026-12-08) treated 0.x
+#   bumps such as base64 0.22 to 0.23 as majors too, each in a pull request of its own.
+# - Minor and patch updates come grouped, one pull request per ecosystem.
+# - At most two of its version update pull requests stay open per ecosystem.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -7,6 +13,11 @@ updates:
       day: "monday"
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     groups:
       actions-minor-and-patch:
         patterns:
@@ -22,6 +33,11 @@ updates:
       day: "monday"
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     groups:
       npm-minor-and-patch:
         patterns:
@@ -43,6 +59,11 @@ updates:
       day: "monday"
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     groups:
       cargo-minor-and-patch:
         patterns:
