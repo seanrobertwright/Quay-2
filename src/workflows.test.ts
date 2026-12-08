@@ -319,3 +319,92 @@ test("RELEASING.md documents environment-gated signing, planned key rotation, an
     "compromise-response runbook must document manual reinstall for existing installations",
   );
 });
+
+test("weekly security workflow runs cargo deny across all six Cargo manifests, pnpm audit, agentsec with baseline/exclusions, and rolling issue reporting", () => {
+  const content = readFileSync(join(WORKFLOWS_DIR, "security-weekly.yml"), "utf8");
+
+  assert.match(content, /\bschedule:\s*$/m, "security-weekly.yml must have a schedule trigger");
+  assert.match(content, /\bcron:\s*['"][^'"]+['"]/, "security-weekly.yml must define a weekly cron schedule");
+
+  const expectedManifests = [
+    "src-tauri/Cargo.toml",
+    "src-tauri/sidecars/bridge-post/Cargo.toml",
+    "src-tauri/sidecars/codex-notify/Cargo.toml",
+    "src-tauri/sidecars/pig-bridge/Cargo.toml",
+    "src-tauri/sidecars/relay/Cargo.toml",
+    "tools/record-replay/Cargo.toml",
+  ];
+  for (const manifest of expectedManifests) {
+    assert.ok(
+      content.includes(manifest),
+      `security-weekly.yml must run cargo deny on ${manifest}`,
+    );
+  }
+  assert.match(content, /deny\.toml/, "security-weekly.yml must use deny.toml");
+  assert.match(content, /advisories\s+bans\s+sources/, "security-weekly.yml must check advisories, bans, and sources");
+
+  assert.match(content, /\bpnpm audit\b/, "security-weekly.yml must run pnpm audit");
+  assert.match(content, /2027-06-04/, "security-weekly.yml must enforce the 2027-06-04 accepted-advisory expiry");
+
+  assert.match(
+    content,
+    /Zard-Lab\/ai-agent-security@[0-9a-f]{40}/,
+    "security-weekly.yml must run the SHA-pinned agentsec action",
+  );
+  assert.match(
+    content,
+    /baseline:\s*\.security\/agentsec-exceptions\.json/,
+    "security-weekly.yml must pass .security/agentsec-exceptions.json as the agentsec baseline",
+  );
+  assert.match(
+    content,
+    /exclude:[\s\S]*examples\/tutorials/,
+    "security-weekly.yml must exclude examples/tutorials from agentsec",
+  );
+
+  assert.match(
+    content,
+    /issues:\s*write/,
+    "security-weekly.yml must declare issues: write on its rolling-issue reporting job",
+  );
+  assert.match(
+    content,
+    /weekly-security-scan/,
+    "security-weekly.yml must track a single rolling GitHub issue marker",
+  );
+  assert.doesNotMatch(
+    content,
+    /--search\b/,
+    "security-weekly.yml must not rely on tokenized GitHub --search queries to locate the rolling issue",
+  );
+  assert.match(
+    content,
+    /contains\("<!-- weekly-security-scan -->"\)/,
+    "security-weekly.yml must verify the exact HTML marker in the issue body before editing",
+  );
+});
+
+test("weekly security workflow runs OpenSSF Scorecard and uploads advisory SARIF to GitHub Security", () => {
+  const content = readFileSync(join(WORKFLOWS_DIR, "security-weekly.yml"), "utf8");
+
+  assert.match(
+    content,
+    /ossf\/scorecard-action@[0-9a-f]{40}/,
+    "security-weekly.yml must run the SHA-pinned OpenSSF Scorecard action",
+  );
+  assert.match(
+    content,
+    /github\/codeql-action\/upload-sarif@[0-9a-f]{40}/,
+    "security-weekly.yml must upload Scorecard SARIF via SHA-pinned codeql-action/upload-sarif",
+  );
+  assert.match(
+    content,
+    /security-events:\s*write/,
+    "security-weekly.yml Scorecard job must declare security-events: write",
+  );
+  assert.match(
+    content,
+    /results_format:\s*sarif/,
+    "security-weekly.yml Scorecard step must emit SARIF",
+  );
+});
