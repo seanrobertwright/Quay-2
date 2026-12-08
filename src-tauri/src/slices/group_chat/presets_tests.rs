@@ -34,6 +34,7 @@ fn draft(title: &str, seats: Vec<PresetSeat>) -> PresetDraft {
         round_cap: 2,
         turn_timeout_minutes: 15,
         budget_usd: Some(12.5),
+        debate: false,
     }
 }
 
@@ -220,4 +221,39 @@ fn swarm_presets_are_another_catalog_in_another_file() {
     let (store, _, _dir) = temp_store();
     assert!(store.save(draft("Tri-Agent Council", vec![seat("Security"), seat("Testing")])).is_ok());
     assert_eq!(PresetStore::new().path.file_name().unwrap(), "group-chat-presets.json");
+}
+
+#[test]
+fn a_preset_keeps_its_debate_round() {
+    let (store, _, _dir) = temp_store();
+    let mut team = draft("Debaters", vec![seat("Security"), seat("Testing")]);
+    team.debate = true;
+
+    let saved = store.save(team).unwrap();
+
+    assert!(saved[0].team.debate);
+    assert!(store.list().unwrap()[0].team.debate);
+}
+
+#[test]
+fn a_preset_saved_before_the_debate_round_reads_with_it_off() {
+    let (store, path, _dir) = temp_store();
+    let old = r#"{"presets":[{"id":"custom-1","title":"Our Review","description":"","seats":[{"perspective":"Security"},{"perspective":"Testing"}],"teamCli":"claude","teamFlags":"","synthesizer":{},"roundCap":2,"turnTimeoutMinutes":15,"budgetUsd":null}]}"#;
+    std::fs::write(&path, old).unwrap();
+
+    let presets = store.list().unwrap();
+
+    assert_eq!(presets.len(), 1);
+    assert!(!presets[0].team.debate);
+}
+
+#[test]
+fn a_draft_sent_without_the_debate_round_saves_it_off() {
+    let (store, _, _dir) = temp_store();
+    let mut sent = serde_json::to_value(draft("Our Review", vec![seat("Security"), seat("Testing")])).unwrap();
+    sent.as_object_mut().unwrap().remove("debate");
+
+    let saved = store.save(serde_json::from_value(sent).unwrap()).unwrap();
+
+    assert!(!saved[0].team.debate);
 }
