@@ -557,3 +557,87 @@ fn a_phase_whose_prompts_each_went_to_one_seat_opens_its_section_before_its_noti
     assert!(markdown.contains(part), "{markdown}");
     assert_eq!(markdown.matches("## Proposals").count(), 1, "{markdown}");
 }
+
+#[test]
+fn transcript_export_carries_debate_replies_in_full_with_to_lines_and_synthesis_1_debate_outcome() {
+    let long_reply = format!("## To Claude 2\n\n{}", (0..620).map(|i| format!("w{i}")).collect::<Vec<_>>().join(" "));
+    let mut view = room(vec![
+        Entry::Problem { at_ms: 1, text: PROBLEM.to_string() },
+        prompt(Phase::Proposals, 0, "Propose."),
+        reply(Phase::Proposals, 0, "seat-1", "Cache the index.", None),
+        reply(Phase::Proposals, 0, "seat-2", "Shard the build.", None),
+        Entry::Prompt { at_ms: 2, phase: Phase::Debate, round: 0, seat_id: Some("seat-1".into()), text: "Debate.".into() },
+        Entry::Reply {
+            at_ms: 3,
+            phase: Phase::Debate,
+            round: 0,
+            seat_id: "seat-1".into(),
+            text: long_reply.clone(),
+            truncated: false,
+            usage: usage(20, 10, Some(0.01)),
+            verdict: None,
+            to: vec!["Claude 2".into(), "Carol".into()],
+        },
+        prompt(Phase::Synthesis, 1, "Synthesize."),
+        Entry::Draft {
+            at_ms: 4,
+            round: 1,
+            seat_id: "synthesizer".into(),
+            plan: plan("Cache the index."),
+            disagreements: "- Hash or normalise?".into(),
+            debate_outcome: "Changed the draft:\n- Added retry (Claude 1)\nStill unresolved:\n- None".into(),
+            usage: usage(300, 50, None),
+        },
+        prompt(Phase::Synthesis, 2, "Synthesize 2."),
+        Entry::Draft {
+            at_ms: 5,
+            round: 2,
+            seat_id: "synthesizer".into(),
+            plan: plan("Cache the index v2."),
+            disagreements: "None".into(),
+            debate_outcome: String::new(),
+            usage: usage(300, 50, None),
+        },
+    ]);
+    view.state.setup.debate = true;
+    let markdown = transcript_markdown(&view, DEC_1);
+
+    // Debate heading, seat name, "to ..." line, and reply text in full (not cut at 600 words)
+    let expected_reply = format!("## Debate\n\n### Claude 1\n\nto Claude 2, Carol\n\n{long_reply}");
+    assert!(markdown.contains(&expected_reply), "{markdown}");
+    assert!(markdown.contains("w619"), "Debate reply is written in full");
+
+    // Synthesis 1 carries #### Debate outcome after #### Open disagreements, with Quay's no-reply line
+    let dis_at = markdown.find("#### Open disagreements\n\n- Hash or normalise?").unwrap();
+    let out_at = markdown
+        .find("#### Debate outcome\n\nChanged the draft:\n- Added retry (Claude 1)\nStill unresolved:\n- None\n\nNo Debate reply from Claude 2.")
+        .expect(&markdown);
+    assert!(dis_at < out_at, "{markdown}");
+    // Round 2 draft carries no Debate outcome block
+    assert_eq!(markdown.matches("#### Debate outcome").count(), 1, "{markdown}");
+
+    // Empty debate_outcome with a reply shows the empty wording + no-reply line
+    if let Entry::Draft { debate_outcome, .. } = &mut view.transcript[7] {
+        debate_outcome.clear();
+    }
+    let empty_md = transcript_markdown(&view, DEC_1);
+    assert!(
+        empty_md.contains("#### Debate outcome\n\nThe Synthesizer gave no debate outcome.\n\nNo Debate reply from Claude 2."),
+        "{empty_md}"
+    );
+
+    // No seat sent a Debate reply -> "No seat sent a Debate reply." in the outcome's place
+    view.transcript.remove(5);
+    let none_md = transcript_markdown(&view, DEC_1);
+    assert!(none_md.contains("#### Debate outcome\n\nNo seat sent a Debate reply.\n\n"), "{none_md}");
+    assert!(!none_md.contains("The Synthesizer gave no debate outcome."), "{none_md}");
+}
+
+#[test]
+fn transcript_export_without_debate_has_no_debate_section_or_debate_outcome() {
+    let markdown = transcript_markdown(&gate_room(Verdict::Agree), DEC_1);
+    assert!(!markdown.contains("## Debate"), "{markdown}");
+    assert!(!markdown.contains("#### Debate outcome"), "{markdown}");
+    assert!(!markdown.contains("No Debate reply"), "{markdown}");
+    assert!(!markdown.contains("No seat sent a Debate reply"), "{markdown}");
+}
