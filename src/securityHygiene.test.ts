@@ -49,9 +49,17 @@ interface AgentsecBaseline {
   exceptions: AgentsecException[];
 }
 
+const SAFE_HREF_LOCATIONS: ReadonlySet<string> = new Set([
+  "src/slices/git/topos/CommitInspector.tsx:91",
+  "src/slices/praxis-builder/NodePanel.tsx:94",
+]);
+
+function readAgentsecBaseline(): AgentsecBaseline {
+  return JSON.parse(readRepoFile(".security/agentsec-exceptions.json")) as AgentsecBaseline;
+}
+
 test("agentsec exceptions baseline records 180-day expiring waivers and operator-approved PR governance", () => {
-  const raw = readRepoFile(".security/agentsec-exceptions.json");
-  const baseline = JSON.parse(raw) as AgentsecBaseline;
+  const baseline = readAgentsecBaseline();
 
   assert.equal(baseline.governance?.review_window_days, 180);
   assert.match(
@@ -92,9 +100,63 @@ test("agentsec exceptions baseline records 180-day expiring waivers and operator
   const jsxLocations = new Set(
     byRule("jsx-href-scheme/href-dynamic-no-scheme-check").map((e) => e.location),
   );
-  assert.ok(jsxLocations.has("src/slices/git/topos/CommitInspector.tsx:91"));
-  assert.ok(jsxLocations.has("src/slices/praxis-builder/NodePanel.tsx:94"));
+  for (const location of SAFE_HREF_LOCATIONS) {
+    assert.ok(jsxLocations.has(location), `expected safe-href waiver at ${location}`);
+  }
   assert.ok(jsxLocations.has("src/slices/surface/a2ui/components/Button.tsx:105"));
+});
+
+function hasUpstreamIssueUrl(reason: string, issueNumber: number): boolean {
+  const matches = reason.match(/https:\/\/\S+/g) ?? [];
+  return matches.some((raw) => {
+    try {
+      const parsed = new URL(raw.replace(/[),.;]+$/, ""));
+      return (
+        parsed.origin === "https://github.com" &&
+        parsed.pathname === `/Zard-Lab/ai-agent-security/issues/${issueNumber}`
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
+test("agentsec false-positive waivers link the filed upstream Zard-Lab/ai-agent-security issue URLs", () => {
+  const baseline = readAgentsecBaseline();
+
+  const npmIgnoreWaiver = baseline.exceptions.find(
+    (e) => e.rule === "npm-ignore-scripts/missing-ignore-scripts",
+  );
+  assert.ok(npmIgnoreWaiver, "expected npm-ignore-scripts/missing-ignore-scripts waiver");
+  assert.ok(
+    hasUpstreamIssueUrl(npmIgnoreWaiver.reason, 2),
+    `npm-ignore-scripts waiver reason must link upstream issue #2, got: ${npmIgnoreWaiver.reason}`,
+  );
+
+  const actionPropWaivers = baseline.exceptions.filter(
+    (e) =>
+      e.rule === "jsx-href-scheme/href-dynamic-no-scheme-check" &&
+      !SAFE_HREF_LOCATIONS.has(e.location),
+  );
+  assert.equal(
+    actionPropWaivers.length,
+    14,
+    "expected 14 custom React action= prop waivers under jsx-href-scheme/href-dynamic-no-scheme-check",
+  );
+  for (const entry of actionPropWaivers) {
+    assert.ok(
+      hasUpstreamIssueUrl(entry.reason, 1),
+      `waiver at ${entry.location} must link upstream issue #1, got: ${entry.reason}`,
+    );
+  }
+
+  for (const entry of baseline.exceptions) {
+    assert.doesNotMatch(
+      entry.reason,
+      /issue planned on Zard-Lab\/ai-agent-security/i,
+      `waiver at ${entry.location} must not retain placeholder 'planned' wording`,
+    );
+  }
 });
 
 test("tutorial documentation includes an npm ci supply-chain note while keeping starter projects minimal", () => {

@@ -11,7 +11,7 @@
       "rule": "npm-ignore-scripts/missing-ignore-scripts",
       "location": ".npmrc",
       "fingerprint": "3ebe2b90155030c2",
-      "reason": "Confirmed false positive: Quay installs with pnpm 12, which blocks dependency lifecycle scripts by default; pnpm-workspace.yaml allowBuilds permits only esbuild. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: Quay installs with pnpm 12, which blocks dependency lifecycle scripts by default; pnpm-workspace.yaml allowBuilds permits only esbuild. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/2.",
       "review_by": "2027-06-04"
     },
     {
@@ -25,70 +25,70 @@
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/group-chat/GateActions.tsx:265",
       "fingerprint": "1c06352718b94bd6",
-      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/group-chat/GateActions.tsx:283",
       "fingerprint": "47bfd58b414715ac",
-      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/group-chat/GateActions.tsx:403",
       "fingerprint": "e676d77a3ee8c580",
-      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/group-chat/GateActions.tsx:500",
       "fingerprint": "4e838158de2817e4",
-      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/group-chat/GateActions.tsx:501",
       "fingerprint": "a963fcb757da2367",
-      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/group-chat/GateActions.tsx:502",
       "fingerprint": "e9df3488aba44367",
-      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/group-chat/GateActions.tsx:503",
       "fingerprint": "0c8d4632f3a79213",
-      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/group-chat/GateActions.tsx:509",
       "fingerprint": "511e5990a7765324",
-      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action= is a custom React prop on the in-house ActionButton component (gate-action descriptor), not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/praxis-builder/HostChip.tsx:66",
       "fingerprint": "5ae635207be70b1d",
-      "reason": "Confirmed false positive: action= is a custom React prop on HostActionButton, not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action= is a custom React prop on HostActionButton, not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/praxis-builder/HostList.tsx:135",
       "fingerprint": "33af1cd8a49c6365",
-      "reason": "Confirmed false positive: action= is a custom React prop on HostActionButton, not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action= is a custom React prop on HostActionButton, not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
@@ -102,28 +102,28 @@
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/praxis-builder/RunConfirmFrame.tsx:33",
       "fingerprint": "ee75543f0cb4ee53",
-      "reason": "Confirmed false positive: action={{ label, icon, tone, ... }} is a custom React object prop on ConfirmDialog, not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action={{ label, icon, tone, ... }} is a custom React object prop on ConfirmDialog, not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/praxis-builder/TriggerForm.tsx:612",
       "fingerprint": "fa944f3b15024cfa",
-      "reason": "Confirmed false positive: action={action} passes a JSX button element prop to Group, not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action={action} passes a JSX button element prop to Group, not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/praxis-builder/WriteConfirm.tsx:58",
       "fingerprint": "30bb12e46567ccac",
-      "reason": "Confirmed false positive: action={{ label, icon, tone, ... }} is a custom React object prop on ConfirmDialog, not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action={{ label, icon, tone, ... }} is a custom React object prop on ConfirmDialog, not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
       "rule": "jsx-href-scheme/href-dynamic-no-scheme-check",
       "location": "src/slices/surface/a2ui/components/Button.tsx:105",
       "fingerprint": "6ec849563a21bd7e",
-      "reason": "Confirmed false positive: action={props.action} passes an A2UI action descriptor to ActionButton, not an HTML <form action> or URL attribute. Upstream false-positive issue planned on Zard-Lab/ai-agent-security.",
+      "reason": "Confirmed false positive: action={props.action} passes an A2UI action descriptor to ActionButton, not an HTML <form action> or URL attribute. Upstream false-positive issue: https://github.com/Zard-Lab/ai-agent-security/issues/1.",
       "review_by": "2027-06-04"
     },
     {
