@@ -11,15 +11,15 @@
 // shows whether the binding has its entry, and a Validation entry's card says so.
 import { useEffect, useMemo, useRef, useState, type FC } from "react";
 import {
-  applyNodeChanges,
   Background,
   Controls,
+  NodeChangeset,
   ReactFlow,
   type Connection,
   type NodeChange,
   type NodeProps,
   type Viewport,
-  useStoreApi,
+  useReactFlowStoreApi,
   type AriaLabelConfig,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -239,11 +239,12 @@ export const GraphCanvas: FC<GraphCanvasProps> = ({
       guides: none ? NO_GUIDES : { vertical: found.vertical, horizontal: found.horizontal },
     };
   };
-  const onNodesChange = (changes: NodeChange<PraxisFlowNode>[]) => {
-    const result = snapped(changes);
+  const onNodesChange = (changeset: NodeChangeset<PraxisFlowNode>) => {
+    const result = snapped(changeset.toArray());
     // Keep the same object while there are no guides, so moves without them don't re-render.
     setGuides((g) => (g === NO_GUIDES && result.guides === NO_GUIDES ? g : result.guides));
-    setNodes((ns) => applyNodeChanges(result.changes, ns));
+    const placed = new NodeChangeset(result.changes);
+    setNodes((ns) => placed.applyTo(ns));
   };
   const onDragStop = (dragged: PraxisFlowNode[]) => {
     setGuides(NO_GUIDES);
@@ -251,11 +252,11 @@ export const GraphCanvas: FC<GraphCanvasProps> = ({
     lastPlaced.current = null;
     onMoveNodes(dragged.map((n) => [n.id, placed?.id === n.id && dragged.length === 1 ? placed.position : n.position]));
   };
-  const store = useStoreApi<PraxisFlowNode>();
+  const { connectionStore } = useReactFlowStoreApi<PraxisFlowNode>();
   // Set only while Escape ends a connection drag, so the drop it fakes connects nothing.
   const connectionCancelled = useRef(false);
   const cancelConnection = () => {
-    if (!store.getState().connection.inProgress) return false;
+    if (!connectionStore.getState().connection.inProgress) return false;
     // React Flow ends a connection drag on the document's mouseup, and there is no other way
     // to stop the drag from outside. The event runs its handlers, onConnect included, before
     // dispatchEvent returns.
@@ -318,7 +319,7 @@ export const GraphCanvas: FC<GraphCanvasProps> = ({
       disableKeyboardA11y
       edgesFocusable
       ariaLabelConfig={ARIA_LABELS}
-      colorMode="dark"
+      forceColorMode="dark"
       {...(viewport ? { defaultViewport: viewport } : { fitView: true })}
       fitViewOptions={FIRST_FIT}
       minZoom={0.2}

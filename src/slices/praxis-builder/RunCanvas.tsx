@@ -45,11 +45,11 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
-  useStore,
+  useViewportStore,
   type Dimensions,
+  type DimensionChange,
   type Node,
-  type NodeChange,
-  type NodeDimensionChange,
+  type NodeChangeset,
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -143,8 +143,8 @@ type Sizes = ReadonlyMap<string, Dimensions>;
  * Every other change is dropped, React Flow's select changes included: the run canvas moves and
  * removes nothing, and its one selected node is the detail's (`selected`), not React Flow's.
  */
-function withMeasures(sizes: Sizes, changes: NodeChange<RunFlowNode>[]): Sizes {
-  const measured = changes.filter((c): c is NodeDimensionChange & { dimensions: Dimensions } => c.type === "dimensions" && c.dimensions !== undefined);
+function withMeasures(sizes: Sizes, changes: NodeChangeset<RunFlowNode>): Sizes {
+  const measured = changes.getByType("dimensions").filter((c): c is DimensionChange & { dimensions: Dimensions } => c.dimensions !== undefined);
   if (measured.length === 0) return sizes;
   const next = new Map(sizes);
   for (const change of measured) next.set(change.id, change.dimensions);
@@ -210,8 +210,8 @@ const DrawnCanvas: FC<DrawnProps> = ({ graph, saved, layoutProblem, nodes, revis
   // The selected card is brought into view when the selection changes, checked against the
   // drawing's size once the change is drawn, so the node panel opening beside it can't hide it,
   // and again when the drawing changes size, which React Flow measures. Nothing else moves it.
-  const width = useStore((s) => s.width);
-  const height = useStore((s) => s.height);
+  const width = useViewportStore((s) => s.width);
+  const height = useViewportStore((s) => s.height);
   useEffect(() => {
     const node = selected === null ? undefined : view.getInternalNode(selected);
     if (node) reveal(drawingRef.current, view, cardRect(view, node.internals.positionAbsolute, node.measured));
@@ -261,7 +261,7 @@ const DrawnCanvas: FC<DrawnProps> = ({ graph, saved, layoutProblem, nodes, revis
           selectionKeyCode={null}
           multiSelectionKeyCode={null}
           disableKeyboardA11y
-          colorMode="dark"
+          forceColorMode="dark"
           fitView
           fitViewOptions={RUN_FIT}
           minZoom={0.2}
