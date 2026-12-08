@@ -7,7 +7,7 @@ pub use super::adapters::Cli;
 use super::adapters::Usage;
 use super::codex_sandbox::WindowsSandbox;
 use super::deadlock::{DeadlockOption, DeadlockSummary};
-use super::gate_facts::{InterjectionFact, SatOutSeat, SpendTotals};
+use super::gate_facts::{DebateOutcomeFact, InterjectionFact, SatOutSeat, SpendTotals};
 use super::gate_plan::PlanSource;
 use super::replies::{Draft, Verdict};
 use super::spend::{room_dollars, SeatSpend};
@@ -553,7 +553,16 @@ pub enum Entry {
         to: Vec<String>,
     },
     /// The Synthesizer's draft for a round, as Quay keeps it.
-    Draft { at_ms: i64, round: u32, seat_id: String, plan: String, disagreements: String, usage: Usage },
+    Draft {
+        at_ms: i64,
+        round: u32,
+        seat_id: String,
+        plan: String,
+        disagreements: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        debate_outcome: String,
+        usage: Usage,
+    },
     /// An operator's message to the whole room, word for word, shown as soon as it is sent. It
     /// joins every prompt of `phase` in `round`, the phase that follows the one it was sent in.
     Interjection { at_ms: i64, phase: Phase, round: u32, text: String },
@@ -661,6 +670,10 @@ pub struct Facts {
     /// The room's token and dollar totals. None for a gate saved before Quay wrote them.
     #[serde(default)]
     pub spend: Option<SpendTotals>,
+    /// What the Debate produced, from round 1's draft and Quay's record of Debate turns: present
+    /// when the room ran a Debate, and none otherwise or for a gate saved before Quay wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debate_outcome: Option<DebateOutcomeFact>,
 }
 
 /// What a room at its gate shows: the gate plan, word for word, and the facts panel.

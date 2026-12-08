@@ -33,7 +33,7 @@ use crate::slices::group_chat::replies::{Draft, Verdict};
 
 #[test]
 fn every_phase_prompt_states_its_reply_cap_in_words_and_that_deliberation_is_read_only() {
-    let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new() };
+    let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new(), debate_outcome: String::new() };
     let table = [
         (proposals_prompt("P", &generalist()), "Use at most 500 words"),
         (synthesis_prompt("P", 1, &[], &synthesizer()), "Use at most 1,000 words"),
@@ -117,7 +117,7 @@ fn the_synthesizer_gets_proposals_and_answers_cut_at_twice_their_cap() {
 #[test]
 fn a_review_prompt_carries_the_draft_the_disagreements_and_the_last_objections() {
     let plan = format!("## Problem\n\nP\n\n## Agreed approach\n\n{}", "plan ".repeat(3_000));
-    let draft = Draft { plan: plan.clone(), disagreements: "- Hash or normalise?".into() };
+    let draft = Draft { plan: plan.clone(), disagreements: "- Hash or normalise?".into(), debate_outcome: String::new() };
     let objections = [Labelled { seat: "Testing", text: "No tests.\nVERDICT: OBJECT", verdict: Some(Verdict::Object) }];
     let prompt = review_prompt(2, &draft, &objections, 3, false, &generalist());
     for part in [
@@ -135,7 +135,7 @@ fn a_review_prompt_carries_the_draft_the_disagreements_and_the_last_objections()
 
 #[test]
 fn a_first_review_has_no_last_objections_and_says_when_none_are_listed() {
-    let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new() };
+    let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new(), debate_outcome: String::new() };
     let first = review_prompt(1, &draft, &[], 0, false, &generalist());
     assert!(!first.contains("Review, "), "{first}");
     assert!(first.contains("The open disagreements:\n\nNone listed."), "{first}");
@@ -145,7 +145,7 @@ fn a_first_review_has_no_last_objections_and_says_when_none_are_listed() {
 
 #[test]
 fn a_seat_that_objected_gets_only_the_other_seats_objections_since_its_session_holds_its_own() {
-    let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new() };
+    let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new(), debate_outcome: String::new() };
     let others = [Labelled { seat: "Testing", text: "No tests.\nVERDICT: OBJECT", verdict: Some(Verdict::Object) }];
     let table = [
         (
@@ -219,7 +219,7 @@ fn participant(name: &str, perspective: Option<&str>) -> Seat {
 
 #[test]
 fn every_phase_prompt_names_the_seat_it_is_sent_to_as_the_roster_does_with_its_perspective_when_it_has_one() {
-    let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new() };
+    let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new(), debate_outcome: String::new() };
     let security = participant("Security 2", Some("Security"));
     let generalist = participant("OpenCode", None);
     let table = [
@@ -236,6 +236,35 @@ fn every_phase_prompt_names_the_seat_it_is_sent_to_as_the_roster_does_with_its_p
     assert!(proposals_prompt("P", &security).ends_with(
         "Your perspective: Security. Propose from that point of view; the other participants each have their own."
     ));
+}
+
+#[test]
+fn round_1_review_carries_the_debate_outcome_after_open_disagreements_and_round_2_does_not() {
+    let draft = Draft {
+        plan: "## Problem\n\nP".into(),
+        disagreements: "- Cache TTL?".into(),
+        debate_outcome: "Changed the draft:\n- Added retry (Alice)\nStill unresolved:\n- None".into(),
+    };
+    let round1 = review_prompt(1, &draft, &[], 0, false, &generalist());
+    let dis_at = round1.find("The open disagreements:\n\n- Cache TTL?").unwrap();
+    let out_at = round1
+        .find("The Debate outcome:\n\nChanged the draft:\n- Added retry (Alice)\nStill unresolved:\n- None")
+        .expect(&round1);
+    assert!(dis_at < out_at, "{round1}");
+
+    let round2 = review_prompt(2, &draft, &[], 1, false, &generalist());
+    assert!(!round2.contains("The Debate outcome:"), "{round2}");
+    assert!(!round2.contains("Added retry (Alice)"), "{round2}");
+}
+
+#[test]
+fn a_synthesis_reprompt_names_debate_outcome_only_when_asked_for_it() {
+    let with_outcome = reprompt_prompt_for(Phase::Synthesis, "The draft has no Debate outcome heading.", true);
+    for part in ["`## Debate outcome`", "`Changed the draft:`", "`Still unresolved:`"] {
+        assert!(with_outcome.contains(part), "missing {part:?} in {with_outcome}");
+    }
+    let without = reprompt_prompt_for(Phase::Synthesis, "The draft has no Rationale heading.", false);
+    assert!(!without.contains("Debate outcome"), "{without}");
 }
 
 #[test]

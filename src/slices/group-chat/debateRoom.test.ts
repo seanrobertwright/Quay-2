@@ -4,9 +4,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { progressChips } from "./controlBarView.ts";
 import { controlsView } from "./controlsView.ts";
+import { gateView } from "./gateView.ts";
 import { pauseBand } from "./pauseBand.ts";
 import { streamCards, type PhaseCard } from "./phaseCards.ts";
-import { OPENING, PROBLEM, rawRoom, replyEntry, USAGE } from "./roomFixtures.ts";
+import { draftEntry, gateRoom, OPENING, plan, PROBLEM, rawRoom, replyEntry, USAGE } from "./roomFixtures.ts";
 import { parseRoom } from "./roomTypes.ts";
 
 const debating = (over: Record<string, unknown> = {}) => ({ ...rawRoom(OPENING, []), setup: { problem: PROBLEM, roundCap: 3, debate: true }, ...over });
@@ -104,4 +105,108 @@ test("a room paused mid-Debate gets the usual bands: three actions at its budget
   assert.equal(tooFew?.title, "Paused: too few seats answered.");
   assert.match(tooFew?.says ?? "", /^Fewer than 2 participants answered Debate\./);
   assert.deepEqual(tooFew?.actions.map((a) => a.kind), ["resume", "stop"]);
+});
+
+const debatePrompt = (seatId: string) => ({ kind: "prompt", atMs: 2, phase: "debate", round: 0, seatId, text: "This is the Debate." });
+
+const threeSeats = [
+  { id: "seat-1", name: "Alice", cli: "claude", sessionId: null },
+  { id: "seat-2", name: "Bob", cli: "claude", sessionId: null },
+  { id: "seat-3", name: "Carol", cli: "claude", sessionId: null },
+];
+
+test("old draft entries and gate facts without debateOutcome parse with it empty or null", () => {
+  const raw = gateRoom("consensus");
+  const room = parseRoom(raw);
+  const draft = room.transcript.find((e) => e.kind === "draft");
+  assert.equal(draft?.kind === "draft" ? draft.debateOutcome : null, "");
+  assert.equal(room.gate?.facts.debateOutcome, null);
+});
+
+test("the Synthesis 1 card shows the Debate outcome, empty wording, and Quay's no-reply line, and round 2 does not", () => {
+  const synthCard = (transcript: unknown[], round = 1, seats = threeSeats) => {
+    const room = parseRoom({ ...debating({ seats, transcript }), phase: "review", round });
+    return streamCards(room).find((item): item is PhaseCard => item.kind === "card" && item.phase === "synthesis" && item.round === round);
+  };
+
+  // All seats replied and the Synthesizer wrote an outcome
+  const allReplied = [
+    ...OPENING,
+    debatePrompt("seat-1"),
+    debateReply("seat-1", "## To Bob\n\n- Objection: slow.", ["Bob"]),
+    debateReply("seat-2", "## To Alice\n\n- Concession: fair.", ["Alice"]),
+    debateReply("seat-3", "## To Alice\n\n- Question: why?", ["Alice"]),
+    { ...draftEntry(1, "Use a cache."), debateOutcome: "Changed the draft:\n- Added timeout (Alice)\nStill unresolved:\n- None" },
+  ];
+  assert.deepEqual(synthCard(allReplied)?.draft?.debateOutcome, {
+    text: "Changed the draft:\n- Added timeout (Alice)\nStill unresolved:\n- None",
+    noReply: null,
+  });
+
+  // Only Alice replied: Quay names Bob and Carol in seat order
+  const someSilent = [
+    ...OPENING,
+    debatePrompt("seat-1"),
+    debateReply("seat-1", "## To Bob\n\n- Objection: slow.", ["Bob"]),
+    { ...draftEntry(1, "Use a cache."), debateOutcome: "Changed the draft:\n- None\nStill unresolved:\n- Slow (Alice)" },
+  ];
+  assert.deepEqual(synthCard(someSilent)?.draft?.debateOutcome, {
+    text: "Changed the draft:\n- None\nStill unresolved:\n- Slow (Alice)",
+    noReply: "No Debate reply from Bob, Carol.",
+  });
+
+  // Replies arrived, but the Synthesizer omitted Debate outcome
+  const emptyOutcome = [
+    ...OPENING,
+    debatePrompt("seat-1"),
+    debateReply("seat-1", "## To Bob\n\n- Objection: slow.", ["Bob"]),
+    { ...draftEntry(1, "Use a cache."), debateOutcome: "" },
+  ];
+  assert.deepEqual(synthCard(emptyOutcome)?.draft?.debateOutcome, {
+    text: "The Synthesizer gave no debate outcome.",
+    noReply: "No Debate reply from Bob, Carol.",
+  });
+
+  // No seat sent a Debate reply: "No seat sent a Debate reply." takes the outcome's place
+  const noneReplied = [...OPENING, debatePrompt("seat-1"), { ...draftEntry(1, "Use a cache."), debateOutcome: "" }];
+  assert.deepEqual(synthCard(noneReplied)?.draft?.debateOutcome, {
+    text: "No seat sent a Debate reply.",
+    noReply: null,
+  });
+
+  // Round 2's Synthesis card carries no Debate outcome
+  const round2 = [...allReplied, draftEntry(2, "Revised cache.")];
+  assert.equal(synthCard(round2, 2)?.draft?.debateOutcome, null);
+
+  // A debate room whose Debate never ran (sent to gate during Proposals) shows no Debate outcome
+  const noDebateRan = [...OPENING, draftEntry(1, "Use a cache.")];
+  assert.equal(synthCard(noDebateRan)?.draft?.debateOutcome, null);
+});
+
+test("the gate view holds round 1's Debate outcome and no-reply line while keeping them out of the gate plan", () => {
+  const raw = gateRoom("consensus");
+  raw.seats = threeSeats;
+  raw.setup = { ...raw.setup, debate: true } as typeof raw.setup;
+  Object.assign(raw.gate.facts, {
+    debateOutcome: { text: "Changed the draft:\n- Added retry (Alice)", anyReplied: true, noReply: ["seat-2", "seat-3"] },
+  });
+  const view = gateView(parseRoom(raw));
+  assert.deepEqual(view?.debateOutcome, {
+    text: "Changed the draft:\n- Added retry (Alice)",
+    noReply: "No Debate reply from Bob, Carol.",
+  });
+  assert.equal(view?.plan, plan());
+  assert.ok(!view?.plan.includes("Debate outcome"));
+
+  // Empty outcome and no-reply-at-all cases at the gate
+  Object.assign(raw.gate.facts, { debateOutcome: { text: "", anyReplied: true, noReply: ["seat-3"] } });
+  assert.deepEqual(gateView(parseRoom(raw))?.debateOutcome, {
+    text: "The Synthesizer gave no debate outcome.",
+    noReply: "No Debate reply from Carol.",
+  });
+  Object.assign(raw.gate.facts, { debateOutcome: { text: "", anyReplied: false, noReply: ["seat-1", "seat-2", "seat-3"] } });
+  assert.deepEqual(gateView(parseRoom(raw))?.debateOutcome, {
+    text: "No seat sent a Debate reply.",
+    noReply: null,
+  });
 });

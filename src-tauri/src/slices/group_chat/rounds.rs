@@ -17,7 +17,7 @@ use super::gate_facts;
 use super::gate_plan::PlanSource;
 use super::manager::kept_reply;
 use super::prompts::{review_prompt, synthesis_prompt, Labelled};
-use super::replies::{parse_draft, parse_verdict, Verdict};
+use super::replies::{parse_draft_with_outcome, parse_verdict, Verdict};
 use super::reservations::{agree_reason, with_reservations, Reservation};
 use super::run_failure::failure_notice;
 use super::room::{
@@ -60,7 +60,9 @@ pub(super) fn record_turn(
         seat.session_id = Some(reply.session_id.clone());
     }
     if phase == Phase::Synthesis {
-        return match parse_draft(&reply.text, &state.setup.problem) {
+        let reprompted = state.turns.iter().any(|t| t.seat_id == seat_id && t.reprompted);
+        let require_outcome = expects_debate_outcome(round, transcript) && !reprompted;
+        return match parse_draft_with_outcome(&reply.text, &state.setup.problem, require_outcome) {
             Ok(draft) => {
                 let entry = Entry::Draft {
                     at_ms,
@@ -68,6 +70,7 @@ pub(super) fn record_turn(
                     seat_id: seat_id.to_string(),
                     plan: draft.plan.clone(),
                     disagreements: draft.disagreements.clone(),
+                    debate_outcome: draft.debate_outcome.clone(),
                     usage,
                 };
                 state.draft = Some(draft);
@@ -107,6 +110,12 @@ pub(super) fn record_turn(
     let (text, truncated) = kept_reply(reply.text);
     let entry = Entry::Reply { at_ms, phase, round, seat_id: seat_id.to_string(), text, truncated, usage, verdict, to: Vec::new() };
     (entry, turn_state, verdict)
+}
+
+/// Whether round `round`'s Synthesis expects a `## Debate outcome` heading: only round 1 in a room
+/// where at least one seat sent a Debate reply.
+pub(super) fn expects_debate_outcome(round: u32, transcript: &[Entry]) -> bool {
+    round <= 1 && transcript.iter().any(|entry| matches!(entry, Entry::Reply { phase: Phase::Debate, .. }))
 }
 
 /// Whether `seat_id` made a proposal: `transcript` holds its Proposals reply.
@@ -396,6 +405,7 @@ fn open_gate(
             sat_out: Some(gate_facts::sat_out(&state.seats, transcript)),
             interjections: Some(gate_facts::interjections(transcript)),
             spend: Some(gate_facts::spend_totals(state.seats.iter().chain([&state.synthesizer]))),
+            debate_outcome: gate_facts::debate_outcome(&state.seats, transcript),
         },
         deadlock,
     });

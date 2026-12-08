@@ -8,7 +8,7 @@
 //! These are the pure rules. The room manager's `turn_watch` runs them on its clock: it times each
 //! run out, waits for each retry and runs failed turns again on Resume.
 
-use super::prompts::reprompt_prompt;
+use super::prompts::reprompt_prompt_for;
 use super::replies::Verdict;
 use super::room::{Entry, GoingToGate, PauseReason, Phase, RoomState, RoomStatus, RoomView, TurnState};
 use super::rounds::{self, Run};
@@ -42,6 +42,7 @@ pub(super) enum Next {
 /// there a turn gets no further run. Returns the entries to keep and what follows.
 pub(super) fn settle(
     state: &mut RoomState,
+    transcript: &[Entry],
     at_ms: i64,
     seat_id: &str,
     mut entry: Entry,
@@ -58,7 +59,8 @@ pub(super) fn settle(
     if let (TurnState::Unreadable, false, true, Some(seat)) = (ended, turn.reprompted, runs_left, seat) {
         turn.reprompted = true;
         turn.state = TurnState::Queued;
-        let text = reprompt_prompt(phase, &reason_of(&entry));
+        let debate_outcome = phase == Phase::Synthesis && rounds::expects_debate_outcome(round, transcript);
+        let text = reprompt_prompt_for(phase, &reason_of(&entry), debate_outcome);
         let request = rounds::request(state, &seat, &text);
         let reprompt = Entry::Reprompt { at_ms, phase, round, seat_id: seat_id.to_string(), text };
         return (vec![entry, reprompt], Next::Reprompt((seat_id.to_string(), request)));

@@ -161,3 +161,19 @@ fn a_reply_saved_before_debate_replies_reads_back_addressing_no_one_and_only_a_d
     assert!(matches!(&debate, Entry::Reply { phase: Phase::Debate, to, .. } if to == &["Claude 2".to_string()]));
     assert_eq!(serde_json::to_value(&debate).unwrap()["to"], serde_json::json!(["Claude 2"]));
 }
+
+#[test]
+fn a_draft_saved_before_debate_outcome_reads_back_empty_and_omits_it_when_empty() {
+    let old = serde_json::json!({
+        "kind": "draft", "atMs": 1, "round": 1, "seatId": "synthesizer", "plan": "## Problem\n\nP",
+        "disagreements": "None", "usage": { "inputTokens": 1, "outputTokens": 1, "costUsd": null }
+    });
+    let entry: Entry = serde_json::from_value(old).unwrap();
+    assert!(matches!(&entry, Entry::Draft { debate_outcome, .. } if debate_outcome.is_empty()));
+    let mut written = serde_json::to_value(&entry).unwrap();
+    assert!(written.get("debateOutcome").is_none(), "{written}");
+    written["debateOutcome"] = serde_json::json!("Changed the draft:\n- None");
+    let with_outcome: Entry = serde_json::from_value(written).unwrap();
+    assert!(matches!(&with_outcome, Entry::Draft { debate_outcome, .. } if debate_outcome == "Changed the draft:\n- None"));
+    assert_eq!(serde_json::to_value(&with_outcome).unwrap()["debateOutcome"], serde_json::json!("Changed the draft:\n- None"));
+}

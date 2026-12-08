@@ -135,4 +135,16 @@ fn the_first_draft_s_prompt_names_the_seats_that_sent_no_debate_reply_and_says_s
     assert!(prompt.ends_with("Their silence is not agreement: don't read it as agreement with any proposal or reply."), "{prompt}");
     let none = with_debate_replies("P", &[], &["Alice"]);
     assert!(none.contains("word for word:\n\n(none)\n\nNo Debate reply came from Alice."), "{none}");
+    assert!(!none.contains("Debate outcome"), "no Debate outcome is asked when no seat replied: {none}");
+}
+
+#[test]
+fn the_first_draft_s_prompt_asks_for_debate_outcome_only_when_at_least_one_seat_replied() {
+    let to = vec!["Bob".to_string()];
+    let replies = [Addressed { seat: "Alice", to: &to, text: "## To Bob\n\n- Objection: no." }];
+    let prompt = with_debate_replies("P", &replies, &[]);
+    for part in ["`## Open disagreements`", "`## Debate outcome`", "`Changed the draft:`", "`Still unresolved:`", "Either list may say None."] {
+        assert!(prompt.contains(part), "missing {part:?} in {prompt}");
+    }
+    assert!(!with_debate_replies("P", &[], &[]).contains("Debate outcome"));
 }
