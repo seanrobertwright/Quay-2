@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { progressChips } from "./controlBarView.ts";
 import { controlsView } from "./controlsView.ts";
+import { pauseBand } from "./pauseBand.ts";
 import { streamCards, type PhaseCard } from "./phaseCards.ts";
 import { OPENING, PROBLEM, rawRoom, replyEntry, USAGE } from "./roomFixtures.ts";
 import { parseRoom } from "./roomTypes.ts";
@@ -93,4 +94,14 @@ test("a message sent during Proposals joins the Debate in a debate room, and Syn
   assert.match(during(rawRoom(OPENING, [])), /^Joins Round 1 · Synthesis,/);
   const inDebate = controlsView(parseRoom({ ...debating(), phase: "debate" })).interject.hint;
   assert.match(inDebate, /^Joins Round 1 · Synthesis,/);
+});
+
+test("a room paused mid-Debate gets the usual bands: three actions at its budget, Resume for too few answers", () => {
+  const paused = (pauseReason: string) =>
+    pauseBand(parseRoom({ ...debating(), phase: "debate", status: "paused", pauseReason, budgetUsd: 10, turns: [{ seatId: "seat-1", state: "answered", verdict: null }, { seatId: "seat-2", state: "queued", verdict: null }] }));
+  assert.deepEqual(paused("budget")?.actions.map((a) => a.kind), ["raiseBudget", "goToGate", "stop"]);
+  const tooFew = paused("tooFewAnswers");
+  assert.equal(tooFew?.title, "Paused: too few seats answered.");
+  assert.match(tooFew?.says ?? "", /^Fewer than 2 participants answered Debate\./);
+  assert.deepEqual(tooFew?.actions.map((a) => a.kind), ["resume", "stop"]);
 });

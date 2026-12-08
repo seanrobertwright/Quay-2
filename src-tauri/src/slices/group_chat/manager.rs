@@ -642,6 +642,10 @@ mod rounds_tests;
 mod debate_room_tests;
 
 #[cfg(test)]
+#[path = "debate_edges_tests.rs"]
+mod debate_edges_tests;
+
+#[cfg(test)]
 #[path = "pool_tests.rs"]
 mod pool_tests;
 

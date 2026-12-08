@@ -221,7 +221,9 @@ fn debate_replies(view: &RoomView) -> Vec<Addressed<'_>> {
 
 /// The Debate, round 0, after Proposals in a debate room: one turn per participant, from the only
 /// path that starts Debate turns. Each seat's prompt carries the other seats' proposals word for
-/// word, and names it, so each is its own, and the stream shows it under its seat.
+/// word, and names it, so each is its own, and the stream shows it under its seat. A seat that sat
+/// out Proposals still answers the others, and its prompt says it made no proposal; the room
+/// manager drops a benched seat's run.
 fn start_debate(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     let proposals = replies_of(view, Phase::Proposals, 0);
     let prompts: Vec<String> = view
@@ -230,7 +232,8 @@ fn start_debate(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
         .iter()
         .map(|seat| {
             let others: Vec<Labelled> = proposals.iter().filter(|(id, _)| *id != seat.id).map(|(_, a)| *a).collect();
-            debate_prompt(seat, &others)
+            let proposed = proposals.iter().any(|(id, _)| *id == seat.id);
+            debate_prompt(seat, &others, proposed)
         })
         .collect();
     let entries = view
@@ -249,9 +252,10 @@ fn start_debate(view: &mut RoomView, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
 }
 
 /// Round `round`'s Synthesis: the Synthesizer gets every proposal, or every answer of the last
-/// Review that gave a verdict, word for word. In a debate room, round 1's prompt carries every
-/// Debate reply after the proposals. `note`, when there is one, ends the prompt: the prompt the
-/// stream shows and the one the Synthesizer is sent are the same text.
+/// Review that gave a verdict, word for word. In a room whose Debate started, round 1's prompt
+/// carries every Debate reply after the proposals, and names the participant seats that sent none. `note`, when
+/// there is one, ends the prompt: the prompt the stream shows and the one the Synthesizer is sent
+/// are the same text.
 fn start_synthesis(view: &mut RoomView, round: u32, note: Option<&str>, at_ms: i64) -> (Vec<Entry>, Vec<Run>) {
     let answers: Vec<Labelled> = if round <= 1 {
         replies_of(view, Phase::Proposals, 0).into_iter().map(|(_, a)| a).collect()
@@ -259,8 +263,18 @@ fn start_synthesis(view: &mut RoomView, round: u32, note: Option<&str>, at_ms: i
         replies_of(view, Phase::Review, round - 1).into_iter().map(|(_, a)| a).filter(|a| a.verdict.is_some()).collect()
     };
     let mut prompt = synthesis_prompt(&view.state.setup.problem, round, &answers, &view.state.synthesizer);
-    if round <= 1 && view.state.setup.debate {
-        prompt = with_debate_replies(&prompt, &debate_replies(view));
+    // A debate room sent to its gate during Proposals drafts with no Debate behind it
+    let debated = view.transcript.iter().any(|entry| matches!(entry, Entry::Prompt { phase: Phase::Debate, .. }));
+    if round <= 1 && debated {
+        let replies = debate_replies(view);
+        let silent: Vec<&str> = view
+            .state
+            .seats
+            .iter()
+            .map(|seat| seat.name.as_str())
+            .filter(|name| !replies.iter().any(|reply| reply.seat == *name))
+            .collect();
+        prompt = with_debate_replies(&prompt, &replies, &silent);
     }
     if let Some(note) = note {
         prompt.push_str("\n\n");

@@ -14,7 +14,7 @@ fn proposal<'a>(seat: &'a str, text: &'a str) -> Labelled<'a> {
 #[test]
 fn the_debate_prompt_carries_the_seat_the_rules_the_other_proposals_and_who_reads_the_reply() {
     let others = [proposal("Bob", "BOB-PROPOSAL"), proposal("Carol", "CAROL-PROPOSAL")];
-    let prompt = debate_prompt(&seat("Alice", Some("Security")), &others);
+    let prompt = debate_prompt(&seat("Alice", Some("Security")), &others, true);
     for part in [
         "In this room your name is Alice, and your perspective is Security.",
         READ_ONLY,
@@ -31,6 +31,19 @@ fn the_debate_prompt_carries_the_seat_the_rules_the_other_proposals_and_who_read
     }
     // The seat's own proposal is never in it: only the others' are passed in
     assert!(!prompt.contains("### Alice"), "{prompt}");
+    assert!(!prompt.contains(NO_PROPOSAL), "{prompt}");
+}
+
+#[test]
+fn a_seat_with_no_proposal_is_told_it_made_none_and_may_only_answer_the_others() {
+    let others = [proposal("Bob", "BOB-PROPOSAL"), proposal("Carol", "CAROL-PROPOSAL")];
+    let prompt = debate_prompt(&seat("Alice", None), &others, false);
+    assert!(prompt.contains(NO_PROPOSAL), "{prompt}");
+    // It comes with the seat's name, before the rules and the proposals
+    let name_at = prompt.find("your name is Alice").unwrap();
+    let told_at = prompt.find(NO_PROPOSAL).unwrap();
+    assert!(name_at < told_at && told_at < prompt.find(READ_ONLY).unwrap(), "{prompt}");
+    assert!(prompt.contains("Address one or two of these seats, and no other: Bob and Carol."), "{prompt}");
 }
 
 #[test]
@@ -38,13 +51,13 @@ fn every_cli_gets_the_same_debate_prompt() {
     let others = [proposal("Bob", "B")];
     let mut on_codex = seat("Alice", None);
     on_codex.cli = Cli::Codex;
-    assert_eq!(debate_prompt(&seat("Alice", None), &others), debate_prompt(&on_codex, &others));
+    assert_eq!(debate_prompt(&seat("Alice", None), &others, true), debate_prompt(&on_codex, &others, true));
 }
 
 #[test]
 fn the_debate_prompt_cuts_each_proposal_as_synthesis_1_cuts_it() {
     let long = "word ".repeat(2 * PROPOSAL_WORDS + 5);
-    let prompt = debate_prompt(&seat("Alice", None), &[proposal("Bob", &long)]);
+    let prompt = debate_prompt(&seat("Alice", None), &[proposal("Bob", &long)], true);
     assert!(prompt.contains("[Quay cut this copy here: the reply ran over 1,000 words, twice its cap of 500."), "{prompt}");
 }
 
@@ -102,10 +115,24 @@ fn the_first_draft_s_prompt_carries_each_debate_reply_after_the_proposals_with_i
     let long = "word ".repeat(2 * DEBATE_WORDS + 5);
     let replies =
         [Addressed { seat: "Alice", to: &to, text: "## To Bob\n\n- Objection: no." }, Addressed { seat: "Bob", to: &to[1..], text: &long }];
-    let prompt = with_debate_replies("THE-SYNTHESIS-PROMPT", &replies);
+    let prompt = with_debate_replies("THE-SYNTHESIS-PROMPT", &replies, &[]);
     assert!(prompt.starts_with("THE-SYNTHESIS-PROMPT\n\n"), "{prompt}");
     assert!(prompt.contains("### Alice, to Bob and Carol\n\n## To Bob\n\n- Objection: no."), "{prompt}");
     assert!(prompt.contains("### Bob, to Carol\n\n"), "{prompt}");
     assert!(prompt.contains("[Quay cut this copy here: the reply ran over 600 words, twice its cap of 300."), "{prompt}");
-    assert!(with_debate_replies("P", &[]).ends_with("word for word:\n\n(none)"));
+    assert!(with_debate_replies("P", &[], &[]).ends_with("word for word:\n\n(none)"));
+    assert!(!prompt.contains("silence"), "{prompt}");
+}
+
+#[test]
+fn the_first_draft_s_prompt_names_the_seats_that_sent_no_debate_reply_and_says_silence_is_not_agreement() {
+    let to = vec!["Bob".to_string()];
+    let replies = [Addressed { seat: "Alice", to: &to, text: "## To Bob\n\n- Objection: no." }];
+    let prompt = with_debate_replies("P", &replies, &["Carol", "Dan"]);
+    let listed_at = prompt.find("### Alice, to Bob").unwrap();
+    let named_at = prompt.find("No Debate reply came from Carol and Dan.").expect(&prompt);
+    assert!(listed_at < named_at, "{prompt}");
+    assert!(prompt.ends_with("Their silence is not agreement: don't read it as agreement with any proposal or reply."), "{prompt}");
+    let none = with_debate_replies("P", &[], &["Alice"]);
+    assert!(none.contains("word for word:\n\n(none)\n\nNo Debate reply came from Alice."), "{none}");
 }
