@@ -310,7 +310,7 @@ export function useWorkspace() {
     };
   }, []);
 
-  // Listen for claude-mod-events bridge telemetry for live status, tool badges, and auto-naming
+  // Bridge telemetry updates titles, tool badges, and chimes. Status comes from terminal-status.
   useEffect(() => {
     const unlistenPromise = listen<Envelope>("bridge-event", (event) => {
       const envelope = event.payload;
@@ -325,7 +325,6 @@ export function useWorkspace() {
           const updated = { ...t };
           switch (envelope.type) {
             case "turn.started": {
-              updated.claude_status = "working";
               const rawPrompt =
                 envelope.data?.prompt ||
                 envelope.data?.text ||
@@ -350,15 +349,12 @@ export function useWorkspace() {
               break;
             }
             case "turn.completed": {
-              // Its status comes in the `terminal-status` that the backend sends. A Codex turn can
-              // be reported while its terminal is still Working, or is already again
               playTurnCompletedChime();
               updated.current_tool = null;
               updated.tool_detail = null;
               break;
             }
             case "tool.started": {
-              updated.claude_status = "working";
               const tool = envelope.data?.tool || "Tool";
               let detail = "";
               if (envelope.data?.input) {
@@ -392,16 +388,10 @@ export function useWorkspace() {
             case "attention.notification": {
               if (notificationBlocks(envelope.data?.notificationType)) {
                 playAttentionChime();
-                updated.claude_status = "waiting";
               }
               break;
             }
-            case "session.started": {
-              updated.claude_status = "idle";
-              break;
-            }
             case "session.ended": {
-              updated.claude_status = "exited";
               updated.current_tool = null;
               updated.tool_detail = null;
               break;
