@@ -171,3 +171,24 @@ test("every field in the column has a label and every button a name", async () =
   }
   for (const b of buttons(column())) assert.ok((b.getAttribute("aria-label") ?? b.textContent ?? "").trim(), "a button has no name");
 });
+
+test("a preset carries the Debate round: loading ticks or clears the box, and Save sends it", async () => {
+  const calls = backend([{ ...OURS, id: "custom-9", title: "Debaters", debate: true }, OURS]);
+  await open();
+  const box = () => byLabel("Debate round");
+  assert.equal(box().checked, false);
+  await act(async () => button("Debaters", column())!.click());
+  assert.equal(box().checked, true, "a preset saved with the Debate round on ticks the box");
+  await act(async () => button("Our Review", column())!.click());
+  assert.equal(box().checked, false, "a preset saved before the Debate round loads with it off");
+  await act(async () => button("Debaters", column())!.click());
+  await act(async () => button("Bug Triage", column())!.click());
+  assert.equal(box().checked, false, "a built-in preset has it off");
+
+  await act(async () => box().click());
+  await act(async () => button("Save this team as a preset", column())!.click());
+  await act(async () => typeInto(byLabel("Preset name"), "Triage with debate"));
+  await act(async () => button("Save preset", column())!.click());
+  const saved = calls.find((c) => c.cmd === "group_chat_save_preset")?.args.draft as Record<string, unknown>;
+  assert.equal(saved.debate, true);
+});

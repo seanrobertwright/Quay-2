@@ -14,6 +14,7 @@ test("the built-in presets are Codebase Review, Architecture Review and Bug Tria
       ["Bug Triage", ["Reproduction", "Root cause", "Regression risk"]],
     ],
   );
+  assert.ok(BUILTIN_PRESETS.every((p) => p.debate === false), "every built-in preset leaves the Debate round off");
 });
 
 const keys = () => {
@@ -37,6 +38,8 @@ test("a built-in preset fills in the seats and their perspectives and keeps the 
   );
   assert.deepEqual([form.roundCap, form.turnTimeout, form.budget], ["3", "10", "10"]);
   assert.equal(new Set(form.seats.map((s) => s.key)).size, 3);
+  // A built-in preset turns off a Debate round the form had on
+  assert.equal(formFromPreset({ ...before, debate: true }, BUILTIN_PRESETS[2], keys()).debate, false);
 });
 
 test("an operator's preset fills in its team CLI, its seats' overrides, the Synthesizer and its limits", () => {
@@ -53,9 +56,11 @@ test("an operator's preset fills in its team CLI, its seats' overrides, the Synt
     roundCap: 2,
     turnTimeoutMinutes: 20,
     budgetUsd: null,
+    debate: true,
     builtIn: false,
   };
   const form = formFromPreset({ ...newForm("claude", keys()), problem: "Kept" }, preset, keys());
+  assert.equal(form.debate, true, "loading the preset ticks the Debate round box");
   assert.equal(form.problem, "Kept");
   assert.deepEqual([form.teamCli, form.teamFlags], ["opencode", "--variant high"]);
   assert.deepEqual(form.synthesizer, { cli: "claude", flags: "--model opus" });
@@ -99,9 +104,14 @@ test("the store's presets parse into the operator's own, and a malformed one is 
       roundCap: 2,
       turnTimeoutMinutes: 20,
       budgetUsd: null,
+      debate: false,
       builtIn: false,
     },
   ]);
+  // The raw preset above was saved before the Debate round; one saved with it on keeps it
+  assert.equal(parsePresets([{ ...raw, debate: true }])[0].debate, true);
+  assert.equal(parsePresets([{ ...raw, debate: false }])[0].debate, false);
+  assert.throws(() => parsePresets([{ ...raw, debate: "yes" }]), /preset/);
   assert.throws(() => parsePresets("not a list"), /presets/);
   assert.throws(() => parsePresets([{ ...raw, teamCli: "notepad" }]), /preset/);
   assert.throws(() => parsePresets([{ ...raw, roundCap: "3" }]), /preset/);
@@ -117,6 +127,7 @@ test("Save this team as a preset sends the seats, the CLI defaults and the limit
     roundCap: "4",
     turnTimeout: "12",
     budget: "",
+    debate: true,
   };
   form.seats = [
     { key: "a", perspective: " Security ", cli: "team", flags: "ignored" },
@@ -135,7 +146,9 @@ test("Save this team as a preset sends the seats, the CLI defaults and the limit
     roundCap: 4,
     turnTimeoutMinutes: 12,
     budgetUsd: null,
+    debate: true,
   });
+  assert.equal(presetDraftOf(newForm("codex", keys()), "Ours", "").debate, false);
 });
 
 test("Save waits for a name that isn't a built-in title and limits in their ranges", () => {

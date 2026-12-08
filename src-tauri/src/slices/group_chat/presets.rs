@@ -40,8 +40,8 @@ pub struct PresetSynthesizer {
 }
 
 /// A Group chat preset of the operator's own: a title, a description, the seats with their
-/// perspectives, the CLI defaults, and the round cap, turn timeout and room budget. It has no stage
-/// layout and no role prompts.
+/// perspectives, the CLI defaults, the round cap, turn timeout and room budget, and the Debate
+/// round. It has no stage layout and no role prompts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GroupChatPreset {
@@ -67,6 +67,10 @@ pub struct PresetDraft {
     pub turn_timeout_minutes: u32,
     /// The room budget in dollars, or none for No budget.
     pub budget_usd: Option<f64>,
+    /// Whether the room runs a Debate between Proposals and Synthesis 1. A preset saved before the
+    /// Debate round has it off.
+    #[serde(default)]
+    pub debate: bool,
 }
 
 /// Titles of the built-in presets in `src/slices/group-chat/presets.ts` (`BUILTIN_PRESETS`). A

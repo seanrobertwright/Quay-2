@@ -27,7 +27,8 @@ export interface PresetSeat {
 
 /**
  * A Group chat preset: a title, a description, the seats with their perspectives, the CLI defaults,
- * and the round cap, turn timeout and room budget. It has no stage layout and no role prompts.
+ * the round cap, turn timeout and room budget, and the Debate round. It has no stage layout and no
+ * role prompts.
  */
 export interface GroupChatPreset {
   id: string;
@@ -41,10 +42,12 @@ export interface GroupChatPreset {
   turnTimeoutMinutes: number;
   /** Null for No budget. */
   budgetUsd: number | null;
+  /** Whether the room runs a Debate between Proposals and Synthesis 1. */
+  debate: boolean;
   builtIn: boolean;
 }
 
-/** A built-in preset: generalist CLIs, every seat on the team default, and every limit at its default. */
+/** A built-in preset: generalist CLIs, every seat on the team default, every limit at its default, and the Debate round off. */
 function builtIn(id: string, title: string, description: string, perspectives: string[]): GroupChatPreset {
   return {
     id,
@@ -56,6 +59,7 @@ function builtIn(id: string, title: string, description: string, perspectives: s
     roundCap: DEFAULT_ROUND_CAP,
     turnTimeoutMinutes: DEFAULT_TURN_TIMEOUT,
     budgetUsd: DEFAULT_BUDGET,
+    debate: false,
     builtIn: true,
   };
 }
@@ -84,8 +88,8 @@ export const BUILTIN_PRESETS: readonly GroupChatPreset[] = [
 
 /**
  * `form` filled in from `preset`: its seats with their perspectives and CLIs, its Synthesizer, its
- * limits, and its team CLI and flags when it has them. The problem is kept, and each seat row gets
- * a new key from `newKey`.
+ * limits, its Debate round, and its team CLI and flags when it has them. The problem is kept, and
+ * each seat row gets a new key from `newKey`.
  */
 export function formFromPreset(form: SetupForm, preset: GroupChatPreset, newKey: () => string): SetupForm {
   return {
@@ -97,6 +101,7 @@ export function formFromPreset(form: SetupForm, preset: GroupChatPreset, newKey:
     roundCap: String(preset.roundCap),
     turnTimeout: String(preset.turnTimeoutMinutes),
     budget: preset.budgetUsd === null ? "" : String(preset.budgetUsd),
+    debate: preset.debate,
   };
 }
 
@@ -112,9 +117,10 @@ export interface PresetDraft {
   turnTimeoutMinutes: number;
   /** Null for No budget. */
   budgetUsd: number | null;
+  debate: boolean;
 }
 
-/** The team in `form` as a preset named `title`: its seats, its CLI defaults and its limits. The problem isn't saved. Call it once `saveBlocker` finds nothing in the way. */
+/** The team in `form` as a preset named `title`: its seats, its CLI defaults, its limits and its Debate round. The problem isn't saved. Call it once `saveBlocker` finds nothing in the way. */
 export function presetDraftOf(form: SetupForm, title: string, description: string): PresetDraft {
   const own = (choice: SeatChoice, flags: string) => (choice === "team" ? { cli: null, flags: "" } : { cli: choice, flags: flags.trim() });
   return {
@@ -127,6 +133,7 @@ export function presetDraftOf(form: SetupForm, title: string, description: strin
     roundCap: Number(form.roundCap),
     turnTimeoutMinutes: Number(form.turnTimeout),
     budgetUsd: budgetOf(form.budget) ?? null,
+    debate: form.debate,
   };
 }
 
@@ -163,7 +170,7 @@ function whole(value: unknown, what: string): number {
   return typeof value === "number" && Number.isInteger(value) ? value : malformed(what);
 }
 
-/** The operator's presets as the preset store returns them, parsed at the boundary. */
+/** The operator's presets as the preset store returns them, parsed at the boundary. A preset saved before the Debate round has it off. */
 export function parsePresets(raw: unknown): GroupChatPreset[] {
   if (!Array.isArray(raw)) throw new Error("The Group chat presets from the store aren't a list.");
   return raw.map((item: unknown): GroupChatPreset => {
@@ -174,6 +181,8 @@ export function parsePresets(raw: unknown): GroupChatPreset[] {
     if (teamCli === "team") malformed("no team CLI");
     const budget = item.budgetUsd;
     if (budget !== null && !(typeof budget === "number" && Number.isFinite(budget))) malformed("a budget that isn't a number");
+    const debate = item.debate ?? false;
+    if (typeof debate !== "boolean") malformed("a Debate round that isn't true or false");
     return {
       id: text(item.id, "no id"),
       title: text(item.title, "no title"),
@@ -187,6 +196,7 @@ export function parsePresets(raw: unknown): GroupChatPreset[] {
       roundCap: whole(item.roundCap, "a round cap that isn't a whole number"),
       turnTimeoutMinutes: whole(item.turnTimeoutMinutes, "a turn timeout that isn't a whole number"),
       budgetUsd: budget as number | null,
+      debate,
       builtIn: false,
     };
   });

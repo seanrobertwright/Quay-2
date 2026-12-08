@@ -178,3 +178,11 @@ test("New Group chat from a record fills in the problem, the seats, their perspe
   raw.budgetUsd = null;
   assert.equal(formFromRoom(parseRoom(raw), () => "k").budget, "");
 });
+
+test("New Group chat from a record copies the record's Debate round, and an older record's is off", () => {
+  const raw = (setup: Record<string, unknown>) => ({ ...rawRoom(OPENING, []), status: "stopped", setup: { problem: PROBLEM, roundCap: 2, ...setup } });
+  assert.equal(formFromRoom(parseRoom(raw({ debate: true })), () => "k").debate, true);
+  assert.equal(formFromRoom(parseRoom(raw({ debate: false })), () => "k").debate, false);
+  assert.equal(formFromRoom(parseRoom(raw({})), () => "k").debate, false, "a record saved before the Debate round");
+  assert.equal(setupOf(formFromRoom(parseRoom(raw({ debate: true })), () => "k")).debate, true);
+});
