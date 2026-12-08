@@ -535,8 +535,13 @@ pub(super) struct GhOutput {
 /// Runs `cmd` to the end and returns what it printed and whether it succeeded, or kills its
 /// process tree and fails once `timeout` passes.
 pub(super) fn output_within(cmd: &mut Command, timeout: std::time::Duration) -> Result<GhOutput, String> {
+    output_within_input(cmd, timeout, None)
+}
+
+/// [`output_within`], with `input`, if any, written to the command's standard input.
+pub(super) fn output_within_input(cmd: &mut Command, timeout: std::time::Duration, input: Option<Vec<u8>>) -> Result<GhOutput, String> {
     use crate::spawn::RunError;
-    match crate::spawn::output_within(cmd, timeout, None) {
+    match crate::spawn::output_within(cmd, timeout, input) {
         Ok(out) => Ok(GhOutput {
             stdout: out.stdout,
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),

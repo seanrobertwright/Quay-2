@@ -93,6 +93,37 @@ pub(super) fn gh_api(repo_path: &str, args: &[String], what: &str) -> Result<Vec
     }
 }
 
+/// A REST call whose fields go as a JSON body on `gh`'s standard input. Text a person wrote, such
+/// as a comment or a merge commit's message, goes this way: as an argument it would count toward
+/// the command line, which Windows caps at 32,767 characters, and a long one would stop `gh` from
+/// starting at all.
+#[derive(Debug, PartialEq)]
+pub(super) struct JsonRequest {
+    pub method: &'static str,
+    pub path: String,
+    pub body: serde_json::Value,
+}
+
+impl JsonRequest {
+    /// `gh api --method <method> <path> --input -`: the body is read from standard input.
+    pub(super) fn args(&self) -> Vec<String> {
+        vec!["api".into(), "--method".into(), self.method.into(), self.path.clone(), "--input".into(), "-".into()]
+    }
+}
+
+/// Sends `request` with `gh` in `repo_path` under `GH_TIMEOUT` and returns its stdout, or GitHub's
+/// error when it fails.
+pub(super) fn gh_api_json(repo_path: &str, request: &JsonRequest, what: &str) -> Result<Vec<u8>, String> {
+    let mut cmd = super::commands::create_gh_command(repo_path);
+    cmd.args(request.args());
+    let out = super::commands::output_within_input(&mut cmd, GH_TIMEOUT, Some(request.body.to_string().into_bytes()))?;
+    if out.success {
+        Ok(out.stdout)
+    } else {
+        Err(api_error(&out.stdout, &out.stderr, &format!("{what} failed")))
+    }
+}
+
 pub(super) fn number_arg(number: u32) -> Result<u32, String> {
     if number == 0 {
         Err("Not an issue or pull request number: 0".to_string())

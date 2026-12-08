@@ -3,9 +3,9 @@
 
 use serde::Serialize;
 
-use super::gh::{api_error, blocking, count, gh_api, pr_task, repo_slug, run_gh, text, RepoSlug};
+use super::gh::{api_error, blocking, count, gh_api, gh_api_json, pr_task, repo_slug, run_gh, text, RepoSlug};
 use super::models::GithubLabel;
-use super::pull_request_detail::{comment_args, comment_body};
+use super::pull_request_detail::{comment_body, comment_request};
 
 /// Assignees read per ticket; GitHub allows ten, so this reads them all.
 const ASSIGNEES_READ: u32 = 20;
@@ -379,7 +379,7 @@ pub async fn get_github_issue_choices(repo_path: String, repo: Option<String>) -
 #[tauri::command]
 pub async fn comment_on_github_issue(repo_path: String, repo: Option<String>, number: u32, body: String) -> Result<(), String> {
     comment_body(&body)?;
-    pr_task(repo, number, move |slug, number| gh_api(&repo_path, &comment_args(&slug, number, &body), "Comment").map(|_| ()))
+    pr_task(repo, number, move |slug, number| gh_api_json(&repo_path, &comment_request(&slug, number, &body), "Comment").map(|_| ()))
         .await
 }
 
@@ -399,7 +399,7 @@ pub async fn close_github_issue(
     }
     pr_task(repo, number, move |slug, number| {
         if let Some(body) = &comment {
-            gh_api(&repo_path, &comment_args(&slug, number, body), "Comment")?;
+            gh_api_json(&repo_path, &comment_request(&slug, number, body), "Comment")?;
         }
         gh_api(&repo_path, &close_args(&slug, number, reason), "Close").map(|_| ())
     })
