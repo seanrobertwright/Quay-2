@@ -106,6 +106,21 @@ test("agentsec exceptions baseline records 180-day expiring waivers and operator
   assert.ok(jsxLocations.has("src/slices/surface/a2ui/components/Button.tsx:105"));
 });
 
+function hasUpstreamIssueUrl(reason: string, issueNumber: number): boolean {
+  const matches = reason.match(/https:\/\/\S+/g) ?? [];
+  return matches.some((raw) => {
+    try {
+      const parsed = new URL(raw.replace(/[),.;]+$/, ""));
+      return (
+        parsed.origin === "https://github.com" &&
+        parsed.pathname === `/Zard-Lab/ai-agent-security/issues/${issueNumber}`
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
 test("agentsec false-positive waivers link the filed upstream Zard-Lab/ai-agent-security issue URLs", () => {
   const baseline = readAgentsecBaseline();
 
@@ -114,7 +129,7 @@ test("agentsec false-positive waivers link the filed upstream Zard-Lab/ai-agent-
   );
   assert.ok(npmIgnoreWaiver, "expected npm-ignore-scripts/missing-ignore-scripts waiver");
   assert.ok(
-    npmIgnoreWaiver.reason.includes("https://github.com/Zard-Lab/ai-agent-security/issues/2"),
+    hasUpstreamIssueUrl(npmIgnoreWaiver.reason, 2),
     `npm-ignore-scripts waiver reason must link upstream issue #2, got: ${npmIgnoreWaiver.reason}`,
   );
 
@@ -130,7 +145,7 @@ test("agentsec false-positive waivers link the filed upstream Zard-Lab/ai-agent-
   );
   for (const entry of actionPropWaivers) {
     assert.ok(
-      entry.reason.includes("https://github.com/Zard-Lab/ai-agent-security/issues/1"),
+      hasUpstreamIssueUrl(entry.reason, 1),
       `waiver at ${entry.location} must link upstream issue #1, got: ${entry.reason}`,
     );
   }
