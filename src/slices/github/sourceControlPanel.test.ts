@@ -9,6 +9,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { GithubIssue, GithubPullRequest } from "./types.ts";
 import type { GithubPage } from "./paging.ts";
+import { formatShortClock } from "../../lib/dates.ts";
 
 const { SourceControlPanel, REPO_SETTLE_MS } = await import("./SourceControlPanel.tsx");
 
@@ -450,4 +451,64 @@ test("the refresh button reports busy while loading, stays enabled, and notifies
 
   await gh.release("E:/repo");
   assert.equal(btn.getAttribute("aria-busy"), null);
+});
+
+test("a GitHub change reloads the lists and repository info in place, keeping the filters and search (#1237)", async () => {
+  let prs = [pr(12, "Source control panel"), pr(11, "Ticket view")];
+  const { container, invoked, rerender } = await render(github([], [], (cmd) => (cmd === "list_github_prs" ? page(prs) : undefined)), {
+    changeSeq: 0,
+  });
+  act(() => radio(container, "State", "All").click());
+  await settle();
+  type(field<HTMLInputElement>(container, "Filter by title, number, branch or label"), "panel");
+  const before = invoked.length;
+
+  prs = [pr(13, "New panel"), ...prs];
+  rerender({ changeSeq: 1 });
+  await settle();
+  const reloaded = invoked.slice(before).map(([cmd, args]) => [cmd, args.state ?? null]).sort();
+  assert.deepEqual(reloaded, [["get_github_repo_info", null], ["list_github_issues", "open"], ["list_github_prs", "all"]]);
+  assert.deepEqual(rows(container).map((r) => /#(\d+)/.exec(r.textContent ?? "")?.[1]), ["13", "12"]);
+  assert.equal(field<HTMLInputElement>(container, "Filter by title, number, branch or label").value, "panel");
+  assert.equal(radio(container, "State", "All").getAttribute("aria-checked"), "true");
+});
+
+test("a GitHub change while the panel is closed reads nothing until it opens, and opening reads once (#1237)", async () => {
+  const { invoked, rerender } = await render(github([pr(1, "One")], []), { changeSeq: 0 });
+  rerender({ isOpen: false });
+  await settle();
+  const before = invoked.length;
+  rerender({ isOpen: false, changeSeq: 1 });
+  await settle();
+  assert.equal(invoked.length, before);
+  rerender({ isOpen: true, changeSeq: 1 });
+  await settle();
+  assert.equal(invoked.length, before + 3);
+});
+
+test("the Polling marker sits left of Refresh and reads checking, then the checked time (#1237)", async () => {
+  const { container, rerender } = await render(github([], []), { pollMarker: { kind: "checking" } });
+  const marker = container.querySelector<HTMLElement>("[data-poll-marker]");
+  assert.ok(marker);
+  assert.equal(marker.textContent, "Polling · checking…");
+  assert.equal(marker.title, "Checks GitHub every 15 s while Quay is in front, every 60 s otherwise, paused while minimized.");
+  assert.equal(marker.getAttribute("aria-live"), null);
+  assert.equal(marker.querySelector("[aria-hidden='true']")?.className.includes("animate"), false);
+  assert.equal(marker.nextElementSibling === button(container, "Refresh pull requests and issues"), true);
+  rerender({ pollMarker: { kind: "checked", at: 1_000_000 } });
+  assert.equal(marker.textContent, `Polling · checked ${formatShortClock(1_000_000)}`);
+});
+
+test("a reload after a GitHub change that fails keeps the list and name, and shows no error (#1237)", async () => {
+  let failing = false;
+  const { container, rerender } = await render(
+    github([pr(12, "Source control panel")], [], () => (failing ? Promise.reject(new Error("gh did not answer within 20 s")) : undefined)),
+    { changeSeq: 0 },
+  );
+  failing = true;
+  rerender({ changeSeq: 1 });
+  await settle();
+  assert.equal(container.querySelector('[role="alert"]') === null, true);
+  assert.deepEqual(rows(container).map((r) => /#(\d+)/.exec(r.textContent ?? "")?.[1]), ["12"]);
+  assert.equal(container.querySelector("h2")?.nextElementSibling?.textContent, "o/r");
 });

@@ -8,6 +8,8 @@ import type { GithubIssue, GithubPullRequest, GithubRepoInfo } from "./types.ts"
 import { canLoadMore, GITHUB_LIST_CAP, loadedCountLabel } from "./paging.ts";
 import { RefreshButton } from "./RefreshButton.tsx";
 import { useLoadMoreSentinel, usePagedGithubList, type PagedGithubList } from "./usePagedGithubList.ts";
+import { useReloadOn } from "../companion/useGithubRead.ts";
+import { markerText, POLL_TOOLTIP, type PollMarker } from "./pollModel.ts";
 
 interface SourceControlPanelProps {
   /** Whether the panel shows; it reads GitHub only while it does. */
@@ -28,6 +30,10 @@ interface SourceControlPanelProps {
   onResolveConflicts?: (pr: GithubPullRequest) => void;
   /** Called when the operator clicks Refresh, so the module bar's open PR count refreshes too. */
   onRefresh?: () => void;
+  /** The shared poll's `githubChangeSeq`: each bump reloads the lists and repository info in place. */
+  changeSeq?: number;
+  /** The shared poll's marker for the selected repository, shown left of Refresh. */
+  pollMarker?: PollMarker;
 }
 
 type ListKind = "prs" | "issues";
@@ -132,6 +138,20 @@ const LoadMoreRow = ({ pages, sentinelRef }: { pages: PagedGithubList<unknown>; 
   );
 };
 
+/**
+ * How fresh the lists are: a dot and the shared poll's text, styled like the status bar's Archon
+ * item. Plain text, not a live region, so its time is not read out on every check.
+ */
+const PollingMarker = ({ marker }: { marker: PollMarker }) => (
+  <span data-poll-marker title={POLL_TOOLTIP} className="ml-auto min-w-0 flex items-center gap-1.5 text-[11px] text-[#8b949e]">
+    <span
+      aria-hidden="true"
+      className={`w-2 h-2 rounded-full shrink-0 ${marker.kind === "checked" ? "bg-[#3fb950]" : "bg-[#6e7681]"}`}
+    />
+    <span className="truncate">{markerText(marker)}</span>
+  </span>
+);
+
 /** An exclusive choice drawn as a radio group; arrow keys move the choice and focus together. */
 const Choice = <T extends string>({
   label,
@@ -217,6 +237,8 @@ export const SourceControlPanel = ({
   onOpenPrePrAudit,
   onResolveConflicts,
   onRefresh,
+  changeSeq,
+  pollMarker,
 }: SourceControlPanelProps) => {
   const id = useId();
   const [repoInfo, setRepoInfo] = useState<{ repoPath: string; info: GithubRepoInfo | null } | null>(null);
@@ -245,7 +267,8 @@ export const SourceControlPanel = ({
 
   // Each load spawns `gh`, so each reruns only when its own inputs change: a filter change
   // refetches its own list and nothing else.
-  const loadRepo = useCallback(() => {
+  // A quiet load is the shared poll's: a failure keeps what is shown, and the next change retries.
+  const loadRepo = useCallback((quiet = false) => {
     if (!repoPath) return;
     const run = ++repoRunRef.current;
     setRepoLoading(true);
@@ -258,7 +281,7 @@ export const SourceControlPanel = ({
       },
       () => {
         if (run !== repoRunRef.current) return;
-        setRepoInfo({ repoPath, info: null });
+        if (!quiet) setRepoInfo({ repoPath, info: null });
         setRepoLoading(false);
       },
     );
@@ -277,6 +300,17 @@ export const SourceControlPanel = ({
   useEagerLoad(loadRepo, isOpen, repoPath);
   useEagerLoad(loadPrs, isOpen, repoPath);
   useEagerLoad(loadIssues, isOpen, repoPath);
+
+  // A change found by the shared poll reloads the lists in place, keeping the filters and search. A
+  // failed reload keeps the lists shown instead of an error. A closed panel skips it: opening the
+  // panel reads the lists again anyway.
+  const reloadOnChange = useCallback(() => {
+    if (!isOpen || !repoPath) return;
+    loadRepo(true);
+    loadFirstPrPage().catch(() => undefined);
+    loadFirstIssuePage().catch(() => undefined);
+  }, [isOpen, repoPath, loadRepo, loadFirstPrPage, loadFirstIssuePage]);
+  useReloadOn(changeSeq, reloadOnChange);
 
   const query = search.trim().toLowerCase();
   const prs = useMemo(() => prPages.list.items.filter((pr) => !query || prMatches(pr, query)), [prPages.list.items, query]);
@@ -322,6 +356,7 @@ export const SourceControlPanel = ({
         ) : (
           repoName && <span className="min-w-0 truncate text-[11px] text-[#c9d1d9]">{repoName}</span>
         )}
+        {pollMarker && <PollingMarker marker={pollMarker} />}
         <RefreshButton
           label="Refresh pull requests and issues"
           refreshing={repoLoading || prPages.isLoadingFirstPage || issuePages.isLoadingFirstPage}
@@ -331,7 +366,7 @@ export const SourceControlPanel = ({
             loadIssues();
             onRefresh?.();
           }}
-          className="ml-auto"
+          className={pollMarker ? "" : "ml-auto"}
         />
       </div>
 

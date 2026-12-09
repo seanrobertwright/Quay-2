@@ -7,6 +7,7 @@ import {
   formatUtcTimestamp,
   formatLargestUnit,
   formatRunClock,
+  formatShortClock,
   formatTimeAgo,
   formatTimeWaited,
   startOfLocalDay,
@@ -175,4 +176,12 @@ test("isoWeekOf names the ISO week a moment falls in, in UTC, and the Monday it 
   assert.deepEqual(isoWeekOf(at("2021-01-03T12:00:00Z")), { week: "2020-W53", start: "2020-12-28" });
   assert.deepEqual(isoWeekOf(at("2024-12-30T00:00:00Z")), { week: "2025-W01", start: "2024-12-30" });
   assert.deepEqual(isoWeekOf(at("1970-01-01T00:00:00Z")), { week: "1970-W01", start: "1969-12-29" });
+});
+
+test("formatShortClock gives the local clock time to the minute, with no seconds", () => {
+  const ms = epochMsFromLocalParts({ year: 2026, month: 12, day: 8, hour: 14, minute: 7 });
+  assert.ok(ms !== null);
+  const text = formatShortClock(ms);
+  assert.match(text, /\b(2|14):07\b/);
+  assert.doesNotMatch(text, /:\d\d:\d\d/);
 });
