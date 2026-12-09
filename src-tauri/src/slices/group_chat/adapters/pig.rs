@@ -26,6 +26,7 @@ pub const ADAPTER: CliAdapter = CliAdapter {
     command,
     parse,
     usage: UsageCounting { tokens: Counted::PerRun, dollars: Some(Counted::PerRun) },
+    runs_commands: false,
 };
 
 /// The command for one run of a PiG seat.

@@ -45,6 +45,7 @@ pub const ADAPTER: CliAdapter = CliAdapter {
     command,
     parse,
     usage: UsageCounting { tokens: Counted::PerRun, dollars: Some(Counted::SessionTotal) },
+    runs_commands: true,
 };
 
 /// The command for one run of a Claude seat.

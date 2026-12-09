@@ -9,7 +9,7 @@ fn the_proposals_prompt_carries_the_problem_word_for_word() {
 
 #[test]
 fn the_proposals_prompt_states_the_rules_of_the_phase() {
-    let prompt = proposals_prompt("Pick a design.", &generalist());
+    let prompt = proposals_prompt("Pick a design.", &seat_on("Claude", Cli::Claude));
     for rule in [
         "read-only",
         "Do not create, change or delete any file",
@@ -18,6 +18,43 @@ fn the_proposals_prompt_states_the_rules_of_the_phase() {
         "without seeing the other participants' proposals",
     ] {
         assert!(prompt.contains(rule), "missing {rule:?} in {prompt}");
+    }
+}
+
+/// Every prompt that states the read-only rule, as a seat on `cli` gets it.
+fn prompts_on(cli: Cli) -> Vec<String> {
+    let draft = Draft { plan: "## Problem\n\nP".into(), disagreements: String::new(), debate_outcome: String::new() };
+    let (seat, synth) = (seat_on("Seat", cli), synthesizer_seat(cli));
+    vec![
+        proposals_prompt("P", &seat),
+        debate_prompt(&seat, &[Labelled { seat: "Other", text: "O", verdict: None }], true),
+        synthesis_prompt("P", 1, &[], &synth),
+        synthesis_prompt("P", 2, &[], &synth),
+        review_prompt(1, &draft, &[], 0, false, &seat),
+        deadlock_prompt(1, &[], &[], &synth),
+        extra_round_deadlock_prompt(2, &[], &[], &synth),
+        gate_now_prompt(1, &[], &[], &synth),
+        reprompt_prompt(Phase::Review, "No verdict.", cli),
+    ]
+}
+
+#[test]
+fn every_prompt_says_commands_are_disabled_to_a_seat_whose_cli_runs_none() {
+    for cli in [Cli::Antigravity, Cli::OpenCode, Cli::Pig] {
+        for prompt in prompts_on(cli) {
+            assert!(prompt.contains("Shell commands are disabled"), "{cli:?}: {prompt}");
+            assert!(!prompt.contains("tests, builds and grep"), "{cli:?}: {prompt}");
+        }
+    }
+}
+
+#[test]
+fn every_prompt_allows_analysis_commands_to_a_seat_whose_cli_runs_them() {
+    for cli in [Cli::Claude, Cli::Codex] {
+        for prompt in prompts_on(cli) {
+            assert!(prompt.contains("tests, builds and grep"), "{cli:?}: {prompt}");
+            assert!(!prompt.contains("Shell commands are disabled"), "{cli:?}: {prompt}");
+        }
     }
 }
 
@@ -187,13 +224,15 @@ fn a_reprompt_says_why_quay_couldnt_read_the_reply_and_the_shape_the_phase_needs
         ),
     ];
     for (phase, reason, parts) in table {
-        let prompt = reprompt_prompt(phase, reason);
-        assert!(prompt.starts_with(&format!("Quay couldn't read your last reply. {reason}\n\n")), "{prompt}");
-        assert!(prompt.contains(READ_ONLY), "{prompt}");
-        assert!(prompt.ends_with("Quay asks only this once."), "{prompt}");
-        assert!(!prompt.contains("  "), "a run of spaces in {prompt:?}");
-        for part in parts {
-            assert!(prompt.contains(part), "missing {part:?} in {prompt}");
+        for cli in [Cli::Claude, Cli::Antigravity] {
+            let prompt = reprompt_prompt(phase, reason, cli);
+            assert!(prompt.starts_with(&format!("Quay couldn't read your last reply. {reason}\n\n")), "{prompt}");
+            assert!(prompt.contains(read_only_rule(cli)), "{prompt}");
+            assert!(prompt.ends_with("Quay asks only this once."), "{prompt}");
+            assert!(!prompt.contains("  "), "a run of spaces in {prompt:?}");
+            for part in parts {
+                assert!(prompt.contains(part), "missing {part:?} in {prompt}");
+            }
         }
     }
 }
@@ -208,11 +247,18 @@ fn the_perspective_prompt_adds_one_sentence_after_the_shared_prompt() {
     );
 }
 
+use crate::slices::group_chat::deadlock::{deadlock_prompt, extra_round_deadlock_prompt, gate_now_prompt};
+use crate::slices::group_chat::debate::debate_prompt;
 use crate::slices::group_chat::room::{synthesizer_seat, Cli, Seat, SYNTHESIZER_ID};
+
+/// A participant seat as the room's roster names it, on `cli`.
+fn seat_on(name: &str, cli: Cli) -> Seat {
+    Seat::new("seat-2".into(), name.into(), cli)
+}
 
 /// A participant seat as the room's roster names it, with `perspective` when it has one.
 fn participant(name: &str, perspective: Option<&str>) -> Seat {
-    let mut seat = Seat::new("seat-2".into(), name.into(), Cli::OpenCode);
+    let mut seat = seat_on(name, Cli::OpenCode);
     seat.perspective = perspective.map(String::from);
     seat
 }
@@ -259,11 +305,11 @@ fn round_1_review_carries_the_debate_outcome_after_open_disagreements_and_round_
 
 #[test]
 fn a_synthesis_reprompt_names_debate_outcome_only_when_asked_for_it() {
-    let with_outcome = reprompt_prompt_for(Phase::Synthesis, "The draft has no Debate outcome heading.", true);
+    let with_outcome = reprompt_prompt_for(Phase::Synthesis, "The draft has no Debate outcome heading.", Cli::Claude, true);
     for part in ["`## Debate outcome`", "`Changed the draft:`", "`Still unresolved:`"] {
         assert!(with_outcome.contains(part), "missing {part:?} in {with_outcome}");
     }
-    let without = reprompt_prompt_for(Phase::Synthesis, "The draft has no Rationale heading.", false);
+    let without = reprompt_prompt_for(Phase::Synthesis, "The draft has no Rationale heading.", Cli::Claude, false);
     assert!(!without.contains("Debate outcome"), "{without}");
 }
 

@@ -45,6 +45,7 @@ pub const ADAPTER: CliAdapter = CliAdapter {
     command,
     parse,
     usage: UsageCounting { tokens: Counted::SessionTotal, dollars: None },
+    runs_commands: true,
 };
 
 /// The overrides every run carries: no web search, and none of the features that reach the network

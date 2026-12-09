@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::prompts::{labelled, your_name_and_perspective, Labelled, READ_ONLY, REVIEW_WORDS};
+use super::prompts::{labelled, read_only_rule, your_name_and_perspective, Labelled, REVIEW_WORDS};
 use super::room::Seat;
 
 /// The most competing options a deadlock summary lists.
@@ -101,7 +101,7 @@ fn summary_prompt(why: &str, answers_heading: &str, answers: &[Labelled], seats:
     format!(
         "You are the Synthesizer in a Group chat. {} {why}, so this is your deadlock summary, the last \
          turn before the operator decides.\n\n\
-         {READ_ONLY}\n\n\
+         {}\n\n\
          Quay shows the operator your latest draft plan as the leading draft, and the final \
          round's objections word for word. Don't repeat either. Your task is to list the competing \
          options: the distinct approaches, other than the leading draft as it stands, that some \
@@ -113,6 +113,7 @@ fn summary_prompt(why: &str, answers_heading: &str, answers: &[Labelled], seats:
          leading draft, write None under the heading. Write nothing after the options.\n\n\
          {answers_heading}, word for word:\n\n{}",
         your_name_and_perspective(synthesizer),
+        read_only_rule(synthesizer.cli),
         names.join(", "),
         labelled(answers, REVIEW_WORDS, true),
     )

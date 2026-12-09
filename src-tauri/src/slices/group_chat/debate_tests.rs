@@ -17,7 +17,7 @@ fn the_debate_prompt_carries_the_seat_the_rules_the_other_proposals_and_who_read
     let prompt = debate_prompt(&seat("Alice", Some("Security")), &others, true);
     for part in [
         "In this room your name is Alice, and your perspective is Security.",
-        READ_ONLY,
+        "Reading and analysis commands, such as tests, builds and grep, are allowed.",
         "### Bob\n\nBOB-PROPOSAL",
         "### Carol\n\nCAROL-PROPOSAL",
         "Address one or two of these seats, and no other: Bob and Carol.",
@@ -42,16 +42,26 @@ fn a_seat_with_no_proposal_is_told_it_made_none_and_may_only_answer_the_others()
     // It comes with the seat's name, before the rules and the proposals
     let name_at = prompt.find("your name is Alice").unwrap();
     let told_at = prompt.find(NO_PROPOSAL).unwrap();
-    assert!(name_at < told_at && told_at < prompt.find(READ_ONLY).unwrap(), "{prompt}");
+    assert!(name_at < told_at && told_at < prompt.find("This deliberation is read-only.").unwrap(), "{prompt}");
     assert!(prompt.contains("Address one or two of these seats, and no other: Bob and Carol."), "{prompt}");
 }
 
 #[test]
-fn every_cli_gets_the_same_debate_prompt() {
+fn every_cli_gets_the_same_debate_prompt_but_for_whether_it_can_run_commands() {
     let others = [proposal("Bob", "B")];
-    let mut on_codex = seat("Alice", None);
-    on_codex.cli = Cli::Codex;
-    assert_eq!(debate_prompt(&seat("Alice", None), &others, true), debate_prompt(&on_codex, &others, true));
+    let on = |cli| {
+        let mut seat = seat("Alice", None);
+        seat.cli = cli;
+        debate_prompt(&seat, &others, true)
+    };
+    let allowed = "Reading and analysis commands, such as tests, builds and grep, are allowed.";
+    let disabled = "Shell commands are disabled in this run; inspect files with your file-reading tools instead.";
+    let with_commands = on(Cli::Claude);
+    assert!(with_commands.contains(allowed), "{with_commands}");
+    assert_eq!(on(Cli::Codex), with_commands);
+    for cli in [Cli::Antigravity, Cli::OpenCode, Cli::Pig] {
+        assert_eq!(on(cli), with_commands.replace(allowed, disabled), "{cli:?}");
+    }
 }
 
 #[test]

@@ -334,6 +334,7 @@ mod tests {
         write_launch_files(&(Cli::Antigravity.adapter().launch_files)(&room, &project)).unwrap();
         let written = std::fs::read_to_string(room.join(SETTINGS_FILE)).unwrap();
         assert!(written.contains("write_file(*)"), "{written}");
+        assert!(written.contains("command(*)"), "{written}");
         assert!((Cli::Claude.adapter().launch_files)(&room, &project).is_empty());
     }
 

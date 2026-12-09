@@ -60,7 +60,7 @@ pub(super) fn settle(
         turn.reprompted = true;
         turn.state = TurnState::Queued;
         let debate_outcome = phase == Phase::Synthesis && rounds::expects_debate_outcome(round, transcript);
-        let text = reprompt_prompt_for(phase, &reason_of(&entry), debate_outcome);
+        let text = reprompt_prompt_for(phase, &reason_of(&entry), seat.cli, debate_outcome);
         let request = rounds::request(state, &seat, &text);
         let reprompt = Entry::Reprompt { at_ms, phase, round, seat_id: seat_id.to_string(), text };
         return (vec![entry, reprompt], Next::Reprompt((seat_id.to_string(), request)));
