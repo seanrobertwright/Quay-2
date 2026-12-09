@@ -232,8 +232,10 @@ fn a_debate_reply_that_breaks_a_heading_rule_is_re_prompted_once_and_then_sits_o
     assert!(reprompts[0].contains("`## To <seat"), "{}", reprompts[0]);
     assert!(view.transcript.iter().any(|e| matches!(e, Entry::SatOut { phase: Phase::Debate, seat_id, .. } if seat_id == "seat-1")));
     // The replies with no item labels were taken, and the room went on to its first draft
-    let replies = debate_replies(&view);
-    assert_eq!(replies.iter().map(|(seat, _, _)| seat.as_str()).collect::<Vec<_>>(), ["seat-2", "seat-3"]);
+    // The seats answer in parallel, so either reply may be the first
+    let mut replied: Vec<String> = debate_replies(&view).into_iter().map(|(seat, _, _)| seat).collect();
+    replied.sort();
+    assert_eq!(replied, ["seat-2", "seat-3"]);
     assert!(view.transcript.iter().any(|e| matches!(e, Entry::Draft { round: 1, .. })));
 }
 
