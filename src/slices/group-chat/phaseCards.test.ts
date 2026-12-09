@@ -120,7 +120,7 @@ test("a Synthesis card shows Agreed approach and Work breakdown first, its open 
   assert.equal(first.changedSince, null);
   assert.equal(first.disagreements, "- Hash or normalise?");
   const second = card(items, "Round 2 · Synthesis").draft!;
-  assert.equal(second.changedSince, 1);
+  assert.equal(second.changedSince, "round 1");
   const changed = second.sections.flatMap((s) => s.runs.filter((r) => r.changed).map((r) => `${s.heading}: ${r.text}`));
   assert.deepEqual(changed, ["Agreed approach: Cache the index."]);
 });

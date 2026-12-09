@@ -1,7 +1,8 @@
 // The Group chat stage tab's stream, worked out from the room alone: one card per phase the room
 // ran, in the order it ran them, with the notices that sit between the cards. A Proposals, Debate or
 // Review card holds a tile per participant seat; a Synthesis card holds the draft; a Deadlock
-// summary card holds the Synthesizer's summary. An interjection sits after the card of the phase it
+// summary card holds the Synthesizer's summary. A room that left its gate to run a round it had
+// already drafted gets a second card for it. An interjection sits after the card of the phase it
 // was sent in, labelled with the phase it joins.
 import { formatClock } from "../../lib/dates.ts";
 import { budgetNoticeText, isBudgetEntry, type BudgetEntry } from "./budgetNotices.ts";
@@ -83,10 +84,10 @@ export interface DraftView {
   sections: DraftSection[];
   /** The open disagreements, as the Synthesizer listed them. */
   disagreements: string;
-  /** Round 1's Debate outcome in a debate room whose Debate ran, or null otherwise. */
+  /** Round 1's Debate outcome in a debate room whose Debate ran, or what the operator wrote as one in an edited draft, or null. */
   debateOutcome: DebateOutcomeView | null;
-  /** The round of the previous draft the changes are against, or null for the first draft. */
-  changedSince: number | null;
+  /** The previous draft the changes are against, as "round 1" or "the first draft", or null for the first draft. */
+  changedSince: string | null;
 }
 
 export interface Tally {
@@ -115,7 +116,7 @@ export interface SeatPrompt {
 
 export interface PhaseCard {
   kind: "card";
-  /** Unique within the room: the phase and its round. */
+  /** Unique within the room: the phase and its round, and for a phase run again in the same round, its place in the stream. */
   key: string;
   phase: Phase;
   round: number;
@@ -268,11 +269,11 @@ export function debateOutcomeFromRoom(room: Room, text: string): DebateOutcomeVi
   return formatDebateOutcome(room, text, replied.size > 0, noReplySeatIds);
 }
 
-/** The draft `plan`, with each line that isn't in the same section of `previous` marked changed. */
+/** The draft `plan`, with each line that isn't in the same section of `previous` marked changed. `previous.name` is how the card names that draft. */
 export function draftView(
   plan: string,
   disagreements: string,
-  previous: { round: number; plan: string } | null,
+  previous: { name: string; plan: string } | null,
   debateOutcome: DebateOutcomeView | null = null,
 ): DraftView {
   const before = new Map(previous ? planSections(previous.plan).map((s) => [s.heading, new Set(s.lines.map((l) => l.trim()))]) : []);
@@ -290,7 +291,7 @@ export function draftView(
     }
     return { key: heading, heading, lead: LEAD_SECTIONS.has(heading), runs };
   });
-  return { sections, disagreements, debateOutcome, changedSince: previous?.round ?? null };
+  return { sections, disagreements, debateOutcome, changedSince: previous?.name ?? null };
 }
 
 const usageTokens = (usage: { inputTokens: number; outputTokens: number }) => formatTokens(usage.inputTokens + usage.outputTokens);
@@ -298,7 +299,6 @@ const usageCost = (usage: { costUsd: number | null }) => (usage.costUsd === null
 
 /** The stream of `room`: its phase cards in the order the room ran them, with the notices between them. */
 export function streamCards(room: Room): StreamItem[] {
-  const runningKey = isUnderway(room) ? cardKey(room.phase, room.round) : null;
   const entries = new Map<string, RoomEntry[]>();
   const order: { phase: Phase; round: number; key: string }[] = [];
   // What sits after each card: its notices and the interjections sent while it was the latest
@@ -307,12 +307,18 @@ export function streamCards(room: Room): StreamItem[] {
   const started = new Set(room.transcript.flatMap((entry) => (entry.kind === "prompt" ? [`${entry.phase}:${entry.round}`] : [])));
   let interjections = 0;
   const noticeCounts = new Map<string, number>();
+  // Each phase and round's latest card, and the cards the room left behind when it left its gate.
+  // A room that went to its gate with only a first draft then runs round 1 again, in new cards
+  const latest = new Map<string, string>();
+  const leftBehind = new Set<string>();
   const add = (phase: Phase, round: number) => {
-    const key = cardKey(phase, round);
-    if (!entries.has(key)) {
-      entries.set(key, []);
-      order.push({ phase, round, key });
-    }
+    const name = cardKey(phase, round);
+    const last = latest.get(name);
+    if (last !== undefined && !leftBehind.has(last)) return last;
+    const key = last === undefined ? name : `${name}:${order.length}`;
+    latest.set(name, key);
+    entries.set(key, []);
+    order.push({ phase, round, key });
     return key;
   };
   // A room the operator sent to the gate from its budget pause didn't reach its round cap
@@ -331,11 +337,12 @@ export function streamCards(room: Room): StreamItem[] {
         ? `At the gate, the operator sent an edited plan to Review: ${title}.`
         : `At the gate, the operator asked for another round: ${title}.`;
       after.set(key, [...(after.get(key) ?? []), { kind: "notice", key: `notice:extra-round:${entry.round}:${index}`, text }]);
+      for (const left of entries.keys()) leftBehind.add(left);
       return;
     }
     if (entry.kind === "treeChange") {
       // After the card of the phase it was found in
-      const key = add(entry.change.phase, entry.change.round);
+      const key = latest.get(cardKey(entry.change.phase, entry.change.round)) ?? add(entry.change.phase, entry.change.round);
       after.set(key, [...(after.get(key) ?? []), { kind: "notice", key: `notice:tree-change:${entry.atMs}`, text: treeChangeNotice(entry.change, cardTitle(entry.change.phase, entry.change.round)) }]);
       return;
     }
@@ -361,10 +368,12 @@ export function streamCards(room: Room): StreamItem[] {
       after.set(key, [...(after.get(key) ?? []), { ...notice, key: `${base}:${seen}` }]);
     }
   });
-  if (runningKey && room.phase !== "opening") add(room.phase, room.round);
+  if (isUnderway(room) && room.phase !== "opening") add(room.phase, room.round);
+  // The card of the phase the room is in, or was in when it ended
+  const currentKey = latest.get(cardKey(room.phase, room.round)) ?? null;
+  const runningKey = isUnderway(room) ? currentKey : null;
 
   const drafts = room.transcript.filter((e): e is Extract<RoomEntry, { kind: "draft" }> => e.kind === "draft");
-  const latestDraftRound = lastOf(drafts)?.round ?? null;
   const items: StreamItem[] = [];
   // The rounds the operator granted at the gate, each with how the room reached the gate it left:
   // their Review led to the gate, not the round cap
@@ -383,7 +392,7 @@ export function streamCards(room: Room): StreamItem[] {
             ? "Consensus"
             : "No consensus"
           : null;
-    const card = buildCard(room, phase, round, entries.get(key) ?? [], key === runningKey, { drafts, latestDraftRound, result });
+    const card = buildCard(room, phase, round, entries.get(key) ?? [], key === runningKey, { key, current: key === currentKey, drafts, result });
     // The round cap, or the end of an extra round, is what leads to a deadlock summary, so its notice sits before that card
     if (phase === "deadlock" && !wentEarly) items.push(roundCapNotice(round, extraRounds.has(round)));
     items.push(card, ...(after.get(key) ?? []));
@@ -453,9 +462,12 @@ function noticeOf(room: Room, entry: CardEntry): Omit<StreamNotice, "key"> | nul
 
 /** What a card needs from the rest of the stream. */
 interface CardContext {
+  /** The card's key. */
+  key: string;
+  /** Whether this is the card of the phase the room is in, or was in when it ended. */
+  current: boolean;
   /** Every draft in the room, in the order written. */
   drafts: Extract<RoomEntry, { kind: "draft" }>[];
-  latestDraftRound: number | null;
   /** How the Review ended once it has: a phase after it, or the gate. */
   result: PhaseCard["result"];
 }
@@ -463,7 +475,7 @@ interface CardContext {
 function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[], running: boolean, context: CardContext): PhaseCard {
   const card: PhaseCard = {
     kind: "card",
-    key: cardKey(phase, round),
+    key: context.key,
     phase,
     round,
     title: cardTitle(phase, round),
@@ -502,13 +514,17 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     const draft = entries.find((e) => e.kind === "draft");
     // A draft the operator edited and sent to Review is that round's draft, and the operator wrote it
     const byOperator = draft?.seatId === OPERATOR_ID;
-    const synthesizer = seatTile(room, byOperator ? OPERATOR_ID : room.synthesizer.id, phase, round, entries, running);
+    const synthesizer = seatTile(room, byOperator ? OPERATOR_ID : room.synthesizer.id, phase, context.current, entries, running);
     card.synthesizer = synthesizer;
     if (draft) {
-      const previous = lastOf(context.drafts.filter((d) => d.round < round));
-      const outcome = round === 1 ? debateOutcomeFromRoom(room, draft.debateOutcome) : null;
-      card.draft = draftView(draft.plan, draft.disagreements, previous ? { round: previous.round, plan: previous.plan } : null, outcome);
-      card.open = running || round === context.latestDraftRound;
+      const previous = lastOf(context.drafts.slice(0, context.drafts.indexOf(draft)));
+      // The operator's draft reports no Debate, so it shows only what the operator wrote there
+      const ownOutcome = draft.debateOutcome.trim();
+      const operatorsOutcome = ownOutcome === "" ? null : { text: ownOutcome, noReply: null };
+      const outcome = byOperator ? operatorsOutcome : round === 1 ? debateOutcomeFromRoom(room, draft.debateOutcome) : null;
+      const previousName = previous?.round === round ? "the first draft" : `round ${previous?.round}`;
+      card.draft = draftView(draft.plan, draft.disagreements, previous ? { name: previousName, plan: previous.plan } : null, outcome);
+      card.open = running || draft === lastOf(context.drafts);
     }
     card.summary = draft
       ? `${byOperator ? "Draft by the operator" : "Draft"}: ${firstLine(planSections(draft.plan).find((s) => s.heading === "Agreed approach")?.lines.join("\n") ?? draft.plan)}`
@@ -518,7 +534,7 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
     return card;
   }
   if (phase === "deadlock") {
-    const synthesizer = seatTile(room, room.synthesizer.id, phase, round, entries, running);
+    const synthesizer = seatTile(room, room.synthesizer.id, phase, context.current, entries, running);
     card.tiles = [synthesizer];
     const summary = entries.find((e) => e.kind === "deadlock");
     const options = summary?.kind === "deadlock" ? summary.options.length : 0;
@@ -529,7 +545,7 @@ function buildCard(room: Room, phase: Phase, round: number, entries: RoomEntry[]
         : `${synthesizer.name}: ${synthesizer.stateText}`;
     return card;
   }
-  const tiles = room.seats.map((seat) => seatTile(room, seat.id, phase, round, entries, running));
+  const tiles = room.seats.map((seat) => seatTile(room, seat.id, phase, context.current, entries, running));
   if (phase === "proposals" || phase === "debate") {
     card.tiles = tiles;
     const answered = tiles.filter((t) => t.state === "answered").length;
@@ -594,8 +610,11 @@ function withoutVerdictLine(parts: { shared: string; pastCut: string | null }, h
   return parts.pastCut === null ? { shared: strip(parts.shared), pastCut: null } : { shared: parts.shared, pastCut: strip(parts.pastCut) };
 }
 
-/** `seatId`'s tile in `phase` of `round`: its reply when it has one, or where its turn stands. */
-function seatTile(room: Room, seatId: string, phase: Phase, round: number, entries: RoomEntry[], running: boolean): SeatTile {
+/**
+ * `seatId`'s tile in a card of `phase` that holds `entries`: its reply when it has one, or where its
+ * turn stands. `current` says the card is the one of the phase the room is in, or was in when it ended.
+ */
+function seatTile(room: Room, seatId: string, phase: Phase, current: boolean, entries: RoomEntry[], running: boolean): SeatTile {
   const seat = seatId === room.synthesizer.id ? room.synthesizer : room.seats.find((s) => s.id === seatId);
   const base = {
     key: `tile:${seatId}`,
@@ -612,7 +631,7 @@ function seatTile(room: Room, seatId: string, phase: Phase, round: number, entri
   // A turn still under way, as after a re-prompt or while it waits for its retry, shows where it stands
   if (running && turn && isOpen(turn)) return liveTile(room, base, turn, entries);
   // A turn Stop ended in the room's last phase says so, whatever the phase held of it before
-  if (room.phase === phase && room.round === round && stoppedTurn(room, turn)) return { ...base, state: "stopped", stateText: STOPPED_TEXT };
+  if (current && stoppedTurn(room, turn)) return { ...base, state: "stopped", stateText: STOPPED_TEXT };
   // The seat's latest outcome in the phase: a reply, or that it sat out
   const reply = lastOf(entries.filter((e) => (e.kind === "reply" || e.kind === "draft" || e.kind === "deadlock" || e.kind === "satOut") && e.seatId === seatId));
   if (reply?.kind === "satOut") return { ...base, state: "satOut", stateText: `Sat out: ${reply.reason}` };

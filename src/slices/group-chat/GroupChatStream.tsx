@@ -264,7 +264,7 @@ function Draft({ cardKey, draft, toggles }: { cardKey: string; draft: DraftView;
   const changesFolded = draft.changedSince !== null && !all && draft.sections.some((section) => !section.lead && changed(section));
   return (
     <div className="space-y-2">
-      {highlightInView && <p className="text-[11px] text-[#8b949e]">Highlighted: changed since round {draft.changedSince}.</p>}
+      {highlightInView && <p className="text-[11px] text-[#8b949e]">Highlighted: changed since {draft.changedSince}.</p>}
       <div id={id} className="space-y-2">
         {shown.map((section) => (
             <div key={section.key}>
@@ -273,7 +273,7 @@ function Draft({ cardKey, draft, toggles }: { cardKey: string; draft: DraftView;
                 {section.runs.map((run) =>
                   run.changed ? (
                     <mark key={run.key} className="rounded-sm bg-[#3fb950]/20 text-[#c9d1d9]">
-                      <span className="sr-only">Changed since round {draft.changedSince}: </span>
+                      <span className="sr-only">Changed since {draft.changedSince}: </span>
                       {run.text}
                       {"\n"}
                     </mark>
@@ -289,7 +289,7 @@ function Draft({ cardKey, draft, toggles }: { cardKey: string; draft: DraftView;
           ))}
       </div>
       <button type="button" aria-expanded={all} aria-controls={id} onClick={() => toggles.set(key, !all)} className={TOGGLE}>
-        {all ? "Show the lead sections only" : changesFolded ? `Show all six sections, with changes since round ${draft.changedSince}` : "Show all six sections"}
+        {all ? "Show the lead sections only" : changesFolded ? `Show all six sections, with changes since ${draft.changedSince}` : "Show all six sections"}
       </button>
       <div className="rounded border border-[#30363d] p-2">
         <h4 className="mb-1 text-[11px] text-[#8b949e]">Open disagreements</h4>
