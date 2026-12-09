@@ -1,6 +1,7 @@
 //! The prompt builder: pure functions from a room's state to the prompt of each phase. Quay shows
 //! each prompt in the stream word for word, as its moderator.
 
+use super::adapters::Cli;
 use super::deadlock::{BACKED_BY, OPTIONS_HEADING};
 use super::debate::DEBATE_WORDS;
 use super::replies::{Draft, Verdict, DEBATE_OUTCOME_HEADING, DISAGREEMENTS_HEADING, DRAFT_HEADINGS};
@@ -17,12 +18,12 @@ pub fn proposals_prompt(problem: &str, seat: &Seat) -> String {
     let prompt = format!(
         "You are a participant in a Group chat: several agents each propose an answer to the \
          problem below, and Quay moderates. {}\n\n\
-         This deliberation is read-only. Do not create, change or delete any file. Reading and \
-         analysis commands, such as tests, builds and grep, are allowed.\n\n\
+         {}\n\n\
          Write your proposal: how you would solve the problem, and why. Use at most \
          {PROPOSAL_WORDS} words. You write it without seeing the other participants' proposals.\n\n\
          The problem:\n\n{problem}",
-        your_name(seat)
+        your_name(seat),
+        read_only_rule(seat.cli),
     );
     match seat.perspective.as_deref() {
         Some(perspective) => perspective_prompt(&prompt, perspective),
@@ -100,9 +101,17 @@ fn in_words(n: usize) -> String {
     out
 }
 
-/// What every phase prompt says about writing.
-pub(super) const READ_ONLY: &str = "This deliberation is read-only. Do not create, change or delete any file. Reading and \
-                         analysis commands, such as tests, builds and grep, are allowed.";
+/// What every phase prompt says about writing and shell commands for a seat on `cli`.
+pub(super) fn read_only_rule(cli: Cli) -> &'static str {
+    // The first two sentences are the same for every CLI
+    if cli.adapter().runs_commands {
+        "This deliberation is read-only. Do not create, change or delete any file. Reading and \
+         analysis commands, such as tests, builds and grep, are allowed."
+    } else {
+        "This deliberation is read-only. Do not create, change or delete any file. Shell \
+         commands are disabled in this run; inspect files with your file-reading tools instead."
+    }
+}
 
 /// `answers` under their seats' names, each cut as Quay relays it at twice `cap` words, with its
 /// verdict beside the name when `with_verdicts` is set.
@@ -152,7 +161,7 @@ pub fn synthesis_prompt(problem: &str, round: u32, answers: &[Labelled], synthes
         "You are the Synthesizer in a Group chat: the participants propose and review, Quay moderates, \
          and you merge their work into one draft plan. You make no proposal of your own and give no \
          verdict. {}\n\n\
-         {READ_ONLY}\n\n\
+         {}\n\n\
          {task}\n\n\
          Write the draft in Markdown under exactly these six headings, in this order:\n\n{}\n\n\
          Quay fills in Problem with the operator's problem statement word for word. Under Work \
@@ -163,6 +172,7 @@ pub fn synthesis_prompt(problem: &str, round: u32, answers: &[Labelled], synthes
          participants still disagree on, or write None.\n\n\
          {material}",
         your_name_and_perspective(synthesizer),
+        read_only_rule(synthesizer.cli),
         headings.join("\n"),
         in_words(SYNTHESIS_WORDS),
     )
@@ -206,7 +216,7 @@ pub fn review_prompt(
     format!(
         "You are a participant in a Group chat. This is round {round}'s Review: answer the \
          Synthesizer's draft plan below. {}\n\n\
-         {READ_ONLY}\n\n\
+         {}\n\n\
          Say whether you agree with the draft, and why, in at most {} words. If you agree with a \
          reservation, give it as your reason. End your reply with one last line that is exactly \
          `VERDICT: AGREE` or `VERDICT: OBJECT`, with nothing after it. Quay reads only that line, and \
@@ -214,6 +224,7 @@ pub fn review_prompt(
          The draft plan:\n\n{}\n\n\
          The open disagreements:\n\n{disagreements}{debate_outcome}{last_round}",
         your_name_and_perspective(seat),
+        read_only_rule(seat.cli),
         in_words(REVIEW_WORDS),
         draft.plan,
     )
@@ -224,13 +235,13 @@ pub const REPROMPT_OPENING: &str = "Quay couldn't read your last reply.";
 
 /// What a seat is asked, once, in the same session, when Quay couldn't read its reply in `phase`:
 /// why, given as `reason`, and the shape a reply must have for Quay to read it.
-pub fn reprompt_prompt(phase: Phase, reason: &str) -> String {
-    reprompt_prompt_for(phase, reason, false)
+pub fn reprompt_prompt(phase: Phase, reason: &str, cli: Cli) -> String {
+    reprompt_prompt_for(phase, reason, cli, false)
 }
 
 /// [`reprompt_prompt`], with `debate_outcome` set for a debate room's first draft when at least one
 /// seat replied in the Debate, so the Synthesis re-prompt names `## Debate outcome` too.
-pub fn reprompt_prompt_for(phase: Phase, reason: &str, debate_outcome: bool) -> String {
+pub fn reprompt_prompt_for(phase: Phase, reason: &str, cli: Cli, debate_outcome: bool) -> String {
     let ask = match phase {
         Phase::Review => "Answer again in full: give your reason, then end your reply with one last line that is \
                           exactly `VERDICT: AGREE` or `VERDICT: OBJECT`, with nothing after it."
@@ -266,7 +277,7 @@ pub fn reprompt_prompt_for(phase: Phase, reason: &str, debate_outcome: bool) -> 
         ),
         Phase::Opening | Phase::Proposals => "Answer the last prompt again in full.".to_string(),
     };
-    format!("{REPROMPT_OPENING} {reason}\n\n{READ_ONLY}\n\n{ask} Quay asks only this once.")
+    format!("{REPROMPT_OPENING} {reason}\n\n{}\n\n{ask} Quay asks only this once.", read_only_rule(cli))
 }
 
 /// The Proposals prompt `shared` as a participant with `perspective` gets it: the same prompt, then

@@ -30,6 +30,7 @@ pub const ADAPTER: CliAdapter = CliAdapter {
     usage: UsageCounting { tokens: Counted::PerRun, dollars: Some(Counted::PerRun) },
     command,
     parse,
+    runs_commands: false,
 };
 
 /// The permission rules a seat runs under, at each level of the override. OpenCode reads a level's

@@ -3,7 +3,7 @@
 //! Synthesizer reads the replies. Pure functions for the Debate prompt, the check of a reply's
 //! headings, and the replies as the first draft's prompt carries them.
 
-use super::prompts::{labelled, relayed_copy, your_name_and_perspective, Labelled, PROPOSAL_WORDS, READ_ONLY};
+use super::prompts::{labelled, read_only_rule, relayed_copy, your_name_and_perspective, Labelled, PROPOSAL_WORDS};
 use super::replies::{DEBATE_OUTCOME_HEADING, DISAGREEMENTS_HEADING};
 use super::room::Seat;
 
@@ -38,19 +38,20 @@ pub fn reply_format(names: &[&str]) -> String {
 /// address, the reply format and its cap, and who reads the reply. `others` are the proposals of the
 /// seats other than `seat`, so its own proposal, which its session already holds, isn't repeated.
 /// A seat that made no proposal (`proposed` unset) is told so after its name. Every CLI gets the
-/// same prompt.
+/// same prompt but for the read-only rule, which says whether a seat on `seat.cli` can run commands.
 pub fn debate_prompt(seat: &Seat, others: &[Labelled], proposed: bool) -> String {
     let names: Vec<&str> = others.iter().map(|answer| answer.seat).collect();
     let none = if proposed { String::new() } else { format!(" {NO_PROPOSAL}") };
     format!(
         "You are a participant in a Group chat. This is the Debate: before the Synthesizer writes its \
          first draft, each participant answers the other participants' proposals. {}{none}\n\n\
-         {READ_ONLY}\n\n\
+         {}\n\n\
          {}\n\n\
          The seats you address won't reply to you. The Synthesizer reads your reply when it merges the \
          proposals into its first draft.\n\n\
          The other participants' proposals, word for word:\n\n{}",
         your_name_and_perspective(seat),
+        read_only_rule(seat.cli),
         reply_format(&names),
         labelled(others, PROPOSAL_WORDS, false),
     )

@@ -1,10 +1,12 @@
 //! Antigravity, headless: `agy -p <prompt> --output-format json --disable-slash-commands --settings
 //! <file>`, with `--conversation <id>` after the seat's first run. Neither `--mode plan` nor
 //! `--sandbox` stops a file write, so the adapter relies on neither: every run gets a settings file
-//! in the room's own folder that pins the default agent mode and `request-review`, so a command no
-//! rule names is refused, denies every action that writes a file, calls an MCP tool or fetches a
-//! URL, and allows read-only git commands in fixed shapes alone. See `settings_file` for each rule.
-//! The adapter never passes `--dangerously-skip-permissions`.
+//! in the room's own folder that pins the default agent mode and `request-review`, denies every
+//! action that writes a file, runs a shell command, calls an MCP tool or fetches a URL, allows every
+//! file read, and replaces the operator's allow and ask lists. Denying `command(*)` outright returns
+//! a tool error so the seat can still write its reply, whereas an action left to `request-review`
+//! aborts a headless run with an empty reply. See `settings_file` for each rule. The adapter never passes
+//! `--dangerously-skip-permissions`.
 //!
 //! Two kinds of tool no rule can name stay open, and neither writes a file: `search_web`, which
 //! searches on Antigravity's own service, and `list_resources` and `read_resource`, which read what
@@ -31,23 +33,6 @@ use super::{
 /// The settings file's name in the room's folder.
 pub const SETTINGS_FILE: &str = "antigravity-settings.json";
 
-/// The only commands a seat may run: `git` with one read-only subcommand, then any number of
-/// arguments, each one space after the last. An argument is a flag from a short list known to read
-/// only, or a revision or path that holds only letters, digits and `. _ / ~ ^ : -` and stays inside
-/// the repository: it starts with a letter, digit, `.` or `_` (never `-` or `/`), doesn't start with a
-/// drive letter and `:`, and has no empty `/`-separated part and no part made only of dots (`..`). A
-/// path outside the working tree would turn `git diff` into `--no-index` on its own and read it. A
-/// revision range such as `HEAD~3..HEAD` still matches, as its dots sit beside other characters. The
-/// regex is anchored at both ends, so it matches a whole command line: no option that writes or runs
-/// a program (`--output`, `-o`, `--ext-diff`, `--textconv`, `--no-index`, `--exec-path`, a `-c`
-/// setting), no second command, quote, substitution, redirection, `@{`, `%`, `!` or line break can
-/// ride along.
-const READ_ONLY_GIT: &str = "command(regex:^git (status|ls-files|log|show|diff|blame)\
-( (--oneline|--stat|--name-only|--name-status|--short|--porcelain|--cached|--staged|-[0-9]{1,4}\
-|([.]|[.]+[A-Za-z0-9_~^:-][A-Za-z0-9._~^:-]*|[0-9_][A-Za-z0-9._~^:-]*\
-|[A-Za-z]([A-Za-z0-9._~^-][A-Za-z0-9._~^:-]*)?)\
-(/([.]|[.]*[A-Za-z0-9_~^:-][A-Za-z0-9._~^:-]*))*/?))*$)";
-
 /// Antigravity as a seat runs it. Its `usage` tokens are taken as the run's own: the captured resumed
 /// run reports 60,094 input tokens over the two model turns it took to run one command, each of
 /// which reads the conversation so far, and the first run's 28,718 plus one such turn can't reach
@@ -59,6 +44,7 @@ pub const ADAPTER: CliAdapter = CliAdapter {
     command,
     parse,
     usage: UsageCounting { tokens: Counted::PerRun, dollars: None },
+    runs_commands: false,
 };
 
 /// The command for one run of an Antigravity seat. The settings file it names is one of the run's
@@ -89,22 +75,26 @@ fn launch_files(launch_dir: &Path, _project: &Path) -> Vec<LaunchFile> {
 /// The settings file every run is launched with: its path in `launch_dir`, the room's own folder,
 /// and its contents. Each key replaces the operator's own value for this run only:
 ///
-/// - `agentMode` is the default mode. A headless run would otherwise start in Auto mode, which runs a
-///   command no rule names, and can let it out of the terminal sandbox, instead of refusing it.
-/// - `toolPermission` is `request-review`, so an action no rule names waits for an approval that a
-///   headless run can't give, and is refused. `strict` would refuse the git rule and file reads too.
-/// - `deny` names every action that writes a file (`write_file`, which file edits are checked against
-///   too), calls an MCP tool (`mcp`) or fetches a URL (`read_url`, `execute_url`, `download_url`).
-///   Deny wins over allow, so no rule can reopen them.
-/// - `allow` holds the read-only git rule alone, and `ask` is empty: either list, left out, would be
-///   the operator's own, whose rules could allow a command.
+/// - `agentMode` is the default mode. A headless run would otherwise start in Auto mode, which runs
+///   actions no rule names instead of refusing them.
+/// - `toolPermission` is `request-review`, so an action in neither list still waits
+///   for an approval that a headless run can't give, rather than running.
+/// - `deny` names every action that writes a file (`write_file`, which file edits are checked
+///   against too), runs a shell command (`command`), calls an MCP tool (`mcp`) or fetches a URL
+///   (`read_url`, `execute_url`, `download_url`). Deny wins over allow, and returns a tool error so
+///   the model can adapt and still reply, rather than aborting the turn with an empty response as
+///   `request-review` does for an unallowed command.
+/// - `allow` holds every file read (`read_file`). Without it a read inside the project's `.git` needs
+///   an approval, which ends a headless turn with an empty reply. It lets a seat read what
+///   `.git/config` holds; files outside the project could be read without it.
+/// - `ask` is empty. Either list, left out, would be the operator's own.
 pub fn settings_file(launch_dir: &Path) -> LaunchFile {
     let settings = serde_json::json!({
         "agentMode": "",
         "toolPermission": "request-review",
         "permissions": {
-            "deny": ["write_file(*)", "mcp(*)", "read_url(*)", "execute_url(*)", "download_url(*)"],
-            "allow": [READ_ONLY_GIT],
+            "deny": ["write_file(*)", "command(*)", "mcp(*)", "read_url(*)", "execute_url(*)", "download_url(*)"],
+            "allow": ["read_file(*)"],
             "ask": [],
         }
     });
@@ -214,9 +204,9 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
     }
     let reply = envelope.response.unwrap_or_default();
     if reply.trim().is_empty() {
-        return Err(match envelope.denied_actions.filter(has_any) {
+        return Err(match envelope.denied_actions.as_ref().and_then(describe_denied_actions) {
             Some(denied) => {
-                format!("Antigravity returned an empty reply; it was denied: {}", quote_error(&denied.to_string()))
+                format!("Antigravity returned an empty reply; it was denied: {}.", quote_error(&denied))
             }
             None => "Antigravity returned an empty reply.".to_string(),
         });
@@ -237,14 +227,55 @@ pub fn parse(stdout: &[u8]) -> Result<ParsedReply, String> {
     })
 }
 
-/// Whether a `denied_actions` value lists anything.
-fn has_any(denied: &serde_json::Value) -> bool {
-    match denied {
-        serde_json::Value::Null => false,
-        serde_json::Value::Array(items) => !items.is_empty(),
-        serde_json::Value::Object(fields) => !fields.is_empty(),
-        serde_json::Value::String(said) => !said.trim().is_empty(),
-        _ => true,
+/// Formats `denied_actions` in plain text for a failed turn's notice, or None when it lists
+/// nothing. Duplicates are collapsed in order.
+fn describe_denied_actions(denied: &serde_json::Value) -> Option<String> {
+    let items: Vec<&serde_json::Value> = match denied {
+        serde_json::Value::Null => return None,
+        serde_json::Value::Array(items) => items.iter().collect(),
+        other => vec![other],
+    };
+    let mut parts: Vec<String> = Vec::new();
+    for item in items {
+        let Some(label) = describe_denied_item(item) else { continue };
+        if !parts.contains(&label) {
+            parts.push(label);
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+/// One entry of `denied_actions` in plain text: `display_name (action)` for Antigravity's
+/// `{"action":"command","display_name":"Bash"}`, `tool (target)` for `{"tool":...,"target":...}`,
+/// a trimmed string, or compact JSON for any unknown shape.
+fn describe_denied_item(item: &serde_json::Value) -> Option<String> {
+    match item {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(said) => {
+            let trimmed = said.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        }
+        serde_json::Value::Object(fields) if fields.is_empty() => None,
+        serde_json::Value::Object(fields) => {
+            let field = |name| fields.get(name).and_then(serde_json::Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+            if let Some(label) = named_pair(field("display_name"), field("action"))
+                .or_else(|| named_pair(field("tool"), field("target")))
+            {
+                return Some(label);
+            }
+            Some(item.to_string())
+        }
+        other => Some(other.to_string()),
+    }
+}
+
+/// Formats a primary label and optional detail as `primary (detail)`, or whichever one is present.
+fn named_pair(primary: Option<&str>, detail: Option<&str>) -> Option<String> {
+    match (primary, detail) {
+        (Some(p), Some(d)) if p != d => Some(format!("{p} ({d})")),
+        (Some(p), _) => Some(p.to_string()),
+        (None, Some(d)) => Some(d.to_string()),
+        (None, None) => None,
     }
 }
 

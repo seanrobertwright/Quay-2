@@ -5,7 +5,7 @@
 //! parameters.
 //!
 //! A room runs Opening, which posts the operator's problem, then Proposals, in which every
-//! participant answers the same prompt in parallel and blind, each turn one seat run on a thread
+//! participant answers the same problem in parallel and blind, each turn one seat run on a thread
 //! of its own. Every run waits for a slot in the worker pool, which all rooms share; a turn with no
 //! slot shows as queued. Once every turn of a phase is in, the room moves on by itself: to the
 //! Debate in a room that runs one, then to rounds of Synthesis and Review, then to its gate, where

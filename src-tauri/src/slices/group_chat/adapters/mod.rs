@@ -68,6 +68,9 @@ pub struct CliAdapter {
     pub parse: fn(&[u8]) -> Result<ParsedReply, String>,
     /// How the usage `parse` reads is counted, as the CLI's captured output shows it.
     pub usage: UsageCounting,
+    /// Whether a seat on this CLI is launched able to run shell commands that only read. Codex on
+    /// Windows still runs none when the operator set up no sandbox mode: see `codex`.
+    pub runs_commands: bool,
 }
 
 /// How a CLI counts a usage figure it reports for a run.
