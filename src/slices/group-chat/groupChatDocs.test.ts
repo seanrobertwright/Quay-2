@@ -5,16 +5,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { GROUP_CHAT_ROWS_SHOWN, WORKTREE_REMOVED } from "./groupChatRows.ts";
+import { progressChips } from "./controlBarView.ts";
+import { formatDebateOutcome, streamCards } from "./phaseCards.ts";
 import { BUILTIN_PRESETS } from "./presets.ts";
 import { handoffPicker, permissionModes } from "./handoffView.ts";
 import { BAND_LABELS } from "./pauseBand.ts";
 import { waitingWords } from "./roomAttention.ts";
-import { gateRoom } from "./roomFixtures.ts";
+import { gateRoom, OPENING, rawRoom, replyEntry } from "./roomFixtures.ts";
 import { STILL_RUNNING } from "./roomFolders.ts";
 import { STATUS_WORDS } from "./roomLabels.ts";
 import { parseRoom, WAITING_REASONS } from "./roomTypes.ts";
 import { SEAT_CLIS } from "./seatClis.ts";
-import { limitsLine, newForm } from "./setupForm.ts";
+import { limitsLine, mostTurns, newForm, resizeSeats } from "./setupForm.ts";
 import { rustConstant } from "../../test-support/rustConstant.ts";
 
 const at = (path: string) => new URL(`../../../${path}`, import.meta.url);
@@ -23,6 +25,13 @@ const read = (path: string) => readFileSync(at(path), "utf8");
 const PAGE_PATH = "docs/features/group-chat.md";
 const page = () => read(PAGE_PATH);
 const states = (words: string) => assert.ok(page().includes(words), words);
+/** The page from its heading `heading` to the next heading of any level. */
+const section = (heading: string) => {
+  const [, after] = page().replace(/\r\n/g, "\n").split(`\n${heading}\n`);
+  assert.ok(after !== undefined, heading);
+  return after.split(/\n##+ /)[0];
+};
+const sectionStates = (heading: string, words: string) => assert.ok(section(heading).includes(words), `${heading}: ${words}`);
 
 test("the Group chat page is a feature page in the Features sidebar", () => {
   assert.ok(existsSync(at(PAGE_PATH)), PAGE_PATH);
@@ -72,7 +81,8 @@ test("the page states each limit Quay holds a room to", () => {
   const orders = `$${rustConstant("group_chat/work_orders.rs", "DEFAULT_BUDGET_USD")} and ${rustConstant("group_chat/work_orders.rs", "DEFAULT_MAX_CORRECTIONS")}.`;
   states(`defaults, ${orders}`);
   const caps = ["PROPOSAL_WORDS", "REVIEW_WORDS", "SYNTHESIS_WORDS"].map((name) => rustConstant("group_chat/prompts.rs", name).toLocaleString("en-US"));
-  states(`${caps[0]} for a proposal, ${caps[1]} for a Review answer and ${caps[2]} for a draft`);
+  const debateCap = rustConstant("group_chat/debate.rs", "DEBATE_WORDS");
+  states(`${caps[0]} for a proposal, ${debateCap} for a Debate reply, ${caps[1]} for a Review answer and ${caps[2]} for a draft`);
 });
 
 test("the page shows the limits line as the dialog draws it for a new team", () => {
@@ -105,4 +115,62 @@ test("the page uses the tab's own words for statuses, waiting rows, gate and ban
 test("the page says where a removed worktree's rooms are listed, in the row's own words", () => {
   states(`Each row says **${WORKTREE_REMOVED}** and names the worktree's folder`);
   states("listed in the Group chats section of the project the worktree belonged to");
+});
+
+test("the page names the Debate round as the dialog's checkbox does, and marks it experimental until the pilot decides", () => {
+  const dialog = read("src/slices/group-chat/NewGroupChatDialog.tsx");
+  const [, label] = /<label htmlFor=\{ids\.debate\}[^>]*>\s*([^<]+?)\s*<\/label>/.exec(dialog) ?? [];
+  assert.equal(label, "Debate round");
+  sectionStates("## Starting a room", `- **${label}** (*experimental*).`);
+  assert.equal(newForm("claude", () => "seat").debate, false);
+  sectionStates("## Starting a room", "It is off by default");
+  const pilot = "[P25 pilot: run and judge](https://github.com/seanrobertwright/Quay-2/issues/1214)";
+  sectionStates("### The Debate", `The **${label}** is *experimental* until ${pilot} decides`);
+});
+
+test("the page gives the Debate round's turn formula and limits line as Quay works them out", () => {
+  const cost = "## What a room costs and how it is bounded";
+  sectionStates(cost, "`p + r × (p + 1) + 1`");
+  sectionStates(cost, "`2p + r × (p + 1) + 1`");
+  for (const [p, r] of [[2, 1], [3, 3], [9, 5]]) {
+    assert.equal(mostTurns(p, r, false), p + r * (p + 1) + 1);
+    assert.equal(mostTurns(p, r, true), 2 * p + r * (p + 1) + 1);
+  }
+  let key = 0;
+  const newKey = () => `seat-${key++}`;
+  const form = { ...resizeSeats(newForm("claude", newKey), 3, newKey), debate: true };
+  sectionStates(cost, `\`${limitsLine(form)}\``);
+});
+
+test("the page describes the Debate with Quay's own limits and words, in each section it changes", () => {
+  assert.equal(BUILTIN_PRESETS.some((preset) => preset.debate), false);
+  sectionStates("### Presets", "the **Debate round** setting");
+  sectionStates("### Presets", "and the Debate round off");
+
+  assert.equal(rustConstant("group_chat/debate.rs", "MAX_ADDRESSED"), 2);
+  sectionStates("### The Debate", "one or two of the other seats");
+  sectionStates("### The Debate", `at most ${rustConstant("group_chat/debate.rs", "DEBATE_WORDS")} words`);
+  const replies = read("src-tauri/src/slices/group_chat/replies.rs");
+  assert.ok(replies.includes('DEBATE_OUTCOME_HEADING: &str = "Debate outcome"'), "the heading Quay reads");
+  sectionStates("### The Debate", "**Debate outcome**");
+  const room = parseRoom(gateRoom("consensus"));
+  sectionStates("### The Debate", `"${formatDebateOutcome(room, "", true, []).text}"`);
+  sectionStates("### The Debate", `"${formatDebateOutcome(room, "", false, []).text}"`);
+
+  const chips = progressChips({ ...room, setup: { ...room.setup, debate: true } }).map((chip) => chip.label);
+  assert.deepEqual(chips.slice(1, 4), ["Proposals", "Debate", "Round 1"]);
+  sectionStates("## Watching a room", "a **Debate** chip between Proposals and Round 1");
+  const reply = { ...replyEntry("seat-1", "## To Security"), phase: "debate", to: ["Security", "Testing"] };
+  const [toLine] = streamCards(parseRoom(rawRoom([...OPENING, reply], []))).flatMap((item) => (item.kind === "card" ? item.tiles.flatMap((tile) => tile.to ?? []) : []));
+  assert.equal(toLine, "to Security, Testing");
+  sectionStates("## Watching a room", `\`${toLine}\``);
+
+  const title = "Debate outcome (round 1's draft)";
+  assert.ok(read("src/slices/group-chat/GroupChatGate.tsx").includes(`<span>${title}</span>`), title);
+  sectionStates("## The gate", `**${title}**`);
+
+  // The format string that writes the block, not the comment that names it
+  assert.ok(read("src-tauri/src/slices/group_chat/export.rs").includes("\\n\\n#### Debate outcome\\n\\n{outcome}"), "the export's block");
+  sectionStates("## The Group chats section and room records", "A transcript carries the Debate");
+  sectionStates("## The Group chats section and room records", "a Debate outcome block after its open disagreements");
 });

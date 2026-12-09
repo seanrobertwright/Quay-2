@@ -1,6 +1,6 @@
 # Group chat
 
-**Group chat** puts one hard question to a team of agents and runs their deliberation for you. You state a problem and pick a team of 2 to 9 participant **seats** plus a **Synthesizer**, each running one of Quay's agent CLIs. Quay then moves the room through fixed **phases**: every participant proposes an answer, the Synthesizer merges the proposals into a draft plan, and the participants review the draft until they agree or the round cap is reached. Then the room stops at a **gate**, and you decide what happens to the plan.
+**Group chat** puts one hard question to a team of agents and runs their deliberation for you. You state a problem and pick a team of 2 to 9 participant **seats** plus a **Synthesizer**, each running one of Quay's agent CLIs. Quay then moves the room through fixed **phases**: every participant proposes an answer, the participants can answer each other's proposals in an optional **Debate**, the Synthesizer merges the proposals into a draft plan, and the participants review the draft until they agree or the round cap is reached. Then the room stops at a **gate**, and you decide what happens to the plan.
 
 Deliberation is read-only. No agent is launched with a way to change your files, Quay checks the working tree after every phase, and nothing starts work until you approve the plan at the gate. Approving hands the plan to one terminal, or to Machina as work orders.
 
@@ -18,8 +18,9 @@ The dialog has your presets on the left and the room's setup on the right:
 - **The team CLI and its flags**, and the Synthesizer's CLI. The Synthesizer defaults to the team CLI.
 - **The seats.** One row per participant, with its **perspective** and its CLI: Team default, or an override with flags of its own. A perspective is a one-line point of view, such as Security or Testing. A blank one makes the seat a generalist. A seat's name comes from its perspective, or from its CLI when the perspective is blank.
 - **The limits:** the round cap, the turn timeout and the room budget, described under [What a room costs](#what-a-room-costs-and-how-it-is-bounded).
+- **Debate round** (*experimental*). A checkbox beside the limits that adds one [Debate](#the-debate) between Proposals and the first draft. It is off by default and fixed once the room starts.
 
-The footer holds the **limits line** and **Start Group chat**. The limits line updates as you change the seats and rounds. It reads, for example, `Up to 12 turns · 3 rounds · 5 runs at a time · $10 budget · 0 of 3 seats unpriced`. It never estimates dollars or time. Start is the confirmation, whatever the room's size.
+The footer holds the **limits line** and **Start Group chat**. The limits line updates as you change the seats, the rounds, the budget and the Debate round. It reads, for example, `Up to 12 turns · 3 rounds · 5 runs at a time · $10 budget · 0 of 3 seats unpriced`. With the Debate round on, it counts the Debate's turns and says `debate on` after the rounds. It never estimates dollars or time. Start is the confirmation, whatever the room's size.
 
 A folder has at most one live room. A project and each of its worktrees can each have one. When the folder already has a live room, Start is refused and the dialog offers to open that room instead. Starting a room opens its stage tab.
 
@@ -39,9 +40,9 @@ A seat takes only the flags that pick its model and how hard it thinks. Every ot
 
 ### Presets
 
-A **Group chat preset** is a saved team: a title, a description, the seats with their perspectives, the CLI defaults, and the round cap, turn timeout and room budget. Picking one fills the form in. **Save this team as a preset** saves the form under a title of your own.
+A **Group chat preset** is a saved team: a title, a description, the seats with their perspectives, the CLI defaults, the round cap, turn timeout and room budget, and the **Debate round** setting. Picking one fills the form in. **Save this team as a preset** saves the form under a title of your own.
 
-The built-in presets put every seat on the team CLI and every limit at its default:
+The built-in presets put every seat on the team CLI and every limit at its default, and the Debate round off, so picking one clears the checkbox:
 
 | Preset | Perspectives |
 | --- | --- |
@@ -49,7 +50,7 @@ The built-in presets put every seat on the team CLI and every limit at its defau
 | Architecture Review | Simplicity, Scalability, Failure modes, Migration path |
 | Bug Triage | Reproduction, Root cause, Regression risk |
 
-Your presets follow the swarm presets' rules: a built-in title is refused in any letter case, saving under an existing title replaces that preset, a blank title or an empty team is refused, and built-in presets can't be removed. Group chat presets and swarm presets are separate catalogs: the Tri-Agent Council is a swarm preset.
+Your presets follow the swarm presets' rules: a built-in title is refused in any letter case, saving under an existing title replaces that preset, a blank title or an empty team is refused, and built-in presets can't be removed. A preset saved before Quay had the Debate round loads with it off. Group chat presets and swarm presets are separate catalogs: the Tri-Agent Council is a swarm preset.
 
 ---
 
@@ -59,16 +60,31 @@ Quay runs the deliberation. It moves the room from phase to phase, schedules eve
 
 1. **Opening.** Quay posts your problem to the room. No turn runs.
 2. **Proposals.** Every participant answers the problem in parallel, without seeing another's answer.
-3. **Synthesis.** The Synthesizer merges the proposals into a draft plan and lists the open disagreements.
-4. **Review.** Every participant answers the draft. Each reply ends with exactly `VERDICT: AGREE` or `VERDICT: OBJECT`, with the reason above it.
-5. A **round** is one Synthesis and the Review after it. Rounds repeat until a Review reaches consensus or the room reaches its round cap.
-6. **The gate.** The room waits for your decision.
+3. **Debate**, only in a room with the Debate round on. Every participant answers one or two of the other seats' proposals: see [The Debate](#the-debate).
+4. **Synthesis.** The Synthesizer merges the proposals, and any Debate replies, into a draft plan and lists the open disagreements.
+5. **Review.** Every participant answers the draft. Each reply ends with exactly `VERDICT: AGREE` or `VERDICT: OBJECT`, with the reason above it.
+6. A **round** is one Synthesis and the Review after it. The Debate comes before round 1 and doesn't count toward the round cap. Rounds repeat until a Review reaches consensus or the room reaches its round cap.
+7. **The gate.** The room waits for your decision.
 
-Every Proposals, Synthesis and Review prompt, the deadlock summary's and the work order drafting turn's tells the seat its name as the roster and the stream show it, and its perspective when it has one, so a seat that names itself uses the name the room shows. Since each participant's prompt names it, the stream keeps each seat's prompt behind **Show Quay's prompt** under that seat.
+Every Proposals, Debate, Synthesis and Review prompt, the deadlock summary's and the work order drafting turn's tells the seat its name as the roster and the stream show it, and its perspective when it has one, so a seat that names itself uses the name the room shows. Since each participant's prompt names it, the stream keeps each seat's prompt behind **Show Quay's prompt** under that seat.
 
-Every prompt states a length cap in words: 500 for a proposal, 200 for a Review answer and 1,000 for a draft. A reply over its cap is never rejected, and the stream shows it in full. The copy Quay relays to the other seats is cut at twice the cap, with a marker that says Quay cut it. A draft is never cut. Quay keeps at most 1 MB of any one reply.
+Every prompt states a length cap in words: 500 for a proposal, 300 for a Debate reply, 200 for a Review answer and 1,000 for a draft. A reply over its cap is never rejected, and the stream shows it in full. The copy Quay relays to the other seats is cut at twice the cap, with a marker that says Quay cut it. A draft is never cut. Quay keeps at most 1 MB of any one reply.
 
 Every draft has the same headings: **Problem**, which Quay fills with your problem word for word, **Agreed approach**, **Rationale**, **Work breakdown** (a numbered list of tasks), **Risks and open questions**, and **Reservations**. A draft that lacks one gets one corrective re-prompt.
+
+### The Debate
+
+The **Debate round** is *experimental* until [P25 pilot: run and judge](https://github.com/seanrobertwright/Quay-2/issues/1214) decides whether it earns its place.
+
+A room with it on runs one Debate after Proposals. Each participant gets the other seats' proposals and writes one reply, of at most 300 words, to one or two of the other seats. Each seat it answers gets a heading of its own, `## To <seat name>`, over a list of items that start with `Objection:`, `Question:` or `Concession:`. A seat that made no proposal can still answer the others, but no seat can answer it.
+
+Quay checks only the headings: one or two, each naming another seat that made a proposal, and none twice. A reply that fails the check gets one corrective re-prompt. Quay drops any text before the first heading.
+
+The seats answered don't see the replies and can't respond. Only the Synthesizer reads them, when it writes round 1's draft. Its prompt also names the participants that sent no reply, and says their silence is not agreement.
+
+When at least one seat replied, the Synthesizer is asked to end that draft with a **Debate outcome** after its open disagreements: the objections that changed the draft and those still unresolved, each with the seat that raised it. It isn't part of the plan. A draft without it gets the one corrective re-prompt. If the new draft has every plan heading but still no Debate outcome, Quay accepts it and shows "The Synthesizer gave no debate outcome." Quay itself names the seats that sent no Debate reply, or says "No seat sent a Debate reply." in the outcome's place when none did. When the Synthesizer wrote round 1's draft, that round's Review prompt carries its Debate outcome, if it gave one. Later ones don't.
+
+A room debates at most once, with at most one Debate turn per participant. **Another round** and **Send to Review** at the gate never start another Debate. Pause, Stop, failed turns, the budget and the working-tree check work in the Debate as in any phase.
 
 ### Consensus
 
@@ -126,9 +142,9 @@ Any other change pauses the room. The pause band names the phase, the seats whos
 
 A room opens as a stage tab labelled **Group chat**. Its icon shows a thinking orb while the room is Running and pulses when the room waits for you and the tab isn't in front. A record's tab shows its status after the label, such as **Group chat · Stopped**.
 
-- **The stream** has one **phase card** per phase the room ran. The running phase is open, and a finished phase folds to one line. Proposals and Review cards hold one tile per seat: its name, its CLI, its verdict in a Review, and the first lines of its reply. A turn that hasn't answered shows its state: **Working**, **Queued for a pool slot**, **Held while the room is paused** or **Sat out**. Opening a tile shows the whole reply with its time, tokens and dollars. A Synthesis card shows Agreed approach and Work breakdown first, and the rest behind **Show all six sections**. Each card keeps Quay's prompt behind **Show Quay's prompt**. Notices sit between cards: a seat sat out or was benched, the budget notices, a tree change, the round cap reached.
+- **The stream** has one **phase card** per phase the room ran. The running phase is open, and a finished phase folds to one line. Proposals, Debate and Review cards hold one tile per seat: its name, its CLI, its verdict in a Review, and the first lines of its reply. A Debate tile also has a line under the seat's name with the seats it answered, such as `to Security, Testing`. A turn that hasn't answered shows its state: **Working**, **Queued for a pool slot**, **Held while the room is paused** or **Sat out**. Opening a tile shows the whole reply with its time, tokens and dollars. A Synthesis card shows Agreed approach and Work breakdown first, and the rest behind **Show all six sections**. In a room that ran a Debate, round 1's card also shows the Debate outcome under Open disagreements. Each card keeps Quay's prompt behind **Show Quay's prompt**. Notices sit between cards: a seat sat out or was benched, the budget notices, a tree change, the round cap reached.
 - **The roster** beside the stream lists every seat and the Synthesizer with its state, its spend and one verdict square per Review round. Picking a seat shows its record: its perspective and CLI, one row per phase, and its totals. In a tab too narrow for the stream beside it, the roster folds away behind a **Roster** button in the control bar, which opens it over the stream's right side. Escape or the button closes it. Widening the tab puts the roster back beside the stream, showing the same seat.
-- **The control bar** on top shows the room's status, progress chips from Opening to Gate, the round against the cap, the pool line (such as `2 turns working · 3 queued`, or `finishing` and `held` while paused), the spend meter, the **Export** menu, **Pause** or **Resume**, and **Stop**.
+- **The control bar** on top shows the room's status, progress chips from Opening to Gate (with a **Debate** chip between Proposals and Round 1 in a room with the Debate round on), the round against the cap, the pool line (such as `2 turns working · 3 queued`, or `finishing` and `held` while paused), the spend meter, the **Export** menu, **Pause** or **Resume**, and **Stop**.
 - **The pause band** under the control bar says why the room isn't running and carries the actions for it.
 
 Closing the tab only closes the view: the room goes on. Closing the tab of a Running room says "Still running. Reopen it from the Agents panel." and asks nothing.
@@ -150,7 +166,7 @@ A room that is over (Handed off, Plan saved, Discarded or Stopped) has a band wi
 
 ### Failed turns
 
-A turn fails when its run reaches the turn timeout, exits with an error, returns an empty or denied reply, can't be tied to Quay, or stays unreadable after its re-prompt. A Review reply that doesn't end with a verdict line is **unreadable** and gets one corrective re-prompt.
+A turn fails when its run reaches the turn timeout, exits with an error, returns an empty or denied reply, can't be tied to Quay, or stays unreadable after its re-prompt. A Review reply that doesn't end with a verdict line is **unreadable** and gets one corrective re-prompt, and so does a Debate reply that fails [its heading check](#the-debate).
 
 - A seat gets at most 3 runs per phase: the first run, at most one re-prompt and at most one retry. A retry starts 30 seconds after the failure, with a fresh timeout.
 - A seat whose retry fails **sits out** that phase, and the stream says so.
@@ -174,15 +190,15 @@ Codex runs started beside other Codex runs have been seen to give no reply for s
 | Runs at once, across every room | 5 | Fixed |
 | Runs per seat per phase | 3 | Fixed |
 
-There is no cap on total turns and no time limit on a room: the rules above bound both. With `p` participants and a round cap of `r`, a room runs at most `p + r × (p + 1) + 1` turns before its gate, which is the number the limits line shows. Rooms in different folders share the pool, which hands its slots out in turn between rooms with turns waiting. A paused room and a room at the gate wait with no timeout.
+There is no cap on total turns and no time limit on a room: the rules above bound both. With `p` participants and a round cap of `r`, a room runs at most `p + r × (p + 1) + 1` turns before its gate, which is the number the limits line shows. With the Debate round on, each participant has one more turn, so the most is `2p + r × (p + 1) + 1`. For 3 participants and 3 rounds the limits line then reads, for example, `Up to 19 turns · 3 rounds · debate on · 5 runs at a time · $10 budget · 0 of 4 seats unpriced`. Rooms in different folders share the pool, which hands its slots out in turn between rooms with turns waiting. A paused room and a room at the gate wait with no timeout.
 
 ### Spend and the room budget
 
 Quay reads each turn's usage from the CLI's JSON and totals it per seat and per room. It shows tokens for every seat, and dollars for the seats whose CLI reports them: Claude, PiG and OpenCode. Codex and Antigravity report tokens only, so their seats are **unpriced**: Quay shows their tokens and never guesses a price, and the room budget counts only the priced seats. A turn on a CLI that reports dollars is unpriced too when it used tokens but reports exactly $0, as OpenCode does for a model it has no price for: $0 means no price is known, not that the turn was free. Such a turn adds no dollars, and its tokens are named as the seat's unpriced tokens beside the dollars of the seat's other turns, which still count against the budget.
 
 - **At 80%** of the budget the spend meter turns amber and the stream posts one notice. Nothing stops.
-- **At 100%** the meter turns red and the room pauses. Turns already running finish, so a room can pass its budget by at most those turns. The band offers **Raise the budget by 50%**, **Go to the gate now**, which runs one Synthesizer turn to write the deadlock summary and goes to a No-consensus gate, and **Stop**.
-- A **closing turn**, the deadlock summary or the work order drafts, always runs, even over budget, and its spend is counted.
+- **At 100%** the meter turns red and the room pauses. Turns already running finish, so a room can pass its budget by at most those turns. The band offers **Raise the budget by 50%**, **Go to the gate now**, which runs one Synthesizer turn to write the deadlock summary and goes to a No-consensus gate, and **Stop**. Before the room has a draft, that turn writes the first draft instead, from the proposals and any Debate replies that arrived.
+- A **closing turn** (the deadlock summary, the first draft that Go to the gate now asks for, or the work order drafts) always runs, even over budget, and its spend is counted.
 
 Click the spend meter to raise, lower or clear the budget at any time. Lowering it below the current spend pauses the room at once. The room budget is separate from Quay's daily spend.
 
@@ -193,7 +209,7 @@ Click the spend meter to raise, lower or clear the budget at any time. Lowering 
 At the gate the tab shows the **gate plan** in place of the stream. A **Plan** and **Transcript** switch brings the stream back. Nothing runs while the room waits at the gate, and it waits with no timeout.
 
 - **The gate plan** is the draft the seats agreed to, word for word, except **Reservations**, which Quay fills with the reasons the seats gave with their Agree in the final Review, word for word under each seat's name. A reason with a line that would read as a heading, or with a code block of its own, is shown as a quoted code block, so it can't add a heading to the plan.
-- **The facts panel**, written by Quay from the room's own record, gives the result, the rounds run, each seat's final verdict, the seats that sat out or were benched, the interjections, the token and dollar totals, the turns cut off when Quay stopped, and whether the plan is as agreed, edited by you, or chosen from an option.
+- **The facts panel**, written by Quay from the room's own record, gives the result, the rounds run, each seat's final verdict, the seats that sat out or were benched, the interjections, the token and dollar totals, the turns cut off when Quay stopped, and whether the plan is as agreed, edited by you, or chosen from an option. When the room ran a Debate, the panel ends with a collapsed section, **Debate outcome (round 1's draft)**, that holds the outcome and Quay's line on the seats that sent no reply. It is never part of the gate plan.
 
 A **No-consensus gate** adds a row of cards above the plan, the leading draft and each competing option with the seats that back it, and the open objections word for word. Every action but Discard stays off until you pick a card, and then applies to your choice. Discard needs no pick.
 
@@ -245,12 +261,12 @@ Clicking the row selects the room's folder and opens its tab, on the gate or the
 
 The Agents panel's **Group chats** section lists the selected folder's rooms, the live room on top and the rest newest first. It shows 5 rows and scrolls for the rest, and loads at most the newest 100 rooms of a folder. A row shows the problem, the status, when the room started and its spend. A Running room's row says where it is, such as "Round 2 of 3 · Review". Clicking a row opens the room in its tab. A room whose saved state can't be read shows as **Couldn't be read**, and never stops another room or Quay from loading. When even its folder can't be read, it shows under every folder and says **Project unknown**, so you can still find and delete it.
 
-A room's status is one of **Running**, **Paused**, **At the gate**, **Handed off**, **Plan saved**, **Discarded** or **Stopped**. The last four are final: a room record is read-only and can't be resumed. **New Group chat from this record** opens the dialog filled in with the record's problem, seats, perspectives and limits, and the new room starts with fresh CLI sessions.
+A room's status is one of **Running**, **Paused**, **At the gate**, **Handed off**, **Plan saved**, **Discarded** or **Stopped**. The last four are final: a room record is read-only and can't be resumed. **New Group chat from this record** opens the dialog filled in with the record's problem, seats, perspectives, limits and Debate round setting, and the new room starts with fresh CLI sessions.
 
 - **Storage.** Each room is saved as it runs, in its own folder under `%LOCALAPPDATA%\Quay2\group-chat`. Quay writes nothing into the project by itself.
 - **Restart.** A room that was Running when Quay stopped comes back Paused as Interrupted. Replies that had arrived are kept, and Resume runs only the cut-off turns again. A room at the gate or paused comes back as it was. A room whose folder is gone comes back paused as Folder not found.
 - **Processes.** Every seat run is a process tree tied to Quay, so none outlives it. When a tree is still alive 5 seconds after Stop, the Stopped band names the seat and its process id.
-- **Export.** The **Export** menu offers **Export plan**, once a draft exists, and **Export transcript**. Both write Markdown through a save dialog, on a live room or a record, and neither changes the room.
+- **Export.** The **Export** menu offers **Export plan**, once a draft exists, and **Export transcript**. Both write Markdown through a save dialog, on a live room or a record, and neither changes the room. A transcript carries the Debate under a heading of its own: each reply in full, under its seat's name and a line with the seats it answered. Round 1's draft then has a Debate outcome block after its open disagreements, with Quay's line on the seats that sent no reply.
 - **Retention.** A record is kept for 90 days after its room ended. Quay prunes older records at startup and once a day, and never prunes a live room. **Delete record**, with a confirmation, removes the room's folder at once. Quay never deletes a CLI's own session files, and seat sessions are left out of Session history.
 - **Removing a project or a worktree** stops its live rooms first, and its confirmation names them. Their records are kept.
 - **A removed worktree's rooms** are listed in the Group chats section of the project the worktree belonged to, sorted with the project's own rooms. Each row says **Worktree removed** and names the worktree's folder. Its record opens and deletes like any other, and **New Group chat from this record** starts the new room in the project. A room started before Quay recorded its project stays listed under its worktree's folder only. A removed project's rooms come back when you add the project again.
