@@ -156,10 +156,17 @@ fn entry_block(view: &RoomView, entry: &Entry) -> Option<String> {
             if !disagreements.trim().is_empty() {
                 block.push_str(&format!("\n\n#### Open disagreements\n\n{}", disagreements.trim_end()));
             }
-            if *round == 1 {
-                if let Some(outcome) = debate_outcome_block(view, debate_outcome) {
-                    block.push_str(&format!("\n\n#### Debate outcome\n\n{outcome}"));
-                }
+            // The operator's draft reports no Debate, so it carries only what the operator wrote there.
+            // It can be round 1's, after Go to the gate now and Send to Review.
+            let outcome = if seat_id == OPERATOR_ID {
+                Some(debate_outcome.trim().to_string()).filter(|text| !text.is_empty())
+            } else if *round == 1 {
+                debate_outcome_block(view, debate_outcome)
+            } else {
+                None
+            };
+            if let Some(outcome) = outcome {
+                block.push_str(&format!("\n\n#### Debate outcome\n\n{outcome}"));
             }
             block
         }
@@ -240,7 +247,8 @@ fn entry_block(view: &RoomView, entry: &Entry) -> Option<String> {
     Some(block)
 }
 
-/// The body of Synthesis 1's `#### Debate outcome` block, or none when the room ran no Debate.
+/// The body of the `#### Debate outcome` block of a round 1 draft the Synthesizer wrote, or none when
+/// the room ran no Debate.
 /// Includes Quay's no-reply line from its own record of Debate turns, or "No seat sent a Debate
 /// reply." in the outcome's place when none replied.
 fn debate_outcome_block(view: &RoomView, debate_outcome: &str) -> Option<String> {

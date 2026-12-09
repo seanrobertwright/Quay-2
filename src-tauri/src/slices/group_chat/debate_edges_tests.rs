@@ -15,6 +15,8 @@ use std::time::Duration;
 
 use crate::slices::group_chat::adapters::ParsedReply;
 use crate::slices::group_chat::debate::NO_PROPOSAL;
+use crate::slices::group_chat::export::ExportKind;
+use crate::slices::group_chat::gate_plan::PlanChoice;
 use crate::slices::group_chat::room::{
     Entry, GateResult, PauseReason, Phase, RoomStatus, RoomView, SeatInput, SetupInput, TurnState,
 };
@@ -471,6 +473,56 @@ fn go_to_the_gate_now_mid_debate_drops_the_queued_turn_and_drafts_from_the_repli
     let outcome = gate.facts.debate_outcome.as_ref().expect("gate facts hold Debate outcome");
     assert!(outcome.any_replied);
     assert_eq!(outcome.no_reply.len(), 1);
+}
+
+/// The transcript export of a room that went to its gate from the Debate, whose operator then sent
+/// `edit` of the first draft to Review: both drafts are round 1's.
+fn export_after_sending_to_review(edit: &str) -> String {
+    let project = TempDir::new("gc-project");
+    let elsewhere = TempDir::new("gc-elsewhere");
+    let storage = TempDir::new("gc-storage");
+    let runner = Gated::new(Scripted::reading(good), 0);
+    let clock = Arc::new(AtomicI64::new(NOW));
+    let (rooms, changes) = manager(&storage, runner.clone(), clock);
+    let id = mid_debate(&rooms, &project, &runner, 6.5);
+    runner.let_through(12);
+    wait_for(&changes, is_paused_at_budget);
+    rooms.go_to_gate_now(&id).unwrap();
+    runner.let_through(usize::MAX);
+    wait_for(&changes, at_the_gate);
+
+    rooms.set_budget(&id, None).unwrap();
+    rooms.choose_plan(&id, PlanChoice::LeadingDraft).unwrap();
+    rooms.save_plan_edit(&id, edit).unwrap();
+    rooms.send_to_review(&id).unwrap();
+    let view = wait_for(&changes, |v| at_the_gate(v) && v.state.extra_rounds == 1);
+    let drafts = view.transcript.iter().filter(|e| matches!(e, Entry::Draft { round: 1, .. })).count();
+    assert_eq!(drafts, 2, "the Synthesizer's draft and the operator's are both round 1's");
+
+    let file = elsewhere.join("transcript.md");
+    rooms.export_to(&id, ExportKind::Transcript, &file).unwrap();
+    std::fs::read_to_string(&file).unwrap()
+}
+
+#[test]
+fn the_export_gives_an_operators_round_1_draft_no_debate_outcome_of_quays_own() {
+    let markdown = export_after_sending_to_review(&draft(1).replace("DRAFT-ROUND-1", "OPERATOR-EDIT"));
+
+    let (before, operators) = markdown.split_once("### The operator: draft").expect("the operator's draft is exported");
+    assert!(before.contains("#### Debate outcome\n\nChanged the draft:\n- None\nStill unresolved:\n- None\n\nNo Debate reply from "), "{before}");
+    assert!(operators.contains("OPERATOR-EDIT"), "{operators}");
+    assert!(!operators.contains("Debate outcome"), "{operators}");
+    assert!(!markdown.contains("The Synthesizer gave no debate outcome."), "{markdown}");
+}
+
+#[test]
+fn the_export_keeps_a_debate_outcome_the_operator_wrote_in_the_edit_as_it_is() {
+    let edit = format!("{}\n\n## Debate outcome\n\nOPERATORS-OWN-OUTCOME", draft(1));
+    let markdown = export_after_sending_to_review(&edit);
+
+    let (_, operators) = markdown.split_once("### The operator: draft").expect("the operator's draft is exported");
+    assert!(operators.contains("#### Debate outcome\n\nOPERATORS-OWN-OUTCOME\n\n"), "{operators}");
+    assert!(!operators.contains("No Debate reply from"), "Quay's line belongs to the Synthesizer's report: {operators}");
 }
 
 #[test]
