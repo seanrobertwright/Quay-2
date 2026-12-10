@@ -381,8 +381,10 @@ full. When it does depends on whether the project is selected:
   finds a change there or Quay itself changes something on GitHub.
 - **Every other project** is never read on a timer. It is read when you open the Projects panel,
   when you press the refresh button on its row, when you close one of its tickets from the panel,
-  and after a merge from the Merge undo window. Its row shows when its last read finished, such as
-  "checked 2:14 PM", next to the refresh button.
+  and after a merge from the Merge undo window. If Quay is minimized when that merge happens, the
+  read waits until you show Quay again. Its row shows when the last read that got its tickets
+  finished, such as "checked 2:14 PM", next to the refresh button. A read that fails to get them
+  leaves that time as it was.
 
 Opening the panel, or pressing the refresh button on its row, reads the selected project too. A
 project or lane the panel has not read yet, as at launch, is read once the panel is open and Quay

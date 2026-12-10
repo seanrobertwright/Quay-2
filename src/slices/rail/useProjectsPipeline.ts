@@ -39,7 +39,7 @@ export type PipelineMoves = Omit<
 /** The Projects panel's ticket pipeline, with the pull request each lane terminal's lane read. */
 export interface ProjectsPipelineState {
   pipeline: ProjectsPipeline;
-  /** Reads every project but the selected one again, as after a Merge undo window's merge; the selected one follows the bump that merge causes. */
+  /** Reads every project but the selected one again, as after a Merge undo window's merge, waiting for the window to show while Quay is minimized; the selected one follows the bump that merge causes. */
   reloadOthers: () => void;
 }
 

@@ -225,6 +225,19 @@ function recordReads(fails: (repoPath: string) => boolean = () => false): () => 
   };
 }
 
+/** Fakes whether Quay's window is shown. `turn` changes it and lets the harness's reads settle; `restore` puts the real one back. */
+function fakeVisibility(state: "visible" | "hidden") {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+  return {
+    turn: async (harness: Awaited<ReturnType<typeof mountPipelineReads>>, to: "visible" | "hidden") => {
+      state = to;
+      await harness.act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+      await harness.render({});
+    },
+    restore: () => void Reflect.deleteProperty(document, "visibilityState"),
+  };
+}
+
 const ALPHA_PR = { repoPath: "E:/alpha", repo: null, number: 10 };
 const BETA_PR = { repoPath: "E:/beta", repo: null, number: 20 };
 
@@ -361,26 +374,42 @@ test("reloadOthers, as after a Merge undo window's merge, reads every project bu
 
 test("a minimized Quay reads only the selected project; what else was never read is read once the window shows (#1240)", async () => {
   const reads = recordReads();
-  let visibility = "hidden";
-  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+  const quay = fakeVisibility("hidden");
   const harness = await mountPipelineReads(["E:/alpha", "E:/beta"], [ALPHA_PR], { open: true, selected: "E:/alpha" });
   try {
     assert.deepEqual(reads(), ["#10", "E:/alpha"]);
     await harness.render({ pullRequests: [ALPHA_PR, BETA_PR], changeSeq: 1 });
     assert.deepEqual(reads(), ["#10", "E:/alpha"], "a bump and another project's new lane");
-    const show = async (state: string) => {
-      visibility = state;
-      await harness.act(async () => void document.dispatchEvent(new Event("visibilitychange")));
-      await harness.render({});
-    };
-    await show("visible");
+    await quay.turn(harness, "visible");
     assert.deepEqual(reads(), ["#20", "E:/beta"]);
-    await show("hidden");
-    await show("visible");
+    await quay.turn(harness, "hidden");
+    await quay.turn(harness, "visible");
     assert.deepEqual(reads(), [], "showing the window again reads nothing that was read before");
   } finally {
     harness.unmount();
-    Reflect.deleteProperty(document, "visibilityState");
+    quay.restore();
+  }
+});
+
+test("reloadOthers while Quay is minimized waits until the window shows, then reads each project once (#1240)", async () => {
+  const reads = recordReads();
+  const quay = fakeVisibility("visible");
+  const harness = await mountPipelineReads(["E:/alpha", "E:/beta"], [ALPHA_PR, BETA_PR], { open: true, selected: "E:/alpha" });
+  try {
+    reads();
+    await quay.turn(harness, "hidden");
+    await harness.act(async () => harness.api.reloadOthers());
+    // A project added while minimized is due its first read as well, and still is read once.
+    await harness.render({ repoPaths: ["E:/alpha", "E:/beta", "E:/gamma"] });
+    assert.deepEqual(reads(), [], "a Merge undo window that ends while Quay is minimized");
+    await quay.turn(harness, "visible");
+    assert.deepEqual(reads(), ["#20", "E:/beta", "E:/gamma"]);
+    await quay.turn(harness, "hidden");
+    await quay.turn(harness, "visible");
+    assert.deepEqual(reads(), [], "the read that waited happens once");
+  } finally {
+    harness.unmount();
+    quay.restore();
   }
 });
 

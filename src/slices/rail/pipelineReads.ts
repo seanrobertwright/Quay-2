@@ -64,6 +64,9 @@ export async function readRepoTickets(repoPath: string, now: number): Promise<Re
 /** A pull request's key in the reads. */
 export const pullRequestKey = (location: PullRequestLocation) => `${location.repoPath}|${location.repo ?? ""}#${location.number}`;
 
+/** The locations by their key, one for each pull request. */
+const byPullRequest = (locations: readonly PullRequestLocation[]) => new Map(locations.map((l) => [pullRequestKey(l), l]));
+
 /** A lane's pull request as one read found it, with when that read started in epoch ms. */
 export interface PullRequestRead {
   location: PullRequestLocation;
@@ -118,8 +121,10 @@ type ReadState = "running" | "landed" | "failed";
  * - The selected project is read when it is selected, on each `changeSeq` bump, and on a
  *   `recoverySeq` bump if its last read has not succeeded.
  * - Every repository is read when `open` turns true as the Projects panel opens.
- * - `reloadOthers` reads every repository but the selected one, and `rereadRepo` reads one
- *   repository and its lanes and resolves to what it read, once every read has landed or failed.
+ * - `reloadOthers` reads every repository but the selected one, at once or, while Quay is minimized,
+ *   when its window is next shown.
+ * - `rereadRepo` reads one repository and its lanes and resolves to what it read, once every read
+ *   has landed or failed.
  * - A repository or lane that has never been read, as at launch, gets its first read once it is the
  *   selected project's, or once the panel is open in a window that is not minimized.
  *
@@ -240,7 +245,7 @@ export function usePipelineReads(
       const norm = normalizePath(repoPath);
       // Kept under the repository's path as given, so the read replaces the one the panel draws from.
       const given = givenRef.current.repoPaths.find((path) => normalizePath(path) === norm) ?? repoPath;
-      const lanes = [...new Map(givenRef.current.pullRequests.filter((l) => normalizePath(l.repoPath) === norm).map((l) => [pullRequestKey(l), l])).values()];
+      const lanes = [...byPullRequest(givenRef.current.pullRequests.filter((l) => normalizePath(l.repoPath) === norm)).values()];
       repoReadsRef.current.set(norm, "running");
       const ticketRead = readTickets(given);
       const run = ticketRunRef.current.get(norm);
@@ -268,7 +273,7 @@ export function usePipelineReads(
       const { repoPaths: paths, pullRequests: lanes } = givenRef.current;
       const repos = new Map(paths.map((path) => [normalizePath(path), path]));
       for (const [norm, path] of repos) if (due(norm)) void rereadRepo(path);
-      for (const [key, lane] of new Map(lanes.map((l) => [pullRequestKey(l), l]))) {
+      for (const [key, lane] of byPullRequest(lanes)) {
         const norm = normalizePath(lane.repoPath);
         const unread = !prReadsRef.current.has(key) && laneDue(norm);
         if (!unread && (repos.has(norm) || !due(norm))) continue;
@@ -280,11 +285,10 @@ export function usePipelineReads(
     [rereadRepo, readPullRequest],
   );
 
-  const seenRef = useRef<{ open: boolean; selectedNorm: string; changeSeq?: number; recoverySeq?: number } | null>(null);
+  // A repository no longer given, as a hidden project's, keeps no read: one in flight is dropped
+  // when it lands, and the one kept goes, so it is read afresh if it is given again. Likewise a
+  // pull request. `repoKey` and `prKey` stand for those read through `givenRef`.
   useEffect(() => {
-    // A repository no longer given, as a hidden project's, keeps no read: one in flight is dropped
-    // when it lands, and the one kept goes, so it is read afresh if it is given again. Likewise a
-    // pull request.
     const repos = new Set(givenRef.current.repoPaths.map(normalizePath));
     const prs = new Set(givenRef.current.pullRequests.map(pullRequestKey));
     forgetNotGiven(repoReadsRef.current, ticketRunRef.current, (norm) => repos.has(norm));
@@ -293,7 +297,15 @@ export function usePipelineReads(
     setChecked((prev) => keepGiven(prev, (norm) => repos.has(norm)));
     setReadiness((prev) => keepGiven(prev, (key) => prs.has(key)));
     setReadinessReadAt((prev) => keepGiven(prev, (key) => prs.has(key)));
+  }, [repoKey, prKey]);
 
+  // Starts the reads that are due. Declared after the effect above, so what was just forgotten is
+  // not counted as read.
+  const seenRef = useRef<{ open: boolean; selectedNorm: string; changeSeq?: number; recoverySeq?: number } | null>(null);
+  // Whether `reloadOthers` was called while Quay was minimized and waits for its window to show.
+  const othersWaitRef = useRef(false);
+  useEffect(() => {
+    const repos = new Set(givenRef.current.repoPaths.map(normalizePath));
     const seen = seenRef.current;
     seenRef.current = { open, selectedNorm, changeSeq, recoverySeq };
     const opened = seen !== null && open && !seen.open;
@@ -304,13 +316,18 @@ export function usePipelineReads(
       ((selectedNorm !== seen.selectedNorm && readOfSelected !== "running") ||
         changeSeq !== seen.changeSeq ||
         (recoverySeq !== seen.recoverySeq && readOfSelected !== "landed"));
+    const othersDue = visible && othersWaitRef.current;
+    if (othersDue) othersWaitRef.current = false;
     const mayStart = (norm: string) => norm === selectedNorm || (open && visible);
     const firstDue = (norm: string) => repos.has(norm) && !repoReadsRef.current.has(norm) && mayStart(norm);
-    readDue((norm) => opened || (followed && norm === selectedNorm) || firstDue(norm), mayStart);
+    readDue((norm) => opened || (norm === selectedNorm ? followed : othersDue) || firstDue(norm), mayStart);
     // `repoKey` and `prKey` stand for the repositories and pull requests read through `givenRef`.
   }, [repoKey, prKey, open, visible, selectedNorm, changeSeq, recoverySeq, readDue]);
 
-  const reloadOthers = useCallback(() => readDue((norm) => norm !== givenRef.current.selectedNorm), [readDue]);
+  const reloadOthers = useCallback(() => {
+    if (visible) readDue((norm) => norm !== givenRef.current.selectedNorm);
+    else othersWaitRef.current = true;
+  }, [visible, readDue]);
   const isRefreshing = useCallback((repoPath: string) => (inFlight[normalizePath(repoPath)] ?? 0) > 0, [inFlight]);
   const checkedAt = useCallback((repoPath: string) => checked[normalizePath(repoPath)] ?? null, [checked]);
   return { tickets, readiness, readinessReadAt, reloadOthers, rereadRepo, isRefreshing, checkedAt };

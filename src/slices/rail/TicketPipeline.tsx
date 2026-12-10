@@ -42,7 +42,7 @@ export interface ProjectsPipeline {
   onRefresh?: (repoPath: string) => void;
   /** Whether a refresh for `repoPath` is currently in flight. */
   isRefreshing?: (repoPath: string) => boolean;
-  /** When the project's last read finished, in epoch ms; null before one, and for the selected project, which follows the shared poll. */
+  /** When the last read that got the project's tickets finished, its lanes' reads included, in epoch ms; null before one, and for the selected project, which follows the shared poll. */
   checkedAt?: (projectPath: string) => number | null;
   /** The project's action cards, each drawn under its row; none when absent. */
   cardsOf?: (projectPath: string) => readonly ActionCard[];
