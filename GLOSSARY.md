@@ -182,10 +182,16 @@ the marker's: it is when the last read that got that project's tickets finished.
 _Avoid_: freshness label, sync status, Live marker
 
 **Change probe**:
-The conditional request each check of the selected project sends to ask GitHub whether any issue or
-pull request changed. It says that something changed, not what, and the GitHub views then reload. The
-checks probe is the other request, sent only while an open pull request has a pending check.
+The conditional request a check of the selected project sends first, to ask GitHub whether any issue
+or pull request changed. It says that something changed, not what, and the GitHub views then reload.
+A check that only reports a rate limit one of the views ran into sends no request.
 _Avoid_: refresh, which is the operator's; sync, fetch
+
+**Checks probe**:
+The conditional request a check sends after the change probe for each of the most recently updated
+open pull requests with a pending check, to ask GitHub whether its check runs changed. With no check
+pending, none is sent.
+_Avoid_: CI poll, status check
 
 **Chime**:
 One of Quay's two sounds: the completion chime when an agent's turn ends, and the attention
