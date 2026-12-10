@@ -19,11 +19,14 @@ export interface GithubPoll {
    * failed the reloads for such a change. A new object only with a new `changeSeq`.
    */
   follow: GithubFollow;
-  /** What the Polling marker shows for the selected project. */
-  marker: PollMarker;
+  /** What the Polling marker shows for the selected project, or null when it has no GitHub remote and none shows. */
+  marker: PollMarker | null;
   /** What polling last told a screen reader, for one polite live region; empty until it has something to say. */
   announcement: string;
-  /** Bumped when a check succeeds after trouble without bumping `changeSeq`, so a read that failed meanwhile is tried again. */
+  /**
+   * Bumped when a check succeeds after trouble, or after there was no GitHub remote, without bumping
+   * `changeSeq`, so a read that failed meanwhile is tried again.
+   */
   recoverySeq: number;
 }
 
@@ -33,7 +36,7 @@ function windowState(): WindowState {
 }
 
 /** Whether two markers show the same. Every field is a plain value, and `pollMarker` writes each kind's in one order. */
-const sameMarker = (a: PollMarker, b: PollMarker) => JSON.stringify(a) === JSON.stringify(b);
+const sameMarker = (a: PollMarker | null, b: PollMarker | null) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * The shared GitHub poll, mounted once at the app root: it checks the selected project for
@@ -50,7 +53,7 @@ export function useGithubPoll(
   pendingHeads: RefObject<readonly string[]>,
 ): GithubPoll {
   const [changeSeq, setChangeSeq] = useState(0);
-  const [marker, setMarker] = useState<PollMarker>({ kind: "checking" });
+  const [marker, setMarker] = useState<PollMarker | null>({ kind: "checking" });
   const [announcement, setAnnouncement] = useState("");
   const [recoverySeq, setRecoverySeq] = useState(0);
   const stateRef = useRef(initialPollState(windowState()));

@@ -42,6 +42,12 @@ async function render(health: PollHealth | null) {
   return { github, poll, pendingHeads };
 }
 
+/** The marker `poll` shows; it fails the test when none shows. */
+const shown = ({ marker }: GithubPoll) => {
+  assert.ok(marker, "a marker shows");
+  return marker;
+};
+
 /** Moves the clock on, then lets the check it started answer. */
 const pass = (ms: number) =>
   act(async () => {
@@ -51,7 +57,7 @@ const pass = (ms: number) =>
 
 test("a refused check backs off, and the next success clears the trouble and counts as a recovery (#1238)", async () => {
   const { github, poll } = await render(null);
-  assert.equal(markerText(poll().marker), "Polling · retrying");
+  assert.equal(markerText(shown(poll())), "Polling · retrying");
   assert.equal(poll().announcement, "GitHub polling retrying");
   assert.equal(poll().recoverySeq, 0);
   await pass(29_999);
@@ -59,7 +65,7 @@ test("a refused check backs off, and the next success clears the trouble and cou
   github.health = { kind: "healthy" };
   await pass(1);
   assert.equal(github.checks, 2);
-  assert.equal(poll().marker.kind, "checked");
+  assert.equal(shown(poll()).kind, "checked");
   assert.equal(poll().announcement, "GitHub polling resumed");
   assert.equal(poll().recoverySeq, 1);
   assert.equal(poll().follow.changeSeq, 0, "the first success is the baseline");
@@ -67,14 +73,29 @@ test("a refused check backs off, and the next success clears the trouble and cou
 
 test("a stopped poll checks nothing until the operator's Refresh (#1238)", async () => {
   const { github, poll } = await render({ kind: "stopped", reason: "Bad credentials" });
-  assert.equal(markerText(poll().marker), "Polling stopped · Bad credentials");
+  assert.equal(markerText(shown(poll())), "Polling stopped · Bad credentials");
   await pass(60 * 60_000);
   assert.equal(github.checks, 1);
   github.health = { kind: "healthy" };
   await act(async () => poll().follow.onOperatorRefresh());
   await pass(0);
   assert.equal(github.checks, 2);
-  assert.equal(poll().marker.kind, "checked");
+  assert.equal(shown(poll()).kind, "checked");
+});
+
+test("a project with no GitHub remote shows no marker and is not checked again until the operator's Refresh finds one (#1290)", async () => {
+  const { github, poll } = await render({ kind: "noRemote" });
+  assert.equal(poll().marker, null);
+  assert.equal(poll().announcement, "");
+  await pass(60 * 60_000);
+  assert.equal(github.checks, 1);
+  github.health = { kind: "healthy" };
+  await act(async () => poll().follow.onOperatorRefresh());
+  await pass(0);
+  assert.equal(github.checks, 2);
+  assert.equal(shown(poll()).kind, "checked");
+  assert.equal(poll().announcement, "");
+  assert.equal(poll().recoverySeq, 1, "reads that failed for want of a remote are tried again");
 });
 
 test("each check sends the heads pending as it starts, and none once no check is pending (#1241)", async () => {

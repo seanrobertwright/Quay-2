@@ -522,6 +522,15 @@ test("the Polling marker sits left of Refresh and reads checking, then the check
   assert.equal(marker.textContent, `Polling · checked ${formatShortClock(1_000_000)}`);
 });
 
+test("no Polling marker shows for a project with no GitHub remote, and Refresh stays at the right (#1290)", async () => {
+  const { container, rerender } = await render(github([], []), { pollMarker: { kind: "checked", at: 1_000_000 } });
+  const refresh = button(container, "Refresh pull requests and issues");
+  assert.doesNotMatch(refresh.className, /\bml-auto\b/);
+  rerender({ pollMarker: null });
+  assert.ok(container.querySelector("[data-poll-marker]") === null);
+  assert.match(refresh.className, /\bml-auto\b/);
+});
+
 test("a reload after a GitHub change that fails keeps the list and name, and shows no error (#1237)", async () => {
   let failing = false;
   const { container, rerender } = await render(

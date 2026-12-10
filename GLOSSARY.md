@@ -178,7 +178,8 @@ _Avoid_: status strip, footer, bottom bar
 The dot and text left of Refresh in Source control's header that say how polling of the selected
 project stands, such as "Polling · checked 2:14 PM". Its time is the last successful check, whether
 or not that found a change. The "checked" time on another project's row in the Projects panel is not
-the marker's: it is when the last read that got that project's tickets finished.
+the marker's: it is when the last read that got that project's tickets finished. A project with no
+GitHub remote isn't polled, so it shows no marker.
 _Avoid_: freshness label, sync status, Live marker
 
 **Change probe**:

@@ -5,6 +5,7 @@ pub mod models;
 pub mod poll;
 pub mod pull_request;
 pub mod pull_request_detail;
+mod remote;
 
 pub use commands::*;
 pub use issue::*;

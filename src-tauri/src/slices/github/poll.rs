@@ -14,6 +14,7 @@ use serde::Serialize;
 use super::commands::GhOutput;
 use super::gh::{says_rate_limit, GraphqlRateLimit, GRAPHQL_RATE_LIMIT};
 use super::pull_request::check_sha;
+use super::remote::has_github_remote;
 
 /// The change probe's REST path. The issues list includes pull requests, so its ETag moves when
 /// any issue or pull request is opened, closed, merged, edited, labelled, assigned or commented on.
@@ -128,6 +129,8 @@ pub enum PollHealth {
     #[serde(rename_all = "camelCase")]
     RateLimited { until_ms: Option<u64>, reason: Option<String> },
     Stopped { reason: String },
+    /// The project has no remote on a GitHub host, so GitHub was not asked. Nothing is wrong.
+    NoRemote,
 }
 
 /// `probe_github_changes`'s answer. It never carries an ETag or a header.
@@ -269,12 +272,29 @@ fn probe(
     answer
 }
 
+/// [`probe`] for a project that `has_remote` says has a GitHub remote. One that has none is answered
+/// without a request, and a GraphQL rate limit in `limits` is left for the next project that has one.
+fn probe_with_remote(
+    repo_path: String,
+    has_remote: impl FnOnce(&str) -> bool,
+    pending_heads: &[String],
+    etags: &EtagStore,
+    limits: &GraphqlRateLimit,
+    send: impl FnMut(&str, Option<&str>) -> Result<GhOutput, String>,
+) -> ProbeAnswer {
+    if !has_remote(&repo_path) {
+        return ProbeAnswer { project_path: repo_path, changed: false, health: PollHealth::NoRemote };
+    }
+    probe(repo_path, pending_heads, etags, limits, send)
+}
+
 /// Asks GitHub what changed in the project at `repo_path` since its last probe, with conditional
 /// requests through `gh`, each under `GH_TIMEOUT`: one for its issues and pull requests, then one for
 /// the check runs of each commit in `pending_heads`, the heads of open pull requests whose checks
 /// are pending. The first probe of a project, and the first after a switch back to it, has no ETag
 /// and answers changed, as does the first of a head. When one of Quay's GraphQL calls hit a rate
-/// limit since the last probe, it answers that without asking GitHub.
+/// limit since the last probe, it answers that without asking GitHub. A project with no GitHub remote
+/// is answered `NoRemote` without running `gh`.
 #[tauri::command]
 pub async fn probe_github_changes(repo_path: String, pending_heads: Vec<String>) -> Result<ProbeAnswer, String> {
     if repo_path.trim().is_empty() {
@@ -283,7 +303,9 @@ pub async fn probe_github_changes(repo_path: String, pending_heads: Vec<String>)
     check_heads(&pending_heads)?;
     super::gh::blocking(move || {
         let folder = repo_path.clone();
-        Ok(probe(repo_path, &pending_heads, &ETAGS, &GRAPHQL_RATE_LIMIT, |path, etag| super::gh::run_gh(&folder, &probe_args(path, etag))))
+        Ok(probe_with_remote(repo_path, has_github_remote, &pending_heads, &ETAGS, &GRAPHQL_RATE_LIMIT, |path, etag| {
+            super::gh::run_gh(&folder, &probe_args(path, etag))
+        }))
     })
     .await
 }
@@ -291,6 +313,7 @@ pub async fn probe_github_changes(repo_path: String, pending_heads: Vec<String>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::slices::github::remote::{has_remote_on, tests::repo_with_remotes};
 
     const NOW: u64 = 1_796_770_000_000;
 
@@ -647,5 +670,49 @@ mod tests {
         ticks.run(&[], |_| unchanged());
         let (_, sent) = ticks.run(&[HEAD_A], answers);
         assert_eq!(sent[1], (CHECKS_PATH_A.to_string(), None));
+    }
+
+    /// One check of a project with a remote for each of `remotes`, where `gh` fails having printed
+    /// nothing, as it does both offline and with no GitHub remote; and how many requests it made.
+    fn check_where_gh_prints_nothing(remotes: &[&str], limits: &GraphqlRateLimit) -> (PollHealth, usize) {
+        let repo = repo_with_remotes(remotes);
+        let mut sent = 0;
+        let answer = probe_with_remote(
+            repo.path().to_string_lossy().into_owned(),
+            |folder| has_remote_on(folder, &["github.com".to_string()], |_| None),
+            &[HEAD_A.to_string()],
+            &EtagStore(Mutex::new(None)),
+            limits,
+            |_, _| {
+                sent += 1;
+                gh(Vec::new(), false)
+            },
+        );
+        assert!(!answer.changed);
+        (answer.health, sent)
+    }
+
+    #[test]
+    fn no_github_remote_is_told_without_gh_where_an_offline_project_with_one_retries() {
+        let check = |remotes: &[&str]| check_where_gh_prints_nothing(remotes, &GraphqlRateLimit::default());
+        assert_eq!(check(&[]), (PollHealth::NoRemote, 0));
+        assert_eq!(check(&["https://gitlab.com/o/r.git"]), (PollHealth::NoRemote, 0));
+        assert_eq!(check(&["https://github.com/o/r.git"]), (PollHealth::Retrying { reason: None }, 1));
+    }
+
+    #[test]
+    fn a_project_with_no_github_remote_leaves_a_recorded_rate_limit_for_one_that_has() {
+        let limits = GraphqlRateLimit::default();
+        let read = ["api".to_string(), "graphql".to_string()];
+        limits.record(&read, &gh(br#"{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}"#.to_vec(), false).unwrap());
+        assert_eq!(check_where_gh_prints_nothing(&[], &limits), (PollHealth::NoRemote, 0));
+        let (health, sent) = check_where_gh_prints_nothing(&["https://github.com/o/r.git"], &limits);
+        assert!(matches!(health, PollHealth::RateLimited { .. }), "{health:?}");
+        assert_eq!(sent, 0);
+    }
+
+    #[test]
+    fn no_remote_reaches_the_webview_by_the_name_it_knows() {
+        assert_eq!(serde_json::to_value(PollHealth::NoRemote).unwrap(), serde_json::json!({ "kind": "noRemote" }));
     }
 }

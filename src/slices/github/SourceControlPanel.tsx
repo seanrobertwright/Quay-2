@@ -39,8 +39,8 @@ interface SourceControlPanelProps {
    * only page one loaded in place, and shows a note over a list with more pages loaded.
    */
   changeSeq?: number;
-  /** The shared poll's marker for the selected repository, shown left of Refresh. */
-  pollMarker?: PollMarker;
+  /** The shared poll's marker for the selected repository, shown left of Refresh; null shows none. */
+  pollMarker?: PollMarker | null;
   /** Called with the pull request list each time a page of it lands, so the shared poll can follow pending checks. Keep it stable. */
   onPullRequestsRead?: (read: PullRequestListRead) => void;
 }

@@ -23,6 +23,13 @@ import {
 const PROJECT = "E:/repo/a";
 const OTHER = "E:/repo/b";
 const FAILED: PollHealth = { kind: "retrying", reason: null };
+const NO_REMOTE: PollHealth = { kind: "noRemote" };
+/** The marker `state` shows; it fails the test when none shows. */
+const shownMarker = (state: PollState) => {
+  const marker = pollMarker(state);
+  assert.ok(marker, "a marker shows");
+  return marker;
+};
 const last = (probes: string[]) => probes[probes.length - 1];
 
 /**
@@ -171,7 +178,7 @@ test("an answer for a path that is no longer selected is dropped", () => {
   assert.equal(last(poll.probes), PROJECT);
   poll.answer({ projectPath: PROJECT, changed: true });
   assert.equal(poll.bumps, 0);
-  assert.deepEqual(pollMarker(poll.state), { kind: "checking" });
+  assert.deepEqual(shownMarker(poll.state), { kind: "checking" });
   assert.equal(last(poll.probes), OTHER);
   poll.answer({ changed: true });
   poll.advance(FOCUSED_POLL_MS);
@@ -181,24 +188,24 @@ test("an answer for a path that is no longer selected is dropped", () => {
 
 test("the marker reads checking until the first probe, then the last successful check's clock time", () => {
   const poll = new FakePoller(PROJECT);
-  assert.equal(markerText(pollMarker(poll.state)), "Polling · checking…");
+  assert.equal(markerText(shownMarker(poll.state)), "Polling · checking…");
   poll.now = 1_000_000;
   poll.answer();
-  assert.deepEqual(pollMarker(poll.state), { kind: "checked", at: 1_000_000 });
-  assert.equal(markerText(pollMarker(poll.state)), `Polling · checked ${formatShortClock(1_000_000)}`);
+  assert.deepEqual(shownMarker(poll.state), { kind: "checked", at: 1_000_000 });
+  assert.equal(markerText(shownMarker(poll.state)), `Polling · checked ${formatShortClock(1_000_000)}`);
 
   // A 304 counts: an unchanged answer moves the time on.
   poll.advance(FOCUSED_POLL_MS);
   poll.answer({ changed: false });
-  assert.deepEqual(pollMarker(poll.state), { kind: "checked", at: 1_000_000 + FOCUSED_POLL_MS });
+  assert.deepEqual(shownMarker(poll.state), { kind: "checked", at: 1_000_000 + FOCUSED_POLL_MS });
 
   // A failed probe leaves the checked time where it was.
   poll.advance(FOCUSED_POLL_MS);
   poll.answer({ health: FAILED });
-  assert.equal(markerText(pollMarker(poll.state)), `Polling · checked ${formatShortClock(1_000_000 + FOCUSED_POLL_MS)} · retrying`);
+  assert.equal(markerText(shownMarker(poll.state)), `Polling · checked ${formatShortClock(1_000_000 + FOCUSED_POLL_MS)} · retrying`);
 
   poll.send({ type: "switch", projectPath: OTHER });
-  assert.equal(markerText(pollMarker(poll.state)), "Polling · checking…");
+  assert.equal(markerText(shownMarker(poll.state)), "Polling · checking…");
 });
 
 test("a failed baseline probe leaves the next successful one as the baseline", () => {
@@ -358,20 +365,20 @@ test("a rate limit with a stated wait pauses until exactly then, with no checks 
   poll.advance(FOCUSED_POLL_MS);
   const until = poll.now + 17 * 60_000 + 321;
   poll.answer({ health: { ...LIMITED, untilMs: until } });
-  assert.equal(markerText(pollMarker(poll.state)), `Paused by GitHub rate limit · until ${formatShortClock(until)}`);
+  assert.equal(markerText(shownMarker(poll.state)), `Paused by GitHub rate limit · until ${formatShortClock(until)}`);
   poll.advance(until - poll.now - 1);
   assert.equal(poll.probes.length, 2);
   poll.advance(1);
   assert.equal(poll.probes.length, 3);
   poll.answer();
-  assert.deepEqual(pollMarker(poll.state), { kind: "checked", at: until });
+  assert.deepEqual(shownMarker(poll.state), { kind: "checked", at: until });
   assert.equal(poll.timerAt, until + FOCUSED_POLL_MS);
 });
 
 test("a rate limit with no stated wait waits 60 s, then doubles up to 5 min (#1238)", () => {
   const poll = new FakePoller(PROJECT);
   poll.answer({ health: LIMITED });
-  assert.equal(markerText(pollMarker(poll.state)), `Paused by GitHub rate limit · retrying ${formatShortClock(60_000)}`);
+  assert.equal(markerText(shownMarker(poll.state)), `Paused by GitHub rate limit · retrying ${formatShortClock(60_000)}`);
   poll.advance(60_000);
   assert.deepEqual(waits(poll, LIMITED, 4), [120_000, 240_000, 300_000, 300_000]);
   poll.answer();
@@ -436,7 +443,7 @@ const DENIED: PollHealth = { kind: "stopped", reason: "Resource protected by org
 test("a permission error stops polling, and the marker says why in a few words (#1238)", () => {
   const poll = new FakePoller(PROJECT);
   poll.answer({ health: DENIED });
-  assert.equal(markerText(pollMarker(poll.state)), "Polling stopped · Resource protected by organization SAML enforcement");
+  assert.equal(markerText(shownMarker(poll.state)), "Polling stopped · Resource protected by organization SAML enforcement");
   assert.equal(poll.timerAt, null);
   poll.send({ type: "blur" });
   poll.advance(24 * 60 * 60_000);
@@ -457,7 +464,7 @@ test("a stopped poll restarts on Refresh, a project switch or a return to the fr
     const name = events.map((e) => e.type).join();
     assert.equal(poll.probes.length, 2, name);
     poll.answer();
-    assert.equal(pollMarker(poll.state).kind, "checked", name);
+    assert.equal(shownMarker(poll.state).kind, "checked", name);
     poll.advance(VISIBLE_POLL_MS);
     assert.ok(poll.probes.length > 2, `${name}: the cadence runs again`);
   }
@@ -469,7 +476,7 @@ test("a restart that fails the same way stops again (#1238)", () => {
   poll.send({ type: "refresh" });
   poll.send({ type: "refresh" });
   assert.equal(poll.probes.length, 2, "a second Refresh does not add a second check");
-  assert.equal(pollMarker(poll.state).kind, "stopped", "the marker stays until the check answers");
+  assert.equal(shownMarker(poll.state).kind, "stopped", "the marker stays until the check answers");
   // Leaving Quay while the check runs, then its success, still leaves a running cadence.
   poll.answer({ health: DENIED });
   assert.equal(poll.timerAt, null);
@@ -484,7 +491,7 @@ test("a project switch checks at once after a failed check, but waits out a rate
   failed.answer({ health: FAILED });
   failed.send({ type: "switch", projectPath: OTHER });
   assert.deepEqual(failed.probes, [PROJECT, OTHER]);
-  assert.deepEqual(pollMarker(failed.state), { kind: "checking" });
+  assert.deepEqual(shownMarker(failed.state), { kind: "checking" });
 
   const limited = new FakePoller(PROJECT);
   limited.answer();
@@ -493,7 +500,7 @@ test("a project switch checks at once after a failed check, but waits out a rate
   limited.send({ type: "switch", projectPath: OTHER });
   limited.advance(600_000 - limited.now - 1);
   assert.deepEqual(limited.probes, [PROJECT, PROJECT]);
-  assert.equal(pollMarker(limited.state).kind, "paused");
+  assert.equal(shownMarker(limited.state).kind, "paused");
   limited.advance(1);
   assert.equal(last(limited.probes), OTHER);
   limited.answer({ changed: true });
@@ -502,22 +509,22 @@ test("a project switch checks at once after a failed check, but waits out a rate
 
 test("a trouble state's tooltip carries the full reason and the last checked time (#1238)", () => {
   const poll = new FakePoller(PROJECT);
-  assert.equal(markerTooltip(pollMarker(poll.state)), POLL_TOOLTIP);
+  assert.equal(markerTooltip(shownMarker(poll.state)), POLL_TOOLTIP);
   poll.answer({ health: DENIED });
   assert.equal(
-    markerTooltip(pollMarker(poll.state)),
+    markerTooltip(shownMarker(poll.state)),
     "Resource protected by organization SAML enforcement. You must grant your token access. Not checked yet.",
   );
   poll.send({ type: "refresh" });
   poll.answer();
-  assert.equal(markerTooltip(pollMarker(poll.state)), POLL_TOOLTIP);
+  assert.equal(markerTooltip(shownMarker(poll.state)), POLL_TOOLTIP);
   const checked = `Last checked ${formatShortClock(poll.now)}.`;
   poll.advance(FOCUSED_POLL_MS);
   poll.answer({ health: LIMITED });
-  assert.equal(markerTooltip(pollMarker(poll.state)), `API rate limit exceeded for user ID 1. ${checked}`);
+  assert.equal(markerTooltip(shownMarker(poll.state)), `API rate limit exceeded for user ID 1. ${checked}`);
   poll.advance(60_000);
   poll.answer({ health: FAILED });
-  assert.equal(markerTooltip(pollMarker(poll.state)), `The last check failed or timed out. ${checked}`);
+  assert.equal(markerTooltip(shownMarker(poll.state)), `The last check failed or timed out. ${checked}`);
 });
 
 test("a screen reader hears each change of state once, and never a healthy check or a change (#1238)", () => {
@@ -636,7 +643,7 @@ test("a change told with trouble reloads at once, and again once polling recover
   // The change probe found something, then the checks probe timed out.
   poll.answer({ changed: true, health: FAILED });
   assert.equal(poll.bumps, 1);
-  assert.equal(markerText(pollMarker(poll.state)), `Polling · checked ${formatShortClock(0)} · retrying`);
+  assert.equal(markerText(shownMarker(poll.state)), `Polling · checked ${formatShortClock(0)} · retrying`);
   poll.advance(30_000);
   poll.answer({ changed: false });
   assert.equal(poll.bumps, 2);
@@ -664,29 +671,125 @@ test("a switch's first probe is the baseline though its checks probe failed (#12
   assert.equal(poll.bumps, 1, "this change came after the baseline");
 });
 
+test("a project with no GitHub remote stops polling and shows and says nothing, where an offline one retries (#1290)", () => {
+  const without = new FakePoller(PROJECT);
+  without.answer({ health: NO_REMOTE });
+  assert.equal(pollMarker(without.state), null);
+  assert.equal(pollTrouble(pollMarker(without.state)), null);
+  assert.deepEqual(without.heard, []);
+  without.advance(60 * 60_000);
+  assert.deepEqual(without.probes, [PROJECT], "no timer checks it again");
+
+  const offline = new FakePoller(PROJECT);
+  offline.answer({ health: FAILED });
+  assert.equal(markerText(shownMarker(offline.state)), "Polling · retrying");
+  assert.equal(pollTrouble(pollMarker(offline.state))?.text, "GitHub polling retrying");
+  assert.deepEqual(offline.heard, ["GitHub polling retrying"]);
+  offline.advance(30_000);
+  assert.deepEqual(offline.probes, [PROJECT, PROJECT]);
+});
+
+test("a project with no GitHub remote is checked again on Refresh, a switch back, focus or show, and then polls (#1290)", () => {
+  const returns: [string, (poll: FakePoller) => void][] = [
+    ["Refresh", (poll) => poll.send({ type: "refresh" })],
+    ["focus", (poll) => (poll.send({ type: "blur" }), poll.send({ type: "focus" }))],
+    ["show", (poll) => (poll.send({ type: "hide" }), poll.send({ type: "show", focused: true }))],
+    [
+      "a switch back",
+      (poll) => {
+        poll.send({ type: "switch", projectPath: OTHER });
+        poll.answer();
+        poll.send({ type: "switch", projectPath: PROJECT });
+      },
+    ],
+  ];
+  for (const [name, comeBack] of returns) {
+    const poll = new FakePoller(PROJECT);
+    poll.answer({ health: NO_REMOTE });
+    poll.advance(60_000);
+    const before = poll.probes.length;
+    comeBack(poll);
+    assert.ok(poll.probes.length > before, name);
+    assert.equal(last(poll.probes), PROJECT, name);
+    // A remote was added meanwhile.
+    poll.answer({ changed: true });
+    assert.equal(shownMarker(poll.state).kind, "checked", name);
+    assert.equal(poll.bumps, 0, `${name}: the first check is the baseline`);
+    const polled = poll.probes.length;
+    poll.advance(FOCUSED_POLL_MS);
+    assert.equal(poll.probes.length, polled + 1, `${name}: the cadence runs again`);
+    assert.deepEqual(poll.heard, [], name);
+  }
+});
+
+test("a project still without a GitHub remote stays quiet through each re-check, and blur starts no timer (#1290)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ health: NO_REMOTE });
+  poll.send({ type: "blur" });
+  poll.advance(60 * 60_000);
+  assert.equal(poll.probes.length, 1);
+  poll.send({ type: "focus" });
+  assert.equal(pollMarker(poll.state), null, "nothing flashes up while the check runs");
+  poll.answer({ health: NO_REMOTE });
+  poll.advance(60 * 60_000);
+  assert.equal(poll.probes.length, 2);
+  assert.deepEqual(poll.heard, []);
+});
+
+test("reads that failed for want of a remote are tried again once one is found (#1290)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ health: NO_REMOTE });
+  poll.send({ type: "refresh" });
+  poll.answer({ changed: true });
+  assert.equal(poll.recoveries, 1);
+  poll.advanceAnswering(60_000);
+  assert.equal(poll.recoveries, 1);
+});
+
+test("losing the remote clears trouble and the marker, and says nothing (#1290)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: FAILED });
+  poll.advance(30_000);
+  poll.answer({ health: NO_REMOTE });
+  assert.equal(pollMarker(poll.state), null);
+  assert.equal(poll.timerAt, null);
+  assert.deepEqual(poll.heard, ["GitHub polling retrying"]);
+});
+
+test("a switch away from a project with no GitHub remote shows the new project's check (#1290)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ health: NO_REMOTE });
+  poll.send({ type: "switch", projectPath: OTHER });
+  assert.deepEqual(shownMarker(poll.state), { kind: "checking" });
+  poll.answer();
+  assert.equal(shownMarker(poll.state).kind, "checked");
+});
+
 test("the status bar's item names the state and what pressing it does, and is absent while healthy (#1238)", () => {
   const poll = new FakePoller(PROJECT);
-  assert.equal(pollTrouble(pollMarker(poll.state)), null);
+  assert.equal(pollTrouble(shownMarker(poll.state)), null);
   poll.answer();
-  assert.equal(pollTrouble(pollMarker(poll.state)), null);
+  assert.equal(pollTrouble(shownMarker(poll.state)), null);
   poll.advance(FOCUSED_POLL_MS);
   poll.answer({ health: FAILED });
   const checked = formatShortClock(poll.now - FOCUSED_POLL_MS);
-  assert.deepEqual(pollTrouble(pollMarker(poll.state)), {
+  assert.deepEqual(pollTrouble(shownMarker(poll.state)), {
     dotClass: "bg-[#d29922]",
     text: "GitHub polling retrying",
     tooltip: `Polling · checked ${checked} · retrying`,
   });
   poll.advance(30_000);
   poll.answer({ health: LIMITED });
-  assert.deepEqual(pollTrouble(pollMarker(poll.state)), {
+  assert.deepEqual(pollTrouble(shownMarker(poll.state)), {
     dotClass: "bg-[#d29922]",
     text: `GitHub polling paused by rate limit until ${formatShortClock(poll.now + 60_000)}`,
     tooltip: `Paused by GitHub rate limit · retrying ${formatShortClock(poll.now + 60_000)}`,
   });
   poll.advance(60_000);
   poll.answer({ health: { kind: "stopped", reason: "not signed in. Run gh auth login in a terminal." } });
-  assert.deepEqual(pollTrouble(pollMarker(poll.state)), {
+  assert.deepEqual(pollTrouble(shownMarker(poll.state)), {
     dotClass: "bg-[#f85149]",
     text: "GitHub polling stopped: not signed in",
     tooltip: "Polling stopped · not signed in",
@@ -696,5 +799,5 @@ test("the status bar's item names the state and what pressing it does, and is ab
 test("a long reason with no sentence to stop at is cut short in the marker (#1238)", () => {
   const poll = new FakePoller(PROJECT);
   poll.answer({ health: { kind: "stopped", reason: "x".repeat(200) } });
-  assert.equal(markerText(pollMarker(poll.state)), `Polling stopped · ${"x".repeat(59)}…`);
+  assert.equal(markerText(shownMarker(poll.state)), `Polling stopped · ${"x".repeat(59)}…`);
 });
