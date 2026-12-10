@@ -9,7 +9,7 @@ import { canLoadMore, GITHUB_LIST_CAP, loadedCountLabel, reloadsOnChange } from 
 import { RefreshButton } from "./RefreshButton.tsx";
 import { useLoadMoreSentinel, usePagedGithubList, type PagedGithubList } from "./usePagedGithubList.ts";
 import { useReloadOn } from "../companion/useGithubRead.ts";
-import { markerText, POLL_TOOLTIP, type PollMarker } from "./pollModel.ts";
+import { markerText, markerTooltip, type PollMarker } from "./pollModel.ts";
 
 interface SourceControlPanelProps {
   /** Whether the panel shows; it reads GitHub only while it does. */
@@ -28,7 +28,10 @@ interface SourceControlPanelProps {
   onOpenPrePrAudit: () => void;
   /** Starts Archon's conflict resolution on a pull request that conflicts with its base. */
   onResolveConflicts?: (pr: GithubPullRequest) => void;
-  /** Called when the operator clicks Refresh, so the module bar's open PR count refreshes too. */
+  /**
+   * Called when the operator presses Refresh, Retry or the "Updated on GitHub" note, so the module
+   * bar's open PR count refreshes too and a stopped poll restarts.
+   */
   onRefresh?: () => void;
   /**
    * The shared poll's `githubChangeSeq`: each bump reloads the repository info and each list with
@@ -141,16 +144,22 @@ const LoadMoreRow = ({ pages, sentinelRef }: { pages: PagedGithubList<unknown>; 
   );
 };
 
+/** The Polling marker's dot: green once checked, amber while retrying or paused, red once stopped. */
+const MARKER_DOT: Record<PollMarker["kind"], string> = {
+  checking: "bg-[#6e7681]",
+  checked: "bg-[#3fb950]",
+  retrying: "bg-[#d29922]",
+  paused: "bg-[#d29922]",
+  stopped: "bg-[#f85149]",
+};
+
 /**
  * How fresh the lists are: a dot and the shared poll's text, styled like the status bar's Archon
  * item. Plain text, not a live region, so its time is not read out on every check.
  */
 const PollingMarker = ({ marker }: { marker: PollMarker }) => (
-  <span data-poll-marker title={POLL_TOOLTIP} className="ml-auto min-w-0 flex items-center gap-1.5 text-[11px] text-[#8b949e]">
-    <span
-      aria-hidden="true"
-      className={`w-2 h-2 rounded-full shrink-0 ${marker.kind === "checked" ? "bg-[#3fb950]" : "bg-[#6e7681]"}`}
-    />
+  <span data-poll-marker title={markerTooltip(marker)} className="ml-auto min-w-0 flex items-center gap-1.5 text-[11px] text-[#8b949e]">
+    <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${MARKER_DOT[marker.kind]}`} />
     <span className="truncate">{markerText(marker)}</span>
   </span>
 );
@@ -228,7 +237,9 @@ const EMPTY = "py-8 text-center text-xs text-[#8b949e]";
  * to the selected terminal, which opens it in the companion. It shows only the selected
  * repository's lists, name and errors: a switch clears them, and the search and label, at once, and
  * loads the new repository even while the panel is closed. A list scrolled past page one does not
- * follow a change on GitHub by itself: it shows "Updated on GitHub · Refresh" above its rows.
+ * follow a change on GitHub by itself: it shows "Updated on GitHub · Refresh" above its rows. A read
+ * that fails shows its error above the rows already loaded, and alone only when the list has none for
+ * the state chosen.
  */
 export const SourceControlPanel = ({
   isOpen,
@@ -359,6 +370,7 @@ export const SourceControlPanel = ({
   const canPick = pickTarget !== null;
   const hintId = `${id}-hint`;
   const shownError = errorOf(kind);
+  const answered = shown.pages.loaded && shown.pages.loadedState === shown.state;
   const forRepo = repoName ? ` for ${repoName}` : "";
   // An empty list answers only for the state it was loaded for. After a change of state it says
   // nothing about the new one, so the panel shows loading until the new state's list arrives.
@@ -367,6 +379,11 @@ export const SourceControlPanel = ({
   const outdated = shown.pages.outdated;
   const pressNote = () => {
     focusFirst.current = { kind, repoPath };
+    onRefresh?.();
+    shown.load();
+  };
+  const retry = () => {
+    onRefresh?.();
     shown.load();
   };
   // Once page one is in, the note is gone and focus goes to the first item: its button, the item
@@ -474,19 +491,20 @@ export const SourceControlPanel = ({
 
       {/* The scroll container is the load-more sentinel's parent, which the sentinel watches against. */}
       <div ref={listRef} tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto focus:outline-hidden">
-        {shownError ? (
-          <div role="alert" className="p-4 space-y-2 text-center text-xs">
+        {shownError && (
+          <div role="alert" className={`p-4 space-y-2 text-center text-xs ${answered ? "border-b border-[#30363d]" : ""}`}>
             <p className="font-semibold text-white">Couldn&apos;t read GitHub{forRepo}</p>
             <p className="text-[#8b949e] break-words">{shownError}</p>
             <button
               type="button"
-              onClick={shown.load}
+              onClick={retry}
               className="min-h-6 px-3 rounded bg-[#21262d] hover:bg-[#30363d] text-white font-medium"
             >
               Retry
             </button>
           </div>
-        ) : repoPath && isLoading ? (
+        )}
+        {shownError && !answered ? null : repoPath && isLoading ? (
           <div role="status" className="py-8 flex flex-col items-center justify-center gap-2.5 text-xs text-[#8b949e]">
             <ThinkingOrb design="connecting" size="regular" />
             <span>
@@ -580,7 +598,7 @@ export const SourceControlPanel = ({
             })}
           </ul>
         )}
-        {!shownError && shown.pages.loaded && <LoadMoreRow key={kind} pages={shown.pages} sentinelRef={shown.sentinelRef} />}
+        {(!shownError || answered) && shown.pages.loaded && <LoadMoreRow key={kind} pages={shown.pages} sentinelRef={shown.sentinelRef} />}
       </div>
     </div>
   );

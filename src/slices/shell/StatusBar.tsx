@@ -1,10 +1,11 @@
 // The full-width status bar along the bottom edge of Quay's window: selected project and branch on
-// the left, Archon server health, Waiting on you count, today's spend, and the chime mute button on
-// the right. Each other item opens its panel or modal when pressed, and right-clicking offers "Hide
+// the left, Archon server health, GitHub while polling is in trouble, Waiting on you count, today's
+// spend, and the chime mute button on the right. Each other item opens its panel or modal when pressed, and right-clicking offers "Hide
 // status bar" via Quay's shared context menu.
 import { useMemo, type CSSProperties } from "react";
 import { Bell, Coins, Folder, GitBranch, Volume2, VolumeX } from "lucide-react";
 import { neonPart } from "../../lib/neon.ts";
+import { markerText, pollTrouble, type PollMarker, type PollTroubleItem } from "../github/pollModel.ts";
 import { ContextMenu, type ContextMenuItem } from "../overlay/ContextMenu.tsx";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
 import {
@@ -29,12 +30,15 @@ export interface StatusBarProps {
   dailyLimitUsd?: number | null;
   /** Archon server health state. Hidden while unknown or not installed. */
   archon: ArchonHealthState;
+  /** The shared GitHub poll's marker. Its item shows only while polling is retrying, paused or stopped. */
+  pollMarker: PollMarker;
   /** The saved Sound chime setting: false while Quay is muted. */
   soundChime: boolean;
   /** Saves the Sound chime setting; the mute button passes the opposite of `soundChime`. */
   onSetSoundChime: (on: boolean) => void;
   onOpenProjects: () => void;
   onOpenBranch: () => void;
+  onOpenSourceControl: () => void;
   onOpenAgents: () => void;
   onOpenWorkflows: () => void;
   onOpenSpend: () => void;
@@ -52,6 +56,11 @@ const SPEND_TONE_CLASS: Record<SpendTone, string> = {
   over: "text-[#ff7b72] bg-[#f85149]/15 hover:bg-[#f85149]/25 hover:text-[#ffa198]",
 };
 
+const POLL_DOT_CLASS: Record<PollTroubleItem["tone"], string> = {
+  amber: "bg-[#d29922]",
+  red: "bg-[#f85149]",
+};
+
 export const StatusBar = ({
   projectBranch,
   waitingCount,
@@ -59,10 +68,12 @@ export const StatusBar = ({
   spendAllTimeUsd = null,
   dailyLimitUsd = null,
   archon,
+  pollMarker,
   soundChime,
   onSetSoundChime,
   onOpenProjects,
   onOpenBranch,
+  onOpenSourceControl,
   onOpenAgents,
   onOpenWorkflows,
   onOpenSpend,
@@ -84,6 +95,7 @@ export const StatusBar = ({
   );
 
   const waiting = waitingSummary(waitingCount);
+  const polling = pollTrouble(pollMarker);
   const spend = spendDisplay(spendTodayUsd, dailyLimitUsd);
   const spendTooltipParts = [
     spendTodayUsd === null
@@ -141,7 +153,7 @@ export const StatusBar = ({
           )}
         </div>
 
-        {/* Right: Archon health, Waiting on you, Today's spend, chime mute */}
+        {/* Right: Archon health, GitHub polling in trouble, Waiting on you, Today's spend, chime mute */}
         <div className="flex items-center h-full shrink-0 gap-0.5">
           {(archon.kind === "online" || archon.kind === "offline") && (
             <button
@@ -166,6 +178,19 @@ export const StatusBar = ({
               {archon.kind === "offline" && (
                 <span className="text-[#6e7681] @max-[42rem]:hidden">offline</span>
               )}
+            </button>
+          )}
+
+          {polling && (
+            <button
+              type="button"
+              onClick={onOpenSourceControl}
+              aria-label={`${polling.text} — open Source control`}
+              title={markerText(pollMarker)}
+              className={`${ITEM_BASE} shrink-0 text-[#c9d1d9]`}
+            >
+              <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${POLL_DOT_CLASS[polling.tone]}`} />
+              <span>GitHub</span>
             </button>
           )}
 

@@ -903,3 +903,23 @@ test("a ticket comment GitHub refuses reports no action, and the view still read
   assert.deepEqual(acted, []);
   assert.equal(count(calls, "get_github_issue_status"), 2);
 });
+
+test("the view's Refresh, and Retry after a failed read, restart a stopped poll; a poll's own reload does not (#1238)", async () => {
+  let failing = true;
+  let restarts = 0;
+  const follow = (changeSeq: number) => ({ github: { changeSeq, onActed: noop, onRefresh: () => void restarts++ } });
+  const { container, rerender } = await render(
+    github({}, (cmd) => {
+      if (failing && cmd === "get_github_issue_status") throw new Error("Bad credentials");
+      return undefined;
+    }),
+    follow(0),
+  );
+  failing = false;
+  await click(byName(container, "button", "Retry"));
+  assert.equal(restarts, 1);
+  await rerender(follow(1));
+  assert.equal(restarts, 1);
+  await click(byName(container, "button", "Refresh ticket"));
+  assert.equal(restarts, 2);
+});

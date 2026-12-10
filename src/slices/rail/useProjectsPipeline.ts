@@ -32,6 +32,8 @@ export type PipelineMoves = Omit<
   cardPorts?: AppCardPorts;
   /** Reports a ticket the pipeline closed, so every GitHub view on screen reloads. */
   onActed?: (on: ActedOn) => void;
+  /** Called when the operator presses a project row's Refresh, which restarts a stopped poll. */
+  onManualRefresh?: () => void;
 };
 
 /** The Projects panel's ticket pipeline, with the pull request each lane terminal's lane read. */
@@ -255,7 +257,10 @@ export function useProjectsPipeline(
       },
       start: moves.start,
       onMore: moves.onMore,
-      onRefresh: reloadRepo,
+      onRefresh: (repoPath: string) => {
+        moves.onManualRefresh?.();
+        reloadRepo(repoPath);
+      },
       isRefreshing,
       cardsOf: (projectPath) => cards.filter((card) => isSamePath(card.projectPath, projectPath)),
       laneCardOf: (terminal) => cards.find((card): card is ReviewCard => card.type === "review" && card.lane.id === terminal.id) ?? null,

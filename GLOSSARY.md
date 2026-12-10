@@ -169,8 +169,8 @@ _Avoid_: chat room, session history
 
 **Status bar**:
 The optional full-width bar along the bottom edge of Quay's window that shows app-wide signals
-(selected project and branch, today's spend, waiting count, and Archon health) and the button that
-mutes chimes. Distinct from the removed stage-only status strip and from an agent surface's strip.
+(selected project and branch, today's spend, waiting count, Archon health, and GitHub while polling
+is in trouble) and the button that mutes chimes. Distinct from the removed stage-only status strip and from an agent surface's strip.
 _Avoid_: status strip, footer, bottom bar
 
 **Chime**:

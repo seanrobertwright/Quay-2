@@ -100,6 +100,11 @@ export const PullRequestView = ({ lens = null, ask = null, onAskTaken, github = 
     setRefreshSeq((n) => n + 1);
   }, [reload]);
   useReloadOn(github?.changeSeq, reload);
+  // The operator's own Refresh or Retry also restarts a poll that a permission error stopped.
+  const manually = (read: () => void) => () => {
+    github?.onRefresh();
+    read();
+  };
   // An action reloads this view through the bump it causes, as it does every other view.
   const changed = () => (github ? github.onActed(location) : refresh());
   if (!pr) {
@@ -107,7 +112,7 @@ export const PullRequestView = ({ lens = null, ask = null, onAskTaken, github = 
       return (
         <div role="alert" className="p-4 space-y-2 text-xs text-[#8b949e]">
           <p>Could not read pull request #{location.number}: {error}</p>
-          <button type="button" onClick={reload} className={SECONDARY}>
+          <button type="button" onClick={manually(reload)} className={SECONDARY}>
             Retry
           </button>
         </div>
@@ -133,7 +138,7 @@ export const PullRequestView = ({ lens = null, ask = null, onAskTaken, github = 
       onAskTaken={onAskTaken}
       onChanged={changed}
       onReread={refresh}
-      onRefresh={refresh}
+      onRefresh={manually(refresh)}
       // One number for the open cell, so a Refresh and a GitHub change each reload it.
       refreshSeq={refreshSeq + (github?.changeSeq ?? 0)}
     />

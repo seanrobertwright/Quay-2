@@ -1,6 +1,6 @@
 /// <reference types="node" />
 // The ticket pipeline's Close (#1239): closing a ticket from a lane or a list reports the change to
-// the app, as every GitHub change Quay makes does. GitHub is reached through Tauri's `invoke`, the
+// the app, as every GitHub change Quay makes does, and a row's Refresh restarts a stopped poll (#1238). GitHub is reached through Tauri's `invoke`, the
 // out-of-process boundary this test fakes.
 import { fakeInvoke, mount, unmount } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
@@ -26,7 +26,10 @@ const linking: CompanionLinking = { linkOf: () => null, pin: () => {}, unpin: ()
 /** Renders the pipeline over one project, with Close answered by `close`, and hands it back with what it reported. */
 async function render(close: () => unknown) {
   const acted: unknown[] = [];
+  const commands: string[] = [];
+  let restarts = 0;
   fakeInvoke(async (cmd) => {
+    commands.push(cmd);
     if (cmd === "close_github_issue") return close();
     if (cmd === "get_github_viewer") return "you";
     return { items: [], endCursor: null, hasNextPage: false };
@@ -37,6 +40,7 @@ async function render(close: () => unknown) {
     onMore: () => {},
     onMerge: () => {},
     onActed: (at) => acted.push(at),
+    onManualRefresh: () => void restarts++,
   };
   const storage = memoryStorage();
   const held: { pipeline: ProjectsPipeline | null } = { pipeline: null };
@@ -46,7 +50,13 @@ async function render(close: () => unknown) {
     return null;
   };
   await mount(createElement(Harness));
-  return { acted, close: () => act(async () => held.pipeline?.onClose("E:/alpha", { repo: null, number: 5 }, "COMPLETED")) };
+  return {
+    acted,
+    commands,
+    restarts: () => restarts,
+    refresh: () => act(async () => held.pipeline?.onRefresh?.("E:/alpha")),
+    close: () => act(async () => held.pipeline?.onClose("E:/alpha", { repo: null, number: 5 }, "COMPLETED")),
+  };
 }
 
 test("closing a ticket from the pipeline reports the change", async () => {
@@ -61,4 +71,14 @@ test("a close GitHub refuses reports nothing", async () => {
   });
   await view.close();
   assert.deepEqual(view.acted, []);
+});
+
+test("a row's Refresh reads its project and restarts a stopped poll; a close does not", async () => {
+  const view = await render(() => null);
+  await view.close();
+  assert.equal(view.restarts(), 0);
+  const before = view.commands.length;
+  await view.refresh();
+  assert.equal(view.restarts(), 1);
+  assert.ok(view.commands.slice(before).includes("list_github_issues"));
 });

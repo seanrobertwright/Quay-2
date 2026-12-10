@@ -94,6 +94,11 @@ export const TicketView = ({ actions = null, showTicket = null, showPullRequest 
     setRefreshSeq((n) => n + 1);
   }, [reload]);
   useReloadOn(github?.changeSeq, reload);
+  // The operator's own Refresh or Retry also restarts a poll that a permission error stopped.
+  const manually = (readAgain: () => void) => () => {
+    github?.onRefresh();
+    readAgain();
+  };
   // An action reloads this view through the bump it causes, as it does every other view.
   const changed = () => (github ? github.onActed(location) : refresh());
   const issue = read.data;
@@ -102,7 +107,7 @@ export const TicketView = ({ actions = null, showTicket = null, showPullRequest 
       return (
         <div role="alert" className={`p-4 space-y-2 text-xs ${MUTED}`}>
           <p>Could not read ticket #{location.number}: {read.error}</p>
-          <button type="button" onClick={read.reload} className={SECONDARY}>
+          <button type="button" onClick={manually(reload)} className={SECONDARY}>
             Retry
           </button>
         </div>
@@ -122,7 +127,7 @@ export const TicketView = ({ actions = null, showTicket = null, showPullRequest 
       issue={issue}
       loading={read.loading}
       error={read.error}
-      onRefresh={refresh}
+      onRefresh={manually(refresh)}
       // One number for an open picker, so a Refresh and a GitHub change each reload it.
       refreshSeq={refreshSeq + (github?.changeSeq ?? 0)}
       acting={{ location, actions, showTicket, showPullRequest, onChanged: changed, onReread: refresh }}

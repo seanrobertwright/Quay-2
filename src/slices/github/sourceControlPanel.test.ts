@@ -678,3 +678,59 @@ test("a GitHub change after a failed read clears the error once the list is read
   assert.equal(container.querySelector('[role="alert"]') === null, true);
   assert.deepEqual(numbers(container), ["12"]);
 });
+
+// ---- Polling in trouble (#1238) ----
+
+test("the Polling marker turns amber or red, and its tooltip carries the reason and the last checked time (#1238)", async () => {
+  const { container, rerender } = await render(github([pr(12, "Twelve")], []), { pollMarker: { kind: "checked", at: 1_000_000 } });
+  const marker = container.querySelector<HTMLElement>("[data-poll-marker]");
+  assert.ok(marker);
+  const dot = () => marker.querySelector("[aria-hidden='true']")?.className ?? "";
+  assert.match(dot(), /bg-\[#3fb950\]/);
+  const time = formatShortClock(1_000_000);
+  rerender({ pollMarker: { kind: "retrying", checkedAt: 1_000_000, reason: null } });
+  assert.equal(marker.textContent, `Polling · checked ${time} · retrying`);
+  assert.equal(marker.title, `The last check failed or timed out. Last checked ${time}.`);
+  assert.match(dot(), /bg-\[#d29922\]/);
+  rerender({ pollMarker: { kind: "paused", until: 2_000_000, stated: true, checkedAt: 1_000_000, reason: "API rate limit exceeded." } });
+  assert.match(dot(), /bg-\[#d29922\]/);
+  rerender({ pollMarker: { kind: "stopped", checkedAt: 1_000_000, reason: "Bad credentials" } });
+  assert.equal(marker.textContent, "Polling stopped · Bad credentials");
+  assert.equal(marker.title, `Bad credentials. Last checked ${time}.`);
+  assert.match(dot(), /bg-\[#f85149\]/);
+  assert.equal(dot().includes("animate"), false);
+  assert.deepEqual(numbers(container), ["12"], "the list stays");
+});
+
+test("a Refresh that fails says so above the list, which stays (#1238)", async () => {
+  let failing = false;
+  const { container } = await render(
+    github([pr(12, "Twelve")], [], (cmd) => (failing && cmd === "list_github_prs" ? Promise.reject(new Error("gh exploded")) : undefined)),
+  );
+  failing = true;
+  act(() => button(container, "Refresh pull requests and issues").click());
+  await settle();
+  const alert = container.querySelector('[role="alert"]');
+  assert.match(alert?.textContent ?? "", /gh exploded/);
+  assert.deepEqual(numbers(container), ["12"]);
+  assert.ok(alert && alert.compareDocumentPosition(rows(container)[0]) & Node.DOCUMENT_POSITION_FOLLOWING, "it is above the list");
+  failing = false;
+  act(() => button(container, "Retry").click());
+  await settle();
+  assert.equal(container.querySelector('[role="alert"]') === null, true);
+  assert.deepEqual(numbers(container), ["12"]);
+});
+
+test("Retry and the Updated on GitHub note report a refresh, as the Refresh button does (#1238)", async () => {
+  let refreshed = 0;
+  const { container, rerender, state } = await pastPageOne({ onRefresh: () => void refreshed++ });
+  rerender({ changeSeq: 1 });
+  await settle();
+  state.failing = true;
+  act(() => note(container)?.click());
+  await settle();
+  assert.equal(refreshed, 1);
+  act(() => button(container, "Retry").click());
+  await settle();
+  assert.equal(refreshed, 2);
+});

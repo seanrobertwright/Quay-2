@@ -1037,3 +1037,21 @@ test("the description, comments and replies are drawn as Markdown", async () => 
   assert.ok([...(item("T1")?.querySelectorAll("code") ?? [])].some((code) => code.textContent === "x"), "the code span in a thread is drawn as code");
   assert.equal(item("T1")?.querySelector("em")?.textContent, "reasons");
 });
+
+test("the view's Refresh, and Retry after a failed read, restart a stopped poll; a poll's own reload does not (#1238)", async () => {
+  let failing = true;
+  let restarts = 0;
+  const follow = (changeSeq: number) => ({ github: { changeSeq, onActed: noop, onRefresh: () => void restarts++ } });
+  const answer = github();
+  const { container, rerender } = await render((cmd, args) => {
+    if (failing && cmd === "get_github_pr_readiness") throw new Error("Bad credentials");
+    return answer(cmd, args);
+  }, follow(0));
+  failing = false;
+  await click(byName(container, "button", "Retry"));
+  assert.equal(restarts, 1);
+  await rerender(follow(1));
+  assert.equal(restarts, 1);
+  await click(byName(container, "button", "Refresh pull request"));
+  assert.equal(restarts, 2);
+});

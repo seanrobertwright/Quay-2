@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // Unit and component tests for the status bar (P12): pure branch, Archon health, waiting, and
 // spend helpers, plus rendered controls, neon glow on live dots, right-click Hide status bar menu,
-// the chime mute button (P22), and background Archon health polling.
+// the chime mute button (P22), the GitHub polling item (#1238), and background Archon health polling.
 import { fakeInvoke } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,6 +9,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { GitWorktree } from "../git/types.ts";
 import type { Project } from "../workspace/types.ts";
+import type { PollMarker } from "../github/pollModel.ts";
 import { memoryStorage } from "../companion/fixtures/companionFixtures.ts";
 import { readShellPrefs } from "./shellPrefs.ts";
 import {
@@ -214,10 +215,12 @@ function renderBar(over: Partial<Props> = {}) {
     spendTodayUsd: 4.12,
     spendAllTimeUsd: 42.5,
     archon: { kind: "online", port: 3090 },
+    pollMarker: { kind: "checked", at: 0 },
     soundChime: true,
     onSetSoundChime: (on) => calls.push(`soundChime:${on}`),
     onOpenProjects: () => calls.push("projects"),
     onOpenBranch: () => calls.push("branch"),
+    onOpenSourceControl: () => calls.push("source-control"),
     onOpenAgents: () => calls.push("agents"),
     onOpenWorkflows: () => calls.push("workflows"),
     onOpenSpend: () => calls.push("spend"),
@@ -333,10 +336,12 @@ test("muting from the status bar turns the saved Sound chime setting off and kee
       waitingCount: 0,
       spendTodayUsd: null,
       archon: { kind: "unknown" },
+      pollMarker: { kind: "checking" },
       soundChime: prefs.soundChime,
       onSetSoundChime: (on: boolean) => setPref("soundChime", on),
       onOpenProjects: () => {},
       onOpenBranch: () => {},
+      onOpenSourceControl: () => {},
       onOpenAgents: () => {},
       onOpenWorkflows: () => {},
       onOpenSpend: () => {},
@@ -393,4 +398,38 @@ test("useArchonHealth probes archon_check_health only while enabled", async () =
     container.querySelector("span")?.getAttribute("data-state"),
     '{"kind":"offline","port":3090}',
   );
+});
+
+test("a GitHub item shows only while polling is in trouble, and opens Source control (#1238)", () => {
+  const github = (footer: HTMLElement) => footer.querySelector<HTMLButtonElement>('button[aria-label^="GitHub"]');
+  const cases: [PollMarker, string, string, RegExp][] = [
+    [{ kind: "retrying", checkedAt: null, reason: null }, "GitHub polling retrying — open Source control", "Polling · retrying", /bg-\[#d29922\]/],
+    [
+      { kind: "stopped", checkedAt: null, reason: "not signed in. Run gh auth login in a terminal." },
+      "GitHub polling stopped: not signed in — open Source control",
+      "Polling stopped · not signed in",
+      /bg-\[#f85149\]/,
+    ],
+  ];
+  for (const [marker, label, title, dot] of cases) {
+    const { footer, calls } = renderBar({ pollMarker: marker, onOpenSourceControl: () => calls.push("source-control") });
+    const item = github(footer);
+    assert.ok(item);
+    assert.equal(item.textContent, "GitHub");
+    assert.equal(item.getAttribute("aria-label"), label);
+    assert.equal(item.title, title);
+    assert.match(item.querySelector("[aria-hidden='true']")?.className ?? "", dot);
+    act(() => item.click());
+    assert.deepEqual(calls, ["source-control"]);
+    act(() => mounted!.root.unmount());
+    mounted!.container.remove();
+    mounted = null;
+  }
+  for (const marker of [{ kind: "checking" }, { kind: "checked", at: 1 }] satisfies PollMarker[]) {
+    const { footer } = renderBar({ pollMarker: marker });
+    assert.equal(github(footer) === null, true, marker.kind);
+    act(() => mounted!.root.unmount());
+    mounted!.container.remove();
+    mounted = null;
+  }
 });

@@ -665,10 +665,15 @@ export function App() {
   // The shared GitHub poll: it checks the selected project for changes and bumps githubChangeSeq,
   // as each change Quay itself makes on GitHub does. Every GitHub view on screen reloads on a bump.
   const activeRepoName = useRef<string | null>(null);
-  const { follow: githubFollow, marker: githubPollMarker } = useGithubPoll(activeRootRepo, activeRepoName);
-  const { changeSeq: githubChangeSeq, onActed: onGithubActed } = githubFollow;
+  const {
+    follow: githubFollow,
+    marker: githubPollMarker,
+    announcement: githubPollAnnouncement,
+    recoverySeq: githubRecoverySeq,
+  } = useGithubPoll(activeRootRepo, activeRepoName);
+  const { changeSeq: githubChangeSeq, onActed: onGithubActed, onRefresh: onGithubRefresh } = githubFollow;
   const [openPrCountSeq, setOpenPrCountSeq] = useState(0);
-  const openPrCount = useOpenPrCount(activeRootRepo, openPrCountSeq + githubChangeSeq);
+  const openPrCount = useOpenPrCount(activeRootRepo, openPrCountSeq + githubChangeSeq, githubRecoverySeq);
   const spendTodayUsd = claudeStats?.windows?.find((w) => w.key === "today")?.cost_usd ?? null;
 
   const selectedTerminal = useMemo(
@@ -940,10 +945,11 @@ export function App() {
       onMore: () => setOpenModule("source-control"),
       cardPorts,
       onActed: onGithubActed,
+      onManualRefresh: onGithubRefresh,
     }),
     // The setters are stable, and the refs carry the latest merge window and its setting.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ticketActions, cardPorts, onGithubActed]
+    [ticketActions, cardPorts, onGithubActed, onGithubRefresh]
   );
   const shellPrefsRef = useRef(shellPrefs);
   shellPrefsRef.current = shellPrefs;
@@ -1521,7 +1527,10 @@ export function App() {
               onOpenDiffs={openRepoDiffs}
               onOpenPrePrAudit={openPrePrAudit}
               onResolveConflicts={handleResolvePrConflicts}
-              onRefresh={() => setOpenPrCountSeq((n) => n + 1)}
+              onRefresh={() => {
+                setOpenPrCountSeq((n) => n + 1);
+                onGithubRefresh();
+              }}
               changeSeq={githubChangeSeq}
               pollMarker={githubPollMarker}
             />
@@ -1647,6 +1656,7 @@ export function App() {
           target={diffLens}
           onClose={companionLens.dismiss}
           changeSeq={githubChangeSeq}
+          onRefresh={onGithubRefresh}
           replyStrip={replyStrip}
         />
       )}
@@ -1707,6 +1717,10 @@ export function App() {
       />
       </div>
 
+      {/* The one place GitHub polling speaks to a screen reader; it stays while the status bar is hidden. */}
+      <p role="status" className="sr-only">
+        {githubPollAnnouncement}
+      </p>
       {shellPrefs.statusBar && (
         <StatusBar
           projectBranch={statusBarProjectBranch}
@@ -1715,10 +1729,12 @@ export function App() {
           dailyLimitUsd={shellPrefs.dailySpendLimitUsd}
           spendAllTimeUsd={claudeStats?.total_cost_usd ?? null}
           archon={archonHealth}
+          pollMarker={githubPollMarker}
           soundChime={shellPrefs.soundChime}
           onSetSoundChime={(on) => setShellPref("soundChime", on)}
           onOpenProjects={() => setOpenModule("projects")}
           onOpenBranch={() => (selectedTerminal ? openToposView() : setOpenModule("source-control"))}
+          onOpenSourceControl={() => setOpenModule("source-control")}
           onOpenAgents={() => setOpenModule("agents")}
           onOpenWorkflows={openEngineStrip}
           onOpenSpend={() => setIsTokenSpendOpen(true)}
