@@ -737,8 +737,8 @@ test("the companion shows the Merge undo toast it is handed", async () => {
 });
 
 test("after the undo window's merge, the merged ask and the bump with it read the pull request once, not twice (#1239)", async () => {
-  const { calls, rerender } = await render(github(undefined, { comments: { total: 0, unresolved: 0 } }), { github: { changeSeq: 0, onActed: noop } });
-  await rerender({ ...ask({ kind: "merged" }), github: { changeSeq: 1, onActed: noop } });
+  const { calls, rerender } = await render(github(undefined, { comments: { total: 0, unresolved: 0 } }), { github: { changeSeq: 0, onActed: noop, onRefresh: noop } });
+  await rerender({ ...ask({ kind: "merged" }), github: { changeSeq: 1, onActed: noop, onRefresh: noop } });
   assert.equal(count(calls, "get_github_pr_readiness"), 2, "read on arrival, then again for the bump");
 });
 
@@ -751,7 +751,7 @@ const noop = () => {};
 test("a GitHub change reloads readiness and the open cell in place, keeping a typed comment (#1239)", async () => {
   let readiness = pr({ title: "Before", comments: { total: 1, unresolved: 1 } });
   const { container, calls, rerender } = await render(github((cmd) => (cmd === "get_github_pr_readiness" ? readiness : undefined)), {
-    github: { changeSeq: 4, onActed: noop },
+    github: { changeSeq: 4, onActed: noop, onRefresh: noop },
   });
   assert.equal(detail(container)?.getAttribute("aria-label"), "Comments");
   const box = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]');
@@ -760,7 +760,7 @@ test("a GitHub change reloads readiness and the open cell in place, keeping a ty
   box.focus();
 
   readiness = pr({ title: "After", reviewDecision: "APPROVED", checks: { failing: 1, pending: 0, skipped: 0, passing: 3 } });
-  await rerender({ github: { changeSeq: 5, onActed: noop } });
+  await rerender({ github: { changeSeq: 5, onActed: noop, onRefresh: noop } });
   assert.match(container.querySelector("[data-pr-header] h2")?.textContent ?? "", /After/);
   assert.equal(count(calls, "get_github_pr_readiness"), 2);
   assert.equal(count(calls, "get_github_pr_timeline"), 2);
@@ -772,7 +772,7 @@ test("a GitHub change reloads readiness and the open cell in place, keeping a ty
 
 test("a GitHub change reloads whichever cell is open: Checks, Files with its threads, or Commits (#1239)", async () => {
   const { container, calls, rerender } = await render(github(undefined, { comments: { total: 0, unresolved: 0 } }), {
-    github: { changeSeq: 0, onActed: noop },
+    github: { changeSeq: 0, onActed: noop, onRefresh: noop },
   });
   let changeSeq = 0;
   for (const [cell, cmds] of [
@@ -782,19 +782,19 @@ test("a GitHub change reloads whichever cell is open: Checks, Files with its thr
   ] as const) {
     await click(cellButton(container, cell));
     const before = cmds.map((cmd) => count(calls, cmd));
-    await rerender({ github: { changeSeq: (changeSeq += 1), onActed: noop } });
+    await rerender({ github: { changeSeq: (changeSeq += 1), onActed: noop, onRefresh: noop } });
     assert.deepEqual(cmds.map((cmd) => count(calls, cmd)), before.map((n) => n + 1), cell);
     assert.equal(cellButton(container, cell)?.getAttribute("aria-expanded"), "true");
   }
 });
 
 test("a GitHub change keeps the merge's confirm step and what was typed in it (#1239)", async () => {
-  const { container, rerender } = await render(github(), { github: { changeSeq: 0, onActed: noop } });
+  const { container, rerender } = await render(github(), { github: { changeSeq: 0, onActed: noop, onRefresh: noop } });
   await click(byName(container, "button", "Squash and merge"));
   const message = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]');
   assert.ok(message);
   type(message, "My own words");
-  await rerender({ github: { changeSeq: 1, onActed: noop } });
+  await rerender({ github: { changeSeq: 1, onActed: noop, onRefresh: noop } });
   assert.equal(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]')?.value, "My own words");
 });
 
@@ -802,11 +802,11 @@ test("an older read that answers after a newer one never replaces it (#1239)", a
   const held: ((value: unknown) => void)[] = [];
   const { container, rerender } = await render(
     github((cmd) => (cmd === "get_github_pr_readiness" ? new Promise((resolve) => held.push(resolve)) : undefined)),
-    { github: { changeSeq: 0, onActed: noop } },
+    { github: { changeSeq: 0, onActed: noop, onRefresh: noop } },
   );
   await act(async () => held[0](pr({ title: "First" })));
-  await rerender({ github: { changeSeq: 1, onActed: noop } });
-  await rerender({ github: { changeSeq: 2, onActed: noop } });
+  await rerender({ github: { changeSeq: 1, onActed: noop, onRefresh: noop } });
+  await rerender({ github: { changeSeq: 2, onActed: noop, onRefresh: noop } });
   await act(async () => held[2](pr({ title: "Newest" })));
   await act(async () => held[1](pr({ title: "Older" })));
   await settle();
@@ -817,8 +817,8 @@ test("an older read that answers after a newer one never replaces it (#1239)", a
 async function renderFollowing(answer: (cmd: string, args: Record<string, unknown>) => unknown) {
   const acted: unknown[] = [];
   const onActed = (at: unknown) => acted.push(at);
-  const view = await render(answer, { github: { changeSeq: 0, onActed } });
-  return { ...view, acted, bump: () => view.rerender({ github: { changeSeq: 1, onActed } }) };
+  const view = await render(answer, { github: { changeSeq: 0, onActed, onRefresh: noop } });
+  return { ...view, acted, bump: () => view.rerender({ github: { changeSeq: 1, onActed, onRefresh: noop } }) };
 }
 
 test("each of Quay's own pull request actions reports itself, and the view reloads once for it (#1239)", async () => {
