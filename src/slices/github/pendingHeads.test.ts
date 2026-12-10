@@ -36,8 +36,9 @@ const list = (items: GithubPullRequest[], over: Partial<PullRequestListRead> = {
 const RUNNING = { failing: 0, pending: 1, skipped: 0, passing: 2 };
 const DONE = { failing: 0, pending: 0, skipped: 0, passing: 3 };
 /** The same pull request as a lane reads it, with its checks running unless `over` says otherwise. */
-const lane = (number: number, over: Partial<PullRequestReadiness> = {}, at: Partial<LaneRead["location"]> = {}): LaneRead => ({
+const lane = (number: number, over: Partial<PullRequestReadiness> = {}, at: Partial<LaneRead["location"]> = {}, readAt = 1_000): LaneRead => ({
   location: { repoPath: PROJECT.path, repo: null, number, ...at },
+  readAt,
   read: pullRequest(number, { headRefOid: sha(number), updatedAt: "2026-12-10T12:00:00Z", checks: RUNNING, ...over }),
 });
 
@@ -77,10 +78,26 @@ test("the newest list that read a pull request speaks for it, so an old list nev
   assert.deepEqual(pendingHeads(PROJECT, [old, list([done], { readAt: 2_000, complete: false })], []), [sha(2)]);
 });
 
-test("a lane speaks for its pull request over any list, since it counts every check", () => {
+test("the newest read of a pull request speaks for it, whether a lane or a list made it", () => {
+  const newer = { readAt: 2_000 };
+  // A re-run started on GitHub's website, then Source control's Refresh, which reads no lane.
+  assert.deepEqual(pendingHeads(PROJECT, [list([listed(1)], newer)], [lane(1, { checks: DONE })]), [sha(1)]);
+  assert.deepEqual(pendingHeads(PROJECT, [list([listed(1)])], [lane(1, { checks: DONE }, {}, 2_000)]), []);
+  const done = listed(1, { statusCheckRollup: { state: "SUCCESS" } });
+  assert.deepEqual(pendingHeads(PROJECT, [list([done], newer)], [lane(1)]), []);
+  // A newer list of every open pull request lacks the lane's, so it is no longer open.
+  assert.deepEqual(pendingHeads(PROJECT, [list([], newer)], [lane(1)]), []);
+  assert.deepEqual(pendingHeads(PROJECT, [list([], { ...newer, complete: false })], [lane(1)]), [sha(1)]);
+});
+
+test("a newer list that says a check failed leaves it to the lane whether others still run", () => {
   // GitHub's rollup turns FAILURE at the first failed check, while others still run.
-  const failed = list([listed(1, { statusCheckRollup: { state: "FAILURE" } }), listed(2)]);
-  assert.deepEqual(pendingHeads(PROJECT, [failed], [lane(1, { checks: { ...RUNNING, failing: 1 } }), lane(2, { checks: DONE })]), [sha(1)]);
+  const failed = (over: Partial<GithubPullRequest> = {}) => [list([listed(1, { statusCheckRollup: { state: "FAILURE" }, ...over })], { readAt: 2_000 })];
+  const running = lane(1, { checks: { ...RUNNING, failing: 1 } });
+  assert.deepEqual(pendingHeads(PROJECT, failed(), [running]), [sha(1)]);
+  assert.deepEqual(pendingHeads(PROJECT, failed(), [lane(1, { checks: { ...DONE, failing: 1 } })]), []);
+  assert.deepEqual(pendingHeads(PROJECT, failed({ headRefOid: sha(9) }), [running]), [], "the lane read an earlier push");
+  assert.deepEqual(pendingHeads(PROJECT, failed({ state: "CLOSED" }), [running]), [], "it was closed since the lane's read");
 });
 
 test("another project's reads, and a lane's pull request in another repository, are left out", () => {

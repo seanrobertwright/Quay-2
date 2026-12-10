@@ -213,7 +213,10 @@ test("after a Merge undo window's merge, the projects that are not selected are 
 });
 
 test("what each lane read is given with where its pull request is, for the checks probe (#1241)", async () => {
+  const before = Date.now();
   const view = await renderTwo();
+  const [{ readAt }] = view.laneReads();
+  assert.ok(readAt >= before && readAt <= Date.now());
   assert.deepEqual(
     view.laneReads().map(({ location, read }) => [location.repoPath, location.repo, location.number, read.number, read.checks.passing]),
     [["E:/beta", null, 574, 574, 4]],

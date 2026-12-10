@@ -119,10 +119,12 @@ export function useProjectsPipeline(
     () =>
       laneLocations.flatMap(({ repoPath, repo, number }): LaneRead[] => {
         const location = { repoPath, repo, number };
-        const read = readiness[pullRequestKey(location)];
-        return read ? [{ location, read }] : [];
+        const key = pullRequestKey(location);
+        const read = readiness[key];
+        const readAt = readinessReadAt[key];
+        return read && readAt !== undefined ? [{ location, read, readAt }] : [];
       }),
-    [laneLocations, readiness],
+    [laneLocations, readiness, readinessReadAt],
   );
 
   // The numbers of the project's own tickets a terminal holds, which show as lanes instead.
