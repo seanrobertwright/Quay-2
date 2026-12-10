@@ -9,7 +9,6 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { GitWorktree } from "../git/types.ts";
 import type { Project } from "../workspace/types.ts";
-import type { PollMarker } from "../github/pollModel.ts";
 import { memoryStorage } from "../companion/fixtures/companionFixtures.ts";
 import { readShellPrefs } from "./shellPrefs.ts";
 import {
@@ -215,7 +214,7 @@ function renderBar(over: Partial<Props> = {}) {
     spendTodayUsd: 4.12,
     spendAllTimeUsd: 42.5,
     archon: { kind: "online", port: 3090 },
-    pollMarker: { kind: "checked", at: 0 },
+    githubTrouble: null,
     soundChime: true,
     onSetSoundChime: (on) => calls.push(`soundChime:${on}`),
     onOpenProjects: () => calls.push("projects"),
@@ -336,7 +335,7 @@ test("muting from the status bar turns the saved Sound chime setting off and kee
       waitingCount: 0,
       spendTodayUsd: null,
       archon: { kind: "unknown" },
-      pollMarker: { kind: "checking" },
+      githubTrouble: null,
       soundChime: prefs.soundChime,
       onSetSoundChime: (on: boolean) => setPref("soundChime", on),
       onOpenProjects: () => {},
@@ -402,34 +401,19 @@ test("useArchonHealth probes archon_check_health only while enabled", async () =
 
 test("a GitHub item shows only while polling is in trouble, and opens Source control (#1238)", () => {
   const github = (footer: HTMLElement) => footer.querySelector<HTMLButtonElement>('button[aria-label^="GitHub"]');
-  const cases: [PollMarker, string, string, RegExp][] = [
-    [{ kind: "retrying", checkedAt: null, reason: null }, "GitHub polling retrying — open Source control", "Polling · retrying", /bg-\[#d29922\]/],
-    [
-      { kind: "stopped", checkedAt: null, reason: "not signed in. Run gh auth login in a terminal." },
-      "GitHub polling stopped: not signed in — open Source control",
-      "Polling stopped · not signed in",
-      /bg-\[#f85149\]/,
-    ],
-  ];
-  for (const [marker, label, title, dot] of cases) {
-    const { footer, calls } = renderBar({ pollMarker: marker, onOpenSourceControl: () => calls.push("source-control") });
-    const item = github(footer);
-    assert.ok(item);
-    assert.equal(item.textContent, "GitHub");
-    assert.equal(item.getAttribute("aria-label"), label);
-    assert.equal(item.title, title);
-    assert.match(item.querySelector("[aria-hidden='true']")?.className ?? "", dot);
-    act(() => item.click());
-    assert.deepEqual(calls, ["source-control"]);
-    act(() => mounted!.root.unmount());
-    mounted!.container.remove();
-    mounted = null;
-  }
-  for (const marker of [{ kind: "checking" }, { kind: "checked", at: 1 }] satisfies PollMarker[]) {
-    const { footer } = renderBar({ pollMarker: marker });
-    assert.equal(github(footer) === null, true, marker.kind);
-    act(() => mounted!.root.unmount());
-    mounted!.container.remove();
-    mounted = null;
-  }
+  const trouble = { dotClass: "bg-[#f85149]", text: "GitHub polling stopped: not signed in", tooltip: "Polling stopped · not signed in" };
+  const { footer, calls } = renderBar({ githubTrouble: trouble, onOpenSourceControl: () => calls.push("source-control") });
+  const item = github(footer);
+  assert.ok(item);
+  assert.equal(item.textContent, "GitHub");
+  assert.equal(item.getAttribute("aria-label"), "GitHub polling stopped: not signed in — open Source control");
+  assert.equal(item.title, "Polling stopped · not signed in");
+  assert.ok(item.querySelector("[aria-hidden='true']")?.classList.contains("bg-[#f85149]"));
+  act(() => item.click());
+  assert.deepEqual(calls, ["source-control"]);
+  act(() => mounted!.root.unmount());
+  mounted!.container.remove();
+  mounted = null;
+
+  assert.equal(github(renderBar({ githubTrouble: null }).footer) === null, true);
 });

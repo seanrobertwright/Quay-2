@@ -278,7 +278,7 @@ test("a GitHub change reloads files and timeline in place, keeping the filter an
 
 test("the lens's Refresh restarts a stopped poll (#1238)", async () => {
   let restarts = 0;
-  const { container } = await render({ onRefresh: () => void restarts++ });
+  const { container } = await render({ onOperatorRefresh: () => void restarts++ });
   act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Refresh changed files"]')?.click());
   await settle();
   assert.equal(restarts, 1);

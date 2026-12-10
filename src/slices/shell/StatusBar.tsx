@@ -5,7 +5,6 @@
 import { useMemo, type CSSProperties } from "react";
 import { Bell, Coins, Folder, GitBranch, Volume2, VolumeX } from "lucide-react";
 import { neonPart } from "../../lib/neon.ts";
-import { markerText, pollTrouble, type PollMarker, type PollTroubleItem } from "../github/pollModel.ts";
 import { ContextMenu, type ContextMenuItem } from "../overlay/ContextMenu.tsx";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
 import {
@@ -30,8 +29,11 @@ export interface StatusBarProps {
   dailyLimitUsd?: number | null;
   /** Archon server health state. Hidden while unknown or not installed. */
   archon: ArchonHealthState;
-  /** The shared GitHub poll's marker. Its item shows only while polling is retrying, paused or stopped. */
-  pollMarker: PollMarker;
+  /**
+   * What is wrong with GitHub polling, or null while it is healthy and no item shows: the dot's
+   * class, the state in words for the button's name, and its tooltip.
+   */
+  githubTrouble: { dotClass: string; text: string; tooltip: string } | null;
   /** The saved Sound chime setting: false while Quay is muted. */
   soundChime: boolean;
   /** Saves the Sound chime setting; the mute button passes the opposite of `soundChime`. */
@@ -56,11 +58,6 @@ const SPEND_TONE_CLASS: Record<SpendTone, string> = {
   over: "text-[#ff7b72] bg-[#f85149]/15 hover:bg-[#f85149]/25 hover:text-[#ffa198]",
 };
 
-const POLL_DOT_CLASS: Record<PollTroubleItem["tone"], string> = {
-  amber: "bg-[#d29922]",
-  red: "bg-[#f85149]",
-};
-
 export const StatusBar = ({
   projectBranch,
   waitingCount,
@@ -68,7 +65,7 @@ export const StatusBar = ({
   spendAllTimeUsd = null,
   dailyLimitUsd = null,
   archon,
-  pollMarker,
+  githubTrouble,
   soundChime,
   onSetSoundChime,
   onOpenProjects,
@@ -95,7 +92,6 @@ export const StatusBar = ({
   );
 
   const waiting = waitingSummary(waitingCount);
-  const polling = pollTrouble(pollMarker);
   const spend = spendDisplay(spendTodayUsd, dailyLimitUsd);
   const spendTooltipParts = [
     spendTodayUsd === null
@@ -181,15 +177,15 @@ export const StatusBar = ({
             </button>
           )}
 
-          {polling && (
+          {githubTrouble && (
             <button
               type="button"
               onClick={onOpenSourceControl}
-              aria-label={`${polling.text} — open Source control`}
-              title={markerText(pollMarker)}
+              aria-label={`${githubTrouble.text} — open Source control`}
+              title={githubTrouble.tooltip}
               className={`${ITEM_BASE} shrink-0 text-[#c9d1d9]`}
             >
-              <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${POLL_DOT_CLASS[polling.tone]}`} />
+              <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${githubTrouble.dotClass}`} />
               <span>GitHub</span>
             </button>
           )}

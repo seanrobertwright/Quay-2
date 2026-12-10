@@ -54,7 +54,7 @@ export interface GithubFollow {
   /** Reports a change Quay made on GitHub, which bumps `changeSeq` so every view on screen reloads. */
   onActed: (on: ActedOn) => void;
   /** Reports that the operator pressed the view's Refresh or Retry, which restarts a stopped poll. */
-  onRefresh: () => void;
+  onOperatorRefresh: () => void;
 }
 
 export type PollEvent =
@@ -337,14 +337,24 @@ function troubleText(marker: PollMarker): string | null {
   }
 }
 
-/** What the status bar's GitHub item shows while polling is in trouble: its dot's color and the state in words. */
+/** The Polling dot's color, in the marker and the status bar: green once checked, amber while retrying or paused, red once stopped. */
+export const POLL_DOT: Record<PollMarker["kind"], string> = {
+  checking: "bg-[#6e7681]",
+  checked: "bg-[#3fb950]",
+  retrying: "bg-[#d29922]",
+  paused: "bg-[#d29922]",
+  stopped: "bg-[#f85149]",
+};
+
+/** What the status bar's GitHub item shows while polling is in trouble: its dot's class, the state in words, and the marker's text. */
 export interface PollTroubleItem {
-  tone: "amber" | "red";
+  dotClass: string;
   text: string;
+  tooltip: string;
 }
 
 /** The status bar's GitHub item, or null while polling is healthy and none shows. */
 export function pollTrouble(marker: PollMarker): PollTroubleItem | null {
   const text = troubleText(marker);
-  return text === null ? null : { tone: marker.kind === "stopped" ? "red" : "amber", text };
+  return text === null ? null : { dotClass: POLL_DOT[marker.kind], text, tooltip: markerText(marker) };
 }

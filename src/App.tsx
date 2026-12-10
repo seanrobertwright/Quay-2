@@ -17,6 +17,7 @@ import { ModuleBar } from "./slices/shell/ModuleBar";
 import { TerminalStatusList } from "./slices/shell/TerminalStatusList";
 import { waitingTerminals, nextWaitingTerminal, prevWaitingTerminal, statusRows, terminalDot, waitsOnYou } from "./slices/shell/terminalStatus";
 import { useOpenPrCount } from "./slices/github/useOpenPrCount";
+import { pollTrouble } from "./slices/github/pollModel";
 import { useGithubPoll } from "./slices/github/useGithubPoll";
 import { ModulePanel } from "./slices/shell/ModulePanel";
 import { ProjectPanel, type ProjectPanelFocus } from "./slices/shell/ProjectPanel";
@@ -671,7 +672,7 @@ export function App() {
     announcement: githubPollAnnouncement,
     recoverySeq: githubRecoverySeq,
   } = useGithubPoll(activeRootRepo, activeRepoName);
-  const { changeSeq: githubChangeSeq, onActed: onGithubActed, onRefresh: onGithubRefresh } = githubFollow;
+  const { changeSeq: githubChangeSeq, onActed: onGithubActed, onOperatorRefresh } = githubFollow;
   const [openPrCountSeq, setOpenPrCountSeq] = useState(0);
   const openPrCount = useOpenPrCount(activeRootRepo, openPrCountSeq + githubChangeSeq, githubRecoverySeq);
   const spendTodayUsd = claudeStats?.windows?.find((w) => w.key === "today")?.cost_usd ?? null;
@@ -945,11 +946,11 @@ export function App() {
       onMore: () => setOpenModule("source-control"),
       cardPorts,
       onActed: onGithubActed,
-      onManualRefresh: onGithubRefresh,
+      onOperatorRefresh,
     }),
     // The setters are stable, and the refs carry the latest merge window and its setting.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ticketActions, cardPorts, onGithubActed, onGithubRefresh]
+    [ticketActions, cardPorts, onGithubActed, onOperatorRefresh]
   );
   const shellPrefsRef = useRef(shellPrefs);
   shellPrefsRef.current = shellPrefs;
@@ -1529,7 +1530,7 @@ export function App() {
               onResolveConflicts={handleResolvePrConflicts}
               onRefresh={() => {
                 setOpenPrCountSeq((n) => n + 1);
-                onGithubRefresh();
+                onOperatorRefresh();
               }}
               changeSeq={githubChangeSeq}
               pollMarker={githubPollMarker}
@@ -1656,7 +1657,7 @@ export function App() {
           target={diffLens}
           onClose={companionLens.dismiss}
           changeSeq={githubChangeSeq}
-          onRefresh={onGithubRefresh}
+          onOperatorRefresh={onOperatorRefresh}
           replyStrip={replyStrip}
         />
       )}
@@ -1729,7 +1730,7 @@ export function App() {
           dailyLimitUsd={shellPrefs.dailySpendLimitUsd}
           spendAllTimeUsd={claudeStats?.total_cost_usd ?? null}
           archon={archonHealth}
-          pollMarker={githubPollMarker}
+          githubTrouble={pollTrouble(githubPollMarker)}
           soundChime={shellPrefs.soundChime}
           onSetSoundChime={(on) => setShellPref("soundChime", on)}
           onOpenProjects={() => setOpenModule("projects")}

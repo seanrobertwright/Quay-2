@@ -104,7 +104,7 @@ export function useGithubPoll(projectPath: string, projectRepo: RefObject<string
     ({ repoPath, repo }: ActedOn) => send({ type: "acted", repoPath, repo, selectedRepo: projectRepo.current }),
     [send, projectRepo],
   );
-  const onRefresh = useCallback(() => send({ type: "refresh" }), [send]);
-  const follow = useMemo(() => ({ changeSeq, onActed, onRefresh }), [changeSeq, onActed, onRefresh]);
+  const onOperatorRefresh = useCallback(() => send({ type: "refresh" }), [send]);
+  const follow = useMemo(() => ({ changeSeq, onActed, onOperatorRefresh }), [changeSeq, onActed, onOperatorRefresh]);
   return { follow, marker, announcement, recoverySeq };
 }

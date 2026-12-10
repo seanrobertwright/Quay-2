@@ -22,7 +22,7 @@ interface DiffLensProps {
   /** The shared poll's `githubChangeSeq`: each bump reloads the files and the timeline in place. */
   changeSeq?: number;
   /** Called when the operator presses Refresh, which restarts a stopped poll. */
-  onRefresh?: () => void;
+  onOperatorRefresh?: () => void;
   /** The reply strip at the lens's foot. */
   replyStrip?: ReactNode;
 }
@@ -32,7 +32,7 @@ interface DiffLensProps {
  * and every diff stacked, opened on the target's file. What is marked viewed lasts while the lens
  * is open.
  */
-export const DiffLens = ({ target, onClose, changeSeq, onRefresh, replyStrip = null }: DiffLensProps) => {
+export const DiffLens = ({ target, onClose, changeSeq, onOperatorRefresh, replyStrip = null }: DiffLensProps) => {
   const location = { repoPath: target.repoPath, repo: target.repo, number: target.number };
   const files = useGithubRead<PullRequestFile[]>("get_github_pr_files", location);
   const timeline = useGithubRead<PullRequestTimeline>("get_github_pr_timeline", location);
@@ -152,7 +152,7 @@ export const DiffLens = ({ target, onClose, changeSeq, onRefresh, replyStrip = n
           label="Refresh changed files"
           refreshing={files.loading || timeline.loading}
           onClick={() => {
-            onRefresh?.();
+            onOperatorRefresh?.();
             files.reload();
             timeline.reload();
           }}

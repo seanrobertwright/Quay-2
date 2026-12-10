@@ -69,7 +69,7 @@ test("a stopped poll checks nothing until the operator's Refresh (#1238)", async
   await pass(60 * 60_000);
   assert.equal(github.checks, 1);
   github.health = { kind: "healthy" };
-  await act(async () => poll().follow.onRefresh());
+  await act(async () => poll().follow.onOperatorRefresh());
   await pass(0);
   assert.equal(github.checks, 2);
   assert.equal(poll().marker.kind, "checked");

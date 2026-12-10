@@ -636,16 +636,26 @@ test("the status bar's item names the state and what pressing it does, and is ab
   assert.equal(pollTrouble(pollMarker(poll.state)), null);
   poll.advance(FOCUSED_POLL_MS);
   poll.answer({ health: FAILED });
-  assert.deepEqual(pollTrouble(pollMarker(poll.state)), { tone: "amber", text: "GitHub polling retrying" });
+  const checked = formatShortClock(poll.now - FOCUSED_POLL_MS);
+  assert.deepEqual(pollTrouble(pollMarker(poll.state)), {
+    dotClass: "bg-[#d29922]",
+    text: "GitHub polling retrying",
+    tooltip: `Polling · checked ${checked} · retrying`,
+  });
   poll.advance(30_000);
   poll.answer({ health: LIMITED });
   assert.deepEqual(pollTrouble(pollMarker(poll.state)), {
-    tone: "amber",
+    dotClass: "bg-[#d29922]",
     text: `GitHub polling paused by rate limit until ${formatShortClock(poll.now + 60_000)}`,
+    tooltip: `Paused by GitHub rate limit · retrying ${formatShortClock(poll.now + 60_000)}`,
   });
   poll.advance(60_000);
   poll.answer({ health: { kind: "stopped", reason: "not signed in. Run gh auth login in a terminal." } });
-  assert.deepEqual(pollTrouble(pollMarker(poll.state)), { tone: "red", text: "GitHub polling stopped: not signed in" });
+  assert.deepEqual(pollTrouble(pollMarker(poll.state)), {
+    dotClass: "bg-[#f85149]",
+    text: "GitHub polling stopped: not signed in",
+    tooltip: "Polling stopped · not signed in",
+  });
 });
 
 test("a long reason with no sentence to stop at is cut short in the marker (#1238)", () => {

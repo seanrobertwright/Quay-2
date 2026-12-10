@@ -9,7 +9,7 @@ import { canLoadMore, GITHUB_LIST_CAP, loadedCountLabel, reloadsOnChange } from 
 import { RefreshButton } from "./RefreshButton.tsx";
 import { useLoadMoreSentinel, usePagedGithubList, type PagedGithubList } from "./usePagedGithubList.ts";
 import { useReloadOn } from "../companion/useGithubRead.ts";
-import { markerText, markerTooltip, type PollMarker } from "./pollModel.ts";
+import { markerText, markerTooltip, POLL_DOT, type PollMarker } from "./pollModel.ts";
 
 interface SourceControlPanelProps {
   /** Whether the panel shows; it reads GitHub only while it does. */
@@ -144,22 +144,13 @@ const LoadMoreRow = ({ pages, sentinelRef }: { pages: PagedGithubList<unknown>; 
   );
 };
 
-/** The Polling marker's dot: green once checked, amber while retrying or paused, red once stopped. */
-const MARKER_DOT: Record<PollMarker["kind"], string> = {
-  checking: "bg-[#6e7681]",
-  checked: "bg-[#3fb950]",
-  retrying: "bg-[#d29922]",
-  paused: "bg-[#d29922]",
-  stopped: "bg-[#f85149]",
-};
-
 /**
  * How fresh the lists are: a dot and the shared poll's text, styled like the status bar's Archon
  * item. Plain text, not a live region, so its time is not read out on every check.
  */
 const PollingMarker = ({ marker }: { marker: PollMarker }) => (
   <span data-poll-marker title={markerTooltip(marker)} className="ml-auto min-w-0 flex items-center gap-1.5 text-[11px] text-[#8b949e]">
-    <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${MARKER_DOT[marker.kind]}`} />
+    <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${POLL_DOT[marker.kind]}`} />
     <span className="truncate">{markerText(marker)}</span>
   </span>
 );

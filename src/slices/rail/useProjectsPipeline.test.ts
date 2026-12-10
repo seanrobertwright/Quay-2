@@ -40,7 +40,7 @@ async function render(close: () => unknown) {
     onMore: () => {},
     onMerge: () => {},
     onActed: (at) => acted.push(at),
-    onManualRefresh: () => void restarts++,
+    onOperatorRefresh: () => void restarts++,
   };
   const storage = memoryStorage();
   const held: { pipeline: ProjectsPipeline | null } = { pipeline: null };
