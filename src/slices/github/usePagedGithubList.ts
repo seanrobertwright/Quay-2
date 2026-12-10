@@ -18,6 +18,8 @@ export interface PagedGithubList<T> {
   loadedState: string | null;
   /** How many pages are loaded for the current repository. */
   pages: number;
+  /** When the read of page one started (epoch ms), or null until it arrives. */
+  readAt: number | null;
   /** Whether `markOutdated` was called since page one was last read. */
   outdated: boolean;
   /** Says the list no longer matches GitHub, until page one is read again. */
@@ -31,12 +33,13 @@ export interface PagedGithubList<T> {
   loadMoreError: string | null;
 }
 
-/** What is loaded: the list, the repository and state filter it is for, its pages, and whether GitHub has moved on since. */
+/** What is loaded: the list, the repository and state filter it is for, its pages, when page one's read started, and whether GitHub has moved on since. */
 interface StoredList<T> {
   repoPath: string;
   state: string;
   list: PagedList<T>;
   pages: number;
+  readAt: number;
   outdated: boolean;
 }
 
@@ -57,7 +60,7 @@ export function usePagedGithubList<T extends { number: number }>(
   state: string,
   cap: number = Infinity,
 ): PagedGithubList<T> {
-  const [stored, setStored] = useState<StoredList<T>>(() => ({ repoPath, state, list: NOTHING_LOADED, pages: 0, outdated: false }));
+  const [stored, setStored] = useState<StoredList<T>>(() => ({ repoPath, state, list: NOTHING_LOADED, pages: 0, readAt: 0, outdated: false }));
   const [isLoadingFirstPage, setIsLoadingFirstPage] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
@@ -78,6 +81,7 @@ export function usePagedGithubList<T extends { number: number }>(
 
   const loadFirstPage = useCallback(async () => {
     const run = ++runRef.current;
+    const readAt = Date.now();
     fetchingRef.current = true;
     setIsLoadingFirstPage(true);
     setIsLoadingMore(false);
@@ -88,7 +92,7 @@ export function usePagedGithubList<T extends { number: number }>(
       const next = appendPage(listRef.current, page, true);
       listRef.current = next;
       loadedKeyRef.current = key;
-      setStored({ repoPath, state, list: next, pages: 1, outdated: false });
+      setStored({ repoPath, state, list: next, pages: 1, readAt, outdated: false });
     } catch (err) {
       // A superseded load's failure is no longer the list's problem
       if (run === runRef.current) throw err;
@@ -112,7 +116,7 @@ export function usePagedGithubList<T extends { number: number }>(
       if (run !== runRef.current) return;
       const next = appendPage(listRef.current, page, false);
       listRef.current = next;
-      setStored((held) => ({ repoPath, state, list: next, pages: held.pages + 1, outdated: held.outdated }));
+      setStored((held) => ({ ...held, repoPath, state, list: next, pages: held.pages + 1 }));
     } catch (err) {
       if (run === runRef.current) setLoadMoreError(String(err));
     } finally {
@@ -132,6 +136,7 @@ export function usePagedGithubList<T extends { number: number }>(
     loaded,
     loadedState: loaded ? stored.state : null,
     pages: loaded ? stored.pages : 0,
+    readAt: loaded ? stored.readAt : null,
     outdated: loaded && stored.outdated,
     markOutdated,
     loadFirstPage,

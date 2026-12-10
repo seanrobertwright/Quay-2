@@ -19,17 +19,19 @@ afterEach(async () => {
 
 /** Mounts the poll for one project, each check answered by `health`, or refused when it is null. */
 async function render(health: PollHealth | null) {
-  const github = { health, checks: 0 };
+  const github = { health, checks: 0, heads: [] as unknown[] };
   fakeInvoke(async (cmd, args) => {
     assert.equal(cmd, "probe_github_changes");
     github.checks++;
+    github.heads.push(args.pendingHeads);
     if (!github.health) throw new Error("no such command");
     return { projectPath: args.repoPath, changed: true, health: github.health };
   });
   const held: { poll: GithubPoll | null } = { poll: null };
   const projectRepo = { current: null };
+  const pendingHeads: { current: readonly string[] } = { current: [] };
   const Probe = () => {
-    held.poll = useGithubPoll("E:/repo", projectRepo);
+    held.poll = useGithubPoll("E:/repo", projectRepo, pendingHeads);
     return null;
   };
   await mount(createElement(Probe));
@@ -37,7 +39,7 @@ async function render(health: PollHealth | null) {
     assert.ok(held.poll);
     return held.poll;
   };
-  return { github, poll };
+  return { github, poll, pendingHeads };
 }
 
 /** Moves the clock on, then lets the check it started answer. */
@@ -73,4 +75,32 @@ test("a stopped poll checks nothing until the operator's Refresh (#1238)", async
   await pass(0);
   assert.equal(github.checks, 2);
   assert.equal(poll().marker.kind, "checked");
+});
+
+test("each check sends the heads pending as it starts, and none once no check is pending (#1241)", async () => {
+  const { github, pendingHeads } = await render({ kind: "healthy" });
+  pendingHeads.current = ["a".repeat(40), "b".repeat(40)];
+  await pass(15_000);
+  pendingHeads.current = [];
+  await pass(15_000);
+  assert.deepEqual(github.heads, [[], ["a".repeat(40), "b".repeat(40)], []]);
+});
+
+test("a check still running its probes when the next comes due is not joined by a second (#1241)", async () => {
+  const { github, pendingHeads } = await render({ kind: "healthy" });
+  pendingHeads.current = ["a".repeat(40)];
+  let answer: (a: unknown) => void = () => {};
+  fakeInvoke((_cmd, args) => {
+    github.checks++;
+    return new Promise((resolve) => {
+      answer = () => resolve({ projectPath: args.repoPath, changed: true, health: { kind: "healthy" } });
+    });
+  });
+  await pass(15_000);
+  await pass(15_000);
+  await pass(15_000);
+  assert.equal(github.checks, 2);
+  await act(async () => answer(null));
+  await pass(15_000);
+  assert.equal(github.checks, 3);
 });

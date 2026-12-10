@@ -9,6 +9,7 @@ import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import type { Project } from "../workspace/types.ts";
+import type { LaneRead } from "../github/pendingHeads.ts";
 import type { CompanionLinking } from "../companion/Companion.tsx";
 import type { ProjectsPipeline } from "./TicketPipeline.tsx";
 import type { PipelineMoves } from "./useProjectsPipeline.ts";
@@ -137,7 +138,7 @@ async function renderTwo(title = () => "Ticket 7") {
   };
   const linkingOf: CompanionLinking = { ...linking, linkOf: (terminal) => terminal.link ?? null };
   const storage = memoryStorage();
-  const held: { pipeline: ProjectsPipeline | null; reloadOthers: () => void } = { pipeline: null, reloadOthers: () => {} };
+  const held: { pipeline: ProjectsPipeline | null; reloadOthers: () => void; laneReads: readonly LaneRead[] } = { pipeline: null, reloadOthers: () => {}, laneReads: [] };
   const Harness = ({ selected }: { selected: string }) => {
     const cardStore = useCardStore(storage);
     const state = useProjectsPipeline([BETA_LANE], PROJECTS, {}, linkingOf, () => false, moves, cardStore, { open: true, selected }, true);
@@ -149,6 +150,7 @@ async function renderTwo(title = () => "Ticket 7") {
   return {
     select,
     pipeline: () => held.pipeline!,
+    laneReads: () => held.laneReads,
     reloadOthers: () => act(async () => held.reloadOthers()),
     reads: () => {
       const since = seen.sort();
@@ -208,4 +210,15 @@ test("after a Merge undo window's merge, the projects that are not selected are 
   view.reads();
   await view.reloadOthers();
   assert.deepEqual(view.reads(), ["E:/beta"]);
+});
+
+test("what each lane read is given with where its pull request is, for the checks probe (#1241)", async () => {
+  const before = Date.now();
+  const view = await renderTwo();
+  const [{ readAt }] = view.laneReads();
+  assert.ok(readAt >= before && readAt <= Date.now());
+  assert.deepEqual(
+    view.laneReads().map(({ location, read }) => [location.repoPath, location.repo, location.number, read.number, read.checks.passing]),
+    [["E:/beta", null, 574, 574, 4]],
+  );
 });

@@ -50,6 +50,7 @@ const pr = (over: Partial<PullRequestReadiness> = {}): PullRequestReadiness => (
   baseRefName: "master",
   headRefName: "ticket-5",
   headRefOid: SHA,
+  updatedAt: "2026-12-10T12:00:00Z",
   headBranchExists: true,
   isCrossRepository: false,
   additions: 120,

@@ -99,6 +99,11 @@ pub struct GithubPullRequest {
     #[serde(default)]
     pub labels: Vec<GithubLabel>,
     pub author: Option<GithubUser>,
+    #[serde(rename = "updatedAt", default)]
+    pub updated_at: String,
+    /// The head commit's SHA; empty when GitHub gives none.
+    #[serde(rename = "headRefOid", default)]
+    pub head_ref_oid: String,
     /// The head commit's check rollup, `{ "state": "SUCCESS" | "FAILURE" | ... }`.
     #[serde(rename = "statusCheckRollup", default)]
     pub status_check_rollup: Option<serde_json::Value>,

@@ -6,6 +6,7 @@ import type { Project } from "../workspace/types.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { GithubIssue, GithubPullRequest, GithubRepoInfo } from "../github/types.ts";
 import type { GithubPage } from "../github/paging.ts";
+import type { PullRequestListRead } from "../github/pendingHeads.ts";
 import type { Envelope } from "../bridge/useBridgeEvents.ts";
 import { isSamePath, normalizePath, resolveRootRepo } from "../../utils/paths.ts";
 import {
@@ -40,6 +41,8 @@ export interface TerminalLinks {
   recordLaunch: (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef, by?: LinkMadeBy) => void;
   /** The `owner/name` of the repository at `root`, or null until it is read or where there is none. */
   repoNameOf: (root: string) => string | null;
+  /** The open pull requests of the repository at `root` as last read, or null until they are. */
+  openPullRequestsOf: (root: string) => PullRequestListRead | null;
 }
 
 /** What made a link that is saved. */
@@ -72,7 +75,7 @@ export function useTerminalLinks(
   const [links, setLinks] = useState<Readonly<Record<string, TerminalLink>>>({});
   const linksRef = useRef<Record<string, TerminalLink>>({});
   const [repoNames, setRepoNames] = useState<Readonly<Record<RootPath, string | null>>>({});
-  const [pullRequests, setPullRequests] = useState<Readonly<Record<RootPath, { items: GithubPullRequest[]; at: number }>>>({});
+  const [pullRequests, setPullRequests] = useState<Readonly<Record<RootPath, PullRequestListRead & { landedAt: number }>>>({});
   const [tickets, setTickets] = useState<Readonly<Record<RootPath, GithubIssue[]>>>({});
   const requested = useRef(new Set<string>());
 
@@ -132,17 +135,18 @@ export function useTerminalLinks(
   const fetchPullRequests = useCallback((root: RootPath, force = false) => {
     const held = latest.current.pullRequests[root];
     const key = `prs:${root}`;
-    const fresh = held && !outdated.current.has(root) && Date.now() - held.at < OPEN_PULL_REQUESTS_TTL_MS;
+    const fresh = held && !outdated.current.has(root) && Date.now() - held.landedAt < OPEN_PULL_REQUESTS_TTL_MS;
     if (!force && (requested.current.has(key) || fresh)) return;
     const run = (listRuns.current.get(root) ?? 0) + 1;
     listRuns.current.set(root, run);
     const isLatest = () => listRuns.current.get(root) === run;
     requested.current.add(key);
+    const readAt = Date.now();
     invoke<GithubPage<GithubPullRequest>>("list_github_prs", { repoPath: root, state: "open", pageSize: LIST_PAGE_SIZE })
       .then((page) => {
         if (!isLatest()) return;
         outdated.current.delete(root);
-        setPullRequests((prev) => ({ ...prev, [root]: { items: page.items, at: Date.now() } }));
+        setPullRequests((prev) => ({ ...prev, [root]: { repoPath: root, items: page.items, complete: !page.hasNextPage, readAt, landedAt: Date.now() } }));
       })
       .catch((err) => console.warn(`Could not list the open pull requests of ${root}:`, err))
       .finally(() => {
@@ -203,7 +207,7 @@ export function useTerminalLinks(
       }
       const branch = findWorktree(projectWorktrees, terminal.project_path)?.branch;
       if (!branch) continue;
-      const key = `${branch}@${open?.at ?? 0}`;
+      const key = `${branch}@${open?.landedAt ?? 0}`;
       if (derived.current[terminal.id] === key) continue;
       derived.current[terminal.id] = key;
       resolve(terminal, branchSignals(branch, open?.items ?? [], "branch", Date.now()));
@@ -290,6 +294,7 @@ export function useTerminalLinks(
     },
     recordLaunch,
     repoNameOf: (root) => repoNames[root] ?? null,
+    openPullRequestsOf: (root) => pullRequests[root] ?? null,
   };
 }
 
