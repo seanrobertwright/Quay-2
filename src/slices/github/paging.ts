@@ -57,3 +57,12 @@ export function loadedCountLabel(list: PagedList<unknown>, cap: number = Infinit
   if (list.items.length >= cap) return `First ${list.items.length} shown; filter to narrow the list`;
   return `${list.items.length} loaded`;
 }
+
+/**
+ * Whether a change on GitHub reloads a list in place. It does while only page one is loaded, or
+ * while page one is being read again anyway. With more pages loaded, or on their way, a reload would
+ * throw away how far the operator scrolled, so the panel shows a note instead.
+ */
+export function reloadsOnChange(list: { pages: number; isLoadingFirstPage: boolean; isLoadingMore: boolean }): boolean {
+  return list.isLoadingFirstPage || (list.pages <= 1 && !list.isLoadingMore);
+}

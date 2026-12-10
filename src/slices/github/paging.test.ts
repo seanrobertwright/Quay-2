@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendPage, canLoadMore, emptyPagedList, loadedCountLabel } from "./paging.ts";
+import { appendPage, canLoadMore, emptyPagedList, loadedCountLabel, reloadsOnChange } from "./paging.ts";
 
 const items = (...numbers: number[]) => numbers.map((number) => ({ number }));
 
@@ -39,4 +39,13 @@ test("a list stops paging at its cap, and its count says so", () => {
   const complete = { items: items(1, 2, 3), endCursor: null, hasNextPage: false };
   assert.equal(canLoadMore(complete, 3), false);
   assert.equal(loadedCountLabel(complete, 3), "All 3 loaded");
+});
+
+test("a GitHub change reloads a list with only page one, and not one with more pages loaded (#1239)", () => {
+  const idle = { pages: 1, isLoadingFirstPage: false, isLoadingMore: false };
+  assert.equal(reloadsOnChange(idle), true);
+  assert.equal(reloadsOnChange({ ...idle, pages: 0 }), true, "a list that never loaded");
+  assert.equal(reloadsOnChange({ ...idle, pages: 2 }), false);
+  assert.equal(reloadsOnChange({ ...idle, isLoadingMore: true }), false, "page two is on its way");
+  assert.equal(reloadsOnChange({ ...idle, pages: 2, isLoadingFirstPage: true }), true, "it is going back to page one already");
 });

@@ -5,7 +5,7 @@ import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import type { LinkRef, LinkSlotName } from "../terminal/types.ts";
 import { LauncherList, type PanelLauncher } from "../shell/ModulePanel.tsx";
 import type { GithubIssue, GithubPullRequest, GithubRepoInfo } from "./types.ts";
-import { canLoadMore, GITHUB_LIST_CAP, loadedCountLabel } from "./paging.ts";
+import { canLoadMore, GITHUB_LIST_CAP, loadedCountLabel, reloadsOnChange } from "./paging.ts";
 import { RefreshButton } from "./RefreshButton.tsx";
 import { useLoadMoreSentinel, usePagedGithubList, type PagedGithubList } from "./usePagedGithubList.ts";
 import { useReloadOn } from "../companion/useGithubRead.ts";
@@ -30,7 +30,10 @@ interface SourceControlPanelProps {
   onResolveConflicts?: (pr: GithubPullRequest) => void;
   /** Called when the operator clicks Refresh, so the module bar's open PR count refreshes too. */
   onRefresh?: () => void;
-  /** The shared poll's `githubChangeSeq`: each bump reloads the lists and repository info in place. */
+  /**
+   * The shared poll's `githubChangeSeq`: each bump reloads the repository info and each list with
+   * only page one loaded in place, and shows a note over a list with more pages loaded.
+   */
   changeSeq?: number;
   /** The shared poll's marker for the selected repository, shown left of Refresh. */
   pollMarker?: PollMarker;
@@ -224,7 +227,8 @@ const EMPTY = "py-8 text-center text-xs text-[#8b949e]";
  * scrolls and capped at GITHUB_LIST_CAP. A loaded list with no rows says so. Picking a row pins it
  * to the selected terminal, which opens it in the companion. It shows only the selected
  * repository's lists, name and errors: a switch clears them, and the search and label, at once, and
- * loads the new repository even while the panel is closed.
+ * loads the new repository even while the panel is closed. A list scrolled past page one does not
+ * follow a change on GitHub by itself: it shows "Updated on GitHub · Refresh" above its rows.
  */
 export const SourceControlPanel = ({
   isOpen,
@@ -265,6 +269,10 @@ export const SourceControlPanel = ({
   const prSentinelRef = useLoadMoreSentinel(prPages.loadMore, prPages.list.items.length);
   const issueSentinelRef = useLoadMoreSentinel(issuePages.loadMore, issuePages.list.items.length);
 
+  const listRef = useRef<HTMLDivElement>(null);
+  // The list whose note was pressed, while focus still waits to go to its first item.
+  const focusFirst = useRef<{ kind: ListKind; repoPath: string } | null>(null);
+
   // Each load spawns `gh`, so each reruns only when its own inputs change: a filter change
   // refetches its own list and nothing else.
   // A quiet load is the shared poll's: a failure keeps what is shown, and the next change retries.
@@ -289,28 +297,43 @@ export const SourceControlPanel = ({
   const loadPrs = useCallback(() => {
     if (!repoPath) return;
     setErrors((e) => ({ ...e, prs: null }));
-    loadFirstPrPage().catch((err) => setErrors((e) => ({ ...e, prs: { repoPath, message: String(err) } })));
+    loadFirstPrPage().catch((err) => {
+      if (focusFirst.current?.kind === "prs") focusFirst.current = null;
+      setErrors((e) => ({ ...e, prs: { repoPath, message: String(err) } }));
+    });
   }, [repoPath, loadFirstPrPage]);
   const loadIssues = useCallback(() => {
     if (!repoPath) return;
     setErrors((e) => ({ ...e, issues: null }));
-    loadFirstIssuePage().catch((err) => setErrors((e) => ({ ...e, issues: { repoPath, message: String(err) } })));
+    loadFirstIssuePage().catch((err) => {
+      if (focusFirst.current?.kind === "issues") focusFirst.current = null;
+      setErrors((e) => ({ ...e, issues: { repoPath, message: String(err) } }));
+    });
   }, [repoPath, loadFirstIssuePage]);
 
   useEagerLoad(loadRepo, isOpen, repoPath);
   useEagerLoad(loadPrs, isOpen, repoPath);
   useEagerLoad(loadIssues, isOpen, repoPath);
 
-  // A change found by the shared poll reloads the lists in place, keeping the filters and search. A
-  // failed reload keeps the lists shown instead of an error. A closed panel skips it: opening the
-  // panel reads the lists again anyway.
-  const reloadOnChange = useCallback(() => {
+  const errorOf = (list: ListKind) => (errors[list]?.repoPath === repoPath ? errors[list].message : null);
+  /** Follows a change on GitHub in one list, keeping its filters and search. */
+  const followChange = (list: ListKind, pages: PagedGithubList<unknown>, load: () => void) => {
+    if (!reloadsOnChange(pages)) {
+      pages.markOutdated();
+      return;
+    }
+    // A failed reload keeps the rows shown instead of an error. Its failure shows, as Refresh's does,
+    // when no rows are shown or when it replaces a read under way, which may be the operator's Refresh.
+    if (pages.loaded && !pages.isLoadingFirstPage && errorOf(list) === null) pages.loadFirstPage().catch(() => undefined);
+    else load();
+  };
+  // A closed panel skips a change: opening the panel reads the lists again anyway.
+  useReloadOn(changeSeq, () => {
     if (!isOpen || !repoPath) return;
     loadRepo(true);
-    loadFirstPrPage().catch(() => undefined);
-    loadFirstIssuePage().catch(() => undefined);
-  }, [isOpen, repoPath, loadRepo, loadFirstPrPage, loadFirstIssuePage]);
-  useReloadOn(changeSeq, reloadOnChange);
+    followChange("prs", prPages, loadPrs);
+    followChange("issues", issuePages, loadIssues);
+  });
 
   const query = search.trim().toLowerCase();
   const prs = useMemo(() => prPages.list.items.filter((pr) => !query || prMatches(pr, query)), [prPages.list.items, query]);
@@ -335,12 +358,27 @@ export const SourceControlPanel = ({
   const nwo = (repoInfo?.repoPath === repoPath ? repoInfo.info?.nwo : undefined) ?? knownRepoNames.get(repoPath) ?? null;
   const canPick = pickTarget !== null;
   const hintId = `${id}-hint`;
-  const shownError = errors[kind]?.repoPath === repoPath ? errors[kind].message : null;
+  const shownError = errorOf(kind);
   const forRepo = repoName ? ` for ${repoName}` : "";
   // An empty list answers only for the state it was loaded for. After a change of state it says
   // nothing about the new one, so the panel shows loading until the new state's list arrives.
   const isEmpty = shown.pages.loaded && shown.pages.list.items.length === 0 && !shown.pages.list.hasNextPage;
   const isLoading = !shown.pages.loaded || (isEmpty && shown.pages.loadedState !== shown.state);
+  const outdated = shown.pages.outdated;
+  const pressNote = () => {
+    focusFirst.current = { kind, repoPath };
+    shown.load();
+  };
+  // Once page one is in, the note is gone and focus goes to the first item: its button, the item
+  // itself while no terminal can take a pick, or the list's area when the filter leaves no item.
+  useEffect(() => {
+    if (outdated || focusFirst.current === null) return;
+    const asked = focusFirst.current;
+    focusFirst.current = null;
+    if (asked.kind !== kind || asked.repoPath !== repoPath) return;
+    const area = listRef.current;
+    (area?.querySelector<HTMLElement>("button[data-row]:not([disabled]), li[tabindex]") ?? area)?.focus();
+  }, [outdated, kind, repoPath]);
   const tools: PanelLauncher[] = [
     { id: "topos", label: "Topos", shortcut: "Ctrl+Shift+B c", icon: <GitGraph className="w-4 h-4 text-[#58a6ff]" />, onClick: onOpenTopos },
     { id: "diffs", label: "Diffs", shortcut: "Ctrl+Shift+B d", icon: <FileDiff className="w-4 h-4 text-[#3fb950]" />, onClick: onOpenDiffs },
@@ -415,8 +453,27 @@ export const SourceControlPanel = ({
         </p>
       </div>
 
+      {/* Announced from a region of its own, always there, so the note is read out once when it appears. */}
+      <p data-list-updated aria-live="polite" className="sr-only">
+        {outdated ? "Updated on GitHub" : ""}
+      </p>
+      {outdated && (
+        <button
+          type="button"
+          aria-busy={shown.pages.isLoadingFirstPage || undefined}
+          onClick={pressNote}
+          // Focus the operator moved elsewhere while the list loads stays there.
+          onBlur={(e) => {
+            if (e.relatedTarget) focusFirst.current = null;
+          }}
+          className="shrink-0 min-h-8 px-3 border-b border-[#30363d] bg-[#1f6feb26] text-xs font-medium text-[#58a6ff] hover:bg-[#1f6feb40]"
+        >
+          Updated on GitHub · Refresh
+        </button>
+      )}
+
       {/* The scroll container is the load-more sentinel's parent, which the sentinel watches against. */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div ref={listRef} tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto focus:outline-hidden">
         {shownError ? (
           <div role="alert" className="p-4 space-y-2 text-center text-xs">
             <p className="font-semibold text-white">Couldn&apos;t read GitHub{forRepo}</p>
@@ -448,7 +505,7 @@ export const SourceControlPanel = ({
               const word = stateWord(item.state, item.isDraft);
               const conflicting = item.mergeable === "CONFLICTING";
               return (
-                <li key={item.number} className="flex items-start gap-1">
+                <li key={item.number} tabIndex={canPick ? undefined : -1} className="flex items-start gap-1">
                   <button
                     type="button"
                     data-row
@@ -495,7 +552,7 @@ export const SourceControlPanel = ({
               const word = stateWord(item.state);
               const blockers = Math.max(item.openBlockerCount ?? 0, item.blockedBy?.length ?? 0);
               return (
-                <li key={item.number}>
+                <li key={item.number} tabIndex={canPick ? undefined : -1}>
                   <button
                     type="button"
                     data-row

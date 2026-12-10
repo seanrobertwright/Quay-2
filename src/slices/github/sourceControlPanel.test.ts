@@ -512,3 +512,169 @@ test("a reload after a GitHub change that fails keeps the list and name, and sho
   assert.deepEqual(rows(container).map((r) => /#(\d+)/.exec(r.textContent ?? "")?.[1]), ["12"]);
   assert.equal(container.querySelector("h2")?.nextElementSibling?.textContent, "o/r");
 });
+
+// ---- A change past page one (#1239) ----
+
+/** Reports every watched last row as scrolled into view, so each list asks for its next page. */
+let scrollToEnd: () => void = () => {};
+const realObserver = globalThis.IntersectionObserver;
+const watchScroll = () => {
+  const seen = new Set<() => void>();
+  scrollToEnd = () => [...seen].forEach((report) => report());
+  globalThis.IntersectionObserver = class {
+    report: () => void;
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+      this.report = () => callback([{ isIntersecting: true }]);
+    }
+    observe() {
+      seen.add(this.report);
+    }
+    disconnect() {
+      seen.delete(this.report);
+    }
+  } as unknown as typeof IntersectionObserver;
+};
+afterEach(() => {
+  globalThis.IntersectionObserver = realObserver;
+});
+
+const NOTE = "Updated on GitHub · Refresh";
+const note = (container: HTMLElement) => [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === NOTE) ?? null;
+const announced = (container: HTMLElement) => container.querySelector("[data-list-updated]")?.textContent;
+const numbers = (container: HTMLElement) => rows(container).map((r) => /#(\d+)/.exec(r.textContent ?? "")?.[1]);
+
+/** The panel with two pages of pull requests and one of issues loaded; page one then holds #13 and #12. */
+async function pastPageOne(props: Record<string, unknown> = {}) {
+  watchScroll();
+  const state = { first: [pr(12, "Twelve"), pr(11, "Eleven")], failing: false };
+  const view = await render(
+    github([], [issue(5, "Five")], (cmd, args) => {
+      if (cmd !== "list_github_prs") return undefined;
+      if (state.failing) return Promise.reject(new Error("gh exploded"));
+      return args.after ? page([pr(10, "Ten")], "p3") : page(state.first, "p2");
+    }),
+    { changeSeq: 0, ...props },
+  );
+  act(() => scrollToEnd());
+  await settle();
+  assert.deepEqual(numbers(view.container), ["12", "11", "10"]);
+  state.first = [pr(13, "Thirteen"), pr(12, "Twelve")];
+  const reads = (cmd: string) => view.invoked.filter(([c]) => c === cmd).length;
+  return { ...view, state, reads };
+}
+
+test("with more pages loaded, a GitHub change shows the note instead of reloading the list, and the other list still reloads (#1239)", async () => {
+  const { container, rerender, reads } = await pastPageOne();
+  assert.equal(note(container) === null, true);
+  assert.equal(announced(container), "", "the live region is there before it has something to say");
+  const before = { prs: reads("list_github_prs"), issues: reads("list_github_issues") };
+  rerender({ changeSeq: 1 });
+  await settle();
+  assert.equal(reads("list_github_prs"), before.prs);
+  assert.equal(reads("list_github_issues"), before.issues + 1);
+  assert.deepEqual(numbers(container), ["12", "11", "10"]);
+  const shown = note(container);
+  assert.ok(shown, "the note");
+  assert.equal(shown.type, "button");
+  assert.ok(shown.compareDocumentPosition(rows(container)[0]) & Node.DOCUMENT_POSITION_FOLLOWING, "it is above the list");
+  const region = container.querySelector("[data-list-updated]");
+  assert.equal(region?.getAttribute("aria-live"), "polite");
+  assert.equal(region?.contains(shown), false);
+  assert.equal(announced(container), "Updated on GitHub");
+  assert.ok(document.activeElement === document.body, "focus did not move");
+
+  rerender({ changeSeq: 2 });
+  await settle();
+  assert.equal(note(container) === shown, true, "a second change keeps the same note");
+  act(() => radio(container, "List", "Issues").click());
+  assert.equal(note(container) === null, true, "the issues are up to date");
+});
+
+test("pressing the note reloads from page one and focuses the first item (#1239)", async () => {
+  const { container, rerender } = await pastPageOne();
+  rerender({ changeSeq: 1 });
+  await settle();
+  const shown = note(container);
+  assert.ok(shown);
+  act(() => {
+    shown.focus();
+    shown.click();
+  });
+  await settle();
+  assert.deepEqual(numbers(container), ["13", "12"]);
+  assert.equal(note(container) === null, true);
+  assert.ok(document.activeElement === rows(container)[0], "focus is on the first item");
+  rerender({ changeSeq: 2 });
+  await settle();
+  assert.equal(note(container) === null, true, "with page one alone loaded again, a change reloads it silently");
+});
+
+test("with no terminal selected, pressing the note focuses the first item though it cannot be picked (#1239)", async () => {
+  const { container, rerender } = await pastPageOne({ pickTarget: null });
+  rerender({ changeSeq: 1 });
+  await settle();
+  act(() => note(container)?.click());
+  await settle();
+  assert.ok(document.activeElement === rows(container)[0].closest("li"));
+});
+
+test("focus the operator moved while the note's reload ran stays where they put it (#1239)", async () => {
+  const { container, rerender } = await pastPageOne();
+  rerender({ changeSeq: 1 });
+  await settle();
+  const search = field<HTMLInputElement>(container, "Filter by title, number, branch or label");
+  act(() => {
+    note(container)?.focus();
+    note(container)?.click();
+    search.focus();
+  });
+  await settle();
+  assert.deepEqual(numbers(container), ["13", "12"]);
+  assert.ok(document.activeElement === search);
+});
+
+test("a note whose reload fails stays, and a later Refresh does not move focus (#1239)", async () => {
+  const { container, rerender, state } = await pastPageOne();
+  rerender({ changeSeq: 1 });
+  await settle();
+  state.failing = true;
+  act(() => note(container)?.click());
+  await settle();
+  assert.match(container.querySelector('[role="alert"]')?.textContent ?? "", /gh exploded/);
+  assert.ok(note(container), "the list still is not up to date");
+  state.failing = false;
+  act(() => button(container, "Refresh pull requests and issues").click());
+  await settle();
+  assert.deepEqual(numbers(container), ["13", "12"]);
+  assert.equal(note(container) === null, true);
+  assert.ok(document.activeElement === document.body, "Refresh leaves focus alone");
+});
+
+test("Refresh clears the note and leaves focus on Refresh (#1239)", async () => {
+  const { container, rerender } = await pastPageOne();
+  rerender({ changeSeq: 1 });
+  await settle();
+  const refresh = button(container, "Refresh pull requests and issues");
+  act(() => {
+    refresh.focus();
+    refresh.click();
+  });
+  await settle();
+  assert.equal(note(container) === null, true);
+  assert.deepEqual(numbers(container), ["13", "12"]);
+  assert.ok(document.activeElement === refresh);
+});
+
+test("a GitHub change after a failed read clears the error once the list is read (#1239)", async () => {
+  let failing = true;
+  const { container, rerender } = await render(
+    github([pr(12, "Twelve")], [], (cmd) => (failing && cmd === "list_github_prs" ? Promise.reject(new Error("gh exploded")) : undefined)),
+    { changeSeq: 0 },
+  );
+  assert.ok(container.querySelector('[role="alert"]'));
+  failing = false;
+  rerender({ changeSeq: 1 });
+  await settle();
+  assert.equal(container.querySelector('[role="alert"]') === null, true);
+  assert.deepEqual(numbers(container), ["12"]);
+});

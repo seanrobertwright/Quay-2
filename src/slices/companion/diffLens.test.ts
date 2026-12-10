@@ -2,7 +2,7 @@
 // Component tests for the diff lens (#640): its file filter, file tree, stacked diffs, the reply
 // strip at its foot, and how it closes. GitHub is reached through Tauri's `invoke`, the
 // out-of-process boundary these tests fake.
-import { fakeInvoke } from "../../test-support/dom.ts";
+import { fakeInvoke, typeInto } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -62,18 +62,25 @@ async function render(props: Partial<Parameters<typeof DiffLens>[0]> = {}) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  act(() =>
-    root.render(
-      createElement(DiffLens, {
-        target: { terminalId: "a", repoPath: "E:/alpha", repo: "o/r", number: 12, file: null },
-        onClose: () => closes.push(1),
-        ...props,
-      }),
-    ),
-  );
+  const draw = (extra: Partial<Parameters<typeof DiffLens>[0]>) =>
+    act(() =>
+      root.render(
+        createElement(DiffLens, {
+          target: { terminalId: "a", repoPath: "E:/alpha", repo: "o/r", number: 12, file: null },
+          onClose: () => closes.push(1),
+          ...props,
+          ...extra,
+        }),
+      ),
+    );
+  draw({});
   mounted = { root, container };
   await settle();
-  return { container, calls, closes };
+  const rerender = async (extra: Partial<Parameters<typeof DiffLens>[0]>) => {
+    draw(extra);
+    await settle();
+  };
+  return { container, calls, closes, rerender };
 }
 
 const treeButtons = (container: HTMLElement) =>
@@ -251,5 +258,20 @@ test("the refresh button reloads files and timeline while preserving the filter 
   assert.equal(calls.filter((c) => c === "get_github_pr_files").length, 2);
   assert.equal(calls.filter((c) => c === "get_github_pr_timeline").length, 2);
   assert.equal(filter.value, "README");
+  assert.equal(container.querySelector("[data-viewed-count]")?.textContent, "1 of 3 viewed");
+});
+
+test("a GitHub change reloads files and timeline in place, keeping the filter and the viewed files (#1239)", async () => {
+  const { container, calls, rerender } = await render({ changeSeq: 7 });
+  act(() => container.querySelector<HTMLInputElement>('article[data-file="README.md"] input[type="checkbox"]')?.click());
+  const filter = container.querySelector<HTMLInputElement>('input[aria-label="Filter changed files"]');
+  assert.ok(filter);
+  act(() => typeInto(filter, "README"));
+  await rerender({ changeSeq: 8 });
+  assert.equal(calls.filter((c) => c === "get_github_pr_files").length, 2);
+  assert.equal(calls.filter((c) => c === "get_github_pr_timeline").length, 2);
+  assert.ok(container.querySelector('input[aria-label="Filter changed files"]') === filter, "the filter was not remounted");
+  assert.equal(filter.value, "README");
+  assert.deepEqual(stackedDiffs(container), ["README.md"]);
   assert.equal(container.querySelector("[data-viewed-count]")?.textContent, "1 of 3 viewed");
 });

@@ -5,7 +5,7 @@ import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import { Lens } from "../lens/Lens.tsx";
 import { commentsByPath } from "./cellDetails.ts";
 import { FileDiff } from "./FileDiff.tsx";
-import { useGithubRead } from "./useGithubRead.ts";
+import { useGithubRead, useReloadOn } from "./useGithubRead.ts";
 import type { DiffLensTarget } from "./diffLensTarget.ts";
 import { MUTED } from "./buttonStyles.ts";
 
@@ -19,6 +19,8 @@ const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 interface DiffLensProps {
   target: DiffLensTarget;
   onClose: () => void;
+  /** The shared poll's `githubChangeSeq`: each bump reloads the files and the timeline in place. */
+  changeSeq?: number;
   /** The reply strip at the lens's foot. */
   replyStrip?: ReactNode;
 }
@@ -28,10 +30,12 @@ interface DiffLensProps {
  * and every diff stacked, opened on the target's file. What is marked viewed lasts while the lens
  * is open.
  */
-export const DiffLens = ({ target, onClose, replyStrip = null }: DiffLensProps) => {
+export const DiffLens = ({ target, onClose, changeSeq, replyStrip = null }: DiffLensProps) => {
   const location = { repoPath: target.repoPath, repo: target.repo, number: target.number };
   const files = useGithubRead<PullRequestFile[]>("get_github_pr_files", location);
   const timeline = useGithubRead<PullRequestTimeline>("get_github_pr_timeline", location);
+  useReloadOn(changeSeq, files.reload);
+  useReloadOn(changeSeq, timeline.reload);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<string | null>(target.file);
   const [viewed, setViewed] = useState<ReadonlySet<string>>(() => new Set());

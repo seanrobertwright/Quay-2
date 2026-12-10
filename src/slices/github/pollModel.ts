@@ -1,4 +1,6 @@
 import { formatShortClock } from "../../lib/dates.ts";
+import { isSamePath } from "../../utils/paths.ts";
+import { sameRepo } from "./repos.ts";
 
 /** How often the selected project is checked while Quay is in front, in ms. */
 export const FOCUSED_POLL_MS = 15_000;
@@ -25,6 +27,22 @@ export interface ProbeAnswer {
   health: PollHealth;
 }
 
+/** The repository Quay's own action changed on GitHub. */
+export interface ActedOn {
+  /** The folder `gh` ran in. */
+  repoPath: string;
+  /** `owner/name`, or null for the repository at `repoPath`. */
+  repo: string | null;
+}
+
+/** How a view that shows GitHub data follows the shared poll. */
+export interface GithubFollow {
+  /** `githubChangeSeq`: the view reloads in place on each bump. */
+  changeSeq: number;
+  /** Reports a change Quay made on GitHub, which bumps `changeSeq` so every view on screen reloads. */
+  onActed: (on: ActedOn) => void;
+}
+
 export type PollEvent =
   /** The timer came due. */
   | { type: "tick" }
@@ -38,7 +56,9 @@ export type PollEvent =
   /** Another project was selected; an empty path means none. */
   | { type: "switch"; projectPath: string }
   /** The operator pressed a GitHub view's Refresh. */
-  | { type: "refresh" };
+  | { type: "refresh" }
+  /** Quay itself changed something on GitHub; `selectedRepo` is the selected project's `owner/name`, or null while unknown. */
+  | ({ type: "acted"; selectedRepo: string | null } & ActedOn);
 
 export interface PollState {
   /** The selected project; empty when none is. */
@@ -50,6 +70,8 @@ export interface PollState {
   probeWanted: boolean;
   /** Whether the next successful answer only records a baseline instead of reporting a change. */
   baseline: boolean;
+  /** Whether Quay acted while the probe in flight ran, so the probe after it records the baseline too. */
+  actedInFlight: boolean;
   /** When the selected project's last successful probe answered (epoch ms), or null before one. */
   checkedAt: number | null;
 }
@@ -69,7 +91,7 @@ export type PollMarker = { kind: "checking" } | { kind: "checked"; at: number };
 
 /** The poll before any project is selected. */
 export function initialPollState(window: WindowState): PollState {
-  return { projectPath: "", window, inFlight: false, probeWanted: false, baseline: true, checkedAt: null };
+  return { projectPath: "", window, inFlight: false, probeWanted: false, baseline: true, actedInFlight: false, checkedAt: null };
 }
 
 function cadence(window: WindowState): number | null {
@@ -93,7 +115,10 @@ function probeNow(state: PollState, queue = false): { state: PollState; probe: b
  * The shared GitHub poll's next step after `event`: whether to probe, when the timer next comes
  * due and whether to bump the change counter. A tick that comes due while a probe runs is skipped,
  * not queued. A switch's first successful answer records a baseline and never bumps, and an answer
- * for a project that is no longer selected is dropped.
+ * for a project that is no longer selected is dropped. Quay's own action bumps at once, and the
+ * next successful probe started after it records a baseline, so Quay's own write does not bump
+ * again. An action on another repository, or on one that cannot be told apart from another, leaves
+ * the baseline alone, so no change to the selected project is missed.
  */
 export function pollStep(state: PollState, event: PollEvent): PollStep {
   const none = { probe: false, bump: false };
@@ -104,13 +129,13 @@ export function pollStep(state: PollState, event: PollEvent): PollStep {
       return { state: { ...state, inFlight: true }, probe: true, delay, bump: false };
     }
     case "answer": {
-      const settled = { ...state, inFlight: false };
+      const settled = { ...state, inFlight: false, actedInFlight: false };
       const next = settled.probeWanted ? probeNow(settled) : { state: settled, probe: false };
       const { answer, now } = event;
       if (answer.projectPath !== state.projectPath) return { ...next, delay: "keep", bump: false };
       if (answer.health.kind !== "healthy") return { ...next, delay: "keep", bump: false };
       const bump = answer.changed && !state.baseline;
-      return { state: { ...next.state, baseline: false, checkedAt: now }, probe: next.probe, delay: "keep", bump };
+      return { state: { ...next.state, baseline: state.actedInFlight, checkedAt: now }, probe: next.probe, delay: "keep", bump };
     }
     case "focus":
     case "show": {
@@ -132,6 +157,12 @@ export function pollStep(state: PollState, event: PollEvent): PollStep {
     }
     case "refresh":
       return { state, ...none, delay: "keep" };
+    case "acted": {
+      const onSelected =
+        event.repo === null ? isSamePath(event.repoPath, state.projectPath) : event.selectedRepo !== null && sameRepo(event.repo, event.selectedRepo);
+      const next = onSelected ? { ...state, baseline: true, actedInFlight: state.inFlight } : state;
+      return { state: next, probe: false, delay: "keep", bump: true };
+    }
   }
 }
 

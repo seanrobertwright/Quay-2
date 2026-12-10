@@ -249,12 +249,12 @@ test("a question shows over a ticket that was handed in, which is back when it s
   assert.equal(view(container), "repository", "the pick leaves the ticket too");
 });
 
-test("a reload of the pull request after a merge is no ask to see it, and leaves the question on screen", async () => {
+test("the pull request brought up after a merge is no ask to see it, and leaves the question on screen", async () => {
   const container = await open();
   const ask = surface("ask_1");
   await arrives(ask);
-  const reload = { terminalId: "t1", view: "pull-request" as const, pullRequest: { kind: "reload" as const }, seq: 1 };
-  await draw({ extra: { showRequest: reload } });
+  const merged = { terminalId: "t1", view: "pull-request" as const, pullRequest: { kind: "merged" as const }, seq: 1 };
+  await draw({ extra: { showRequest: merged } });
   assert.equal(view(container), "surface");
 });
 

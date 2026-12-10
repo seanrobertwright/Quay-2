@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   initialPollState,
   pollMarker,
   pollStep,
+  type ActedOn,
+  type GithubFollow,
   type PollEvent,
   type PollMarker,
   type ProbeAnswer,
@@ -11,8 +13,11 @@ import {
 } from "./pollModel.ts";
 
 export interface GithubPoll {
-  /** Bumped each time the selected project changes on GitHub; views reload on it with `useReloadOn`. */
-  changeSeq: number;
+  /**
+   * What a view needs to follow the poll. Its `changeSeq` is bumped each time the selected project
+   * changes on GitHub or Quay changes something there itself. A new object only with a new `changeSeq`.
+   */
+  follow: GithubFollow;
   /** What the Polling marker shows for the selected project. */
   marker: PollMarker;
 }
@@ -30,9 +35,10 @@ function sameMarker(a: PollMarker, b: PollMarker): boolean {
  * The shared GitHub poll, mounted once at the app root: it checks the selected project for
  * changes with `probe_github_changes` on the poll model's cadence, and owns the shared
  * `githubChangeSeq` counter. It only wires timers, window events and the probe to the model in
- * `pollModel.ts`, which makes every decision.
+ * `pollModel.ts`, which makes every decision. `projectRepo` holds the selected project's
+ * `owner/name`, or null while unknown, read when Quay acts on GitHub.
  */
-export function useGithubPoll(projectPath: string): GithubPoll {
+export function useGithubPoll(projectPath: string, projectRepo: RefObject<string | null>): GithubPoll {
   const [changeSeq, setChangeSeq] = useState(0);
   const [marker, setMarker] = useState<PollMarker>({ kind: "checking" });
   const stateRef = useRef(initialPollState(windowState()));
@@ -86,5 +92,10 @@ export function useGithubPoll(projectPath: string): GithubPoll {
     send({ type: "switch", projectPath });
   }, [send, projectPath]);
 
-  return { changeSeq, marker };
+  const onActed = useCallback(
+    ({ repoPath, repo }: ActedOn) => send({ type: "acted", repoPath, repo, selectedRepo: projectRepo.current }),
+    [send, projectRepo],
+  );
+  const follow = useMemo(() => ({ changeSeq, onActed }), [changeSeq, onActed]);
+  return { follow, marker };
 }

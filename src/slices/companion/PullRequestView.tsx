@@ -2,6 +2,7 @@ import { neonPart } from "../../lib/neon.ts";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { MergeMethod, PullRequestReadiness, PullRequestState } from "../github/types.ts";
+import type { GithubFollow } from "../github/pollModel.ts";
 import { RefreshButton } from "../github/RefreshButton.tsx";
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import {
@@ -22,6 +23,7 @@ import {
 } from "./readiness.ts";
 import { CellDetail } from "./CellDetail.tsx";
 import { usePopupLayer } from "../overlay/useOverlay.ts";
+import { useReloadOn } from "./useGithubRead.ts";
 import { errorText, usePullRequestReadiness, type PullRequestLocation } from "./usePullRequestReadiness.ts";
 import { PRIMARY, SECONDARY } from "./buttonStyles.ts";
 import { GitHubMarkdown } from "./GitHubMarkdown.tsx";
@@ -61,13 +63,14 @@ export interface PullRequestLens {
 /**
  * What the pie asks of the pull request view (#650): NW opens Checks, SW opens Comments with focus
  * in the comment box, and a Merge stroke with the Merge undo window Off opens the confirm step on
- * the stroke's method. After the Merge undo window's merge, a reload reads the pull request again.
+ * the stroke's method. After the Merge undo window's merge, `merged` brings up the view with
+ * nothing to do in it: the merge bumps `githubChangeSeq`, which reloads it.
  */
 export type PullRequestAsk =
   | { kind: "checks" }
   | { kind: "comment" }
   | { kind: "confirm-merge"; method: MergeMethod }
-  | { kind: "reload" };
+  | { kind: "merged" };
 
 /** A pull request ask numbered by `seq`, so the same ask sent twice is acted on twice. */
 export type NumberedPullRequestAsk = PullRequestAsk & { seq: number };
@@ -81,19 +84,24 @@ interface PullRequestViewProps extends PullRequestLocation {
   ask?: NumberedPullRequestAsk | null;
   /** Called with the ask's `seq` once the view has acted on it. */
   onAskTaken?: (seq: number) => void;
+  /** The shared poll the view follows; without it the view reloads only on Refresh and its own actions. */
+  github?: GithubFollow | null;
 }
 
 /**
  * The companion's pull request view: GitHub's header, then the readiness card, then the open
  * cell's detail, or the description while no cell is open.
  */
-export const PullRequestView = ({ lens = null, ask = null, onAskTaken, ...location }: PullRequestViewProps) => {
+export const PullRequestView = ({ lens = null, ask = null, onAskTaken, github = null, ...location }: PullRequestViewProps) => {
   const { pr, loading, error, reload } = usePullRequestReadiness(location);
   const [refreshSeq, setRefreshSeq] = useState(0);
   const refresh = useCallback(() => {
     reload();
     setRefreshSeq((n) => n + 1);
   }, [reload]);
+  useReloadOn(github?.changeSeq, reload);
+  // An action reloads this view through the bump it causes, as it does every other view.
+  const changed = () => (github ? github.onActed(location) : refresh());
   if (!pr) {
     if (error) {
       return (
@@ -123,9 +131,11 @@ export const PullRequestView = ({ lens = null, ask = null, onAskTaken, ...locati
       lens={lens}
       ask={ask}
       onAskTaken={onAskTaken}
-      onChanged={reload}
+      onChanged={changed}
+      onReread={refresh}
       onRefresh={refresh}
-      refreshSeq={refreshSeq}
+      // One number for the open cell, so a Refresh and a GitHub change each reload it.
+      refreshSeq={refreshSeq + (github?.changeSeq ?? 0)}
     />
   );
 };
@@ -143,6 +153,7 @@ const PullRequestBody = ({
   ask,
   onAskTaken,
   onChanged,
+  onReread,
   onRefresh,
   refreshSeq,
 }: {
@@ -154,6 +165,7 @@ const PullRequestBody = ({
   ask: NumberedPullRequestAsk | null;
   onAskTaken?: (seq: number) => void;
   onChanged: () => void;
+  onReread: () => void;
   onRefresh: () => void;
   refreshSeq: number;
 }) => {
@@ -171,9 +183,8 @@ const PullRequestBody = ({
       setCommentFocus(ask.seq);
     }
     if (ask.kind === "confirm-merge") setConfirmAsk({ method: ask.method, seq: ask.seq });
-    if (ask.kind === "reload") onChanged();
     onAskTaken?.(ask.seq);
-  }, [ask, onAskTaken, onChanged]);
+  }, [ask, onAskTaken]);
   return (
     <div className="p-3 space-y-3 text-xs">
       <PullRequestHeader pr={pr} loading={loading} onRefresh={onRefresh} />
@@ -205,6 +216,7 @@ const PullRequestBody = ({
           pr={pr}
           location={location}
           onChanged={onChanged}
+          onReread={onReread}
           onOpenInLens={lens?.openOn}
         />
       ) : (
@@ -422,9 +434,10 @@ const MergeControl = ({
     setMenuOpen(false);
     toggle.current?.focus();
   };
-  const merge = (title: string, message: string, deleteBranch: boolean) =>
+  const merge = (headRefOid: string, title: string, message: string, deleteBranch: boolean) =>
     run("Merge", async () => {
-      const outcome = await invoke<MergeOutcome>("merge_github_pr", { ...mergeArgs(location, pr, method, { title, message, deleteBranch }) });
+      const decided = { ...pr, headRefOid };
+      const outcome = await invoke<MergeOutcome>("merge_github_pr", { ...mergeArgs(location, decided, method, { title, message, deleteBranch }) });
       return mergeWarning(outcome);
     });
   return (
@@ -469,9 +482,9 @@ const MergeControl = ({
           method={method}
           busy={busy}
           onCancel={() => setConfirming(false)}
-          onConfirm={async (title, message, deleteBranch) => {
+          onConfirm={async (headRefOid, title, message, deleteBranch) => {
             // A failed merge keeps the confirm step, and what was typed in it, open.
-            if (await merge(title, message, deleteBranch)) setConfirming(false);
+            if (await merge(headRefOid, title, message, deleteBranch)) setConfirming(false);
           }}
         />
       )}
@@ -542,7 +555,11 @@ const MethodMenu = ({
   );
 };
 
-/** The confirm step: commit title and message (none for rebase) and Delete branch after merge. */
+/**
+ * The confirm step: commit title and message (none for rebase) and Delete branch after merge. It
+ * merges the head it was opened on. The view may reload under it, so once commits are pushed it
+ * waits until the operator includes them.
+ */
 const ConfirmMerge = ({
   pr,
   method,
@@ -554,13 +571,15 @@ const ConfirmMerge = ({
   method: MergeMethod;
   busy: boolean;
   onCancel: () => void;
-  onConfirm: (title: string, message: string, deleteBranch: boolean) => Promise<unknown>;
+  onConfirm: (headRefOid: string, title: string, message: string, deleteBranch: boolean) => Promise<unknown>;
 }) => {
   const defaults = commitMessageDefaults(pr, method);
   const [title, setTitle] = useState(defaults?.title ?? "");
   const [message, setMessage] = useState(defaults?.message ?? "");
   // A fork's branch is not Quay's to delete.
   const [deleteBranch, setDeleteBranch] = useState(!pr.isCrossRepository);
+  const [head, setHead] = useState(pr.headRefOid);
+  const moved = head !== pr.headRefOid;
   const label = mergeMethodLabel(method);
   const field = "w-full rounded-md border border-[#30363d] bg-[#0d1117] px-2 py-1 text-xs text-[#c9d1d9]";
   return (
@@ -569,7 +588,7 @@ const ConfirmMerge = ({
       className="space-y-2 rounded-md border border-[#30363d] p-2"
       onSubmit={(e) => {
         e.preventDefault();
-        void onConfirm(title, message, deleteBranch);
+        if (!moved) void onConfirm(head, title, message, deleteBranch);
       }}
     >
       {defaults ? (
@@ -594,8 +613,18 @@ const ConfirmMerge = ({
           Delete branch after merge
         </label>
       )}
+      {moved && (
+        <div className="space-y-2">
+          <p role="alert" className="text-[#d29922]">
+            New commits were pushed to {pr.headRefName} since you opened this step.
+          </p>
+          <button type="button" disabled={busy} onClick={() => setHead(pr.headRefOid)} className={SECONDARY}>
+            Include the new commits
+          </button>
+        </div>
+      )}
       <div className="flex gap-2">
-        <button type="submit" disabled={busy} className={PRIMARY}>
+        <button type="submit" disabled={busy || moved} className={PRIMARY}>
           {busy ? "Merging…" : `Confirm ${label.toLowerCase()}`}
         </button>
         <button type="button" disabled={busy} onClick={onCancel} className={SECONDARY}>

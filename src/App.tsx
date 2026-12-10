@@ -662,10 +662,13 @@ export function App() {
     () => statusRows(terminals, projects, projectWorktrees, asking),
     [terminals, projects, projectWorktrees, asking]
   );
+  // The shared GitHub poll: it checks the selected project for changes and bumps githubChangeSeq,
+  // as each change Quay itself makes on GitHub does. Every GitHub view on screen reloads on a bump.
+  const activeRepoName = useRef<string | null>(null);
+  const { follow: githubFollow, marker: githubPollMarker } = useGithubPoll(activeRootRepo, activeRepoName);
+  const { changeSeq: githubChangeSeq, onActed: onGithubActed } = githubFollow;
   const [openPrCountSeq, setOpenPrCountSeq] = useState(0);
-  const openPrCount = useOpenPrCount(activeRootRepo, openPrCountSeq);
-  // The shared GitHub poll: it checks the selected project for changes and bumps githubChangeSeq.
-  const { changeSeq: githubChangeSeq, marker: githubPollMarker } = useGithubPoll(activeRootRepo);
+  const openPrCount = useOpenPrCount(activeRootRepo, openPrCountSeq + githubChangeSeq);
   const spendTodayUsd = claudeStats?.windows?.find((w) => w.key === "today")?.cost_usd ?? null;
 
   const selectedTerminal = useMemo(
@@ -700,7 +703,11 @@ export function App() {
   );
   // The pie palette sets the shell accent; before paint, so the first frame is already lit right.
   useLayoutEffect(() => applyShellAccent(document.documentElement, shellPrefs.piePalette), [shellPrefs.piePalette]);
-  const { linking, recordLaunch } = useTerminalLinks(terminals, projects, projectWorktrees);
+  const { linking, recordLaunch, repoNameOf } = useTerminalLinks(terminals, projects, projectWorktrees, {
+    changeSeq: githubChangeSeq,
+    selectedRepo: activeRootRepo,
+  });
+  activeRepoName.current = repoNameOf(activeRootRepo);
 
   const diffLens = companionLens.shown;
   const diffLensControl = useMemo(
@@ -752,8 +759,8 @@ export function App() {
   const askPullRequestView = (pullRequest: PullRequestAsk) => {
     if (!selectedTerminal) return;
     const terminalId = selectedTerminal.id;
-    // The reload after a merge is not the operator asking for the view, so it unfolds nothing.
-    if (pullRequest.kind !== "reload") unfoldCompanion();
+    // Bringing up the view after a merge is not the operator asking for it, so it unfolds nothing.
+    if (pullRequest.kind !== "merged") unfoldCompanion();
     setCompanionRequest((prev) => ({ terminalId, view: "pull-request", pullRequest, seq: (prev?.seq ?? 0) + 1 }));
   };
 
@@ -780,17 +787,20 @@ export function App() {
   const toposFile = useToposFile({ dock: toposDock, terminalId: activeTerminalId, own: toposTarget, projects, projectWorktrees });
   // The selected terminal's pull request, read so the pie's Merge shows only while it can merge.
   const selectedPrSlot = selectedTerminal ? linking.linkOf(selectedTerminal)?.pull_request : null;
-  const { selected: selectedPr, reload: reloadSelectedPr } = useSelectedPullRequest(
-    selectedPrSlot && selectedRepository ? { repoPath: selectedRepository.path, repo: selectedPrSlot.repo, number: selectedPrSlot.number } : null
+  const { selected: selectedPr, forget: forgetSelectedPr } = useSelectedPullRequest(
+    selectedPrSlot && selectedRepository ? { repoPath: selectedRepository.path, repo: selectedPrSlot.repo, number: selectedPrSlot.number } : null,
+    githubChangeSeq
   );
   const selectedPrMergeable = !!selectedPr && canMerge(selectedPr.pr);
   // The Merge undo window (#650), started by the pie's Merge stroke: a countdown toast in the
   // companion, then the merge. With the window Off, the pull request view's confirm step opens.
   const mergeUndo = useMergeUndo(shellPrefs.mergeUndoSeconds, {
     onConfirm: (job: MergeJob) => askPullRequestView({ kind: "confirm-merge", method: job.method }),
-    onMerged: () => {
-      reloadSelectedPr();
-      askPullRequestView({ kind: "reload" });
+    onMerged: (job: MergeJob) => {
+      // So the pie offers no second Merge should the read after this one fail.
+      forgetSelectedPr();
+      onGithubActed(job.location);
+      askPullRequestView({ kind: "merged" });
       pipelineReload.current();
     },
   });
@@ -929,10 +939,11 @@ export function App() {
       start: ticketActions,
       onMore: () => setOpenModule("source-control"),
       cardPorts,
+      onActed: onGithubActed,
     }),
     // The setters are stable, and the refs carry the latest merge window and its setting.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ticketActions, cardPorts]
+    [ticketActions, cardPorts, onGithubActed]
   );
   const shellPrefsRef = useRef(shellPrefs);
   shellPrefsRef.current = shellPrefs;
@@ -1635,6 +1646,7 @@ export function App() {
           key={`${diffLens.repoPath}|${diffLens.repo ?? ""}#${diffLens.number}`}
           target={diffLens}
           onClose={companionLens.dismiss}
+          changeSeq={githubChangeSeq}
           replyStrip={replyStrip}
         />
       )}
@@ -1681,6 +1693,7 @@ export function App() {
         linking={linking}
         lens={diffLensControl}
         ticketActions={ticketActions}
+        github={githubFollow}
         topos={toposDock.companion}
         activity={companionActivity}
         showRequest={companionRequest}

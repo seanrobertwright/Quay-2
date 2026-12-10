@@ -22,6 +22,7 @@ import type { LinkChoice } from "./linkChoices.ts";
 import { diffLensFor, type DiffLensTarget } from "./diffLensTarget.ts";
 import { ToposViewSlot, type CompanionTopos } from "./ToposDock.tsx";
 import { ActivityView, type ActivityFocus, type CompanionActivity } from "./ActivityView.tsx";
+import type { GithubFollow } from "../github/pollModel.ts";
 import { SurfaceView, type SurfaceFocus } from "../surface/SurfaceView.tsx";
 import { useSurfacesRead } from "../surface/surfaceHost.ts";
 import { useSurfacesIn } from "../surface/surfacePlaces.ts";
@@ -81,6 +82,8 @@ export interface CompanionContext {
   lens: CompanionLens | null;
   /** Starts work on a ticket, or null where the companion starts none (as in some tests). */
   ticketActions: TicketActions | null;
+  /** The shared GitHub poll the views follow, or null where there is none (as in some tests). */
+  github: GithubFollow | null;
   /** Topos, or null where the companion shows none (as in some tests). */
   topos: CompanionTopos | null;
   /** What the Activity view reads, or null where the companion shows none (as in some tests). */
@@ -141,7 +144,7 @@ export const PULL_REQUEST_VIEW: CompanionView<CompanionContext> = {
   id: "pull-request",
   label: "Pull request",
   available: ({ link }) => !!link?.pull_request,
-  render: ({ terminal, repository, link, lens, topos, pullRequestAsk, takePullRequestAsk }) => {
+  render: ({ terminal, repository, link, lens, topos, github, pullRequestAsk, takePullRequestAsk }) => {
     const slot = link?.pull_request;
     if (!slot) return null;
     return (
@@ -152,6 +155,7 @@ export const PULL_REQUEST_VIEW: CompanionView<CompanionContext> = {
         number={slot.number}
         ask={pullRequestAsk}
         onAskTaken={takePullRequestAsk}
+        github={github}
         lens={
           lens || topos
             ? {
@@ -180,7 +184,7 @@ export const TICKET_VIEW: CompanionView<CompanionContext> = {
   id: "ticket",
   label: "Ticket",
   available: ({ link }) => !!link?.ticket,
-  render: ({ terminal, repository, link, linking, ticketActions, show }) => {
+  render: ({ terminal, repository, link, linking, ticketActions, github, show }) => {
     const slot = link?.ticket;
     if (!slot) return null;
     return (
@@ -190,6 +194,7 @@ export const TICKET_VIEW: CompanionView<CompanionContext> = {
         repo={slot.repo}
         number={slot.number}
         actions={ticketActions}
+        github={github}
         showTicket={linking && ((ref) => linking.pin(terminal.id, "ticket", ref))}
         showPullRequest={(ref) => {
           if (!holds(link?.pull_request, ref)) linking?.pin(terminal.id, "pull_request", ref);
@@ -319,6 +324,8 @@ interface CompanionProps {
   lens?: CompanionLens | null;
   /** Starts work on a ticket; without it the Ticket view offers no Implement. */
   ticketActions?: TicketActions | null;
+  /** The shared GitHub poll; without it the views reload only on Refresh and their own actions. */
+  github?: GithubFollow | null;
   /** Topos; without it the companion offers no Topos view. */
   topos?: CompanionTopos | null;
   /** What the Activity view reads; without it the companion offers no Activity view. */
@@ -359,6 +366,7 @@ export const Companion = ({
   linking = null,
   lens = null,
   ticketActions = null,
+  github = null,
   topos = null,
   activity = null,
   showRequest = null,
@@ -422,6 +430,7 @@ export const Companion = ({
             linking,
             lens,
             ticketActions,
+            github,
             topos,
             activity,
             focus: focus?.terminalId === selectedTerminal.id ? focus : null,
@@ -441,7 +450,7 @@ export const Companion = ({
             },
           }
         : null,
-    [selectedTerminal, projects, projectWorktrees, linking, lens, ticketActions, topos, activity, focus, surfaces, surfaceFocus, run, inspector, prAsk, asks, openAsking, leaveAsking, showUnderneath],
+    [selectedTerminal, projects, projectWorktrees, linking, lens, ticketActions, github, topos, activity, focus, surfaces, surfaceFocus, run, inspector, prAsk, asks, openAsking, leaveAsking, showUnderneath],
   );
   // A handed-in ticket shows until its Close, until a view is asked for over it, or until another
   // terminal is selected; a new seq shows it again.
@@ -468,8 +477,8 @@ export const Companion = ({
   if (showRequest && showRequest.seq !== takenSeq) {
     setTakenSeq(showRequest.seq);
     if (showRequest.terminalId === selectedId) {
-      // A reload follows a merge and is not an ask to see the view, so an asking surface or a ticket stays over it.
-      const isAsk = showRequest.pullRequest?.kind !== "reload";
+      // `merged` follows a merge and is not an ask to see the view, so an asking surface or a ticket stays over it.
+      const isAsk = showRequest.pullRequest?.kind !== "merged";
       // An asking surface that is asked for shows over the view before it, as one that arrives does.
       if (showRequest.view === SURFACE_VIEW.id && asks) {
         asked = "open";
@@ -571,6 +580,7 @@ export const Companion = ({
             repo={looseTicket.repo}
             number={looseTicket.number}
             actions={ticketActions}
+            github={github}
             showTicket={onShowTicket}
           />
         </section>
