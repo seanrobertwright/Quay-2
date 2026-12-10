@@ -23,7 +23,7 @@ import {
 } from "./readiness.ts";
 import { CellDetail } from "./CellDetail.tsx";
 import { usePopupLayer } from "../overlay/useOverlay.ts";
-import { useReloadOn } from "./useGithubRead.ts";
+import { byOperator, useReloadOn } from "./useGithubRead.ts";
 import { errorText, usePullRequestReadiness, type PullRequestLocation } from "./usePullRequestReadiness.ts";
 import { PRIMARY, SECONDARY } from "./buttonStyles.ts";
 import { GitHubMarkdown } from "./GitHubMarkdown.tsx";
@@ -107,7 +107,7 @@ export const PullRequestView = ({ lens = null, ask = null, onAskTaken, github = 
       return (
         <div role="alert" className="p-4 space-y-2 text-xs text-[#8b949e]">
           <p>Could not read pull request #{location.number}: {error}</p>
-          <button type="button" onClick={reload} className={SECONDARY}>
+          <button type="button" onClick={byOperator(github, reload)} className={SECONDARY}>
             Retry
           </button>
         </div>
@@ -133,7 +133,7 @@ export const PullRequestView = ({ lens = null, ask = null, onAskTaken, github = 
       onAskTaken={onAskTaken}
       onChanged={changed}
       onReread={refresh}
-      onRefresh={refresh}
+      onRefresh={byOperator(github, refresh)}
       // One number for the open cell, so a Refresh and a GitHub change each reload it.
       refreshSeq={refreshSeq + (github?.changeSeq ?? 0)}
     />

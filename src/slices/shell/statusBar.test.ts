@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // Unit and component tests for the status bar (P12): pure branch, Archon health, waiting, and
 // spend helpers, plus rendered controls, neon glow on live dots, right-click Hide status bar menu,
-// the chime mute button (P22), and background Archon health polling.
+// the chime mute button (P22), the GitHub polling item (#1238), and background Archon health polling.
 import { fakeInvoke } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -214,10 +214,12 @@ function renderBar(over: Partial<Props> = {}) {
     spendTodayUsd: 4.12,
     spendAllTimeUsd: 42.5,
     archon: { kind: "online", port: 3090 },
+    githubTrouble: null,
     soundChime: true,
     onSetSoundChime: (on) => calls.push(`soundChime:${on}`),
     onOpenProjects: () => calls.push("projects"),
     onOpenBranch: () => calls.push("branch"),
+    onOpenSourceControl: () => calls.push("source-control"),
     onOpenAgents: () => calls.push("agents"),
     onOpenWorkflows: () => calls.push("workflows"),
     onOpenSpend: () => calls.push("spend"),
@@ -333,10 +335,12 @@ test("muting from the status bar turns the saved Sound chime setting off and kee
       waitingCount: 0,
       spendTodayUsd: null,
       archon: { kind: "unknown" },
+      githubTrouble: null,
       soundChime: prefs.soundChime,
       onSetSoundChime: (on: boolean) => setPref("soundChime", on),
       onOpenProjects: () => {},
       onOpenBranch: () => {},
+      onOpenSourceControl: () => {},
       onOpenAgents: () => {},
       onOpenWorkflows: () => {},
       onOpenSpend: () => {},
@@ -393,4 +397,23 @@ test("useArchonHealth probes archon_check_health only while enabled", async () =
     container.querySelector("span")?.getAttribute("data-state"),
     '{"kind":"offline","port":3090}',
   );
+});
+
+test("a GitHub item shows only while polling is in trouble, and opens Source control (#1238)", () => {
+  const github = (footer: HTMLElement) => footer.querySelector<HTMLButtonElement>('button[aria-label^="GitHub"]');
+  const trouble = { dotClass: "bg-[#f85149]", text: "GitHub polling stopped: not signed in", tooltip: "Polling stopped · not signed in" };
+  const { footer, calls } = renderBar({ githubTrouble: trouble, onOpenSourceControl: () => calls.push("source-control") });
+  const item = github(footer);
+  assert.ok(item);
+  assert.equal(item.textContent, "GitHub");
+  assert.equal(item.getAttribute("aria-label"), "GitHub polling stopped: not signed in — open Source control");
+  assert.equal(item.title, "Polling stopped · not signed in");
+  assert.ok(item.querySelector("[aria-hidden='true']")?.classList.contains("bg-[#f85149]"));
+  act(() => item.click());
+  assert.deepEqual(calls, ["source-control"]);
+  act(() => mounted!.root.unmount());
+  mounted!.container.remove();
+  mounted = null;
+
+  assert.equal(github(renderBar({ githubTrouble: null }).footer) === null, true);
 });

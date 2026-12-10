@@ -6,6 +6,17 @@ import { sameRepo } from "./repos.ts";
 export const FOCUSED_POLL_MS = 15_000;
 /** How often it is checked while Quay is visible but not in front, in ms. */
 export const VISIBLE_POLL_MS = 60_000;
+/** How long to wait after each failed check in a row, in ms; the last repeats. */
+const RETRY_WAITS_MS = [30_000, 60_000, 120_000, 300_000];
+/** How long to wait after each rate limit in a row that states no wait, in ms; the last repeats. */
+const RATE_LIMIT_WAITS_MS = [60_000, 120_000, 240_000, 300_000];
+/** The longest delay `setTimeout` takes, in ms; a longer one fires at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+/**
+ * How many healthy checks in a row after a bump show that the views' reloads got through. One is too
+ * few: a read may run for 20 s, so it can still fail after the next check, 15 s on, has answered.
+ */
+const RELOAD_PROVING_CHECKS = 2;
 
 /** What the Polling marker's tooltip says about the cadence. */
 export const POLL_TOOLTIP = "Checks GitHub every 15 s while Quay is in front, every 60 s otherwise, paused while minimized.";
@@ -13,11 +24,12 @@ export const POLL_TOOLTIP = "Checks GitHub every 15 s while Quay is in front, ev
 /** Whether Quay's window is in front, visible behind another window, or minimized or hidden. */
 export type WindowState = "focused" | "visible" | "hidden";
 
-/** How the last probe went, as `probe_github_changes` reports it. */
+/** How the last probe went, as `probe_github_changes` reports it. A `reason` is GitHub's own message, where it sent one. */
 export type PollHealth =
   | { kind: "healthy" }
-  | { kind: "retrying" }
-  | { kind: "rateLimited"; untilMs: number | null }
+  | { kind: "retrying"; reason: string | null }
+  /** `untilMs` is when GitHub said to try again (epoch ms), or null when it did not say. */
+  | { kind: "rateLimited"; untilMs: number | null; reason: string | null }
   | { kind: "stopped"; reason: string };
 
 /** `probe_github_changes`'s answer: the project it answered for, and what it found. */
@@ -41,6 +53,8 @@ export interface GithubFollow {
   changeSeq: number;
   /** Reports a change Quay made on GitHub, which bumps `changeSeq` so every view on screen reloads. */
   onActed: (on: ActedOn) => void;
+  /** Reports that the operator pressed the view's Refresh or Retry, which restarts a stopped poll. */
+  onOperatorRefresh: () => void;
 }
 
 export type PollEvent =
@@ -72,9 +86,24 @@ export interface PollState {
   baseline: boolean;
   /** Whether Quay acted while the probe in flight ran, so the probe after it records the baseline too. */
   actedInFlight: boolean;
+  /** How many more healthy checks until the last bump's reloads count as done; trouble before then means they may have failed. */
+  reloadUnproven: number;
   /** When the selected project's last successful probe answered (epoch ms), or null before one. */
   checkedAt: number | null;
+  /** What is wrong with polling, until a probe succeeds; null while nothing is. */
+  trouble: PollTrouble | null;
+  /** Whether a backoff wait is running. Only its timer ends it, so focus cannot cut it short. */
+  waiting: boolean;
+  /** The trouble last announced, until polling resumes; it outlives a switch, so the same trouble is told once. */
+  announced: string | null;
 }
+
+/** Why polling is unhealthy. `failures` counts the answers of this kind in a row whose wait Quay chose. */
+type PollTrouble =
+  | { kind: "retrying"; reason: string | null; failures: number }
+  /** `until` is when the wait ends (epoch ms); `stated` says whether GitHub named it. */
+  | { kind: "paused"; until: number; stated: boolean; reason: string | null; failures: number }
+  | { kind: "stopped"; reason: string };
 
 export interface PollStep {
   state: PollState;
@@ -84,14 +113,41 @@ export interface PollStep {
   delay: number | null | "keep";
   /** Whether to bump `githubChangeSeq`, so the views that follow it reload. */
   bump: boolean;
+  /** What to tell a screen reader, or null. Only a change of state is told: never a healthy check or a change found. */
+  announce: string | null;
+  /**
+   * Whether this is the first success after trouble, so a read that failed meanwhile may be tried
+   * again. False when it also bumps, since every view then reads again anyway.
+   */
+  recovered: boolean;
 }
 
 /** What the Polling marker shows. */
-export type PollMarker = { kind: "checking" } | { kind: "checked"; at: number };
+export type PollMarker =
+  | { kind: "checking" }
+  | { kind: "checked"; at: number }
+  /** `checkedAt` is null when no check has succeeded yet. */
+  | { kind: "retrying"; checkedAt: number | null; reason: string | null }
+  /** A rate limit, waited out until `until`; `stated` says whether GitHub named that time or Quay chose it. */
+  | { kind: "paused"; until: number; stated: boolean; checkedAt: number | null; reason: string | null }
+  /** A permission or sign-in error, which polling cannot fix itself. */
+  | { kind: "stopped"; checkedAt: number | null; reason: string };
 
 /** The poll before any project is selected. */
 export function initialPollState(window: WindowState): PollState {
-  return { projectPath: "", window, inFlight: false, probeWanted: false, baseline: true, actedInFlight: false, checkedAt: null };
+  return {
+    projectPath: "",
+    window,
+    inFlight: false,
+    probeWanted: false,
+    baseline: true,
+    actedInFlight: false,
+    reloadUnproven: 0,
+    checkedAt: null,
+    trouble: null,
+    waiting: false,
+    announced: null,
+  };
 }
 
 function cadence(window: WindowState): number | null {
@@ -111,67 +167,194 @@ function probeNow(state: PollState, queue = false): { state: PollState; probe: b
   return { state: { ...state, inFlight: true, probeWanted: false }, probe: true };
 }
 
+/** Whether polling is stopped with no probe running to restart it. */
+const isStopped = (state: PollState) => state.trouble?.kind === "stopped" && !state.inFlight;
+
+/** The wait after `failures` in a row, from `waits`, whose last one repeats. */
+const backoff = (waits: readonly number[], failures: number) => waits[Math.min(failures, waits.length) - 1];
+
+/**
+ * The trouble an unhealthy answer at `now` leaves polling in after `before`, and how long to wait
+ * before the next probe, or null to stop. A stated wait that is already over, as when this
+ * machine's clock runs ahead, or that is longer than a timer can run counts as none stated, so it
+ * never probes at once.
+ */
+function troubleAfter(before: PollTrouble | null, health: Exclude<PollHealth, { kind: "healthy" }>, now: number): { trouble: PollTrouble; wait: number | null } {
+  if (health.kind === "stopped") return { trouble: health, wait: null };
+  const { reason } = health;
+  if (health.kind === "rateLimited") {
+    const asked = health.untilMs === null ? 0 : health.untilMs - now;
+    const stated = asked > 0 && asked <= MAX_TIMER_MS;
+    const earlier = before?.kind === "paused" ? before.failures : 0;
+    const failures = stated ? earlier : earlier + 1;
+    const wait = stated ? asked : backoff(RATE_LIMIT_WAITS_MS, failures);
+    return { trouble: { kind: "paused", until: now + wait, stated, reason, failures }, wait };
+  }
+  const failures = before?.kind === "retrying" ? before.failures + 1 : 1;
+  return { trouble: { kind: "retrying", reason, failures }, wait: backoff(RETRY_WAITS_MS, failures) };
+}
+
+/** What tells one trouble from another to a screen reader: its kind, and a stop's reason, but not a wait's time. */
+const troubleKey = (trouble: PollTrouble) => (trouble.kind === "stopped" ? `stopped ${trouble.reason}` : trouble.kind);
+
 /**
  * The shared GitHub poll's next step after `event`: whether to probe, when the timer next comes
  * due and whether to bump the change counter. A tick that comes due while a probe runs is skipped,
- * not queued. A switch's first successful answer records a baseline and never bumps, and an answer
+ * not queued. A switch's first successful answer records a baseline, so what it found never bumps, and an answer
  * for a project that is no longer selected is dropped. Quay's own action bumps at once, and the
  * next successful probe started after it records a baseline, so Quay's own write does not bump
  * again. An action on another repository, or on one that cannot be told apart from another, leaves
  * the baseline alone, so no change to the selected project is missed.
+ *
+ * An unhealthy answer starts a backoff wait, which only its timer ends, or stops the poll when
+ * polling cannot fix itself. A stopped poll probes again on Refresh, a switch, focus or show. A
+ * switch ends a failed check's wait, which may be the old project's own, but not a rate limit's,
+ * which is the account's. The success that ends trouble bumps again when the trouble came soon after
+ * a bump, since GitHub reports each change once and the views' reloads may have failed.
  */
 export function pollStep(state: PollState, event: PollEvent): PollStep {
-  const none = { probe: false, bump: false };
+  const quiet = { bump: false, announce: null, recovered: false };
+  const none = { ...quiet, probe: false };
   switch (event.type) {
     case "tick": {
+      const ticked = { ...state, waiting: false };
       const delay = cadence(state.window);
-      if (!state.projectPath || delay === null || state.inFlight) return { state, ...none, delay };
-      return { state: { ...state, inFlight: true }, probe: true, delay, bump: false };
+      if (!state.projectPath || delay === null || state.inFlight) return { state: ticked, ...none, delay };
+      return { state: { ...ticked, inFlight: true }, ...quiet, probe: true, delay };
     }
     case "answer": {
       const settled = { ...state, inFlight: false, actedInFlight: false };
       const next = settled.probeWanted ? probeNow(settled) : { state: settled, probe: false };
       const { answer, now } = event;
-      if (answer.projectPath !== state.projectPath) return { ...next, delay: "keep", bump: false };
-      if (answer.health.kind !== "healthy") return { ...next, delay: "keep", bump: false };
-      const bump = answer.changed && !state.baseline;
-      return { state: { ...next.state, baseline: state.actedInFlight, checkedAt: now }, probe: next.probe, delay: "keep", bump };
+      if (answer.projectPath !== state.projectPath) return { ...quiet, ...next, delay: "keep" };
+      if (answer.health.kind !== "healthy") {
+        const { trouble, wait } = troubleAfter(state.trouble, answer.health, now);
+        const key = troubleKey(trouble);
+        const troubled = { ...settled, probeWanted: false, trouble, waiting: wait !== null, announced: key };
+        return { ...none, state: troubled, delay: wait, announce: key === state.announced ? null : troubleText(pollMarker(troubled)) };
+      }
+      const resumed = state.announced !== null;
+      const bump = (answer.changed && !state.baseline) || (resumed && state.reloadUnproven > 0);
+      const reloadUnproven = bump ? RELOAD_PROVING_CHECKS : Math.max(0, state.reloadUnproven - 1);
+      const healthy = { ...next.state, baseline: state.actedInFlight, reloadUnproven, checkedAt: now, trouble: null, announced: null };
+      const announce = resumed ? "GitHub polling resumed" : null;
+      return { state: healthy, probe: next.probe, delay: "keep", bump, announce, recovered: resumed && !bump };
     }
     case "focus":
     case "show": {
       const window: WindowState = event.type === "focus" || event.focused ? "focused" : "visible";
+      if (state.waiting) return { state: { ...state, window }, ...none, delay: "keep" };
       const next = probeNow({ ...state, window });
-      return { ...next, delay: cadence(window), bump: false };
+      return { ...quiet, ...next, delay: cadence(window) };
     }
     case "blur": {
       if (state.window === "hidden") return { state, ...none, delay: "keep" };
-      return { state: { ...state, window: "visible" }, ...none, delay: VISIBLE_POLL_MS };
+      const blurred: PollState = { ...state, window: "visible" };
+      if (state.waiting || isStopped(state)) return { state: blurred, ...none, delay: "keep" };
+      return { state: blurred, ...none, delay: VISIBLE_POLL_MS };
     }
     case "hide":
-      return { state: { ...state, window: "hidden", probeWanted: false }, ...none, delay: null };
+      return { state: { ...state, window: "hidden", probeWanted: false }, ...none, delay: state.waiting ? "keep" : null };
     case "switch": {
       if (event.projectPath === state.projectPath) return { state, ...none, delay: "keep" };
       const switched = { ...state, projectPath: event.projectPath, baseline: true, checkedAt: null };
-      const next = probeNow(switched, true);
-      return { ...next, delay: event.projectPath ? cadence(state.window) : null, bump: false };
+      if (state.waiting && state.trouble?.kind === "paused") return { state: switched, ...none, delay: "keep" };
+      const next = probeNow({ ...switched, trouble: null, waiting: false }, true);
+      return { ...quiet, ...next, delay: event.projectPath ? cadence(state.window) : null };
     }
     case "refresh":
-      return { state, ...none, delay: "keep" };
+      // The view that was refreshed reads GitHub itself, so only a stopped poll has something to do.
+      if (!isStopped(state)) return { state, ...none, delay: "keep" };
+      return { ...quiet, ...probeNow(state), delay: cadence(state.window) };
     case "acted": {
       const onSelected =
         event.repo === null ? isSamePath(event.repoPath, state.projectPath) : event.selectedRepo !== null && sameRepo(event.repo, event.selectedRepo);
       const next = onSelected ? { ...state, baseline: true, actedInFlight: state.inFlight } : state;
-      return { state: next, probe: false, delay: "keep", bump: true };
+      return { state: { ...next, reloadUnproven: RELOAD_PROVING_CHECKS }, ...none, delay: "keep", bump: true };
     }
   }
 }
 
-/** The Polling marker for the selected project. */
+/** The Polling marker for the selected project; `checking` with none selected. */
 export function pollMarker(state: PollState): PollMarker {
-  return state.checkedAt === null ? { kind: "checking" } : { kind: "checked", at: state.checkedAt };
+  const { trouble, checkedAt, projectPath } = state;
+  if (trouble && projectPath) {
+    const { reason } = trouble;
+    if (trouble.kind === "retrying") return { kind: "retrying", checkedAt, reason };
+    if (trouble.kind === "stopped") return { kind: "stopped", checkedAt, reason: trouble.reason };
+    return { kind: "paused", until: trouble.until, stated: trouble.stated, checkedAt, reason };
+  }
+  return checkedAt === null ? { kind: "checking" } : { kind: "checked", at: checkedAt };
+}
+
+/** The most characters of a reason the marker shows. */
+const SHORT_REASON_LENGTH = 60;
+
+/** A reason's first sentence, cut short when it is long; the tooltip has the whole reason. */
+function shortReason(reason: string): string {
+  const first = reason.trim().split(/[.!?](?:\s|$)/, 1)[0];
+  return first.length <= SHORT_REASON_LENGTH ? first : `${first.slice(0, SHORT_REASON_LENGTH - 1)}…`;
 }
 
 /** The marker's text, e.g. "Polling · checked 2:14 PM". */
 export function markerText(marker: PollMarker): string {
-  return marker.kind === "checking" ? "Polling · checking…" : `Polling · checked ${formatShortClock(marker.at)}`;
+  switch (marker.kind) {
+    case "checking":
+      return "Polling · checking…";
+    case "checked":
+      return `Polling · checked ${formatShortClock(marker.at)}`;
+    case "retrying":
+      return marker.checkedAt === null ? "Polling · retrying" : `Polling · checked ${formatShortClock(marker.checkedAt)} · retrying`;
+    case "paused":
+      return `Paused by GitHub rate limit · ${marker.stated ? "until" : "retrying"} ${formatShortClock(marker.until)}`;
+    case "stopped":
+      return `Polling stopped · ${shortReason(marker.reason)}`;
+  }
+}
+
+/** The marker's tooltip: the cadence while polling is healthy, else the whole reason and the last checked time. */
+export function markerTooltip(marker: PollMarker): string {
+  if (marker.kind === "checking" || marker.kind === "checked") return POLL_TOOLTIP;
+  const reason =
+    marker.reason?.trim() ||
+    (marker.kind === "paused" ? "GitHub refused the last check because of its rate limit." : "The last check failed or timed out.");
+  const checked = marker.checkedAt === null ? "Not checked yet." : `Last checked ${formatShortClock(marker.checkedAt)}.`;
+  return `${/[.!?]$/.test(reason) ? reason : `${reason}.`} ${checked}`;
+}
+
+/** A trouble state as a sentence for a screen reader, or null while polling is healthy. */
+function troubleText(marker: PollMarker): string | null {
+  switch (marker.kind) {
+    case "checking":
+    case "checked":
+      return null;
+    case "retrying":
+      return "GitHub polling retrying";
+    case "paused":
+      return `GitHub polling paused by rate limit until ${formatShortClock(marker.until)}`;
+    case "stopped":
+      return `GitHub polling stopped: ${shortReason(marker.reason)}`;
+  }
+}
+
+/** The Polling dot's color, in the marker and the status bar: green once checked, amber while retrying or paused, red once stopped. */
+export const POLL_DOT: Record<PollMarker["kind"], string> = {
+  checking: "bg-[#6e7681]",
+  checked: "bg-[#3fb950]",
+  retrying: "bg-[#d29922]",
+  paused: "bg-[#d29922]",
+  stopped: "bg-[#f85149]",
+};
+
+/** What the status bar's GitHub item shows while polling is in trouble: its dot's class, the state in words, and the marker's text. */
+export interface PollTroubleItem {
+  dotClass: string;
+  text: string;
+  tooltip: string;
+}
+
+/** The status bar's GitHub item, or null while polling is healthy and none shows. */
+export function pollTrouble(marker: PollMarker): PollTroubleItem | null {
+  const text = troubleText(marker);
+  return text === null ? null : { dotClass: POLL_DOT[marker.kind], text, tooltip: markerText(marker) };
 }

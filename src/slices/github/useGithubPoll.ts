@@ -15,11 +15,16 @@ import {
 export interface GithubPoll {
   /**
    * What a view needs to follow the poll. Its `changeSeq` is bumped each time the selected project
-   * changes on GitHub or Quay changes something there itself. A new object only with a new `changeSeq`.
+   * changes on GitHub or Quay changes something there itself, and again after trouble that may have
+   * failed the reloads for such a change. A new object only with a new `changeSeq`.
    */
   follow: GithubFollow;
   /** What the Polling marker shows for the selected project. */
   marker: PollMarker;
+  /** What polling last told a screen reader, for one polite live region; empty until it has something to say. */
+  announcement: string;
+  /** Bumped when a check succeeds after trouble without bumping `changeSeq`, so a read that failed meanwhile is tried again. */
+  recoverySeq: number;
 }
 
 function windowState(): WindowState {
@@ -27,9 +32,8 @@ function windowState(): WindowState {
   return document.hasFocus() ? "focused" : "visible";
 }
 
-function sameMarker(a: PollMarker, b: PollMarker): boolean {
-  return a.kind === b.kind && (a.kind === "checking" || (b.kind === "checked" && a.at === b.at));
-}
+/** Whether two markers show the same. Every field is a plain value, and `pollMarker` writes each kind's in one order. */
+const sameMarker = (a: PollMarker, b: PollMarker) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * The shared GitHub poll, mounted once at the app root: it checks the selected project for
@@ -41,6 +45,8 @@ function sameMarker(a: PollMarker, b: PollMarker): boolean {
 export function useGithubPoll(projectPath: string, projectRepo: RefObject<string | null>): GithubPoll {
   const [changeSeq, setChangeSeq] = useState(0);
   const [marker, setMarker] = useState<PollMarker>({ kind: "checking" });
+  const [announcement, setAnnouncement] = useState("");
+  const [recoverySeq, setRecoverySeq] = useState(0);
   const stateRef = useRef(initialPollState(windowState()));
   const timerRef = useRef<number | null>(null);
   const liveRef = useRef(true);
@@ -57,6 +63,8 @@ export function useGithubPoll(projectPath: string, projectRepo: RefObject<string
       }, step.delay);
     }
     if (step.bump) setChangeSeq((n) => n + 1);
+    if (step.recovered) setRecoverySeq((n) => n + 1);
+    if (step.announce !== null) setAnnouncement(step.announce);
     const next = pollMarker(step.state);
     setMarker((prev) => (sameMarker(prev, next) ? prev : next));
     if (step.probe) {
@@ -64,7 +72,7 @@ export function useGithubPoll(projectPath: string, projectRepo: RefObject<string
       invoke<ProbeAnswer>("probe_github_changes", { repoPath: path }).then(
         (answer) => send({ type: "answer", answer, now: Date.now() }),
         // A probe the backend refused counts as a failed tick for the project it asked about.
-        () => send({ type: "answer", answer: { projectPath: path, changed: false, health: { kind: "retrying" } }, now: Date.now() }),
+        () => send({ type: "answer", answer: { projectPath: path, changed: false, health: { kind: "retrying", reason: null } }, now: Date.now() }),
       );
     }
   }, []);
@@ -96,6 +104,7 @@ export function useGithubPoll(projectPath: string, projectRepo: RefObject<string
     ({ repoPath, repo }: ActedOn) => send({ type: "acted", repoPath, repo, selectedRepo: projectRepo.current }),
     [send, projectRepo],
   );
-  const follow = useMemo(() => ({ changeSeq, onActed }), [changeSeq, onActed]);
-  return { follow, marker };
+  const onOperatorRefresh = useCallback(() => send({ type: "refresh" }), [send]);
+  const follow = useMemo(() => ({ changeSeq, onActed, onOperatorRefresh }), [changeSeq, onActed, onOperatorRefresh]);
+  return { follow, marker, announcement, recoverySeq };
 }

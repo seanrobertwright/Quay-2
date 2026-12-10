@@ -1,6 +1,6 @@
 // The full-width status bar along the bottom edge of Quay's window: selected project and branch on
-// the left, Archon server health, Waiting on you count, today's spend, and the chime mute button on
-// the right. Each other item opens its panel or modal when pressed, and right-clicking offers "Hide
+// the left, Archon server health, GitHub while polling is in trouble, Waiting on you count, today's
+// spend, and the chime mute button on the right. Each other item opens its panel or modal when pressed, and right-clicking offers "Hide
 // status bar" via Quay's shared context menu.
 import { useMemo, type CSSProperties } from "react";
 import { Bell, Coins, Folder, GitBranch, Volume2, VolumeX } from "lucide-react";
@@ -29,12 +29,18 @@ export interface StatusBarProps {
   dailyLimitUsd?: number | null;
   /** Archon server health state. Hidden while unknown or not installed. */
   archon: ArchonHealthState;
+  /**
+   * What is wrong with GitHub polling, or null while it is healthy and no item shows: the dot's
+   * class, the state in words for the button's name, and its tooltip.
+   */
+  githubTrouble: { dotClass: string; text: string; tooltip: string } | null;
   /** The saved Sound chime setting: false while Quay is muted. */
   soundChime: boolean;
   /** Saves the Sound chime setting; the mute button passes the opposite of `soundChime`. */
   onSetSoundChime: (on: boolean) => void;
   onOpenProjects: () => void;
   onOpenBranch: () => void;
+  onOpenSourceControl: () => void;
   onOpenAgents: () => void;
   onOpenWorkflows: () => void;
   onOpenSpend: () => void;
@@ -59,10 +65,12 @@ export const StatusBar = ({
   spendAllTimeUsd = null,
   dailyLimitUsd = null,
   archon,
+  githubTrouble,
   soundChime,
   onSetSoundChime,
   onOpenProjects,
   onOpenBranch,
+  onOpenSourceControl,
   onOpenAgents,
   onOpenWorkflows,
   onOpenSpend,
@@ -141,7 +149,7 @@ export const StatusBar = ({
           )}
         </div>
 
-        {/* Right: Archon health, Waiting on you, Today's spend, chime mute */}
+        {/* Right: Archon health, GitHub polling in trouble, Waiting on you, Today's spend, chime mute */}
         <div className="flex items-center h-full shrink-0 gap-0.5">
           {(archon.kind === "online" || archon.kind === "offline") && (
             <button
@@ -166,6 +174,19 @@ export const StatusBar = ({
               {archon.kind === "offline" && (
                 <span className="text-[#6e7681] @max-[42rem]:hidden">offline</span>
               )}
+            </button>
+          )}
+
+          {githubTrouble && (
+            <button
+              type="button"
+              onClick={onOpenSourceControl}
+              aria-label={`${githubTrouble.text} — open Source control`}
+              title={githubTrouble.tooltip}
+              className={`${ITEM_BASE} shrink-0 text-[#c9d1d9]`}
+            >
+              <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${githubTrouble.dotClass}`} />
+              <span>GitHub</span>
             </button>
           )}
 

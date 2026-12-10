@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import type { GithubFollow } from "../github/pollModel.ts";
 import { errorText } from "./usePullRequestReadiness.ts";
 
 /** What a read of GitHub last answered, and whether one is under way or failed. */
@@ -45,6 +46,15 @@ export function useGithubRead<T>(command: string, args: Record<string, unknown>)
   const reload = useCallback(() => setGeneration((g) => g + 1), []);
   return { data, loading, error, reload };
 }
+
+/**
+ * A view's `read` as its Refresh or Retry button runs it: the operator's own press also restarts a
+ * poll that a permission error stopped, which a reload on `githubChangeSeq` must not do.
+ */
+export const byOperator = (github: GithubFollow | null, read: () => void) => () => {
+  github?.onOperatorRefresh();
+  read();
+};
 
 /**
  * Calls `reload` whenever `seq` changes from its value at mount, so the shared poll's

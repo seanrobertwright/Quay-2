@@ -17,7 +17,7 @@ import {
   type StatusTone,
 } from "./ticketStatus.ts";
 import { TicketCellDetail } from "./TicketCellDetail.tsx";
-import { useGithubRead, useReloadOn } from "./useGithubRead.ts";
+import { byOperator, useGithubRead, useReloadOn } from "./useGithubRead.ts";
 import { SplitButton } from "./SplitButton.tsx";
 import { Failure, useAction } from "./PullRequestView.tsx";
 import { MUTED, SECONDARY } from "./buttonStyles.ts";
@@ -102,7 +102,7 @@ export const TicketView = ({ actions = null, showTicket = null, showPullRequest 
       return (
         <div role="alert" className={`p-4 space-y-2 text-xs ${MUTED}`}>
           <p>Could not read ticket #{location.number}: {read.error}</p>
-          <button type="button" onClick={read.reload} className={SECONDARY}>
+          <button type="button" onClick={byOperator(github, reload)} className={SECONDARY}>
             Retry
           </button>
         </div>
@@ -122,7 +122,7 @@ export const TicketView = ({ actions = null, showTicket = null, showPullRequest 
       issue={issue}
       loading={read.loading}
       error={read.error}
-      onRefresh={refresh}
+      onRefresh={byOperator(github, refresh)}
       // One number for an open picker, so a Refresh and a GitHub change each reload it.
       refreshSeq={refreshSeq + (github?.changeSeq ?? 0)}
       acting={{ location, actions, showTicket, showPullRequest, onChanged: changed, onReread: refresh }}

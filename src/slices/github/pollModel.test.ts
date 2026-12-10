@@ -1,5 +1,6 @@
 // The shared GitHub poll's decisions, driven through a fake clock: cadence by window state, immediate
-// probes, skipped ticks, baselines after a switch, stale answers and the Polling marker.
+// probes, skipped ticks, baselines after a switch, stale answers, trouble states with their backoff,
+// the Polling marker and what a screen reader hears.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatShortClock } from "../../lib/dates.ts";
@@ -8,15 +9,20 @@ import {
   VISIBLE_POLL_MS,
   initialPollState,
   markerText,
+  markerTooltip,
   pollMarker,
   pollStep,
+  pollTrouble,
+  POLL_TOOLTIP,
   type PollEvent,
+  type PollHealth,
   type PollState,
   type ProbeAnswer,
 } from "./pollModel.ts";
 
 const PROJECT = "E:/repo/a";
 const OTHER = "E:/repo/b";
+const FAILED: PollHealth = { kind: "retrying", reason: null };
 const last = (probes: string[]) => probes[probes.length - 1];
 
 /**
@@ -30,6 +36,10 @@ class FakePoller {
   /** The project path of every probe started, in order. */
   probes: string[] = [];
   bumps = 0;
+  /** Everything a screen reader was told, in order. */
+  heard: string[] = [];
+  /** How many times a check succeeded after trouble. */
+  recoveries = 0;
 
   constructor(projectPath: string, focused = true) {
     this.state = initialPollState(focused ? "focused" : "visible");
@@ -41,13 +51,17 @@ class FakePoller {
     this.state = step.state;
     if (step.probe) this.probes.push(this.state.projectPath);
     if (step.bump) this.bumps++;
+    if (step.announce !== null) this.heard.push(step.announce);
+    if (step.recovered) this.recoveries++;
     if (step.delay !== "keep") this.timerAt = step.delay === null ? null : this.now + step.delay;
   }
 
-  /** Moves the clock on, firing the timer each time it comes due. */
+  /** Moves the clock on, firing the timer each time it comes due. A timer that never moves on fails the test. */
   advance(ms: number) {
     const end = this.now + ms;
+    let fired = 0;
     while (this.timerAt !== null && this.timerAt <= end) {
+      assert.ok(++fired <= 1000, "the timer keeps coming due");
       this.now = this.timerAt;
       this.timerAt = null;
       this.send({ type: "tick" });
@@ -66,7 +80,9 @@ class FakePoller {
   /** Advances, answering every probe at once as unchanged. */
   advanceAnswering(ms: number) {
     const end = this.now + ms;
+    let fired = 0;
     while (this.timerAt !== null && this.timerAt <= end) {
+      assert.ok(++fired <= 1000, "the timer keeps coming due");
       const before = this.probes.length;
       this.advance(this.timerAt - this.now);
       if (this.probes.length > before) this.answer();
@@ -178,8 +194,8 @@ test("the marker reads checking until the first probe, then the last successful 
 
   // A failed probe leaves the checked time where it was.
   poll.advance(FOCUSED_POLL_MS);
-  poll.answer({ health: { kind: "retrying" } });
-  assert.deepEqual(pollMarker(poll.state), { kind: "checked", at: 1_000_000 + FOCUSED_POLL_MS });
+  poll.answer({ health: FAILED });
+  assert.equal(markerText(pollMarker(poll.state)), `Polling · checked ${formatShortClock(1_000_000 + FOCUSED_POLL_MS)} · retrying`);
 
   poll.send({ type: "switch", projectPath: OTHER });
   assert.equal(markerText(pollMarker(poll.state)), "Polling · checking…");
@@ -187,8 +203,8 @@ test("the marker reads checking until the first probe, then the last successful 
 
 test("a failed baseline probe leaves the next successful one as the baseline", () => {
   const poll = new FakePoller(PROJECT);
-  poll.answer({ changed: false, health: { kind: "retrying" } });
-  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: false, health: FAILED });
+  poll.advance(30_000);
   poll.answer({ changed: true });
   assert.equal(poll.bumps, 0);
 });
@@ -272,14 +288,20 @@ test("an action while a probe runs leaves the probe after it as the baseline too
 });
 
 test("a failed probe after an action leaves the next successful one as the baseline (#1239)", () => {
-  const poll = new FakePoller(PROJECT);
-  poll.answer();
-  poll.send(acted());
-  poll.advance(FOCUSED_POLL_MS);
-  poll.answer({ health: { kind: "retrying" } });
-  poll.advance(FOCUSED_POLL_MS);
-  poll.answer({ changed: true });
-  assert.equal(poll.bumps, 1);
+  for (const changed of [true, false]) {
+    const poll = new FakePoller(PROJECT);
+    poll.answer();
+    poll.send(acted());
+    poll.advance(FOCUSED_POLL_MS);
+    poll.answer({ health: FAILED });
+    poll.advance(30_000);
+    poll.answer({ changed });
+    // The one bump is the action's reload asked for again (#1238), whatever the baseline answers.
+    assert.equal(poll.bumps, 2);
+    poll.advance(FOCUSED_POLL_MS);
+    poll.answer({ changed: false });
+    assert.equal(poll.bumps, 2);
+  }
 });
 
 test("an action on another repository bumps, but the selected project's next change still does too (#1239)", () => {
@@ -301,4 +323,343 @@ test("an action that names the selected project's repository by owner/name recor
   poll.advance(FOCUSED_POLL_MS);
   poll.answer({ changed: true });
   assert.equal(poll.bumps, 1);
+});
+
+/** The gaps, in ms, between the answers of the next `n` checks, each answered at once with `health`. */
+function waits(poll: FakePoller, health: PollHealth, n: number): number[] {
+  const gaps: number[] = [];
+  for (let i = 0; i < n; i++) {
+    poll.answer({ health });
+    const from = poll.now;
+    const before = poll.probes.length;
+    assert.ok(poll.timerAt !== null, "a check is due");
+    poll.advance(poll.timerAt - poll.now);
+    assert.equal(poll.probes.length, before + 1);
+    gaps.push(poll.now - from);
+  }
+  return gaps;
+}
+
+test("a failed check backs off 30 s, 60 s, 120 s, then every 5 min, and one success returns to the normal cadence (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  assert.deepEqual(waits(poll, FAILED, 5), [30_000, 60_000, 120_000, 300_000, 300_000]);
+  poll.answer();
+  assert.equal(poll.timerAt, poll.now + FOCUSED_POLL_MS);
+  poll.advance(FOCUSED_POLL_MS);
+  // The backoff starts over after a success.
+  assert.deepEqual(waits(poll, FAILED, 2), [30_000, 60_000]);
+});
+
+const LIMITED: PollHealth = { kind: "rateLimited", untilMs: null, reason: "API rate limit exceeded for user ID 1." };
+
+test("a rate limit with a stated wait pauses until exactly then, with no checks in between (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  const until = poll.now + 17 * 60_000 + 321;
+  poll.answer({ health: { ...LIMITED, untilMs: until } });
+  assert.equal(markerText(pollMarker(poll.state)), `Paused by GitHub rate limit · until ${formatShortClock(until)}`);
+  poll.advance(until - poll.now - 1);
+  assert.equal(poll.probes.length, 2);
+  poll.advance(1);
+  assert.equal(poll.probes.length, 3);
+  poll.answer();
+  assert.deepEqual(pollMarker(poll.state), { kind: "checked", at: until });
+  assert.equal(poll.timerAt, until + FOCUSED_POLL_MS);
+});
+
+test("a rate limit with no stated wait waits 60 s, then doubles up to 5 min (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ health: LIMITED });
+  assert.equal(markerText(pollMarker(poll.state)), `Paused by GitHub rate limit · retrying ${formatShortClock(60_000)}`);
+  poll.advance(60_000);
+  assert.deepEqual(waits(poll, LIMITED, 4), [120_000, 240_000, 300_000, 300_000]);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  assert.deepEqual(waits(poll, LIMITED, 2), [60_000, 120_000]);
+});
+
+test("a stated wait that is already over, or longer than a timer can run, counts as none stated (#1238)", () => {
+  for (const untilMs of [0, 5_000, 1e18]) {
+    const poll = new FakePoller(PROJECT);
+    poll.now = 5_000;
+    assert.deepEqual(waits(poll, { ...LIMITED, untilMs }, 2), [60_000, 120_000], String(untilMs));
+  }
+});
+
+test("a failed check after a rate limit, and the other way round, starts its own backoff (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  assert.deepEqual(waits(poll, FAILED, 2), [30_000, 60_000]);
+  assert.deepEqual(waits(poll, LIMITED, 2), [60_000, 120_000]);
+  assert.deepEqual(waits(poll, FAILED, 1), [30_000]);
+});
+
+test("focus, show, blur, hide and Refresh do not cut a backoff wait short (#1238)", () => {
+  for (const health of [FAILED, LIMITED, { ...LIMITED, untilMs: 60_000 }]) {
+    const poll = new FakePoller(PROJECT);
+    poll.answer({ health });
+    const due = poll.timerAt;
+    for (const event of [
+      { type: "blur" },
+      { type: "focus" },
+      { type: "refresh" },
+      { type: "hide" },
+      { type: "show", focused: false },
+      { type: "focus" },
+    ] satisfies PollEvent[]) {
+      poll.advance(1_000);
+      poll.send(event);
+      assert.equal(poll.probes.length, 1, event.type);
+      assert.equal(poll.timerAt, due, event.type);
+    }
+    assert.ok(due !== null);
+    poll.advance(due - poll.now);
+    assert.equal(poll.probes.length, 2);
+  }
+});
+
+test("a wait that ends while Quay is hidden checks nothing until Quay shows again (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ health: FAILED });
+  poll.send({ type: "hide" });
+  poll.advance(10 * 60_000);
+  assert.equal(poll.probes.length, 1);
+  assert.equal(poll.timerAt, null);
+  poll.send({ type: "show", focused: true });
+  assert.equal(poll.probes.length, 2);
+  poll.answer();
+  assert.equal(poll.timerAt, poll.now + FOCUSED_POLL_MS);
+});
+
+const DENIED: PollHealth = { kind: "stopped", reason: "Resource protected by organization SAML enforcement. You must grant your token access." };
+
+test("a permission error stops polling, and the marker says why in a few words (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ health: DENIED });
+  assert.equal(markerText(pollMarker(poll.state)), "Polling stopped · Resource protected by organization SAML enforcement");
+  assert.equal(poll.timerAt, null);
+  poll.send({ type: "blur" });
+  poll.advance(24 * 60 * 60_000);
+  assert.equal(poll.probes.length, 1);
+});
+
+test("a stopped poll restarts on Refresh, a project switch or a return to the front (#1238)", () => {
+  const restarts: PollEvent[][] = [
+    [{ type: "refresh" }],
+    [{ type: "switch", projectPath: OTHER }],
+    [{ type: "blur" }, { type: "focus" }],
+    [{ type: "hide" }, { type: "show", focused: false }],
+  ];
+  for (const events of restarts) {
+    const poll = new FakePoller(PROJECT);
+    poll.answer({ health: DENIED });
+    events.forEach((event) => poll.send(event));
+    const name = events.map((e) => e.type).join();
+    assert.equal(poll.probes.length, 2, name);
+    poll.answer();
+    assert.equal(pollMarker(poll.state).kind, "checked", name);
+    poll.advance(VISIBLE_POLL_MS);
+    assert.ok(poll.probes.length > 2, `${name}: the cadence runs again`);
+  }
+});
+
+test("a restart that fails the same way stops again (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ health: DENIED });
+  poll.send({ type: "refresh" });
+  poll.send({ type: "refresh" });
+  assert.equal(poll.probes.length, 2, "a second Refresh does not add a second check");
+  assert.equal(pollMarker(poll.state).kind, "stopped", "the marker stays until the check answers");
+  // Leaving Quay while the check runs, then its success, still leaves a running cadence.
+  poll.answer({ health: DENIED });
+  assert.equal(poll.timerAt, null);
+  poll.send({ type: "refresh" });
+  poll.send({ type: "blur" });
+  poll.answer();
+  assert.equal(poll.timerAt, poll.now + VISIBLE_POLL_MS);
+});
+
+test("a project switch checks at once after a failed check, but waits out a rate limit, which is the account's (#1238)", () => {
+  const failed = new FakePoller(PROJECT);
+  failed.answer({ health: FAILED });
+  failed.send({ type: "switch", projectPath: OTHER });
+  assert.deepEqual(failed.probes, [PROJECT, OTHER]);
+  assert.deepEqual(pollMarker(failed.state), { kind: "checking" });
+
+  const limited = new FakePoller(PROJECT);
+  limited.answer();
+  limited.advance(FOCUSED_POLL_MS);
+  limited.answer({ health: { ...LIMITED, untilMs: 600_000 } });
+  limited.send({ type: "switch", projectPath: OTHER });
+  limited.advance(600_000 - limited.now - 1);
+  assert.deepEqual(limited.probes, [PROJECT, PROJECT]);
+  assert.equal(pollMarker(limited.state).kind, "paused");
+  limited.advance(1);
+  assert.equal(last(limited.probes), OTHER);
+  limited.answer({ changed: true });
+  assert.equal(limited.bumps, 0, "the new project's first check is still its baseline");
+});
+
+test("a trouble state's tooltip carries the full reason and the last checked time (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  assert.equal(markerTooltip(pollMarker(poll.state)), POLL_TOOLTIP);
+  poll.answer({ health: DENIED });
+  assert.equal(
+    markerTooltip(pollMarker(poll.state)),
+    "Resource protected by organization SAML enforcement. You must grant your token access. Not checked yet.",
+  );
+  poll.send({ type: "refresh" });
+  poll.answer();
+  assert.equal(markerTooltip(pollMarker(poll.state)), POLL_TOOLTIP);
+  const checked = `Last checked ${formatShortClock(poll.now)}.`;
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: LIMITED });
+  assert.equal(markerTooltip(pollMarker(poll.state)), `API rate limit exceeded for user ID 1. ${checked}`);
+  poll.advance(60_000);
+  poll.answer({ health: FAILED });
+  assert.equal(markerTooltip(pollMarker(poll.state)), `The last check failed or timed out. ${checked}`);
+});
+
+test("a screen reader hears each change of state once, and never a healthy check or a change (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advanceAnswering(60_000);
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 1);
+  assert.deepEqual(poll.heard, []);
+
+  poll.advance(FOCUSED_POLL_MS);
+  waits(poll, FAILED, 3);
+  assert.deepEqual(poll.heard.splice(0), ["GitHub polling retrying"]);
+  const until = poll.now + 60_000;
+  waits(poll, LIMITED, 3);
+  assert.deepEqual(poll.heard.splice(0), [`GitHub polling paused by rate limit until ${formatShortClock(until)}`]);
+  poll.answer({ health: DENIED });
+  poll.send({ type: "refresh" });
+  poll.answer({ health: DENIED });
+  assert.deepEqual(poll.heard.splice(0), ["GitHub polling stopped: Resource protected by organization SAML enforcement"]);
+  poll.send({ type: "refresh" });
+  poll.answer({ changed: true });
+  assert.deepEqual(poll.heard.splice(0), ["GitHub polling resumed"]);
+  poll.advanceAnswering(60_000);
+  assert.deepEqual(poll.heard, []);
+});
+
+test("a switch away from trouble says nothing until the new project's check answers (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ health: FAILED });
+  poll.send({ type: "switch", projectPath: OTHER });
+  poll.answer({ health: FAILED });
+  assert.deepEqual(poll.heard, ["GitHub polling retrying"]);
+  poll.send({ type: "switch", projectPath: PROJECT });
+  poll.answer();
+  assert.deepEqual(poll.heard, ["GitHub polling retrying", "GitHub polling resumed"]);
+  assert.equal(poll.recoveries, 1);
+});
+
+test("the first success after trouble counts as a recovery, even as the baseline, and no other does (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  waits(poll, FAILED, 2);
+  assert.equal(poll.recoveries, 0);
+  poll.answer({ changed: true });
+  assert.equal(poll.recoveries, 1);
+  assert.equal(poll.bumps, 0);
+  poll.advanceAnswering(60_000);
+  assert.equal(poll.recoveries, 1);
+});
+
+test("a change whose reloads may have failed is reloaded again once polling recovers (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 1);
+  // The views' GraphQL reads hit the rate limit, which the next check reports.
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: LIMITED });
+  assert.equal(poll.bumps, 1, "nothing reloads during the wait");
+  poll.advance(60_000);
+  poll.answer({ changed: false });
+  assert.equal(poll.bumps, 2, "GitHub reports no new change, yet the views still owe the last one");
+
+  // The reloads hit the limit again, so the change is still owed.
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: LIMITED });
+  poll.advance(60_000);
+  poll.answer({ changed: false });
+  assert.equal(poll.bumps, 3);
+  poll.advanceAnswering(60_000);
+  assert.equal(poll.bumps, 3, "healthy checks reload nothing");
+});
+
+test("a reload that fails after the next check already answered is asked for again too (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  // A read may run for 20 s, longer than one 15 s check apart.
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: LIMITED });
+  poll.advance(60_000);
+  poll.answer();
+  assert.equal(poll.bumps, 2);
+});
+
+test("a recovery reloads nothing when no change was owed, and once when it brings a change of its own (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  poll.advanceAnswering(2 * FOCUSED_POLL_MS);
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: FAILED });
+  poll.advance(30_000);
+  poll.answer({ changed: false });
+  assert.equal(poll.bumps, 1);
+
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: FAILED });
+  poll.advance(30_000);
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 3);
+});
+
+test("the status bar's item names the state and what pressing it does, and is absent while healthy (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  assert.equal(pollTrouble(pollMarker(poll.state)), null);
+  poll.answer();
+  assert.equal(pollTrouble(pollMarker(poll.state)), null);
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: FAILED });
+  const checked = formatShortClock(poll.now - FOCUSED_POLL_MS);
+  assert.deepEqual(pollTrouble(pollMarker(poll.state)), {
+    dotClass: "bg-[#d29922]",
+    text: "GitHub polling retrying",
+    tooltip: `Polling · checked ${checked} · retrying`,
+  });
+  poll.advance(30_000);
+  poll.answer({ health: LIMITED });
+  assert.deepEqual(pollTrouble(pollMarker(poll.state)), {
+    dotClass: "bg-[#d29922]",
+    text: `GitHub polling paused by rate limit until ${formatShortClock(poll.now + 60_000)}`,
+    tooltip: `Paused by GitHub rate limit · retrying ${formatShortClock(poll.now + 60_000)}`,
+  });
+  poll.advance(60_000);
+  poll.answer({ health: { kind: "stopped", reason: "not signed in. Run gh auth login in a terminal." } });
+  assert.deepEqual(pollTrouble(pollMarker(poll.state)), {
+    dotClass: "bg-[#f85149]",
+    text: "GitHub polling stopped: not signed in",
+    tooltip: "Polling stopped · not signed in",
+  });
+});
+
+test("a long reason with no sentence to stop at is cut short in the marker (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ health: { kind: "stopped", reason: "x".repeat(200) } });
+  assert.equal(markerText(pollMarker(poll.state)), `Polling stopped · ${"x".repeat(59)}…`);
 });

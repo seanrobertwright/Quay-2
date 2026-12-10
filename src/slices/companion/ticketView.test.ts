@@ -808,14 +808,14 @@ const noop = () => {};
 test("a GitHub change reloads the ticket in place, keeping the open cell and a typed comment (#1239)", async () => {
   let title = "Before";
   const { container, calls, rerender } = await render(github({}, (cmd) => (cmd === "get_github_issue_status" ? issue({ title }) : undefined)), {
-    github: { changeSeq: 3, onActed: noop },
+    github: { changeSeq: 3, onActed: noop, onOperatorRefresh: noop },
   });
   await click(cellButton(container, "comments"));
   const box = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]');
   assert.ok(box);
   typeInto(box, "Half typed");
   title = "After";
-  await rerender({ github: { changeSeq: 4, onActed: noop } });
+  await rerender({ github: { changeSeq: 4, onActed: noop, onOperatorRefresh: noop } });
   assert.match(container.querySelector("[data-ticket-header] h2")?.textContent ?? "", /After/);
   assert.equal(count(calls, "get_github_issue_status"), 2);
   assert.ok(container.querySelector('textarea[aria-label="Comment"]') === box, "the box was not remounted");
@@ -826,12 +826,12 @@ test("a GitHub change reloads an open picker's choices and leaves it open (#1239
   let labels = [{ name: "bug", color: "d73a4a" }];
   const { container, calls, rerender } = await render(
     github({}, (cmd) => (cmd === "get_github_issue_choices" ? ({ labels, assignees: [], types: [] } satisfies IssueChoices) : undefined)),
-    { github: { changeSeq: 0, onActed: noop } },
+    { github: { changeSeq: 0, onActed: noop, onOperatorRefresh: noop } },
   );
   await click(cellButton(container, "details"));
   await click(byName(container, "button", "Edit labels"));
   labels = [...labels, { name: "urgent", color: "ff0000" }];
-  await rerender({ github: { changeSeq: 1, onActed: noop } });
+  await rerender({ github: { changeSeq: 1, onActed: noop, onOperatorRefresh: noop } });
   assert.equal(count(calls, "get_github_issue_choices"), 2);
   assert.match(container.querySelector("fieldset")?.textContent ?? "", /urgent/);
 });
@@ -840,9 +840,9 @@ test("a ticket handed to the companion follows GitHub changes too (#1239)", asyn
   const { calls, rerender } = await render(github({ number: 9 }), {
     link: { ticket: null, pull_request: null, candidates: [] },
     ticket: { repoPath: "E:/alpha", repo: null, number: 9, seq: 1 } satisfies CompanionTicket,
-    github: { changeSeq: 0, onActed: noop },
+    github: { changeSeq: 0, onActed: noop, onOperatorRefresh: noop },
   });
-  await rerender({ github: { changeSeq: 1, onActed: noop } });
+  await rerender({ github: { changeSeq: 1, onActed: noop, onOperatorRefresh: noop } });
   assert.equal(count(calls, "get_github_issue_status"), 2);
 });
 
@@ -881,11 +881,11 @@ test("each of Quay's own ticket actions reports itself, and the view reloads onc
   for (const [name, status, run] of cases) {
     const acted: unknown[] = [];
     const onActed = (where: unknown) => acted.push(where);
-    const view = await render(github(status, (cmd) => (cmd === "get_github_issue_choices" ? choices : undefined)), { github: { changeSeq: 0, onActed } });
+    const view = await render(github(status, (cmd) => (cmd === "get_github_issue_choices" ? choices : undefined)), { github: { changeSeq: 0, onActed, onOperatorRefresh: noop } });
     await run(view.container);
     assert.deepEqual(acted, [at], name);
     // The app answers a report with a bump, which is what reloads the view.
-    await view.rerender({ github: { changeSeq: 1, onActed } });
+    await view.rerender({ github: { changeSeq: 1, onActed, onOperatorRefresh: noop } });
     assert.equal(count(view.calls, "get_github_issue_status"), 2, `${name}: one read on arrival, one for the action`);
     unmount();
   }
@@ -895,11 +895,31 @@ test("a ticket comment GitHub refuses reports no action, and the view still read
   const acted: unknown[] = [];
   const { container, calls } = await render(
     github({}, (cmd) => (cmd === "comment_on_github_issue" ? Promise.reject(new Error("no")) : undefined)),
-    { github: { changeSeq: 0, onActed: (at: unknown) => acted.push(at) } },
+    { github: { changeSeq: 0, onActed: (at: unknown) => acted.push(at), onOperatorRefresh: noop } },
   );
   await click(cellButton(container, "comments"));
   typeInto(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]'), "Looks good");
   await click(byName(detail(container)!, "button", "Comment"));
   assert.deepEqual(acted, []);
   assert.equal(count(calls, "get_github_issue_status"), 2);
+});
+
+test("the view's Refresh, and Retry after a failed read, restart a stopped poll; a poll's own reload does not (#1238)", async () => {
+  let failing = true;
+  let restarts = 0;
+  const follow = (changeSeq: number) => ({ github: { changeSeq, onActed: noop, onOperatorRefresh: () => void restarts++ } });
+  const { container, rerender } = await render(
+    github({}, (cmd) => {
+      if (failing && cmd === "get_github_issue_status") throw new Error("Bad credentials");
+      return undefined;
+    }),
+    follow(0),
+  );
+  failing = false;
+  await click(byName(container, "button", "Retry"));
+  assert.equal(restarts, 1);
+  await rerender(follow(1));
+  assert.equal(restarts, 1);
+  await click(byName(container, "button", "Refresh ticket"));
+  assert.equal(restarts, 2);
 });

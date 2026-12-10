@@ -1,6 +1,10 @@
 //! Where the github slice's pull request commands reach `gh`: the repository and number they
 //! act on, parsed at the boundary; `gh` run under a timeout off the async runtime; and reading
-//! GitHub's JSON and errors.
+//! GitHub's JSON and errors, with the last GraphQL rate limit kept for the change probe.
+
+use parking_lot::Mutex;
+
+use super::commands::GhOutput;
 
 /// How long one `gh` call may take before it is killed.
 pub(super) const GH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
@@ -74,9 +78,70 @@ pub(super) fn repo_slug(repo: Option<&str>) -> Result<RepoSlug, String> {
     }
 }
 
+/// Whether GitHub's `message` says a rate limit was hit.
+pub(super) fn says_rate_limit(message: &str) -> bool {
+    message.to_ascii_lowercase().contains("rate limit")
+}
+
+/// GitHub's words for the GraphQL rate limit a failed `gh` run hit, or None when it hit none. A REST
+/// call's limit is left out: the change probe is REST itself and reads that limit from its headers.
+fn graphql_rate_limit(args: &[String], out: &GhOutput) -> Option<String> {
+    if out.success {
+        return None;
+    }
+    if args.first().is_some_and(|a| a == "api") {
+        if args.get(1).is_none_or(|a| a != "graphql") {
+            return None;
+        }
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+        let errors = json["errors"].as_array().into_iter().flatten();
+        return errors
+            .chain(std::iter::once(&json))
+            .filter_map(|e| e["message"].as_str())
+            .find(|m| says_rate_limit(m))
+            .map(str::to_string);
+    }
+    // `gh issue view` and `gh repo view` read GraphQL themselves and print its error on stderr.
+    let message = out.stderr.lines().find_map(|line| printed_graphql_error(line.trim()))?;
+    says_rate_limit(message).then(|| message.to_string())
+}
+
+/// GitHub's words in a GraphQL error as `gh` prints it: `GraphQL: <message>`, or
+/// `HTTP <status>: <message> (<address>)` when GitHub refused the request itself.
+fn printed_graphql_error(line: &str) -> Option<&str> {
+    if let Some(message) = line.strip_prefix("GraphQL: ") {
+        return Some(message);
+    }
+    let (_status, refusal) = line.strip_prefix("HTTP ")?.split_once(": ")?;
+    let (message, address) = refusal.rsplit_once(" (")?;
+    address.ends_with("/graphql)").then_some(message)
+}
+
+/// The last GraphQL rate limit a `gh` call hit since the change probe last asked, in GitHub's
+/// words. GraphQL's budget is apart from the probe's own, so the probe cannot see this limit itself.
+#[derive(Default)]
+pub(super) struct GraphqlRateLimit(Mutex<Option<String>>);
+
+impl GraphqlRateLimit {
+    /// Keeps the rate limit that a `gh` run with `args` hit, if it hit one.
+    pub(super) fn record(&self, args: &[String], out: &GhOutput) {
+        if let Some(message) = graphql_rate_limit(args, out) {
+            *self.0.lock() = Some(message);
+        }
+    }
+
+    /// The rate limit recorded since the last call, which forgets it.
+    pub(super) fn take(&self) -> Option<String> {
+        self.0.lock().take()
+    }
+}
+
+/// The GraphQL rate limit hit by any of Quay's `gh` calls; limits belong to the account, not a project.
+pub(super) static GRAPHQL_RATE_LIMIT: GraphqlRateLimit = GraphqlRateLimit(Mutex::new(None));
+
 /// Runs `gh` with `args` in `repo_path` under `GH_TIMEOUT` and returns what it printed, whether or
 /// not it succeeded.
-pub(super) fn run_gh(repo_path: &str, args: &[String]) -> Result<super::commands::GhOutput, String> {
+pub(super) fn run_gh(repo_path: &str, args: &[String]) -> Result<GhOutput, String> {
     let mut cmd = super::commands::create_gh_command(repo_path);
     cmd.args(args);
     super::commands::output_within(&mut cmd, GH_TIMEOUT)

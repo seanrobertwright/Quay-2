@@ -275,3 +275,11 @@ test("a GitHub change reloads files and timeline in place, keeping the filter an
   assert.deepEqual(stackedDiffs(container), ["README.md"]);
   assert.equal(container.querySelector("[data-viewed-count]")?.textContent, "1 of 3 viewed");
 });
+
+test("the lens's Refresh restarts a stopped poll (#1238)", async () => {
+  let restarts = 0;
+  const { container } = await render({ onOperatorRefresh: () => void restarts++ });
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Refresh changed files"]')?.click());
+  await settle();
+  assert.equal(restarts, 1);
+});
