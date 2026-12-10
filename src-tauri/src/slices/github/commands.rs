@@ -530,6 +530,8 @@ pub(super) struct GhOutput {
     pub stdout: Vec<u8>,
     pub stderr: String,
     pub success: bool,
+    /// The exit code, or None when a signal ended the run.
+    pub code: Option<i32>,
 }
 
 /// Runs `cmd` to the end and returns what it printed and whether it succeeded, or kills its
@@ -538,15 +540,23 @@ pub(super) fn output_within(cmd: &mut Command, timeout: std::time::Duration) -> 
     output_within_input(cmd, timeout, None)
 }
 
-/// [`output_within`], with `input`, if any, written to the command's standard input.
+/// [`output_within`], with `input`, if any, written to the command's standard input. Every `gh` call
+/// that reads or changes GitHub ends here, so a GraphQL rate limit is recorded here for the next
+/// change probe to report.
 pub(super) fn output_within_input(cmd: &mut Command, timeout: std::time::Duration, input: Option<Vec<u8>>) -> Result<GhOutput, String> {
     use crate::spawn::RunError;
     match crate::spawn::output_within(cmd, timeout, input) {
-        Ok(out) => Ok(GhOutput {
-            stdout: out.stdout,
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-            success: out.status.success(),
-        }),
+        Ok(out) => {
+            let out = GhOutput {
+                stdout: out.stdout,
+                stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+                success: out.status.success(),
+                code: out.status.code(),
+            };
+            let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+            super::gh::GRAPHQL_RATE_LIMIT.record(&args, &out);
+            Ok(out)
+        }
         Err(RunError::Start(e)) => Err(format!("Failed to execute gh: {}", e)),
         Err(RunError::TimedOut) => Err(format!("gh did not answer within {} s", timeout.as_secs())),
         Err(RunError::Wait(e)) => Err(format!("Failed to wait for gh: {}", e)),
