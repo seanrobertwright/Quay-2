@@ -32,7 +32,10 @@ export type PollHealth =
   | { kind: "rateLimited"; untilMs: number | null; reason: string | null }
   | { kind: "stopped"; reason: string };
 
-/** `probe_github_changes`'s answer: the project it answered for, and what it found. */
+/**
+ * `probe_github_changes`'s answer: the project it answered for, and what it found. `changed` can be
+ * true while `health` is not healthy, when a later request of the same probe failed.
+ */
 export interface ProbeAnswer {
   projectPath: string;
   changed: boolean;
@@ -210,7 +213,9 @@ const troubleKey = (trouble: PollTrouble) => (trouble.kind === "stopped" ? `stop
  * polling cannot fix itself. A stopped poll probes again on Refresh, a switch, focus or show. A
  * switch ends a failed check's wait, which may be the old project's own, but not a rate limit's,
  * which is the account's. The success that ends trouble bumps again when the trouble came soon after
- * a bump, since GitHub reports each change once and the views' reloads may have failed.
+ * a bump, since GitHub reports each change once and the views' reloads may have failed. An answer
+ * can tell a change and trouble together, when a later request of the same probe failed. It then
+ * bumps at once as well, except on a rate limit, when the bump waits for that success.
  */
 export function pollStep(state: PollState, event: PollEvent): PollStep {
   const quiet = { bump: false, announce: null, recovered: false };
@@ -230,8 +235,13 @@ export function pollStep(state: PollState, event: PollEvent): PollStep {
       if (answer.health.kind !== "healthy") {
         const { trouble, wait } = troubleAfter(state.trouble, answer.health, now);
         const key = troubleKey(trouble);
-        const troubled = { ...settled, probeWanted: false, trouble, waiting: wait !== null, announced: key };
-        return { ...none, state: troubled, delay: wait, announce: key === state.announced ? null : troubleText(pollMarker(troubled)) };
+        // A change found before the probe failed is told only this once: it is owed to the views, or is the baseline.
+        const found = answer.changed && !state.baseline;
+        const baseline = answer.changed ? state.actedInFlight : state.baseline;
+        const reloadUnproven = found ? RELOAD_PROVING_CHECKS : state.reloadUnproven;
+        const troubled = { ...settled, probeWanted: false, baseline, reloadUnproven, trouble, waiting: wait !== null, announced: key };
+        const announce = key === state.announced ? null : troubleText(pollMarker(troubled));
+        return { ...none, state: troubled, delay: wait, bump: found && trouble.kind !== "paused", announce };
       }
       const resumed = state.announced !== null;
       const bump = (answer.changed && !state.baseline) || (resumed && state.reloadUnproven > 0);

@@ -114,3 +114,21 @@ test("a repository's owner/name is given once read, and null before or where the
   assert.equal(links?.repoNameOf("E:/alpha"), "o/alpha");
   assert.equal(links?.repoNameOf("E:/elsewhere"), null);
 });
+
+test("a repository's open pull requests are given as last read, and null before (#1241)", async () => {
+  let open: unknown[] = [openPr(7)];
+  let more = false;
+  github(() => ({ ...page(open), hasNextPage: more }));
+  await draw(0, [terminals[1]]);
+  assert.equal(links?.openPullRequestsOf("E:/alpha"), null);
+  const before = Date.now();
+  more = true;
+  await draw(1, [terminals[1]]);
+  const read = links?.openPullRequestsOf("E:/alpha");
+  assert.deepEqual([read?.repoPath, read?.complete, read?.items.map((i) => i.number)], ["E:/alpha", false, [7]]);
+  assert.ok(read && read.readAt >= before && read.readAt <= Date.now());
+  open = [];
+  more = false;
+  await draw(2, [terminals[1]]);
+  assert.deepEqual([links?.openPullRequestsOf("E:/alpha")?.complete, links?.openPullRequestsOf("E:/alpha")?.items], [true, []]);
+});

@@ -6,6 +6,7 @@ import type { Project } from "../workspace/types.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { GithubIssue, GithubPullRequest, GithubRepoInfo } from "../github/types.ts";
 import type { GithubPage } from "../github/paging.ts";
+import type { PullRequestListRead } from "../github/pendingHeads.ts";
 import type { Envelope } from "../bridge/useBridgeEvents.ts";
 import { isSamePath, normalizePath, resolveRootRepo } from "../../utils/paths.ts";
 import {
@@ -40,6 +41,8 @@ export interface TerminalLinks {
   recordLaunch: (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef, by?: LinkMadeBy) => void;
   /** The `owner/name` of the repository at `root`, or null until it is read or where there is none. */
   repoNameOf: (root: string) => string | null;
+  /** The open pull requests of the repository at `root` as last read, or null until they are. */
+  openPullRequestsOf: (root: string) => PullRequestListRead | null;
 }
 
 /** What made a link that is saved. */
@@ -72,7 +75,7 @@ export function useTerminalLinks(
   const [links, setLinks] = useState<Readonly<Record<string, TerminalLink>>>({});
   const linksRef = useRef<Record<string, TerminalLink>>({});
   const [repoNames, setRepoNames] = useState<Readonly<Record<RootPath, string | null>>>({});
-  const [pullRequests, setPullRequests] = useState<Readonly<Record<RootPath, { items: GithubPullRequest[]; at: number }>>>({});
+  const [pullRequests, setPullRequests] = useState<Readonly<Record<RootPath, PullRequestListRead & { at: number }>>>({});
   const [tickets, setTickets] = useState<Readonly<Record<RootPath, GithubIssue[]>>>({});
   const requested = useRef(new Set<string>());
 
@@ -138,11 +141,12 @@ export function useTerminalLinks(
     listRuns.current.set(root, run);
     const isLatest = () => listRuns.current.get(root) === run;
     requested.current.add(key);
+    const readAt = Date.now();
     invoke<GithubPage<GithubPullRequest>>("list_github_prs", { repoPath: root, state: "open", pageSize: LIST_PAGE_SIZE })
       .then((page) => {
         if (!isLatest()) return;
         outdated.current.delete(root);
-        setPullRequests((prev) => ({ ...prev, [root]: { items: page.items, at: Date.now() } }));
+        setPullRequests((prev) => ({ ...prev, [root]: { repoPath: root, items: page.items, complete: !page.hasNextPage, readAt, at: Date.now() } }));
       })
       .catch((err) => console.warn(`Could not list the open pull requests of ${root}:`, err))
       .finally(() => {
@@ -290,6 +294,7 @@ export function useTerminalLinks(
     },
     recordLaunch,
     repoNameOf: (root) => repoNames[root] ?? null,
+    openPullRequestsOf: (root) => pullRequests[root] ?? null,
   };
 }
 

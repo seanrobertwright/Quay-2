@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
 import type { ActedOn } from "../github/pollModel.ts";
+import type { LaneRead } from "../github/pendingHeads.ts";
 import type { LinkRef, TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { GitWorktree } from "../git/types.ts";
@@ -41,6 +42,8 @@ export interface ProjectsPipelineState {
   pipeline: ProjectsPipeline;
   /** Reads every project but the selected one again, as after a Merge undo window's merge, waiting for the window to show while Quay is minimized; the selected one follows the bump that merge causes. */
   reloadOthers: () => void;
+  /** Each lane's pull request as last read, for those a read has landed for. */
+  laneReads: readonly LaneRead[];
 }
 
 /** The tickets read for the repository at `root`. */
@@ -112,6 +115,15 @@ export function useProjectsPipeline(
   const repoPaths = useMemo(() => shownProjects.map((p) => p.path), [shownProjects]);
   const { tickets, readiness, readinessReadAt, reloadOthers, rereadRepo, isRefreshing, checkedAt } = usePipelineReads(repoPaths, laneLocations, following);
   const { selected } = following;
+  const laneReads = useMemo(
+    () =>
+      laneLocations.flatMap(({ repoPath, repo, number }): LaneRead[] => {
+        const location = { repoPath, repo, number };
+        const read = readiness[pullRequestKey(location)];
+        return read ? [{ location, read }] : [];
+      }),
+    [laneLocations, readiness],
+  );
 
   // The numbers of the project's own tickets a terminal holds, which show as lanes instead.
   const linkedIn = useCallback(
@@ -277,5 +289,5 @@ export function useProjectsPipeline(
     };
   }, [laneLocations, readiness, tickets, linking, rootOf, waiting, moves, projects, projectWorktrees, selected, rereadRepo, isRefreshing, checkedAt, linkedIn, cards, cardPorts, dismissed, onDismiss, onRestore]);
 
-  return { pipeline, reloadOthers };
+  return { pipeline, reloadOthers, laneReads };
 }

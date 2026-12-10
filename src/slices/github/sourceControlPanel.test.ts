@@ -9,6 +9,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { GithubIssue, GithubPullRequest } from "./types.ts";
 import type { GithubPage } from "./paging.ts";
+import type { PullRequestListRead } from "./pendingHeads.ts";
 import { formatShortClock } from "../../lib/dates.ts";
 
 const { SourceControlPanel, REPO_SETTLE_MS } = await import("./SourceControlPanel.tsx");
@@ -30,6 +31,8 @@ const pr = (number: number, title: string, over: Partial<GithubPullRequest> = {}
   state: "OPEN",
   isDraft: false,
   headRefName: `ticket-${number}`,
+  headRefOid: String(number).padStart(40, "0"),
+  updatedAt: "2026-12-10T12:00:00Z",
   baseRefName: "master",
   labels: [],
   author: { login: "you" },
@@ -471,6 +474,26 @@ test("a GitHub change reloads the lists and repository info in place, keeping th
   assert.deepEqual(rows(container).map((r) => /#(\d+)/.exec(r.textContent ?? "")?.[1]), ["13", "12"]);
   assert.equal(field<HTMLInputElement>(container, "Filter by title, number, branch or label").value, "panel");
   assert.equal(radio(container, "State", "All").getAttribute("aria-checked"), "true");
+});
+
+test("each pull request list read is handed on, whichever repository and page it is (#1241)", async () => {
+  const reads: PullRequestListRead[] = [];
+  const onPullRequestsRead = (read: PullRequestListRead) => reads.push(read);
+  const before = Date.now();
+  const { rerender, invoked } = await render(
+    github([], [], (cmd, args) => (cmd === "list_github_prs" ? (args.repoPath === "E:/repo" ? page([pr(12, "Twelve")]) : page([pr(3, "Three")], "more")) : undefined)),
+    { onPullRequestsRead, changeSeq: 0 },
+  );
+  const said = () => reads.map((r) => [r.repoPath, r.complete, r.items.map((i) => i.number)]);
+  assert.deepEqual(said(), [["E:/repo", true, [12]]]);
+  assert.ok(reads[0].readAt >= before && reads[0].readAt <= Date.now());
+  rerender({ changeSeq: 1 });
+  await settle();
+  assert.equal(reads.length, 2, "a reload is handed on too");
+  rerender({ repoPath: "E:/other", repoName: "other", changeSeq: 1 });
+  await settle();
+  assert.deepEqual(said().slice(2), [["E:/other", false, [3]]]);
+  assert.equal(invoked.filter(([cmd]) => cmd === "list_github_prs").length, 3, "handing it on reads nothing more");
 });
 
 test("a GitHub change while the panel is closed reads nothing until it opens, and opening reads once (#1237)", async () => {

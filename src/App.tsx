@@ -19,6 +19,7 @@ import { waitingTerminals, nextWaitingTerminal, prevWaitingTerminal, statusRows,
 import { useOpenPrCount } from "./slices/github/useOpenPrCount";
 import { pollTrouble } from "./slices/github/pollModel";
 import { useGithubPoll } from "./slices/github/useGithubPoll";
+import { pendingHeads, type PullRequestListRead } from "./slices/github/pendingHeads";
 import { ModulePanel } from "./slices/shell/ModulePanel";
 import { ProjectPanel, type ProjectPanelFocus } from "./slices/shell/ProjectPanel";
 import { SettingsDialog, type SettingsFocusRequest } from "./slices/shell/SettingsDialog";
@@ -666,12 +667,13 @@ export function App() {
   // The shared GitHub poll: it checks the selected project for changes and bumps githubChangeSeq,
   // as each change Quay itself makes on GitHub does. Every GitHub view on screen reloads on a bump.
   const activeRepoName = useRef<string | null>(null);
+  const githubPendingHeads = useRef<readonly string[]>([]);
   const {
     follow: githubFollow,
     marker: githubPollMarker,
     announcement: githubPollAnnouncement,
     recoverySeq: githubRecoverySeq,
-  } = useGithubPoll(activeRootRepo, activeRepoName);
+  } = useGithubPoll(activeRootRepo, activeRepoName, githubPendingHeads);
   const { changeSeq: githubChangeSeq, onActed: onGithubActed, onOperatorRefresh } = githubFollow;
   const [openPrCountSeq, setOpenPrCountSeq] = useState(0);
   const openPrCount = useOpenPrCount(activeRootRepo, openPrCountSeq + githubChangeSeq, githubRecoverySeq);
@@ -709,7 +711,7 @@ export function App() {
   );
   // The pie palette sets the shell accent; before paint, so the first frame is already lit right.
   useLayoutEffect(() => applyShellAccent(document.documentElement, shellPrefs.piePalette), [shellPrefs.piePalette]);
-  const { linking, recordLaunch, repoNameOf } = useTerminalLinks(terminals, projects, projectWorktrees, {
+  const { linking, recordLaunch, repoNameOf, openPullRequestsOf } = useTerminalLinks(terminals, projects, projectWorktrees, {
     changeSeq: githubChangeSeq,
     selectedRepo: activeRootRepo,
   });
@@ -957,7 +959,7 @@ export function App() {
   const mergeUndoRef = useRef(mergeUndo);
   mergeUndoRef.current = mergeUndo;
   const isWaiting = useCallback((terminal: TerminalInfo) => waitsOnYou(terminalDot(terminal, asking)), [asking]);
-  const { pipeline: projectsPipeline, reloadOthers: reloadOtherProjects } = useProjectsPipeline(
+  const { pipeline: projectsPipeline, reloadOthers: reloadOtherProjects, laneReads } = useProjectsPipeline(
     terminals,
     projects,
     projectWorktrees,
@@ -969,6 +971,15 @@ export function App() {
     terminalsLoaded
   );
   pipelineReloadOthers.current = reloadOtherProjects;
+  // The heads whose checks each poll asks about. Source control's list does not follow a change while
+  // its panel is closed or scrolled past page one; the terminal links' list is read again at each one.
+  const [sourceControlPrs, setSourceControlPrs] = useState<PullRequestListRead | null>(null);
+  const linkedPrs = openPullRequestsOf(activeRootRepo);
+  const activeRepo = repoNameOf(activeRootRepo);
+  githubPendingHeads.current = useMemo(
+    () => pendingHeads({ path: activeRootRepo, repo: activeRepo }, [linkedPrs, sourceControlPrs], laneReads),
+    [activeRootRepo, activeRepo, linkedPrs, sourceControlPrs, laneReads]
+  );
   const showCompanionView = (terminalId: string, view: CompanionViewId, entryId?: string) => {
     if (terminalId !== activeTerminalId) showTerminal(terminalId);
     unfoldCompanion();
@@ -1534,6 +1545,7 @@ export function App() {
               }}
               changeSeq={githubChangeSeq}
               pollMarker={githubPollMarker}
+              onPullRequestsRead={setSourceControlPrs}
             />
           ),
           agents: (

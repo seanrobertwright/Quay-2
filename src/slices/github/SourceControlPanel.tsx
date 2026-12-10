@@ -5,6 +5,7 @@ import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import type { LinkRef, LinkSlotName } from "../terminal/types.ts";
 import { LauncherList, type PanelLauncher } from "../shell/ModulePanel.tsx";
 import type { GithubIssue, GithubPullRequest, GithubRepoInfo } from "./types.ts";
+import type { PullRequestListRead } from "./pendingHeads.ts";
 import { canLoadMore, GITHUB_LIST_CAP, loadedCountLabel, reloadsOnChange } from "./paging.ts";
 import { RefreshButton } from "./RefreshButton.tsx";
 import { useLoadMoreSentinel, usePagedGithubList, type PagedGithubList } from "./usePagedGithubList.ts";
@@ -40,6 +41,8 @@ interface SourceControlPanelProps {
   changeSeq?: number;
   /** The shared poll's marker for the selected repository, shown left of Refresh. */
   pollMarker?: PollMarker;
+  /** Called with the pull request list each time a page of it lands, so the shared poll can follow pending checks. Keep it stable. */
+  onPullRequestsRead?: (read: PullRequestListRead) => void;
 }
 
 type ListKind = "prs" | "issues";
@@ -245,6 +248,7 @@ export const SourceControlPanel = ({
   onRefresh,
   changeSeq,
   pollMarker,
+  onPullRequestsRead,
 }: SourceControlPanelProps) => {
   const id = useId();
   const [repoInfo, setRepoInfo] = useState<{ repoPath: string; info: GithubRepoInfo | null } | null>(null);
@@ -266,10 +270,15 @@ export const SourceControlPanel = ({
   }
   const prPages = usePagedGithubList<GithubPullRequest>("list_github_prs", repoPath, prState, GITHUB_LIST_CAP);
   const issuePages = usePagedGithubList<GithubIssue>("list_github_issues", repoPath, issueState, GITHUB_LIST_CAP);
-  const { loadFirstPage: loadFirstPrPage } = prPages;
+  const { loadFirstPage: loadFirstPrPage, list: prList, readAt: prsReadAt } = prPages;
   const { loadFirstPage: loadFirstIssuePage } = issuePages;
   const prSentinelRef = useLoadMoreSentinel(prPages.loadMore, prPages.list.items.length);
   const issueSentinelRef = useLoadMoreSentinel(issuePages.loadMore, issuePages.list.items.length);
+
+  useEffect(() => {
+    if (prsReadAt === null) return;
+    onPullRequestsRead?.({ repoPath, readAt: prsReadAt, complete: !prList.hasNextPage, items: prList.items });
+  }, [repoPath, prList, prsReadAt, onPullRequestsRead]);
 
   const listRef = useRef<HTMLDivElement>(null);
   // The list whose note was pressed, while focus still waits to go to its first item.

@@ -40,9 +40,15 @@ const sameMarker = (a: PollMarker, b: PollMarker) => JSON.stringify(a) === JSON.
  * changes with `probe_github_changes` on the poll model's cadence, and owns the shared
  * `githubChangeSeq` counter. It only wires timers, window events and the probe to the model in
  * `pollModel.ts`, which makes every decision. `projectRepo` holds the selected project's
- * `owner/name`, or null while unknown, read when Quay acts on GitHub.
+ * `owner/name`, or null while unknown, read when Quay acts on GitHub. `pendingHeads` holds the head
+ * commits of the selected project whose checks are pending, as `pendingHeads.ts` picks them, read as
+ * each probe starts.
  */
-export function useGithubPoll(projectPath: string, projectRepo: RefObject<string | null>): GithubPoll {
+export function useGithubPoll(
+  projectPath: string,
+  projectRepo: RefObject<string | null>,
+  pendingHeads: RefObject<readonly string[]>,
+): GithubPoll {
   const [changeSeq, setChangeSeq] = useState(0);
   const [marker, setMarker] = useState<PollMarker>({ kind: "checking" });
   const [announcement, setAnnouncement] = useState("");
@@ -69,13 +75,13 @@ export function useGithubPoll(projectPath: string, projectRepo: RefObject<string
     setMarker((prev) => (sameMarker(prev, next) ? prev : next));
     if (step.probe) {
       const path = step.state.projectPath;
-      invoke<ProbeAnswer>("probe_github_changes", { repoPath: path }).then(
+      invoke<ProbeAnswer>("probe_github_changes", { repoPath: path, pendingHeads: pendingHeads.current }).then(
         (answer) => send({ type: "answer", answer, now: Date.now() }),
         // A probe the backend refused counts as a failed tick for the project it asked about.
         () => send({ type: "answer", answer: { projectPath: path, changed: false, health: { kind: "retrying", reason: null } }, now: Date.now() }),
       );
     }
-  }, []);
+  }, [pendingHeads]);
 
   useEffect(() => {
     liveRef.current = true;

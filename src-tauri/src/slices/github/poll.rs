@@ -1,5 +1,7 @@
-//! The shared GitHub poll's change probe: one conditional REST request through `gh` that asks
-//! whether any issue or pull request of the selected project has changed. `gh api --include`
+//! The shared GitHub poll's probes: conditional REST requests through `gh` that ask whether
+//! anything of the selected project has changed. The change probe asks about its issues and pull
+//! requests. The checks probe asks about the check runs of each head commit whose checks are
+//! pending, since a check that finishes does not move its pull request. `gh api --include`
 //! prints the HTTP status line and headers before the body, and this module reads the outcome from
 //! them, never from `gh`'s exit code, which is 1 on a `304 Not Modified` as on a real failure.
 //! ETags stay in this module's memory, for the last project probed only.
@@ -11,10 +13,14 @@ use serde::Serialize;
 
 use super::commands::GhOutput;
 use super::gh::{says_rate_limit, GraphqlRateLimit, GRAPHQL_RATE_LIMIT};
+use super::pull_request::check_sha;
 
 /// The change probe's REST path. The issues list includes pull requests, so its ETag moves when
 /// any issue or pull request is opened, closed, merged, edited, labelled, assigned or commented on.
 const CHANGE_PROBE_PATH: &str = "repos/{owner}/{repo}/issues?state=all&sort=updated&direction=desc&per_page=1";
+
+/// The most head commits whose check runs one probe asks about.
+const CHECKS_PROBE_LIMIT: usize = 5;
 
 /// Every probe sends the same `Accept`, since GitHub's ETags vary by it.
 const PROBE_ACCEPT: &str = "Accept: application/vnd.github+json";
@@ -129,7 +135,8 @@ pub enum PollHealth {
 pub struct ProbeAnswer {
     /// The project path the probe answered for, so a late answer for another project is dropped.
     pub project_path: String,
-    /// Whether any issue or pull request changed since the last probe.
+    /// Whether any issue, pull request or pending head's check runs changed since the last probe. It
+    /// can be true while `health` is not healthy, when a later request of the same probe failed.
     pub changed: bool,
     pub health: PollHealth,
 }
@@ -154,23 +161,36 @@ struct Etags {
     by_path: HashMap<String, String>,
 }
 
-static ETAGS: Mutex<Option<Etags>> = Mutex::new(None);
+/// The ETags held between probes.
+struct EtagStore(Mutex<Option<Etags>>);
 
-/// The ETag to send for `path` in `project_path`, discarding every other project's.
-fn etag_for(project_path: &str, path: &str) -> Option<String> {
-    let mut store = ETAGS.lock();
-    let etags = store.get_or_insert_with(Etags::default);
-    if etags.project_path != project_path {
-        *etags = Etags { project_path: project_path.to_string(), by_path: HashMap::new() };
+static ETAGS: EtagStore = EtagStore(Mutex::new(None));
+
+impl EtagStore {
+    /// The ETag to send for `path` in `project_path`, discarding every other project's.
+    fn get(&self, project_path: &str, path: &str) -> Option<String> {
+        let mut store = self.0.lock();
+        let etags = store.get_or_insert_with(Etags::default);
+        if etags.project_path != project_path {
+            *etags = Etags { project_path: project_path.to_string(), by_path: HashMap::new() };
+        }
+        etags.by_path.get(path).cloned()
     }
-    etags.by_path.get(path).cloned()
-}
 
-/// Keeps `etag` for `path`, unless another project was probed meanwhile.
-fn keep_etag(project_path: &str, path: &str, etag: String) {
-    let mut store = ETAGS.lock();
-    if let Some(etags) = store.as_mut().filter(|e| e.project_path == project_path) {
-        etags.by_path.insert(path.to_string(), etag);
+    /// Keeps `etag` for `path`, unless another project was probed meanwhile.
+    fn keep(&self, project_path: &str, path: &str, etag: String) {
+        let mut store = self.0.lock();
+        if let Some(etags) = store.as_mut().filter(|e| e.project_path == project_path) {
+            etags.by_path.insert(path.to_string(), etag);
+        }
+    }
+
+    /// Forgets the ETag of each path of `project_path` that `probed` is false for.
+    fn forget_others(&self, project_path: &str, probed: impl Fn(&str) -> bool) {
+        let mut store = self.0.lock();
+        if let Some(etags) = store.as_mut().filter(|e| e.project_path == project_path) {
+            etags.by_path.retain(|path, _| probed(path));
+        }
     }
 }
 
@@ -198,33 +218,71 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// One probe of the project at `repo_path`, whose request `send` makes with the ETag given. A GraphQL
-/// rate limit in `limits` is the answer instead, with no stated wait and no request: the ETag stays
-/// as it was, so the probe after the wait still sees a change made meanwhile.
-fn probe(repo_path: String, limits: &GraphqlRateLimit, send: impl FnOnce(Option<&str>) -> Result<GhOutput, String>) -> ProbeAnswer {
+/// The REST path of the check runs of the commit `sha`, as many as one page holds.
+fn checks_probe_path(sha: &str) -> String {
+    format!("repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?per_page=100")
+}
+
+/// Checks that `pending_heads` are commit SHAs, and no more of them than one probe asks about.
+fn check_heads(pending_heads: &[String]) -> Result<(), String> {
+    if pending_heads.len() > CHECKS_PROBE_LIMIT {
+        return Err(format!("At most {CHECKS_PROBE_LIMIT} pending heads, not {}", pending_heads.len()));
+    }
+    pending_heads.iter().try_for_each(|sha| check_sha(sha))
+}
+
+/// One probe of the project at `repo_path`: the change probe, then the check runs of each of
+/// `pending_heads`, one request after another, which `send` makes for the path and ETag given. The
+/// first request that does not go through ends it and is its health, though a change found before
+/// then is still told, since the ETag that told it is already kept. A GraphQL rate limit in
+/// `limits` is the answer instead, with no stated wait and no request: the ETags stay as they were,
+/// so the probe after the wait still sees a change made meanwhile.
+fn probe(
+    repo_path: String,
+    pending_heads: &[String],
+    etags: &EtagStore,
+    limits: &GraphqlRateLimit,
+    mut send: impl FnMut(&str, Option<&str>) -> Result<GhOutput, String>,
+) -> ProbeAnswer {
     if let Some(message) = limits.take() {
         return answer_for(repo_path, &ProbeOutcome::RateLimited { until_ms: None, reason: reason_from(&message) });
     }
-    let etag = etag_for(&repo_path, CHANGE_PROBE_PATH);
-    let outcome = probe_outcome(send(etag.as_deref()), now_ms());
-    if let ProbeOutcome::Changed { etag: Some(etag) } = &outcome {
-        keep_etag(&repo_path, CHANGE_PROBE_PATH, etag.clone());
+    let mut ask = |path: &str| {
+        let etag = etags.get(&repo_path, path);
+        let outcome = probe_outcome(send(path, etag.as_deref()), now_ms());
+        if let ProbeOutcome::Changed { etag: Some(etag) } = &outcome {
+            etags.keep(&repo_path, path, etag.clone());
+        }
+        answer_for(repo_path.clone(), &outcome)
+    };
+    let checks_paths: Vec<String> = pending_heads.iter().map(|sha| checks_probe_path(sha)).collect();
+    let mut answer = ask(CHANGE_PROBE_PATH);
+    for path in &checks_paths {
+        if answer.health != PollHealth::Healthy {
+            break;
+        }
+        let checks = ask(path);
+        answer = ProbeAnswer { changed: answer.changed || checks.changed, ..checks };
     }
-    answer_for(repo_path, &outcome)
+    etags.forget_others(&repo_path, |path| path == CHANGE_PROBE_PATH || checks_paths.iter().any(|p| p == path));
+    answer
 }
 
-/// Asks GitHub whether any issue or pull request of the project at `repo_path` changed since its
-/// last probe, with one conditional request through `gh` under `GH_TIMEOUT`. The first probe of a
-/// project, and the first after a switch back to it, has no ETag and answers changed. When one of
-/// Quay's GraphQL calls hit a rate limit since the last probe, it answers that without asking GitHub.
+/// Asks GitHub what changed in the project at `repo_path` since its last probe, with conditional
+/// requests through `gh`, each under `GH_TIMEOUT`: one for its issues and pull requests, then one for
+/// the check runs of each commit in `pending_heads`, the heads of open pull requests whose checks
+/// are pending. The first probe of a project, and the first after a switch back to it, has no ETag
+/// and answers changed, as does the first of a head. When one of Quay's GraphQL calls hit a rate
+/// limit since the last probe, it answers that without asking GitHub.
 #[tauri::command]
-pub async fn probe_github_changes(repo_path: String) -> Result<ProbeAnswer, String> {
+pub async fn probe_github_changes(repo_path: String, pending_heads: Vec<String>) -> Result<ProbeAnswer, String> {
     if repo_path.trim().is_empty() {
         return Err("No project to probe".to_string());
     }
+    check_heads(&pending_heads)?;
     super::gh::blocking(move || {
-        let path = repo_path.clone();
-        Ok(probe(repo_path, &GRAPHQL_RATE_LIMIT, |etag| super::gh::run_gh(&path, &probe_args(CHANGE_PROBE_PATH, etag))))
+        let folder = repo_path.clone();
+        Ok(probe(repo_path, &pending_heads, &ETAGS, &GRAPHQL_RATE_LIMIT, |path, etag| super::gh::run_gh(&folder, &probe_args(path, etag))))
     })
     .await
 }
@@ -387,12 +445,13 @@ mod tests {
         limits.record(&read, &gh(body.to_vec(), false).unwrap());
 
         let path = "E:/limit-test/a".to_string();
-        let answer = probe(path.clone(), &limits, |_| panic!("no request while rate limited"));
+        let etags = EtagStore(Mutex::new(None));
+        let answer = probe(path.clone(), &[HEAD_A.to_string()], &etags, &limits, |_, _| panic!("no request while rate limited"));
         let reason = Some("API rate limit already exceeded for user ID 1.".to_string());
         assert_eq!(answer.health, PollHealth::RateLimited { until_ms: None, reason });
         assert_eq!((answer.project_path.as_str(), answer.changed), (path.as_str(), false));
 
-        let next = probe(path, &limits, |_| gh(recorded("HTTP/2.0 304 Not Modified", &[], ""), false));
+        let next = probe(path, &[], &etags, &limits, |_, _| gh(recorded("HTTP/2.0 304 Not Modified", &[], ""), false));
         assert_eq!(next.health, PollHealth::Healthy);
     }
 
@@ -460,12 +519,132 @@ mod tests {
     #[test]
     fn etags_are_kept_for_the_selected_project_only() {
         let (a, b) = ("E:/etag-test/a", "E:/etag-test/b");
-        assert_eq!(etag_for(a, "p"), None);
-        keep_etag(a, "p", "x".into());
-        assert_eq!(etag_for(a, "p"), Some("x".to_string()));
+        let etags = EtagStore(Mutex::new(None));
+        assert_eq!(etags.get(a, "p"), None);
+        etags.keep(a, "p", "x".into());
+        assert_eq!(etags.get(a, "p"), Some("x".to_string()));
         // A probe of another project discards the first one's, so a switch back starts with a 200.
-        assert_eq!(etag_for(b, "p"), None);
-        keep_etag(a, "p", "late".into());
-        assert_eq!(etag_for(a, "p"), None);
+        assert_eq!(etags.get(b, "p"), None);
+        etags.keep(a, "p", "late".into());
+        assert_eq!(etags.get(a, "p"), None);
+    }
+
+    const HEAD_A: &str = "11f6062bfea681808eadbeaf236798a50070f0ac";
+    const HEAD_B: &str = "0091a51700000000000000000000000000000000";
+    const CHECKS_ETAG: &str = r#"W/"dfbbb2e79374c04d05f610780dda0a7fa42884ad211d04e68a1c833a8347f771""#;
+    const CHECKS_PATH_A: &str = "repos/{owner}/{repo}/commits/11f6062bfea681808eadbeaf236798a50070f0ac/check-runs?per_page=100";
+    const CHECKS_PATH_B: &str = "repos/{owner}/{repo}/commits/0091a51700000000000000000000000000000000/check-runs?per_page=100";
+
+    /// A 304 as recorded from the check-runs endpoint: gh exits 1 and GitHub repeats the ETag.
+    fn unchanged() -> Result<GhOutput, String> {
+        gh(recorded("HTTP/2.0 304 Not Modified", &[&format!("Etag: {}", &CHECKS_ETAG[2..]), "X-Ratelimit-Remaining: 4750"], ""), false)
+    }
+
+    /// A 200 as recorded from the check-runs endpoint, with `etag`.
+    fn check_runs(etag: &str) -> Result<GhOutput, String> {
+        let body = format!(r#"{{"total_count":1,"check_runs":[{{"id":149231352758,"name":"Build","head_sha":"{HEAD_A}","status":"completed","conclusion":"success"}}]}}"#);
+        gh(recorded("HTTP/2.0 200 OK", &["Content-Type: application/json; charset=utf-8", &format!("Etag: {etag}")], &body), true)
+    }
+
+    /// Runs ticks of one project against answers for each probe path, keeping the ETags between them.
+    struct Ticks {
+        etags: EtagStore,
+        limits: GraphqlRateLimit,
+    }
+
+    impl Ticks {
+        fn new() -> Self {
+            Ticks { etags: EtagStore(Mutex::new(None)), limits: GraphqlRateLimit::default() }
+        }
+
+        /// One tick with `heads` pending: its answer, and each request sent in order as its path and ETag.
+        fn run(&self, heads: &[&str], answer: impl Fn(&str) -> Result<GhOutput, String>) -> (ProbeAnswer, Vec<(String, Option<String>)>) {
+            let heads: Vec<String> = heads.iter().map(|h| h.to_string()).collect();
+            let mut sent = Vec::new();
+            let answered = probe("E:/checks-test/a".to_string(), &heads, &self.etags, &self.limits, |path, etag| {
+                sent.push((path.to_string(), etag.map(str::to_string)));
+                answer(path)
+            });
+            (answered, sent)
+        }
+    }
+
+    #[test]
+    fn with_no_pending_head_a_tick_sends_only_the_change_probe() {
+        let (answer, sent) = Ticks::new().run(&[], |_| unchanged());
+        assert_eq!(sent, [(CHANGE_PROBE_PATH.to_string(), None)]);
+        assert_eq!((answer.changed, answer.health), (false, PollHealth::Healthy));
+    }
+
+    #[test]
+    fn each_pending_head_s_check_runs_are_probed_in_turn_with_their_own_etag() {
+        let ticks = Ticks::new();
+        let answers = |path: &str| match path {
+            CHECKS_PATH_A => check_runs(CHECKS_ETAG),
+            CHECKS_PATH_B => check_runs(r#"W/"b""#),
+            _ => unchanged(),
+        };
+        let (first, sent) = ticks.run(&[HEAD_A, HEAD_B], answers);
+        let paths: Vec<&str> = sent.iter().map(|(path, _)| path.as_str()).collect();
+        assert_eq!(paths, [CHANGE_PROBE_PATH, CHECKS_PATH_A, CHECKS_PATH_B]);
+        assert_eq!((first.changed, first.health), (true, PollHealth::Healthy), "a 200 is a change");
+
+        // A check finished on the second head only.
+        let (second, sent) = ticks.run(&[HEAD_A, HEAD_B], |path| if path == CHECKS_PATH_B { check_runs(r#"W/"b2""#) } else { unchanged() });
+        assert_eq!(sent[1], (CHECKS_PATH_A.to_string(), Some(CHECKS_ETAG.to_string())));
+        assert_eq!(sent[2], (CHECKS_PATH_B.to_string(), Some(r#"W/"b""#.to_string())));
+        assert!(second.changed);
+
+        let (third, sent) = ticks.run(&[HEAD_A, HEAD_B], |_| unchanged());
+        assert_eq!(sent[2].1.as_deref(), Some(r#"W/"b2""#));
+        assert_eq!((third.changed, third.health), (false, PollHealth::Healthy), "a 304 is no change");
+    }
+
+    #[test]
+    fn a_rate_limit_on_a_checks_probe_is_the_answer_ends_the_tick_and_keeps_the_change_already_found() {
+        let limited = |path: &str| match path {
+            CHANGE_PROBE_PATH => check_runs(ETAG),
+            _ => gh(
+                recorded(
+                    "HTTP/2.0 403 Forbidden",
+                    &["X-Ratelimit-Remaining: 0", "X-Ratelimit-Reset: 1796914046"],
+                    r#"{"message":"API rate limit exceeded for user ID 1."}"#,
+                ),
+                false,
+            ),
+        };
+        let (answer, sent) = Ticks::new().run(&[HEAD_A, HEAD_B], limited);
+        let reason = Some("API rate limit exceeded for user ID 1.".to_string());
+        assert_eq!(answer.health, PollHealth::RateLimited { until_ms: Some(1_796_914_046_000), reason });
+        assert!(answer.changed, "the change probe's ETag has moved on, so its change is told now or never");
+        assert_eq!(sent.len(), 2, "nothing more is asked of GitHub once it refuses");
+    }
+
+    #[test]
+    fn trouble_on_the_change_probe_leaves_the_check_runs_alone() {
+        let (answer, sent) = Ticks::new().run(&[HEAD_A], |_| Err("gh did not answer within 20 s".to_string()));
+        assert_eq!((answer.changed, answer.health), (false, PollHealth::Retrying { reason: None }));
+        assert_eq!(sent.len(), 1);
+    }
+
+    #[test]
+    fn pending_heads_are_at_most_five_commit_shas() {
+        let heads = |n: usize| vec![HEAD_A.to_string(); n];
+        assert!(check_heads(&[]).is_ok());
+        assert!(check_heads(&heads(5)).is_ok());
+        assert!(check_heads(&heads(6)).is_err());
+        for bad in ["", "master", "../../issues"] {
+            assert!(check_heads(&[bad.to_string()]).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_head_no_longer_pending_keeps_no_etag() {
+        let ticks = Ticks::new();
+        let answers = |path: &str| if path == CHECKS_PATH_A { check_runs(CHECKS_ETAG) } else { unchanged() };
+        ticks.run(&[HEAD_A], answers);
+        ticks.run(&[], |_| unchanged());
+        let (_, sent) = ticks.run(&[HEAD_A], answers);
+        assert_eq!(sent[1], (CHECKS_PATH_A.to_string(), None));
     }
 }

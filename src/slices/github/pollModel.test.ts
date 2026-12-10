@@ -629,6 +629,41 @@ test("a recovery reloads nothing when no change was owed, and once when it bring
   assert.equal(poll.bumps, 3);
 });
 
+test("a change told with trouble reloads at once, and again once polling recovers (#1241)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  // The change probe found something, then the checks probe timed out.
+  poll.answer({ changed: true, health: FAILED });
+  assert.equal(poll.bumps, 1);
+  assert.equal(markerText(pollMarker(poll.state)), `Polling · checked ${formatShortClock(0)} · retrying`);
+  poll.advance(30_000);
+  poll.answer({ changed: false });
+  assert.equal(poll.bumps, 2);
+  poll.advanceAnswering(60_000);
+  assert.equal(poll.bumps, 2);
+});
+
+test("a change told with a rate limit reloads only once the wait is over (#1241)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true, health: LIMITED });
+  assert.equal(poll.bumps, 0, "GitHub has just refused, so nothing more is read");
+  poll.advance(60_000);
+  poll.answer({ changed: false });
+  assert.equal(poll.bumps, 1);
+});
+
+test("a switch's first probe is the baseline though its checks probe failed (#1241)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ changed: true, health: FAILED });
+  assert.equal(poll.bumps, 0);
+  poll.advance(30_000);
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 1, "this change came after the baseline");
+});
+
 test("the status bar's item names the state and what pressing it does, and is absent while healthy (#1238)", () => {
   const poll = new FakePoller(PROJECT);
   assert.equal(pollTrouble(pollMarker(poll.state)), null);
