@@ -414,6 +414,14 @@ mod tests {
         let printed = "GraphQL: API rate limit already exceeded for user ID 1.\n";
         assert_eq!(noted(&view, "", printed, false).as_deref(), Some("API rate limit already exceeded for user ID 1."));
 
+        // Refused before GraphQL answers, they print the HTTP error, whose address is no part of GitHub's words.
+        let refused = "HTTP 403: You have exceeded a secondary rate limit. (https://api.github.com/graphql)\n";
+        for args in [["issue", "view", "5"], ["repo", "view", "--json"]] {
+            assert_eq!(noted(&args, "", refused, false).as_deref(), Some("You have exceeded a secondary rate limit."));
+        }
+        assert_eq!(noted(&view, "", "HTTP 401: Bad credentials (https://api.github.com/graphql)\n", false), None);
+        assert_eq!(noted(&view, "", "HTTP 403: API rate limit exceeded (https://api.github.com/repos/o/r)\n", false), None);
+
         assert_eq!(noted(&graphql, r#"{"errors":[{"type":"NOT_FOUND","message":"Could not resolve to a Repository"}]}"#, "", false), None);
         assert_eq!(noted(&graphql, r#"{"data":{"issue":{"title":"rate limit"}}}"#, "", true), None);
         // A partial answer fails for its errors, not for what its data says.

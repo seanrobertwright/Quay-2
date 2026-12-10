@@ -102,8 +102,19 @@ fn graphql_rate_limit(args: &[String], out: &GhOutput) -> Option<String> {
             .map(str::to_string);
     }
     // `gh issue view` and `gh repo view` read GraphQL themselves and print its error on stderr.
-    let message = out.stderr.lines().find_map(|line| line.trim().strip_prefix("GraphQL: "))?;
+    let message = out.stderr.lines().find_map(|line| printed_graphql_error(line.trim()))?;
     says_rate_limit(message).then(|| message.to_string())
+}
+
+/// GitHub's words in a GraphQL error as `gh` prints it: `GraphQL: <message>`, or
+/// `HTTP <status>: <message> (<address>)` when GitHub refused the request itself.
+fn printed_graphql_error(line: &str) -> Option<&str> {
+    if let Some(message) = line.strip_prefix("GraphQL: ") {
+        return Some(message);
+    }
+    let (_status, refusal) = line.strip_prefix("HTTP ")?.split_once(": ")?;
+    let (message, address) = refusal.rsplit_once(" (")?;
+    address.ends_with("/graphql)").then_some(message)
 }
 
 /// The last GraphQL rate limit a `gh` call hit since the change probe last asked, in GitHub's
