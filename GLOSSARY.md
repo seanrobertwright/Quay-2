@@ -174,6 +174,19 @@ is in trouble) and the button that mutes chimes. Distinct from the removed stage
 and from an agent surface's strip.
 _Avoid_: status strip, footer, bottom bar
 
+**Polling marker**:
+The dot and text left of Refresh in Source control's header that say how polling of the selected
+project stands, such as "Polling · checked 2:14 PM". Its time is the last successful check, whether
+or not that found a change. The "checked" time on another project's row in the Projects panel is not
+the marker's: it is when the last read that got that project's tickets finished.
+_Avoid_: freshness label, sync status, Live marker
+
+**Change probe**:
+The conditional request each check of the selected project sends to ask GitHub whether any issue or
+pull request changed. It says that something changed, not what, and the GitHub views then reload. The
+checks probe is the other request, sent only while an open pull request has a pending check.
+_Avoid_: refresh, which is the operator's; sync, fetch
+
 **Chime**:
 One of Quay's two sounds: the completion chime when an agent's turn ends, and the attention
 chime when something joins Waiting on you. Quay makes no other sound.
