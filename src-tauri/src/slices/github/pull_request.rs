@@ -41,6 +41,7 @@ pub struct PullRequestReadiness {
     pub base_ref_name: String,
     pub head_ref_name: String,
     pub head_ref_oid: String,
+    pub updated_at: String,
     pub head_branch_exists: bool,
     pub is_cross_repository: bool,
     pub additions: u32,
@@ -58,7 +59,7 @@ pub struct PullRequestReadiness {
 fn readiness_query() -> String {
     format!(
         "query($owner: String!, $name: String!, $number: Int!) {{ repository(owner: $owner, name: $name) {{ nameWithOwner pullRequest(number: $number) {{ \
-number title body url state isDraft baseRefName headRefName headRefOid isCrossRepository headRef {{ id }} \
+number title body url state isDraft baseRefName headRefName headRefOid updatedAt isCrossRepository headRef {{ id }} \
 additions deletions changedFiles mergeable mergeStateStatus reviewDecision comments {{ totalCount }} \
 reviewThreads(first: {THREADS_READ}) {{ totalCount nodes {{ isResolved }} }} \
 commits(last: 1) {{ totalCount nodes {{ commit {{ statusCheckRollup {{ contexts(first: {CHECKS_READ}) {{ nodes {{ \
@@ -135,6 +136,7 @@ fn parse_readiness(stdout: &[u8], stderr: &str) -> Result<PullRequestReadiness, 
         base_ref_name: text(&pr["baseRefName"]),
         head_ref_name: text(&pr["headRefName"]),
         head_ref_oid: text(&pr["headRefOid"]),
+        updated_at: text(&pr["updatedAt"]),
         head_branch_exists: pr["headRef"].is_object(),
         is_cross_repository: pr["isCrossRepository"].as_bool().unwrap_or(false),
         additions: count(&pr["additions"]),
@@ -201,7 +203,7 @@ fn branch_ref_path(branch: &str) -> Result<String, String> {
 }
 
 /// Checks `sha` is a hex object id (SHA-1 or SHA-256).
-fn check_sha(sha: &str) -> Result<(), String> {
+pub(super) fn check_sha(sha: &str) -> Result<(), String> {
     if matches!(sha.len(), 40 | 64) && sha.chars().all(|c| c.is_ascii_hexdigit()) {
         Ok(())
     } else {
@@ -415,7 +417,7 @@ mod tests {
             "pullRequest": {
                 "number": 12, "title": "Add the thing", "body": "Closes #5", "url": "https://github.com/o/r/pull/12",
                 "state": "OPEN", "isDraft": false, "baseRefName": "master", "headRefName": "ticket-5",
-                "headRefOid": "abc", "isCrossRepository": false, "headRef": { "id": "R1" },
+                "headRefOid": "abc", "updatedAt": "2026-12-10T14:00:00Z", "isCrossRepository": false, "headRef": { "id": "R1" },
                 "additions": 120, "deletions": 30, "changedFiles": 3,
                 "mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED", "reviewDecision": null,
                 "comments": { "totalCount": 4 },
@@ -438,6 +440,8 @@ mod tests {
         assert_eq!(pr.repo, "o/r");
         assert_eq!(pr.number, 12);
         assert_eq!(pr.head_ref_name, "ticket-5");
+        assert_eq!(pr.updated_at, "2026-12-10T14:00:00Z");
+        assert!(readiness_query().contains(" updatedAt "));
         assert!(pr.head_branch_exists);
         assert_eq!((pr.additions, pr.deletions, pr.changed_files, pr.commits), (120, 30, 3, 7));
         assert_eq!(pr.merge_state_status, "BLOCKED");

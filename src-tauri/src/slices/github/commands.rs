@@ -190,9 +190,9 @@ fn build_prs_page_query(states: Option<&str>) -> String {
         "query($owner: String!, $name: String!, $first: Int!, $after: String) {{ repository(owner: $owner, name: $name) {{ \
          pullRequests(first: $first, after: $after{states_arg}, orderBy: {{ field: CREATED_AT, direction: DESC }}) {{ \
          pageInfo {{ endCursor hasNextPage }} \
-         nodes {{ number title state isDraft headRefName baseRefName url mergeable {AUTHOR_FIELDS} {LABEL_FIELDS} \
+         nodes {{ number title state isDraft headRefName baseRefName url updatedAt mergeable {AUTHOR_FIELDS} {LABEL_FIELDS} \
          repository {{ nameWithOwner }} closingIssuesReferences(first: 20) {{ nodes {{ number repository {{ nameWithOwner }} }} }} \
-         commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state }} }} }} }} }} }} }} }}"
+         commits(last: 1) {{ nodes {{ commit {{ oid statusCheckRollup {{ state }} }} }} }} }} }} }} }}"
     )
 }
 
@@ -300,7 +300,9 @@ fn parse_issues_page(json: &serde_json::Value) -> Result<GithubPage<GithubIssue>
 fn parse_prs_page(json: &serde_json::Value) -> Result<GithubPage<GithubPullRequest>, String> {
     parse_page(json, "pullRequests", |node| {
         flatten_nodes(node, "labels");
-        node["statusCheckRollup"] = node["commits"]["nodes"][0]["commit"]["statusCheckRollup"].take();
+        let mut head = node["commits"]["nodes"][0]["commit"].take();
+        node["headRefOid"] = head["oid"].as_str().unwrap_or_default().into();
+        node["statusCheckRollup"] = head["statusCheckRollup"].take();
         // `Closes #N` may name a ticket in another repository; the link keeps only its own.
         let own = node["repository"]["nameWithOwner"].as_str().unwrap_or_default().to_ascii_lowercase();
         let closing: Vec<serde_json::Value> = node["closingIssuesReferences"]["nodes"]
@@ -841,17 +843,17 @@ mod tests {
     }
 
     #[test]
-    fn parse_prs_page_lifts_the_head_commit_rollup() {
+    fn parse_prs_page_lifts_the_head_commit_id_and_rollup() {
         let json = serde_json::json!({
             "data": { "repository": { "pullRequests": {
                 "pageInfo": { "endCursor": null, "hasNextPage": false },
                 "nodes": [{
                     "number": 276, "title": "Validation problems", "state": "MERGED",
                     "isDraft": false, "headRefName": "ticket-257", "baseRefName": "master",
-                    "url": "https://github.com/o/r/pull/276", "mergeable": "UNKNOWN",
+                    "url": "https://github.com/o/r/pull/276", "mergeable": "UNKNOWN", "updatedAt": "2026-12-10T14:00:00Z",
                     "author": { "login": "app/dependabot" },
                     "labels": { "nodes": [] },
-                    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] }
+                    "commits": { "nodes": [{ "commit": { "oid": "11f6062bfea681808eadbeaf236798a50070f0ac", "statusCheckRollup": { "state": "SUCCESS" } } }] }
                 }, {
                     "number": 277, "title": "No checks", "state": "OPEN",
                     "isDraft": true, "headRefName": "x", "baseRefName": "master",
@@ -867,6 +869,11 @@ mod tests {
         let pr = &page.items[0];
         assert_eq!(pr.head_ref_name, "ticket-257");
         assert_eq!(pr.status_check_rollup.as_ref().unwrap()["state"], "SUCCESS");
+        assert_eq!(pr.head_ref_oid, "11f6062bfea681808eadbeaf236798a50070f0ac");
+        assert_eq!(pr.updated_at, "2026-12-10T14:00:00Z");
+        let query = build_prs_page_query(None);
+        assert!(query.contains("commit { oid statusCheckRollup { state } }"));
+        assert!(query.contains(" updatedAt "));
         assert!(pr.author.as_ref().unwrap().name.is_none());
         assert!(page.items[1].status_check_rollup.is_none());
         assert!(page.items[1].is_draft);

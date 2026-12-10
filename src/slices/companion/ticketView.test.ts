@@ -527,6 +527,7 @@ const readiness = (): PullRequestReadiness => ({
   baseRefName: "master",
   headRefName: "ticket-5",
   headRefOid: "0123456789abcdef0123456789abcdef01234567",
+  updatedAt: "2026-12-10T12:00:00Z",
   headBranchExists: true,
   isCrossRepository: false,
   additions: 1,

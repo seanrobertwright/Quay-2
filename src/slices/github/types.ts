@@ -62,6 +62,10 @@ export interface GithubPullRequest {
   state: string;
   isDraft: boolean;
   headRefName: string;
+  /** The head commit's SHA; empty when GitHub gives none. */
+  headRefOid: string;
+  /** GitHub's ISO 8601 UTC timestamp. */
+  updatedAt: string;
   baseRefName: string;
   labels: GithubLabel[];
   author?: GithubUser | null;
@@ -120,6 +124,8 @@ export interface PullRequestReadiness {
   headRefName: string;
   /** The head commit's SHA, which Restore branch points the branch back at. */
   headRefOid: string;
+  /** GitHub's ISO 8601 UTC timestamp. */
+  updatedAt: string;
   /** Whether the head branch is still on GitHub. */
   headBranchExists: boolean;
   /** Whether the head branch is in a fork. */

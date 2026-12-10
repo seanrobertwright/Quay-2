@@ -55,6 +55,7 @@ export const pullRequest = (number: number, over: Partial<PullRequestReadiness> 
   baseRefName: "master",
   headRefName: `feat/${number}`,
   headRefOid: "a".repeat(40),
+  updatedAt: "2026-12-10T12:00:00Z",
   headBranchExists: true,
   isCrossRepository: false,
   additions: 120,
