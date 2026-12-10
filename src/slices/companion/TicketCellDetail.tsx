@@ -32,7 +32,7 @@ const LABELS: Record<TicketCellId, string> = {
 interface DetailProps {
   issue: IssueStatus;
   acting: Acting;
-  /** Incremented by the Ticket view's Refresh button to reload repository choices when Details is open. */
+  /** Changes on the Ticket view's Refresh button and on each GitHub change, to reload an open picker's choices. */
   refreshSeq?: number;
 }
 
@@ -113,11 +113,13 @@ const CommentBox = ({ issue, acting }: DetailProps) => {
     try {
       await run();
       setBody("");
+      acting.onChanged();
     } catch (e) {
       setFailure(`${what} failed: ${errorText(e)}`);
+      // Close with comment may have posted the comment; the shared poll finds that for the other views.
+      acting.onReread();
     } finally {
       setBusy(false);
-      acting.onChanged();
     }
   };
   const close = () =>

@@ -229,3 +229,76 @@ test("a switch to the project already selected changes nothing", () => {
   poll.answer({ changed: true });
   assert.equal(poll.bumps, 1);
 });
+
+/** Quay changed something on the selected project's own repository, `o/a`, or on the one given. */
+const acted = (over: Partial<Extract<PollEvent, { type: "acted" }>> = {}): PollEvent => ({
+  type: "acted",
+  repoPath: PROJECT,
+  repo: null,
+  selectedRepo: "o/a",
+  ...over,
+});
+
+test("Quay's own action bumps at once, and the next changed probe only re-records the baseline (#1239)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  const { timerAt } = poll;
+  poll.send(acted());
+  assert.equal(poll.bumps, 1);
+  assert.equal(poll.probes.length, 1, "the action starts no probe");
+  assert.equal(poll.timerAt, timerAt, "and leaves the cadence alone");
+
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 1, "Quay's own write causes no second reload");
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 2, "a later change bumps as usual");
+});
+
+test("an action while a probe runs leaves the probe after it as the baseline too (#1239)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  // This probe may have read GitHub before the write, so it cannot stand in for the baseline.
+  poll.send(acted());
+  poll.answer({ changed: false });
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 1);
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 2);
+});
+
+test("a failed probe after an action leaves the next successful one as the baseline (#1239)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.send(acted());
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: { kind: "retrying" } });
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 1);
+});
+
+test("an action on another repository bumps, but the selected project's next change still does too (#1239)", () => {
+  for (const elsewhere of [acted({ repoPath: OTHER }), acted({ repo: "o/other" }), acted({ repo: "o/a", selectedRepo: null })]) {
+    const poll = new FakePoller(PROJECT);
+    poll.answer();
+    poll.send(elsewhere);
+    assert.equal(poll.bumps, 1);
+    poll.advance(FOCUSED_POLL_MS);
+    poll.answer({ changed: true });
+    assert.equal(poll.bumps, 2);
+  }
+});
+
+test("an action that names the selected project's repository by owner/name records the baseline too (#1239)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.send(acted({ repo: "O/A" }));
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 1);
+});

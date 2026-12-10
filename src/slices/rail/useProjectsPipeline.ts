@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GithubIssue, PullRequestReadiness } from "../github/types.ts";
+import type { ActedOn } from "../github/pollModel.ts";
 import type { LinkRef, TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
 import type { GitWorktree } from "../git/types.ts";
@@ -29,6 +30,8 @@ export type PipelineMoves = Omit<
   onMerge: (terminal: TerminalInfo, at: PullRequestLocation, pr: PullRequestReadiness) => void;
   /** What the action cards read and do outside the panel, but for the re-read of a card's repository, which the pipeline adds. */
   cardPorts?: AppCardPorts;
+  /** Reports a ticket the pipeline closed, so every GitHub view on screen reloads. */
+  onActed?: (on: ActedOn) => void;
 };
 
 /** The Projects panel's ticket pipeline, with the pull request each lane terminal's lane read. */
@@ -241,7 +244,10 @@ export function useProjectsPipeline(
       onOpenTicket: moves.onOpenTicket,
       onClose: (repoPath: string, ref: LinkRef, reason: CloseReason) => {
         closeTicket({ repoPath, ...ref }, reason, null)
-          .then(reload)
+          .then(() => {
+            reload();
+            moves.onActed?.({ repoPath, repo: ref.repo });
+          })
           .catch((err) => {
             console.error(`Could not close #${ref.number}:`, err);
             void showNotice(`Could not close #${ref.number}: ${err}`);

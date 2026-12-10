@@ -75,7 +75,7 @@ const settle = () => act(async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 });
 
-async function render(answer: (cmd: string, args: Record<string, unknown>) => unknown, extra: Record<string, unknown> = {}) {
+async function render(answer: (cmd: string, args: Record<string, unknown>) => unknown, given: Record<string, unknown> = {}) {
   const calls: [string, Record<string, unknown>][] = [];
   fakeInvoke(async (cmd, args) => {
     calls.push([cmd, args]);
@@ -85,21 +85,28 @@ async function render(answer: (cmd: string, args: Record<string, unknown>) => un
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  act(() =>
-    root.render(
-      createElement(Companion, {
-        selectedTerminal: terminal,
-        projects: [{ path: "E:/alpha", name: "Alpha", terminal_ids: [] }],
-        projectWorktrees: {},
-        views: COMPANION_VIEWS,
-        prefs: companionPrefs(memoryStorage()),
-        ...extra,
-      }),
-    ),
-  );
+  const prefs = companionPrefs(memoryStorage());
+  const draw = (extra: Record<string, unknown>) =>
+    act(() =>
+      root.render(
+        createElement(Companion, {
+          selectedTerminal: terminal,
+          projects: [{ path: "E:/alpha", name: "Alpha", terminal_ids: [] }],
+          projectWorktrees: {},
+          views: COMPANION_VIEWS,
+          prefs,
+          ...extra,
+        }),
+      ),
+    );
+  draw(given);
   mounted = { root, container };
   await settle();
-  return { container, calls };
+  const rerender = async (extra: Record<string, unknown>) => {
+    draw({ ...given, ...extra });
+    await settle();
+  };
+  return { container, calls, rerender };
 }
 
 const byName = (container: HTMLElement, role: string, name: string) =>
@@ -729,10 +736,195 @@ test("the companion shows the Merge undo toast it is handed", async () => {
   assert.match(container.querySelector('[role="status"]')?.textContent ?? "", /Squash and merge #12 in 5 s/);
 });
 
-test("after the undo window's merge, a reload ask reads the pull request again", async () => {
-  const { calls } = await render(github(undefined, { comments: { total: 0, unresolved: 0 } }), ask({ kind: "reload" }));
-  const reads = calls.filter(([cmd]) => cmd === "get_github_pr_readiness");
-  assert.equal(reads.length, 2, "read on arrival, then again for the ask");
+test("after the undo window's merge, the merged ask and the bump with it read the pull request once, not twice (#1239)", async () => {
+  const { calls, rerender } = await render(github(undefined, { comments: { total: 0, unresolved: 0 } }), { github: { changeSeq: 0, onActed: noop } });
+  await rerender({ ...ask({ kind: "merged" }), github: { changeSeq: 1, onActed: noop } });
+  assert.equal(count(calls, "get_github_pr_readiness"), 2, "read on arrival, then again for the bump");
+});
+
+// ---- Following the shared poll (#1239) ----
+
+/** How many times `cmd` was called. */
+const count = (calls: [string, Record<string, unknown>][], cmd: string) => calls.filter(([c]) => c === cmd).length;
+const noop = () => {};
+
+test("a GitHub change reloads readiness and the open cell in place, keeping a typed comment (#1239)", async () => {
+  let readiness = pr({ title: "Before", comments: { total: 1, unresolved: 1 } });
+  const { container, calls, rerender } = await render(github((cmd) => (cmd === "get_github_pr_readiness" ? readiness : undefined)), {
+    github: { changeSeq: 4, onActed: noop },
+  });
+  assert.equal(detail(container)?.getAttribute("aria-label"), "Comments");
+  const box = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]');
+  assert.ok(box);
+  type(box, "Half typed");
+  box.focus();
+
+  readiness = pr({ title: "After", reviewDecision: "APPROVED", checks: { failing: 1, pending: 0, skipped: 0, passing: 3 } });
+  await rerender({ github: { changeSeq: 5, onActed: noop } });
+  assert.match(container.querySelector("[data-pr-header] h2")?.textContent ?? "", /After/);
+  assert.equal(count(calls, "get_github_pr_readiness"), 2);
+  assert.equal(count(calls, "get_github_pr_timeline"), 2);
+  assert.equal(detail(container)?.getAttribute("aria-label"), "Comments", "a new failing check does not move the operator");
+  assert.ok(container.querySelector('textarea[aria-label="Comment"]') === box, "the box was not remounted");
+  assert.equal(box.value, "Half typed");
+  assert.ok(document.activeElement === box);
+});
+
+test("a GitHub change reloads whichever cell is open: Checks, Files with its threads, or Commits (#1239)", async () => {
+  const { container, calls, rerender } = await render(github(undefined, { comments: { total: 0, unresolved: 0 } }), {
+    github: { changeSeq: 0, onActed: noop },
+  });
+  let changeSeq = 0;
+  for (const [cell, cmds] of [
+    ["checks", ["get_github_pr_checks"]],
+    ["files", ["get_github_pr_files", "get_github_pr_timeline"]],
+    ["commits", ["get_github_pr_commits"]],
+  ] as const) {
+    await click(cellButton(container, cell));
+    const before = cmds.map((cmd) => count(calls, cmd));
+    await rerender({ github: { changeSeq: (changeSeq += 1), onActed: noop } });
+    assert.deepEqual(cmds.map((cmd) => count(calls, cmd)), before.map((n) => n + 1), cell);
+    assert.equal(cellButton(container, cell)?.getAttribute("aria-expanded"), "true");
+  }
+});
+
+test("a GitHub change keeps the merge's confirm step and what was typed in it (#1239)", async () => {
+  const { container, rerender } = await render(github(), { github: { changeSeq: 0, onActed: noop } });
+  await click(byName(container, "button", "Squash and merge"));
+  const message = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]');
+  assert.ok(message);
+  type(message, "My own words");
+  await rerender({ github: { changeSeq: 1, onActed: noop } });
+  assert.equal(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]')?.value, "My own words");
+});
+
+test("an older read that answers after a newer one never replaces it (#1239)", async () => {
+  const held: ((value: unknown) => void)[] = [];
+  const { container, rerender } = await render(
+    github((cmd) => (cmd === "get_github_pr_readiness" ? new Promise((resolve) => held.push(resolve)) : undefined)),
+    { github: { changeSeq: 0, onActed: noop } },
+  );
+  await act(async () => held[0](pr({ title: "First" })));
+  await rerender({ github: { changeSeq: 1, onActed: noop } });
+  await rerender({ github: { changeSeq: 2, onActed: noop } });
+  await act(async () => held[2](pr({ title: "Newest" })));
+  await act(async () => held[1](pr({ title: "Older" })));
+  await settle();
+  assert.match(container.querySelector("[data-pr-header] h2")?.textContent ?? "", /Newest/);
+});
+
+/** The companion following a poll, with what it reported in `acted`; `bump` is the app's answer to a report. */
+async function renderFollowing(answer: (cmd: string, args: Record<string, unknown>) => unknown) {
+  const acted: unknown[] = [];
+  const onActed = (at: unknown) => acted.push(at);
+  const view = await render(answer, { github: { changeSeq: 0, onActed } });
+  return { ...view, acted, bump: () => view.rerender({ github: { changeSeq: 1, onActed } }) };
+}
+
+test("each of Quay's own pull request actions reports itself, and the view reloads once for it (#1239)", async () => {
+  const at = { repoPath: "E:/alpha", repo: "o/r", number: 12 };
+  const quiet = { comments: { total: 0, unresolved: 0 } };
+  const cases: [string, Partial<PullRequestReadiness>, (container: HTMLElement) => Promise<void>][] = [
+    [
+      "merge",
+      quiet,
+      async (c) => {
+        await click(byName(c, "button", "Squash and merge"));
+        await click(byName(c, "button", "Confirm squash and merge"));
+      },
+    ],
+    ["reopen", { ...quiet, state: "CLOSED" }, (c) => click(byName(c, "button", "Reopen"))],
+    ["delete branch", { ...quiet, state: "MERGED" }, (c) => click(byName(c, "button", "Delete branch"))],
+    ["restore branch", { ...quiet, state: "MERGED", headBranchExists: false }, (c) => click(byName(c, "button", "Restore branch"))],
+    [
+      "comment",
+      quiet,
+      async (c) => {
+        await click(cellButton(c, "comments"));
+        type(c.querySelector('textarea[aria-label="Comment"]') as HTMLTextAreaElement, "Looks good");
+        await click(byName(detail(c)!, "button", "Comment"));
+      },
+    ],
+    [
+      "close",
+      quiet,
+      async (c) => {
+        await click(cellButton(c, "comments"));
+        await click(byName(c, "button", "Close pull request"));
+      },
+    ],
+  ];
+  for (const [name, readiness, run] of cases) {
+    const { container, calls, acted, bump } = await renderFollowing(
+      github((cmd) => (cmd === "merge_github_pr" ? { branchDeleted: true, branchError: null } : undefined), readiness),
+    );
+    await run(container);
+    assert.deepEqual(acted, [at], name);
+    await bump();
+    assert.equal(count(calls, "get_github_pr_readiness"), 2, `${name}: one read on arrival, one for the action`);
+    if (name === "comment") assert.equal(count(calls, "get_github_pr_timeline"), 2, "the timeline is read again once");
+    unmount();
+  }
+});
+
+test("the confirm step merges the head it was opened on, and asks before it takes in commits pushed since (#1239)", async () => {
+  const pushed = "f".repeat(40);
+  let readiness = pr();
+  const { container, calls, bump } = await renderFollowing(
+    github((cmd) => {
+      if (cmd === "get_github_pr_readiness") return readiness;
+      return cmd === "merge_github_pr" ? { branchDeleted: true, branchError: null } : undefined;
+    }),
+  );
+  await click(byName(container, "button", "Squash and merge"));
+  type(container.querySelector('textarea[aria-label="Commit message"]') as HTMLTextAreaElement, "My own words");
+  assert.equal(byName(container, "button", "Include the new commits") === undefined, true);
+
+  readiness = pr({ headRefOid: pushed });
+  await bump();
+  const confirm = byName(container, "button", "Confirm squash and merge") as HTMLButtonElement;
+  assert.equal(confirm.disabled, true, "commits nobody looked at are not merged");
+  assert.match(container.querySelector('form[aria-label="Confirm merge"] [role="alert"]')?.textContent ?? "", /New commits were pushed/);
+  await click(byName(container, "button", "Include the new commits"));
+  await click(confirm);
+  const sent = calls.find(([cmd]) => cmd === "merge_github_pr")?.[1];
+  assert.equal(sent?.headSha, pushed);
+  assert.equal(sent?.commitMessage, "My own words");
+});
+
+test("a GitHub change that adds a file before the open one keeps the open file (#1239)", async () => {
+  let list = files;
+  const { container, bump } = await renderFollowing(
+    github((cmd) => (cmd === "get_github_pr_files" ? list : undefined), { comments: { total: 0, unresolved: 0 } }),
+  );
+  await click(cellButton(container, "files"));
+  const shown = () => [...container.querySelectorAll<HTMLElement>("[data-file]")].map((f) => f.dataset.file);
+  assert.deepEqual(shown(), ["src/a.ts"]);
+  list = [{ ...files[0], path: "a-new.ts" }, ...files];
+  await bump();
+  assert.deepEqual(shown(), ["src/a.ts"], "the first file too, though the operator never picked it");
+  assert.equal(container.querySelector<HTMLSelectElement>('select[aria-label="File"]')?.value, "1");
+  await click(byName(container, "button", "Previous"));
+  assert.deepEqual(shown(), ["a-new.ts"]);
+});
+
+test("a comment GitHub refuses reports no action, and the view still reads the pull request again (#1239)", async () => {
+  const { container, calls, acted } = await renderFollowing(
+    github((cmd) => (cmd === "comment_on_github_pr" ? Promise.reject(new Error("no")) : undefined), { comments: { total: 0, unresolved: 0 } }),
+  );
+  await click(cellButton(container, "comments"));
+  type(container.querySelector('textarea[aria-label="Comment"]') as HTMLTextAreaElement, "Looks good");
+  await click(byName(detail(container)!, "button", "Comment"));
+  assert.deepEqual(acted, []);
+  assert.equal(count(calls, "get_github_pr_readiness"), 2);
+  assert.equal(count(calls, "get_github_pr_timeline"), 2);
+});
+
+test("a merge GitHub refuses reports no action (#1239)", async () => {
+  const { container, acted } = await renderFollowing(github((cmd) => (cmd === "merge_github_pr" ? Promise.reject(new Error("no")) : undefined)));
+  await click(byName(container, "button", "Squash and merge"));
+  await click(byName(container, "button", "Confirm squash and merge"));
+  assert.deepEqual(acted, []);
 });
 
 test("the refresh button reloads the pull request and open cell detail without losing a typed comment", async () => {

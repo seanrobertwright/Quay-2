@@ -40,7 +40,7 @@ export interface MergeUndo {
 interface MergeUndoCallbacks {
   /** Opens the pull request view's confirm step for `job`, when the window is Off. */
   onConfirm: (job: MergeJob) => void;
-  /** Called once `job` has merged, so its pull request can be read again. */
+  /** Called once `job` has merged, so the views that show its pull request can read it again. */
   onMerged?: (job: MergeJob) => void;
 }
 

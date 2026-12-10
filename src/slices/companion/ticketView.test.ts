@@ -77,7 +77,7 @@ const github =
 
 async function render(
   answer: (cmd: string, args: Record<string, unknown>) => unknown,
-  { link = ticketOnly, ...extra }: { link?: TerminalLink } & Record<string, unknown> = {},
+  { link = ticketOnly, ...given }: { link?: TerminalLink } & Record<string, unknown> = {},
 ) {
   const calls: [string, Record<string, unknown>][] = [];
   fakeInvoke(async (cmd, args) => {
@@ -88,21 +88,28 @@ async function render(
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  act(() =>
-    root.render(
-      createElement(Companion, {
-        selectedTerminal: terminal,
-        projects: [{ path: "E:/alpha", name: "Alpha", terminal_ids: [] }],
-        projectWorktrees: {},
-        views: COMPANION_VIEWS,
-        prefs: companionPrefs(memoryStorage()),
-        ...extra,
-      }),
-    ),
-  );
+  const prefs = companionPrefs(memoryStorage());
+  const draw = (extra: Record<string, unknown>) =>
+    act(() =>
+      root.render(
+        createElement(Companion, {
+          selectedTerminal: terminal,
+          projects: [{ path: "E:/alpha", name: "Alpha", terminal_ids: [] }],
+          projectWorktrees: {},
+          views: COMPANION_VIEWS,
+          prefs,
+          ...extra,
+        }),
+      ),
+    );
+  draw(given);
   mounted = { root, container };
   await settle();
-  return { container, calls };
+  const rerender = async (extra: Record<string, unknown>) => {
+    draw({ ...given, ...extra });
+    await settle();
+  };
+  return { container, calls, rerender };
 }
 
 const card = (container: HTMLElement) => container.querySelector<HTMLElement>('[aria-label="Status"]');
@@ -647,11 +654,11 @@ test("a ticket handed to the companion gives way to a view asked for over it, an
   assert.ok(ticketOver(), "a ticket picked after the request shows over the view");
 });
 
-test("a ticket handed to the companion stays when a view is asked for on another terminal, or a merge re-reads the pull request", async () => {
+test("a ticket handed to the companion stays when a view is asked for on another terminal, or a merge brings up the pull request", async () => {
   const { ticketOver, rerender } = await renderUnderTicket();
   await rerender({ showRequest: { ...repositoryAsk, terminalId: "b" } });
   assert.ok(ticketOver());
-  await rerender({ showRequest: { terminalId: "a", view: "pull-request", pullRequest: { kind: "reload" }, seq: 2 } });
+  await rerender({ showRequest: { terminalId: "a", view: "pull-request", pullRequest: { kind: "merged" }, seq: 2 } });
   assert.ok(ticketOver());
 });
 
@@ -790,4 +797,109 @@ test("a link or image in a ticket opens and reads nothing: a link is its label, 
   assert.equal(body.querySelector("img") === null, true);
   assert.match(body.textContent ?? "", /See the file and/);
   assert.equal(calls.some(([cmd]) => cmd === "surface_image" || cmd === "surface_show_file"), false);
+});
+
+// ---- Following the shared poll (#1239) ----
+
+/** How many times `cmd` was called. */
+const count = (calls: [string, Record<string, unknown>][], cmd: string) => calls.filter(([c]) => c === cmd).length;
+const noop = () => {};
+
+test("a GitHub change reloads the ticket in place, keeping the open cell and a typed comment (#1239)", async () => {
+  let title = "Before";
+  const { container, calls, rerender } = await render(github({}, (cmd) => (cmd === "get_github_issue_status" ? issue({ title }) : undefined)), {
+    github: { changeSeq: 3, onActed: noop },
+  });
+  await click(cellButton(container, "comments"));
+  const box = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]');
+  assert.ok(box);
+  typeInto(box, "Half typed");
+  title = "After";
+  await rerender({ github: { changeSeq: 4, onActed: noop } });
+  assert.match(container.querySelector("[data-ticket-header] h2")?.textContent ?? "", /After/);
+  assert.equal(count(calls, "get_github_issue_status"), 2);
+  assert.ok(container.querySelector('textarea[aria-label="Comment"]') === box, "the box was not remounted");
+  assert.equal(box.value, "Half typed");
+});
+
+test("a GitHub change reloads an open picker's choices and leaves it open (#1239)", async () => {
+  let labels = [{ name: "bug", color: "d73a4a" }];
+  const { container, calls, rerender } = await render(
+    github({}, (cmd) => (cmd === "get_github_issue_choices" ? ({ labels, assignees: [], types: [] } satisfies IssueChoices) : undefined)),
+    { github: { changeSeq: 0, onActed: noop } },
+  );
+  await click(cellButton(container, "details"));
+  await click(byName(container, "button", "Edit labels"));
+  labels = [...labels, { name: "urgent", color: "ff0000" }];
+  await rerender({ github: { changeSeq: 1, onActed: noop } });
+  assert.equal(count(calls, "get_github_issue_choices"), 2);
+  assert.match(container.querySelector("fieldset")?.textContent ?? "", /urgent/);
+});
+
+test("a ticket handed to the companion follows GitHub changes too (#1239)", async () => {
+  const { calls, rerender } = await render(github({ number: 9 }), {
+    link: { ticket: null, pull_request: null, candidates: [] },
+    ticket: { repoPath: "E:/alpha", repo: null, number: 9, seq: 1 } satisfies CompanionTicket,
+    github: { changeSeq: 0, onActed: noop },
+  });
+  await rerender({ github: { changeSeq: 1, onActed: noop } });
+  assert.equal(count(calls, "get_github_issue_status"), 2);
+});
+
+test("each of Quay's own ticket actions reports itself, and the view reloads once for it (#1239)", async () => {
+  const at = { repoPath: "E:/alpha", repo: "o/r", number: 5 };
+  const choices: IssueChoices = { labels: [{ name: "bug", color: "d73a4a" }], assignees: ["alice"], types: ["Bug", "Feature"] };
+  const pick = async (c: HTMLElement, picker: string, choice: string) => {
+    await click(cellButton(c, "details"));
+    await click(byName(c, "button", `Edit ${picker}`));
+    const option = [...c.querySelectorAll("fieldset label")].find((l) => l.textContent?.trim() === choice);
+    await click(option?.querySelector("input") ?? undefined);
+  };
+  const cases: [string, Partial<IssueStatus>, (container: HTMLElement) => Promise<void>][] = [
+    [
+      "comment",
+      {},
+      async (c) => {
+        await click(cellButton(c, "comments"));
+        typeInto(c.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]'), "Looks good");
+        await click(byName(detail(c)!, "button", "Comment"));
+      },
+    ],
+    [
+      "close",
+      {},
+      async (c) => {
+        await click(cellButton(c, "comments"));
+        await click(byName(c, "button", "Close as completed"));
+      },
+    ],
+    ["reopen", { state: "CLOSED", stateReason: "COMPLETED" }, (c) => click(byName(c, "button", "Reopen"))],
+    ["assign", {}, (c) => pick(c, "assignees", "alice")],
+    ["label", {}, (c) => pick(c, "labels", "bug")],
+    ["type", {}, (c) => pick(c, "type", "Bug")],
+  ];
+  for (const [name, status, run] of cases) {
+    const acted: unknown[] = [];
+    const onActed = (where: unknown) => acted.push(where);
+    const view = await render(github(status, (cmd) => (cmd === "get_github_issue_choices" ? choices : undefined)), { github: { changeSeq: 0, onActed } });
+    await run(view.container);
+    assert.deepEqual(acted, [at], name);
+    // The app answers a report with a bump, which is what reloads the view.
+    await view.rerender({ github: { changeSeq: 1, onActed } });
+    assert.equal(count(view.calls, "get_github_issue_status"), 2, `${name}: one read on arrival, one for the action`);
+    unmount();
+  }
+});
+
+test("a ticket comment GitHub refuses reports no action, and the view still reads the ticket again (#1239)", async () => {
+  const acted: unknown[] = [];
+  const { container, calls } = await render(
+    github({}, (cmd) => (cmd === "comment_on_github_issue" ? Promise.reject(new Error("no")) : undefined)),
+    { github: { changeSeq: 0, onActed: (at: unknown) => acted.push(at) } },
+  );
+  await click(cellButton(container, "comments"));
+  typeInto(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]'), "Looks good");
+  await click(byName(detail(container)!, "button", "Comment"));
+  assert.deepEqual(acted, []);
+  assert.equal(count(calls, "get_github_issue_status"), 2);
 });

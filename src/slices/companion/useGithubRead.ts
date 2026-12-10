@@ -47,9 +47,9 @@ export function useGithubRead<T>(command: string, args: Record<string, unknown>)
 }
 
 /**
- * Calls `reload` whenever `seq` changes from its value at mount, so a parent view's manual
- * refresh can reload an already-mounted child detail without remounting it or double-fetching
- * when the child mounts later.
+ * Calls `reload` whenever `seq` changes from its value at mount, so the shared poll's
+ * `githubChangeSeq` or a parent view's manual refresh can reload a mounted view without remounting
+ * it or double-fetching when it mounts later.
  */
 export function useReloadOn(seq: number | undefined, reload: () => void): void {
   const seen = useRef(seq);

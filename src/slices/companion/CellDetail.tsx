@@ -25,11 +25,13 @@ const LABELS: Record<ReadinessCellId, string> = { checks: "Checks", comments: "C
 interface DetailProps {
   pr: PullRequestReadiness;
   location: PullRequestLocation;
-  /** Reads the pull request again, after a comment or a close changes it. */
+  /** Reads the pull request and the open cell again, after a comment or a close changes them. */
   onChanged: () => void;
+  /** Reads them again after an action that failed, which may still have changed something. */
+  onReread: () => void;
   /** Opens the diff lens on a file; without it the Files detail offers no lens. */
   onOpenInLens?: (file: string) => void;
-  /** Incremented by the Pull request view's Refresh button to reload the open cell detail. */
+  /** Changes on the Pull request view's Refresh button and on each GitHub change, to reload the open cell detail. */
   refreshSeq?: number;
 }
 
@@ -183,6 +185,7 @@ const CommentsDetail = ({
   pr,
   location,
   onChanged,
+  onReread,
   refreshSeq,
   initialFilter,
   focusComment,
@@ -199,10 +202,8 @@ const CommentsDetail = ({
         pr={pr}
         location={location}
         focus={focusComment}
-        onPosted={() => {
-          read.reload();
-          onChanged();
-        }}
+        onPosted={onChanged}
+        onFailed={onReread}
       />
       <div className="flex flex-wrap items-center gap-3">
         <fieldset className="flex gap-2">
@@ -272,12 +273,14 @@ const CommentBox = ({
   location,
   focus,
   onPosted,
+  onFailed,
 }: {
   pr: PullRequestReadiness;
   location: PullRequestLocation;
   /** Each new number puts focus in the box. */
   focus: number | null;
   onPosted: () => void;
+  onFailed: () => void;
 }) => {
   const [body, setBody] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
@@ -292,11 +295,12 @@ const CommentBox = ({
     setFailure(null);
     try {
       await run();
+      onPosted();
     } catch (e) {
       setFailure(`${what} failed: ${errorText(e)}`);
+      onFailed();
     } finally {
       setBusy(false);
-      onPosted();
     }
   };
   return (
@@ -342,16 +346,23 @@ const CommentBox = ({
 
 // ---- Files ----
 
-/** One changed file at a time, with a picker that marks files with comments, and previous and next. */
+/**
+ * One changed file at a time, with a picker that marks files with comments, and previous and next.
+ * A reload keeps the file shown while the pull request still changes it.
+ */
 const FilesDetail = ({ pr, location, onOpenInLens, refreshSeq }: DetailProps) => {
   const files = useGithubRead<PullRequestFile[]>("get_github_pr_files", target(location));
   const timeline = useGithubRead<PullRequestTimeline>("get_github_pr_timeline", target(location));
   useReloadOn(refreshSeq, files.reload);
   useReloadOn(refreshSeq, timeline.reload);
-  const [index, setIndex] = useState(0);
+  // The file shown, with its place in the list for when a reload no longer has it.
+  const [open, setOpen] = useState<{ path: string; index: number } | null>(null);
   const list = files.data ?? [];
+  if (open === null && list.length > 0) setOpen({ path: list[0].path, index: 0 });
   const commented = commentsByPath(timeline.data);
-  const at = Math.min(index, Math.max(list.length - 1, 0));
+  const held = open ? list.findIndex((f) => f.path === open.path) : 0;
+  const at = held >= 0 ? held : Math.min(open?.index ?? 0, Math.max(list.length - 1, 0));
+  const show = (index: number) => setOpen({ path: list[index].path, index });
   const file = list[at];
   return (
     <>
@@ -360,13 +371,13 @@ const FilesDetail = ({ pr, location, onOpenInLens, refreshSeq }: DetailProps) =>
       {file && (
         <>
           <div className="flex items-center gap-2">
-            <button type="button" disabled={at === 0} onClick={() => setIndex(at - 1)} className={SECONDARY}>
+            <button type="button" disabled={at === 0} onClick={() => show(at - 1)} className={SECONDARY}>
               Previous
             </button>
             <select
               aria-label="File"
               value={at}
-              onChange={(e) => setIndex(Number(e.target.value))}
+              onChange={(e) => show(Number(e.target.value))}
               className="min-w-0 flex-1 rounded-md border border-[#30363d] bg-[#0d1117] px-1 py-1 text-xs text-[#c9d1d9]"
             >
               {list.map((f, i) => {
@@ -378,7 +389,7 @@ const FilesDetail = ({ pr, location, onOpenInLens, refreshSeq }: DetailProps) =>
                 );
               })}
             </select>
-            <button type="button" disabled={at === list.length - 1} onClick={() => setIndex(at + 1)} className={SECONDARY}>
+            <button type="button" disabled={at === list.length - 1} onClick={() => show(at + 1)} className={SECONDARY}>
               Next
             </button>
           </div>

@@ -1,6 +1,7 @@
 import { useCallback, useId, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { GithubRepoInfo, IssueStatus } from "../github/types.ts";
+import type { GithubFollow } from "../github/pollModel.ts";
 import { RefreshButton } from "../github/RefreshButton.tsx";
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import type { LinkRef } from "../terminal/types.ts";
@@ -16,7 +17,7 @@ import {
   type StatusTone,
 } from "./ticketStatus.ts";
 import { TicketCellDetail } from "./TicketCellDetail.tsx";
-import { useGithubRead } from "./useGithubRead.ts";
+import { useGithubRead, useReloadOn } from "./useGithubRead.ts";
 import { SplitButton } from "./SplitButton.tsx";
 import { Failure, useAction } from "./PullRequestView.tsx";
 import { MUTED, SECONDARY } from "./buttonStyles.ts";
@@ -57,6 +58,8 @@ export interface TicketViewProps extends TicketLocation {
   showTicket?: ((ref: LinkRef) => void) | null;
   /** Shows a pull request in the companion; without it none is offered. */
   showPullRequest?: ((ref: LinkRef) => void) | null;
+  /** The shared poll the view follows; without it the view reloads only on Refresh and its own actions. */
+  github?: GithubFollow | null;
 }
 
 /** What the view's parts are handed to act with. */
@@ -65,8 +68,10 @@ export interface Acting {
   actions: TicketActions | null;
   showTicket: ((ref: LinkRef) => void) | null;
   showPullRequest: ((ref: LinkRef) => void) | null;
-  /** Reads the ticket again, after a change to it. */
+  /** Reads the ticket and any open picker again, after a change to it. */
   onChanged: () => void;
+  /** Reads them again after an action that failed, which may still have changed something. */
+  onReread: () => void;
 }
 
 const HEADLINE_TONE: Record<StatusTone, string> = {
@@ -80,13 +85,17 @@ const HEADLINE_TONE: Record<StatusTone, string> = {
  * The companion's Ticket view: GitHub's header, then the status card, then the open cell's detail,
  * or the description while no cell is open.
  */
-export const TicketView = ({ actions = null, showTicket = null, showPullRequest = null, ...location }: TicketViewProps) => {
+export const TicketView = ({ actions = null, showTicket = null, showPullRequest = null, github = null, ...location }: TicketViewProps) => {
   const read = useGithubRead<IssueStatus>("get_github_issue_status", { ...location });
   const [refreshSeq, setRefreshSeq] = useState(0);
+  const { reload } = read;
   const refresh = useCallback(() => {
-    read.reload();
+    reload();
     setRefreshSeq((n) => n + 1);
-  }, [read]);
+  }, [reload]);
+  useReloadOn(github?.changeSeq, reload);
+  // An action reloads this view through the bump it causes, as it does every other view.
+  const changed = () => (github ? github.onActed(location) : refresh());
   const issue = read.data;
   if (!issue) {
     if (read.error) {
@@ -114,8 +123,9 @@ export const TicketView = ({ actions = null, showTicket = null, showPullRequest 
       loading={read.loading}
       error={read.error}
       onRefresh={refresh}
-      refreshSeq={refreshSeq}
-      acting={{ location, actions, showTicket, showPullRequest, onChanged: read.reload }}
+      // One number for an open picker, so a Refresh and a GitHub change each reload it.
+      refreshSeq={refreshSeq + (github?.changeSeq ?? 0)}
+      acting={{ location, actions, showTicket, showPullRequest, onChanged: changed, onReread: refresh }}
     />
   );
 };

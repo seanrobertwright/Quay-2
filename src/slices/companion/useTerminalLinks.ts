@@ -20,6 +20,7 @@ import {
 import { branchSignals, launchSignals, toolCallActivity } from "./linkSignals.ts";
 import { linkGuesses, searchLinkChoices } from "./linkChoices.ts";
 import type { CompanionLinking } from "./Companion.tsx";
+import { useReloadOn } from "./useGithubRead.ts";
 
 /** How long a repository's open pull request list is reused before it is fetched again, in ms. */
 const OPEN_PULL_REQUESTS_TTL_MS = 60_000;
@@ -37,6 +38,8 @@ export interface TerminalLinks {
    * carries.
    */
   recordLaunch: (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef, by?: LinkMadeBy) => void;
+  /** The `owner/name` of the repository at `root`, or null until it is read or where there is none. */
+  repoNameOf: (root: string) => string | null;
 }
 
 /** What made a link that is saved. */
@@ -56,12 +59,15 @@ type RootPath = string;
  * agent activity from each finished tool call the bridge reports, and the working folder's branch
  * whenever it or the open pull request list changes, resolves each through `applyLinkSignal`, and
  * saves the result with the terminal through `set_terminal_link`, saying whether an action card's
- * send made it.
+ * send made it. An open pull request list is reused for OPEN_PULL_REQUESTS_TTL_MS, except the one of
+ * `github.selectedRepo`, which is read again at each change of `github.changeSeq` (the shared
+ * poll's `githubChangeSeq`).
  */
 export function useTerminalLinks(
   terminals: readonly TerminalInfo[],
   projects: readonly Project[],
   projectWorktrees: Readonly<Record<string, readonly GitWorktree[]>>,
+  github: { changeSeq: number; selectedRepo: RootPath },
 ): TerminalLinks {
   const [links, setLinks] = useState<Readonly<Record<string, TerminalLink>>>({});
   const linksRef = useRef<Record<string, TerminalLink>>({});
@@ -119,16 +125,37 @@ export function useTerminalLinks(
     [update],
   );
 
+  // Each repository's latest list read by number, so an older answer never replaces a newer one, and
+  // the repositories whose list is out of date whatever its age, until a read of it answers.
+  const listRuns = useRef(new Map<RootPath, number>());
+  const outdated = useRef(new Set<RootPath>());
   const fetchPullRequests = useCallback((root: RootPath, force = false) => {
     const held = latest.current.pullRequests[root];
     const key = `prs:${root}`;
-    if (!force && (requested.current.has(key) || (held && Date.now() - held.at < OPEN_PULL_REQUESTS_TTL_MS))) return;
+    const fresh = held && !outdated.current.has(root) && Date.now() - held.at < OPEN_PULL_REQUESTS_TTL_MS;
+    if (!force && (requested.current.has(key) || fresh)) return;
+    const run = (listRuns.current.get(root) ?? 0) + 1;
+    listRuns.current.set(root, run);
+    const isLatest = () => listRuns.current.get(root) === run;
     requested.current.add(key);
     invoke<GithubPage<GithubPullRequest>>("list_github_prs", { repoPath: root, state: "open", pageSize: LIST_PAGE_SIZE })
-      .then((page) => setPullRequests((prev) => ({ ...prev, [root]: { items: page.items, at: Date.now() } })))
+      .then((page) => {
+        if (!isLatest()) return;
+        outdated.current.delete(root);
+        setPullRequests((prev) => ({ ...prev, [root]: { items: page.items, at: Date.now() } }));
+      })
       .catch((err) => console.warn(`Could not list the open pull requests of ${root}:`, err))
-      .finally(() => requested.current.delete(key));
+      .finally(() => {
+        if (isLatest()) requested.current.delete(key);
+      });
   }, []);
+
+  // A change on GitHub drops the selected project's list from the cache and reads it again.
+  useReloadOn(github.changeSeq, () => {
+    if (!github.selectedRepo) return;
+    outdated.current.add(github.selectedRepo);
+    fetchPullRequests(github.selectedRepo, true);
+  });
 
   // Each repository's owner/name, once, so signals can be matched to the repositories that count.
   useEffect(() => {
@@ -262,6 +289,7 @@ export function useTerminalLinks(
       },
     },
     recordLaunch,
+    repoNameOf: (root) => repoNames[root] ?? null,
   };
 }
 
