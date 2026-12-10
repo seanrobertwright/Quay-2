@@ -89,7 +89,7 @@ A Source control list that has loaded more than its first page doesn't reload by
 
 ### What a check costs
 
-- **The change probe** runs on every check. It is one conditional request for the most recently updated issue or pull request. When nothing has changed, GitHub answers `304 Not Modified`, which spends none of your rate limit. While no pull request check is pending, that is all a quiet check costs.
+- **The change probe** runs on every check, except one that only reports [a rate limit a view ran into](#the-polling-marker). It is one conditional request for the most recently updated issue or pull request. When nothing has changed, GitHub answers `304 Not Modified`, which spends none of your rate limit. While no pull request check is pending, that is all a quiet check costs.
 - **The checks probe** runs only while an open pull request of the selected project has a pending check, because a check that finishes doesn't update its pull request. It is one more conditional request per pull request, for the 5 most recently updated ones at most. Quay learns which checks are pending from the pull requests its views have already read.
 
 The full reads, which do spend your rate limit, run when you open a view or switch project, and when something changed. The first request for a project or for a new commit has nothing to compare with, so GitHub always answers it in full.
@@ -125,20 +125,12 @@ A screen reader hears each change of state once: retrying, paused, stopped or re
 
 ### Other projects
 
-Quay doesn't poll the projects that aren't selected. The Projects panel reads one of them:
+Quay doesn't poll the projects that aren't selected. The Projects panel reads them on demand instead, such as when you open the panel or press the refresh button on a project's row. The row shows when the last read that got the project's tickets finished, such as `checked 2:14 PM`. The selected project's row shows no time, since it follows the polling. [How fresh a card is](/features/action-cards#how-fresh-a-card-is) lists everything that sets off a read.
 
-- when you open the panel;
-- when you press the refresh button on its row;
-- when you close one of its tickets from the panel;
-- after a merge from the Merge undo window, or once Quay is shown again if it was minimized then;
-- when you switch to it, which makes it the selected project;
-- before an action card for it is sent.
+Quay also lists the open pull requests of each project that has terminals, to link each terminal to its pull request. No timer does this:
 
-A project or lane the panel has not read yet is read once the panel is open and Quay is not minimized.
-
-Such a project's row shows when its tickets were last read, such as `checked 2:14 PM`, next to its refresh button. The time is when that read finished. A read that fails to get the tickets leaves it as it was. The selected project's row shows no time, since it follows the polling. [How fresh a card is](/features/action-cards#how-fresh-a-card-is) says what this means for action cards.
-
-Quay also lists the open pull requests of a project that has terminals, to link each terminal to its pull request. That happens when its terminals or worktrees change, when an agent works on a pull request, or when you choose a terminal's link, never on a timer.
+- An agent working on a pull request, or you unpinning a terminal's link, reads that project's list at once.
+- A list more than 60 s old is read again when Quay's terminals, projects or worktrees change, when you open a terminal's link choices, or when any project's list has just been read. A change that polling finds in the selected project reads that project's list, so it can set off the others too.
 
 ### What polling doesn't see
 
