@@ -19,7 +19,8 @@ use super::pull_request::check_sha;
 /// any issue or pull request is opened, closed, merged, edited, labelled, assigned or commented on.
 const CHANGE_PROBE_PATH: &str = "repos/{owner}/{repo}/issues?state=all&sort=updated&direction=desc&per_page=1";
 
-/// The most head commits whose check runs one probe asks about.
+/// The most head commits whose check runs one probe asks about. A probe with more is refused, so
+/// `CHECKS_PROBE_LIMIT` in `src/slices/github/pendingHeads.ts`, which picks them, may not be higher.
 const CHECKS_PROBE_LIMIT: usize = 5;
 
 /// Every probe sends the same `Accept`, since GitHub's ETags vary by it.

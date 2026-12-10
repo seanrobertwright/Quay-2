@@ -75,7 +75,7 @@ export function useTerminalLinks(
   const [links, setLinks] = useState<Readonly<Record<string, TerminalLink>>>({});
   const linksRef = useRef<Record<string, TerminalLink>>({});
   const [repoNames, setRepoNames] = useState<Readonly<Record<RootPath, string | null>>>({});
-  const [pullRequests, setPullRequests] = useState<Readonly<Record<RootPath, PullRequestListRead & { at: number }>>>({});
+  const [pullRequests, setPullRequests] = useState<Readonly<Record<RootPath, PullRequestListRead & { landedAt: number }>>>({});
   const [tickets, setTickets] = useState<Readonly<Record<RootPath, GithubIssue[]>>>({});
   const requested = useRef(new Set<string>());
 
@@ -135,7 +135,7 @@ export function useTerminalLinks(
   const fetchPullRequests = useCallback((root: RootPath, force = false) => {
     const held = latest.current.pullRequests[root];
     const key = `prs:${root}`;
-    const fresh = held && !outdated.current.has(root) && Date.now() - held.at < OPEN_PULL_REQUESTS_TTL_MS;
+    const fresh = held && !outdated.current.has(root) && Date.now() - held.landedAt < OPEN_PULL_REQUESTS_TTL_MS;
     if (!force && (requested.current.has(key) || fresh)) return;
     const run = (listRuns.current.get(root) ?? 0) + 1;
     listRuns.current.set(root, run);
@@ -146,7 +146,7 @@ export function useTerminalLinks(
       .then((page) => {
         if (!isLatest()) return;
         outdated.current.delete(root);
-        setPullRequests((prev) => ({ ...prev, [root]: { repoPath: root, items: page.items, complete: !page.hasNextPage, readAt, at: Date.now() } }));
+        setPullRequests((prev) => ({ ...prev, [root]: { repoPath: root, items: page.items, complete: !page.hasNextPage, readAt, landedAt: Date.now() } }));
       })
       .catch((err) => console.warn(`Could not list the open pull requests of ${root}:`, err))
       .finally(() => {
@@ -207,7 +207,7 @@ export function useTerminalLinks(
       }
       const branch = findWorktree(projectWorktrees, terminal.project_path)?.branch;
       if (!branch) continue;
-      const key = `${branch}@${open?.at ?? 0}`;
+      const key = `${branch}@${open?.landedAt ?? 0}`;
       if (derived.current[terminal.id] === key) continue;
       derived.current[terminal.id] = key;
       resolve(terminal, branchSignals(branch, open?.items ?? [], "branch", Date.now()));
