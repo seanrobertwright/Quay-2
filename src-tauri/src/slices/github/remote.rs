@@ -2,47 +2,65 @@
 //! GitHub. `gh` refuses a project that has none with the same exit code and empty stdout as when it
 //! is offline, so the shared poll asks here first instead of reading `gh`'s words.
 
-use std::collections::HashSet;
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::spawn::{hidden_command, output_within};
+use crate::spawn::{hidden_command, output_within, RunError};
 
 /// How long one local `git` or `ssh` call may take before it is killed.
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(5);
 
 const GITHUB: &str = "github.com";
 
-/// Whether the folder at `folder` is in a git repository with a remote on a GitHub host `gh` knows.
-/// Also true when git can't be started or doesn't answer in time, so that trouble with git alone
-/// doesn't stop polling.
+/// Whether `gh` would find a GitHub repository for the folder at `folder`: one that `GH_REPO` names,
+/// or a git repository with a remote on a GitHub host `gh` knows. Also true when git or ssh couldn't
+/// tell, so that trouble with them alone doesn't stop polling.
 pub(super) fn has_github_remote(folder: &str) -> bool {
-    has_remote_on(folder, &known_hosts(|name| std::env::var(name).ok()), ssh_host_name)
+    has_remote_given(folder, |name| std::env::var(name).ok())
 }
 
-/// `has_github_remote` for the GitHub hosts `hosts`, where `resolve` gives the host that an SSH host
-/// name stands for. It is asked only about a host that isn't one of them.
-pub(super) fn has_remote_on(folder: &str, hosts: &[String], resolve: impl Fn(&str) -> Option<String>) -> bool {
+/// `has_github_remote` in the environment `var` reads.
+fn has_remote_given(folder: &str, var: impl Fn(&str) -> Option<String>) -> bool {
+    var("GH_REPO").is_some_and(|repo| !repo.is_empty()) || has_remote_on(folder, &known_hosts(var), ssh_host_name)
+}
+
+/// Whether the folder at `folder` has a remote on one of `hosts`, where `resolve` gives the host that
+/// an SSH host name stands for. It is asked only when no remote names one of `hosts` itself.
+pub(super) fn has_remote_on(folder: &str, hosts: &[String], resolve: impl Fn(&str) -> SshHost) -> bool {
     let mut cmd = hidden_command("git");
     cmd.current_dir(folder).args(["remote", "-v"]);
     let Ok(out) = output_within(&mut cmd, LOCAL_TIMEOUT, None) else { return true };
     if !out.status.success() {
-        return false;
+        // git exits with one code outside a repository and in one it refuses to read.
+        return Path::new(folder).ancestors().any(|dir| dir.join(".git").exists());
     }
     let known = |host: &str| hosts.iter().any(|h| *h == normalized(host));
-    let remotes: HashSet<RemoteHost> = String::from_utf8_lossy(&out.stdout).lines().filter_map(listed_url).filter_map(remote_host).collect();
-    remotes.iter().any(|r| known(&r.host)) || remotes.iter().any(|r| r.ssh && resolve(&r.host).is_some_and(|host| known(&host)))
+    let remotes = remote_hosts(&String::from_utf8_lossy(&out.stdout));
+    remotes.iter().any(|r| known(&r.host))
+        || remotes.iter().any(|r| {
+            r.ssh
+                && match resolve(&r.host) {
+                    SshHost::Named(host) => known(&host),
+                    SshHost::TimedOut => true,
+                    SshHost::Unknown => false,
+                }
+        })
 }
 
-/// The URL in a line of `git remote -v`, which is `<name>\t<url> (fetch)` or `(push)`, with git's
-/// `insteadOf` rewrites applied.
-fn listed_url(line: &str) -> Option<&str> {
-    let (_, rest) = line.split_once('\t')?;
-    rest.split_once(" (fetch)").or_else(|| rest.split_once(" (push)")).map(|(url, _)| url)
+/// The host of each remote that `git remote -v` listed, by the URL it fetches from, or by the one it
+/// pushes to when the first names no host, as `gh` picks them.
+fn remote_hosts(listed: &str) -> Vec<RemoteHost> {
+    let urls: Vec<(&str, &str)> = listed.lines().filter_map(|line| line.split_once('\t')).collect();
+    let host_by = |name: &str, kind: &str| {
+        let mut own = urls.iter().filter(|(n, _)| *n == name);
+        own.find_map(|(_, url)| url.split_once(kind)).and_then(|(url, _)| remote_host(url))
+    };
+    let names: BTreeSet<&str> = urls.iter().map(|(name, _)| *name).collect();
+    names.into_iter().filter_map(|name| host_by(name, " (fetch)").or_else(|| host_by(name, " (push)"))).collect()
 }
 
 /// The host a remote URL names, and whether SSH connects to it.
-#[derive(Debug, PartialEq, Eq, Hash)]
 struct RemoteHost {
     host: String,
     ssh: bool,
@@ -102,17 +120,34 @@ fn config_dir(var: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
         .or_else(|| set(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|dir| dir.join(".config").join("gh")))
 }
 
+/// What `ssh -G` said about a host name.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum SshHost {
+    /// The host SSH connects to.
+    Named(String),
+    /// ssh didn't answer in time.
+    TimedOut,
+    /// ssh isn't installed or refused, or the name is no host name. `gh` can't resolve it either then.
+    Unknown,
+}
+
 /// The host that SSH connects to for `host`, which may be an alias in the operator's SSH config, as
 /// `gh` finds it: `ssh -G` prints the config and connects to nothing.
-fn ssh_host_name(host: &str) -> Option<String> {
+fn ssh_host_name(host: &str) -> SshHost {
     let plain = host.starts_with(|c: char| c.is_ascii_alphanumeric()) && host.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c));
     if !plain {
-        return None;
+        return SshHost::Unknown;
     }
     let mut cmd = hidden_command("ssh");
     cmd.args(["-G", host]);
-    let out = output_within(&mut cmd, LOCAL_TIMEOUT, None).ok().filter(|out| out.status.success())?;
-    String::from_utf8_lossy(&out.stdout).lines().find_map(|line| line.strip_prefix("hostname ")).map(|name| name.trim().to_string())
+    match output_within(&mut cmd, LOCAL_TIMEOUT, None) {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find_map(|line| line.strip_prefix("hostname "))
+            .map_or(SshHost::Unknown, |name| SshHost::Named(name.trim().to_string())),
+        Err(RunError::TimedOut) => SshHost::TimedOut,
+        _ => SshHost::Unknown,
+    }
 }
 
 #[cfg(test)]
@@ -124,6 +159,11 @@ pub(super) mod tests {
     fn git(folder: &TempDir, args: &[&str]) {
         let out = hidden_command("git").current_dir(folder.path()).args(args).output_tied().expect("git runs");
         assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// SSH's answer for a host that is no alias.
+    pub(in crate::slices::github) fn no_alias(host: &str) -> SshHost {
+        SshHost::Named(host.to_string())
     }
 
     /// A git repository with a remote for each of `urls`.
@@ -145,14 +185,14 @@ pub(super) mod tests {
     }
 
     fn on_github(urls: &[&str]) -> bool {
-        has_remote_on(path(&repo_with_remotes(urls)), &hosts(&["github.com", "ghe.example.com"]), |_| None)
+        has_remote_on(path(&repo_with_remotes(urls)), &hosts(&["github.com", "ghe.example.com"]), no_alias)
     }
 
     #[test]
     fn a_folder_with_no_repository_or_no_remote_has_no_github_remote() {
         // git looks for a repository in the folders above too, and the temp folder has none.
         let plain = TempDir::new("github-remote");
-        assert!(!has_remote_on(path(&plain), &hosts(&["github.com"]), |_| None));
+        assert!(!has_remote_on(path(&plain), &hosts(&["github.com"]), no_alias));
         assert!(!on_github(&[]));
     }
 
@@ -198,15 +238,48 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_remote_goes_by_the_url_it_fetches_from_as_it_does_for_gh() {
+        let repo = repo_with_remotes(&["https://gitlab.com/o/r.git"]);
+        git(&repo, &["remote", "set-url", "--push", "r0", "https://github.com/o/r.git"]);
+        assert!(!has_remote_on(path(&repo), &hosts(&["github.com"]), no_alias));
+        git(&repo, &["remote", "set-url", "r0", "/srv/mirror.git"]);
+        assert!(has_remote_on(path(&repo), &hosts(&["github.com"]), no_alias), "a fetch from this machine leaves the push URL");
+    }
+
+    #[test]
+    fn a_repository_git_refuses_to_read_counts_as_having_one() {
+        let repo = repo_with_remotes(&["https://github.com/o/r.git"]);
+        std::fs::write(repo.path().join(".git").join("config"), "[remote").unwrap();
+        assert!(has_remote_on(path(&repo), &hosts(&["github.com"]), no_alias));
+        let inside = repo.path().join("src");
+        std::fs::create_dir(&inside).unwrap();
+        assert!(has_remote_on(inside.to_str().unwrap(), &hosts(&["github.com"]), no_alias));
+    }
+
+    #[test]
+    fn an_ssh_host_that_could_not_be_looked_up_in_time_counts_as_github() {
+        let repo = repo_with_remotes(&["git@github-work:o/r.git"]);
+        assert!(has_remote_on(path(&repo), &hosts(&["github.com"]), |_| SshHost::TimedOut));
+    }
+
+    #[test]
+    fn gh_repo_names_a_repository_without_any_remote() {
+        let repo = repo_with_remotes(&[]);
+        let with = |value: &'static str| has_remote_given(path(&repo), |name| (name == "GH_REPO").then(|| value.to_string()));
+        assert!(with("o/r"));
+        assert!(!with(""));
+    }
+
+    #[test]
     fn a_url_git_rewrites_counts_as_what_it_is_rewritten_to() {
         let repo = repo_with_remotes(&["work:o/r"]);
         git(&repo, &["config", "url.https://github.com/.insteadOf", "work:"]);
-        assert!(has_remote_on(path(&repo), &hosts(&["github.com"]), |_| None));
+        assert!(has_remote_on(path(&repo), &hosts(&["github.com"]), no_alias));
     }
 
     #[test]
     fn an_ssh_alias_counts_as_the_host_it_stands_for() {
-        let resolve = |host: &str| (host == "github-work").then(|| "GitHub.com".to_string());
+        let resolve = |host: &str| SshHost::Named(if host == "github-work" { "GitHub.com" } else { host }.to_string());
         let has = |url: &str| has_remote_on(path(&repo_with_remotes(&[url])), &hosts(&["github.com"]), resolve);
         assert!(has("git@github-work:o/r.git"));
         assert!(has("ssh://git@github-work/o/r.git"));
@@ -216,15 +289,15 @@ pub(super) mod tests {
 
     #[test]
     fn ssh_is_asked_about_plain_host_names_only() {
-        assert_eq!(ssh_host_name("-oProxyCommand=calc"), None);
-        assert_eq!(ssh_host_name("a b"), None);
-        assert_eq!(ssh_host_name(""), None);
+        assert_eq!(ssh_host_name("-oProxyCommand=calc"), SshHost::Unknown);
+        assert_eq!(ssh_host_name("a b"), SshHost::Unknown);
+        assert_eq!(ssh_host_name(""), SshHost::Unknown);
     }
 
     #[test]
     fn a_folder_git_cannot_start_in_counts_as_having_one() {
         let gone = TempDir::new("github-remote").path().join("gone");
-        assert!(has_remote_on(gone.to_str().unwrap(), &hosts(&["github.com"]), |_| None));
+        assert!(has_remote_on(gone.to_str().unwrap(), &hosts(&["github.com"]), no_alias));
     }
 
     /// The hosts known with `config` as `gh`'s hosts.yml, or with none when it is None.

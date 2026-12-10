@@ -10,6 +10,6 @@ mod remote;
 pub use commands::*;
 pub use issue::*;
 pub use models::*;
-pub use poll::probe_github_changes;
+pub use poll::{probe_github_changes, project_has_github_remote};
 pub use pull_request::*;
 pub use pull_request_detail::*;

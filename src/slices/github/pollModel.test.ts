@@ -47,6 +47,8 @@ class FakePoller {
   heard: string[] = [];
   /** How many times a check succeeded after trouble. */
   recoveries = 0;
+  /** The project path of every look for a GitHub remote that asks GitHub nothing, in order. */
+  looks: string[] = [];
 
   constructor(projectPath: string, focused = true) {
     this.state = initialPollState(focused ? "focused" : "visible");
@@ -58,7 +60,8 @@ class FakePoller {
     this.state = step.state;
     if (step.probe) this.probes.push(this.state.projectPath);
     if (step.bump) this.bumps++;
-    if (step.announce !== null) this.heard.push(step.announce);
+    if (step.announce) this.heard.push(step.announce);
+    if (step.lookForRemote) this.looks.push(this.state.projectPath);
     if (step.recovered) this.recoveries++;
     if (step.delay !== "keep") this.timerAt = step.delay === null ? null : this.now + step.delay;
   }
@@ -756,6 +759,85 @@ test("losing the remote clears trouble and the marker, and says nothing (#1290)"
   assert.equal(pollMarker(poll.state), null);
   assert.equal(poll.timerAt, null);
   assert.deepEqual(poll.heard, ["GitHub polling retrying"]);
+});
+
+test("trouble told before a project with no GitHub remote is told again after it, and no resumption is (#1290)", () => {
+  const afterNoRemote = () => {
+    const poll = new FakePoller(PROJECT);
+    poll.answer({ health: FAILED });
+    poll.send({ type: "switch", projectPath: OTHER });
+    poll.answer({ health: NO_REMOTE });
+    poll.send({ type: "switch", projectPath: PROJECT });
+    return poll;
+  };
+  const offline = afterNoRemote();
+  offline.answer({ health: FAILED });
+  assert.deepEqual(offline.heard, ["GitHub polling retrying", "GitHub polling retrying"]);
+  const healthy = afterNoRemote();
+  healthy.answer();
+  assert.deepEqual(healthy.heard, ["GitHub polling retrying"]);
+});
+
+test("the old trouble's words are cleared, so the same words are heard again later (#1290)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ health: FAILED });
+  poll.send({ type: "switch", projectPath: OTHER });
+  const step = pollStep(poll.state, { type: "answer", now: 0, answer: { projectPath: OTHER, changed: false, health: NO_REMOTE } });
+  assert.equal(step.announce, "");
+});
+
+test("a change made while a polled project had no remote reloads the views once it has one again (#1290)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: NO_REMOTE });
+  poll.send({ type: "focus" });
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 1);
+});
+
+test("a project with no GitHub remote shows no pause, though the account's rate limit is still waited out (#1290)", () => {
+  const limited = new FakePoller(PROJECT);
+  limited.answer({ health: { kind: "rateLimited", untilMs: 50 * 60_000, reason: null } });
+  limited.send({ type: "switch", projectPath: OTHER });
+  assert.deepEqual(limited.looks, [OTHER]);
+  assert.deepEqual(limited.probes, [PROJECT], "GitHub is asked nothing");
+  assert.equal(shownMarker(limited.state).kind, "paused", "until the look answers");
+  limited.send({ type: "looked", projectPath: OTHER, hasRemote: false });
+  assert.equal(pollMarker(limited.state), null);
+  limited.send({ type: "refresh" });
+  limited.send({ type: "focus" });
+  assert.deepEqual(limited.probes, [PROJECT], "the wait is not cut short");
+  assert.deepEqual(limited.looks, [OTHER, OTHER, OTHER], "each looks again for a remote added meanwhile");
+
+  limited.send({ type: "switch", projectPath: PROJECT });
+  assert.equal(shownMarker(limited.state).kind, "paused");
+  limited.advance(50 * 60_000);
+  assert.deepEqual(limited.probes, [PROJECT, PROJECT]);
+  limited.answer();
+  assert.deepEqual(limited.heard.slice(1), ["GitHub polling resumed"]);
+});
+
+test("a look that finds a remote brings the pause back, and one for an earlier project is dropped (#1290)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ health: { kind: "rateLimited", untilMs: 50 * 60_000, reason: null } });
+  poll.send({ type: "switch", projectPath: OTHER });
+  poll.send({ type: "looked", projectPath: PROJECT, hasRemote: false });
+  assert.equal(shownMarker(poll.state).kind, "paused");
+  poll.send({ type: "looked", projectPath: OTHER, hasRemote: false });
+  poll.send({ type: "refresh" });
+  poll.send({ type: "looked", projectPath: OTHER, hasRemote: true });
+  assert.equal(shownMarker(poll.state).kind, "paused");
+});
+
+test("a look that answers once the wait is over changes nothing (#1290)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer({ health: { kind: "rateLimited", untilMs: 60_000, reason: null } });
+  poll.send({ type: "switch", projectPath: OTHER });
+  poll.advance(60_000);
+  poll.answer();
+  poll.send({ type: "looked", projectPath: OTHER, hasRemote: false });
+  assert.equal(shownMarker(poll.state).kind, "checked");
 });
 
 test("a switch away from a project with no GitHub remote shows the new project's check (#1290)", () => {

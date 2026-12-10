@@ -310,10 +310,20 @@ pub async fn probe_github_changes(repo_path: String, pending_heads: Vec<String>)
     .await
 }
 
+/// Whether the project at `repo_path` has a GitHub remote, or may have one, without asking GitHub:
+/// what the poll asks while a rate limit keeps it from probing.
+#[tauri::command]
+pub async fn project_has_github_remote(repo_path: String) -> Result<bool, String> {
+    if repo_path.trim().is_empty() {
+        return Err("No project to look in".to_string());
+    }
+    super::gh::blocking(move || Ok(has_github_remote(&repo_path))).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::slices::github::remote::{has_remote_on, tests::repo_with_remotes};
+    use crate::slices::github::remote::{has_remote_on, tests::{no_alias, repo_with_remotes}};
 
     const NOW: u64 = 1_796_770_000_000;
 
@@ -679,7 +689,7 @@ mod tests {
         let mut sent = 0;
         let answer = probe_with_remote(
             repo.path().to_string_lossy().into_owned(),
-            |folder| has_remote_on(folder, &["github.com".to_string()], |_| None),
+            |folder| has_remote_on(folder, &["github.com".to_string()], no_alias),
             &[HEAD_A.to_string()],
             &EtagStore(Mutex::new(None)),
             limits,

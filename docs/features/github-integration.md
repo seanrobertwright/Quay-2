@@ -121,7 +121,7 @@ The views keep their last good data through all of this.
 
 ### Projects with no GitHub remote
 
-When the selected project's folder isn't in a git repository, or none of its remotes is on a GitHub host, there is nothing to poll. The marker doesn't show, the status bar has no **GitHub** item, and Quay makes no more checks.
+When the selected project's folder isn't in a git repository, or none of its remotes fetches from a GitHub host, there is nothing to poll. The marker doesn't show, the status bar has no **GitHub** item, and Quay makes no more checks.
 
 These count as GitHub hosts:
 
@@ -131,7 +131,9 @@ These count as GitHub hosts:
 
 A remote can be an HTTPS or an SSH URL. Quay looks up an SSH alias, such as `git@github-work:owner/repo.git`, with `ssh -G`, as `gh` does.
 
-After you add a GitHub remote, press Refresh in any GitHub view, switch project or come back to Quay, and polling starts.
+After you add a GitHub remote, press Refresh in any GitHub view, switch project or come back to Quay, and polling starts. If your account is waiting out a rate limit, it starts once the wait is over.
+
+When Quay can't tell, for example because git refuses to read the repository, it polls and shows any trouble as usual. It also polls when Quay was started with `GH_REPO` set, since `gh` then uses that repository for every folder.
 
 ### GitHub in the status bar
 

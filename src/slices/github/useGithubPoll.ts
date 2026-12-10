@@ -76,6 +76,14 @@ export function useGithubPoll(
     if (step.announce !== null) setAnnouncement(step.announce);
     const next = pollMarker(step.state);
     setMarker((prev) => (sameMarker(prev, next) ? prev : next));
+    if (step.lookForRemote) {
+      const { projectPath } = step.state;
+      invoke<boolean>("project_has_github_remote", { repoPath: projectPath }).then(
+        (hasRemote) => send({ type: "looked", projectPath, hasRemote }),
+        // Not knowing leaves the pause showing, as before the look.
+        () => {},
+      );
+    }
     if (step.probe) {
       const path = step.state.projectPath;
       invoke<ProbeAnswer>("probe_github_changes", { repoPath: path, pendingHeads: pendingHeads.current }).then(

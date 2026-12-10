@@ -19,8 +19,9 @@ afterEach(async () => {
 
 /** Mounts the poll for one project, each check answered by `health`, or refused when it is null. */
 async function render(health: PollHealth | null) {
-  const github = { health, checks: 0, heads: [] as unknown[] };
+  const github = { health, checks: 0, heads: [] as unknown[], hasRemote: true };
   fakeInvoke(async (cmd, args) => {
+    if (cmd === "project_has_github_remote") return github.hasRemote;
     assert.equal(cmd, "probe_github_changes");
     github.checks++;
     github.heads.push(args.pendingHeads);
@@ -96,6 +97,16 @@ test("a project with no GitHub remote shows no marker and is not checked again u
   assert.equal(shown(poll()).kind, "checked");
   assert.equal(poll().announcement, "");
   assert.equal(poll().recoverySeq, 1, "reads that failed for want of a remote are tried again");
+});
+
+test("a rate limit's pause hides once a look finds no GitHub remote, and asks GitHub nothing (#1290)", async () => {
+  const { github, poll } = await render({ kind: "rateLimited", untilMs: null, reason: null });
+  assert.equal(shown(poll()).kind, "paused");
+  github.hasRemote = false;
+  await act(async () => poll().follow.onOperatorRefresh());
+  await pass(0);
+  assert.equal(poll().marker, null);
+  assert.equal(github.checks, 1);
 });
 
 test("each check sends the heads pending as it starts, and none once no check is pending (#1241)", async () => {
