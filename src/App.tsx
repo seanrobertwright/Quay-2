@@ -807,10 +807,10 @@ export function App() {
       forgetSelectedPr();
       onGithubActed(job.location);
       askPullRequestView({ kind: "merged" });
-      pipelineReload.current();
+      pipelineReloadOthers.current();
     },
   });
-  const pipelineReload = useRef<() => void>(() => {});
+  const pipelineReloadOthers = useRef<() => void>(() => {});
   const startMerge = (method: MergeMethod) => {
     if (selectedPr && canMerge(selectedPr.pr)) mergeUndo.start({ location: selectedPr.location, pr: selectedPr.pr, method });
   };
@@ -957,7 +957,7 @@ export function App() {
   const mergeUndoRef = useRef(mergeUndo);
   mergeUndoRef.current = mergeUndo;
   const isWaiting = useCallback((terminal: TerminalInfo) => waitsOnYou(terminalDot(terminal, asking)), [asking]);
-  const { pipeline: projectsPipeline, reload: reloadPipeline } = useProjectsPipeline(
+  const { pipeline: projectsPipeline, reloadOthers: reloadOtherProjects } = useProjectsPipeline(
     terminals,
     projects,
     projectWorktrees,
@@ -965,10 +965,10 @@ export function App() {
     isWaiting,
     pipelineMoves,
     cardStore,
-    openModule === "projects",
+    { open: openModule === "projects", selected: activeRootRepo, changeSeq: githubChangeSeq, recoverySeq: githubRecoverySeq },
     terminalsLoaded
   );
-  pipelineReload.current = reloadPipeline;
+  pipelineReloadOthers.current = reloadOtherProjects;
   const showCompanionView = (terminalId: string, view: CompanionViewId, entryId?: string) => {
     if (terminalId !== activeTerminalId) showTerminal(terminalId);
     unfoldCompanion();

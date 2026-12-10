@@ -3,7 +3,7 @@
 // or when `make` changes. The list polls only while `onScreen` holds and the window is shown: the
 // builder only hides when it closes, so the caller says when the list is on screen.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { useDocumentVisible } from "./useDocumentVisible.ts";
+import { useDocumentVisible } from "../../lib/useDocumentVisible.ts";
 
 /** What the hook needs from a list model. */
 export interface PolledList<V> {

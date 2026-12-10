@@ -11,7 +11,7 @@ import { closeTicket } from "../companion/closeTicket.ts";
 import { terminalRepository } from "../companion/terminalRepository.ts";
 import { isSamePath } from "../../utils/paths.ts";
 import { blockerRef, pipelineLists, readyToStart, ticketLane, type LaneInput } from "./ticketLane.ts";
-import { pullRequestKey, usePipelineReads, type RepoTickets } from "./pipelineReads.ts";
+import { pullRequestKey, usePipelineReads, type PipelineFollowing, type RepoTickets } from "./pipelineReads.ts";
 import type { ProjectsPipeline } from "./TicketPipeline.tsx";
 import { showNotice } from "../overlay/confirmPrompt.ts";
 import { actionCards, cardKey, repoOf, type ActionCard, type DismissedCard, type ReviewCard } from "../action-cards/actionCards.ts";
@@ -24,7 +24,7 @@ import { inHiddenProject, visibleProjects } from "../workspace/projectVisibility
 /** The moves the app makes for the pipeline, beyond what it reads. */
 export type PipelineMoves = Omit<
   ProjectsPipeline,
-  "laneOf" | "listsOf" | "onClose" | "onMerge" | "onRefresh" | "isRefreshing" | "cardsOf" | "laneCardOf" | "cardPorts" | "dismissedOf" | "onDismiss" | "onRestore"
+  "laneOf" | "listsOf" | "onClose" | "onMerge" | "onRefresh" | "isRefreshing" | "checkedAt" | "cardsOf" | "laneCardOf" | "cardPorts" | "dismissedOf" | "onDismiss" | "onRestore"
 > & {
   /** Merges the lane terminal's pull request, as read for its lane. */
   onMerge: (terminal: TerminalInfo, at: PullRequestLocation, pr: PullRequestReadiness) => void;
@@ -39,8 +39,8 @@ export type PipelineMoves = Omit<
 /** The Projects panel's ticket pipeline, with the pull request each lane terminal's lane read. */
 export interface ProjectsPipelineState {
   pipeline: ProjectsPipeline;
-  /** Reads GitHub again, as after a merge or a close. */
-  reload: () => void;
+  /** Reads every project but the selected one again, as after a Merge undo window's merge, waiting for the window to show while Quay is minimized; the selected one follows the bump that merge causes. */
+  reloadOthers: () => void;
 }
 
 /** The tickets read for the repository at `root`. */
@@ -61,7 +61,8 @@ function laneTicket(issue: GithubIssue | undefined): LaneInput["ticket"] {
 /**
  * The Projects panel's ticket pipeline: each terminal's lane from its link, its ticket as listed
  * and its pull request as read, and each project's Ready to start, Blocked and Merged today. Close
- * closes the ticket and reads GitHub again; the other moves are the app's. Each project's action
+ * closes the ticket and reads its project again, which for the selected project is the
+ * `githubChangeSeq` bump that `onActed` causes; the other moves are the app's. Each project's action
  * cards come from `actionCards` over the same reads and `cardStore`, worked out again when a lane
  * reaches its 60 seconds, when a card's data turns stale, and each minute while a Review card
  * shows its terminal's idle time; the
@@ -69,9 +70,10 @@ function laneTicket(issue: GithubIssue | undefined): LaneInput["ticket"] {
  * `shown` and `gone`, are written once each through the card ports. Only once
  * `terminalsLoaded`, when Quay has listed its terminals, can a Review card end because its terminal
  * closed. Dismiss and Restore change `cardStore`, so the
- * cards are worked out again at once. GitHub is read again whenever `panelOpen`
- * turns true, and a card's send re-reads its repository through the pipeline's one-repository
- * reload, so the panel draws from that read too.
+ * cards are worked out again at once. `following` says when GitHub is read again, as
+ * `usePipelineReads` describes: the selected project follows the shared poll, and no timer reads
+ * any project. A card's send re-reads its repository with the read a row's Refresh makes, so the
+ * panel draws from that read too and the row's checked time moves.
  *
  * A hidden project is left out (#1188): GitHub is not read for its tickets or its terminals'
  * lanes, and it is left out of the cards' snapshot, so it gets no cards and takes no open slot.
@@ -87,7 +89,7 @@ export function useProjectsPipeline(
   waiting: (terminal: TerminalInfo) => boolean,
   moves: PipelineMoves,
   cardStore: CardStoreState,
-  panelOpen: boolean,
+  following: PipelineFollowing,
   terminalsLoaded: boolean,
 ): ProjectsPipelineState {
   const rootOf = useCallback(
@@ -108,7 +110,8 @@ export function useProjectsPipeline(
     [terminals, linking, rootOf, projects, projectWorktrees],
   );
   const repoPaths = useMemo(() => shownProjects.map((p) => p.path), [shownProjects]);
-  const { tickets, readiness, readinessReadAt, reload, reloadRepo, rereadRepo, isRefreshing } = usePipelineReads(repoPaths, laneLocations, panelOpen);
+  const { tickets, readiness, readinessReadAt, reloadOthers, rereadRepo, isRefreshing, checkedAt } = usePipelineReads(repoPaths, laneLocations, following);
+  const { selected } = following;
 
   // The numbers of the project's own tickets a terminal holds, which show as lanes instead.
   const linkedIn = useCallback(
@@ -247,7 +250,9 @@ export function useProjectsPipeline(
       onClose: (repoPath: string, ref: LinkRef, reason: CloseReason) => {
         closeTicket({ repoPath, ...ref }, reason, null)
           .then(() => {
-            reload();
+            // A lane closes its ticket from its terminal's folder, which may be a worktree of the project.
+            const project = terminalRepository({ project_path: repoPath }, projects, projectWorktrees).path;
+            if (!isSamePath(project, selected)) void rereadRepo(project);
             moves.onActed?.({ repoPath, repo: ref.repo });
           })
           .catch((err) => {
@@ -259,9 +264,10 @@ export function useProjectsPipeline(
       onMore: moves.onMore,
       onRefresh: (repoPath: string) => {
         moves.onOperatorRefresh?.();
-        reloadRepo(repoPath);
+        void rereadRepo(repoPath);
       },
       isRefreshing,
+      checkedAt: (projectPath) => (isSamePath(projectPath, selected) ? null : checkedAt(projectPath)),
       cardsOf: (projectPath) => cards.filter((card) => isSamePath(card.projectPath, projectPath)),
       laneCardOf: (terminal) => cards.find((card): card is ReviewCard => card.type === "review" && card.lane.id === terminal.id) ?? null,
       cardPorts,
@@ -269,7 +275,7 @@ export function useProjectsPipeline(
       onDismiss,
       onRestore,
     };
-  }, [laneLocations, readiness, tickets, linking, rootOf, waiting, moves, reload, reloadRepo, isRefreshing, linkedIn, cards, cardPorts, dismissed, onDismiss, onRestore]);
+  }, [laneLocations, readiness, tickets, linking, rootOf, waiting, moves, projects, projectWorktrees, selected, rereadRepo, isRefreshing, checkedAt, linkedIn, cards, cardPorts, dismissed, onDismiss, onRestore]);
 
-  return { pipeline, reload };
+  return { pipeline, reloadOthers };
 }

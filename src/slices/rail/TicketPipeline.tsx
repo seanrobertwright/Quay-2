@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import type { GithubIssue } from "../github/types.ts";
 import { RefreshButton } from "../github/RefreshButton.tsx";
+import { formatShortClock } from "../../lib/dates.ts";
 import type { LinkRef, TerminalInfo } from "../terminal/types.ts";
 import { SplitButton } from "../companion/SplitButton.tsx";
 import type { TicketActions, TicketToStart } from "../companion/TicketView.tsx";
@@ -41,6 +42,8 @@ export interface ProjectsPipeline {
   onRefresh?: (repoPath: string) => void;
   /** Whether a refresh for `repoPath` is currently in flight. */
   isRefreshing?: (repoPath: string) => boolean;
+  /** When the last read that got the project's tickets finished, its lanes' reads included, in epoch ms; null before one, and for the selected project, which follows the shared poll. */
+  checkedAt?: (projectPath: string) => number | null;
   /** The project's action cards, each drawn under its row; none when absent. */
   cardsOf?: (projectPath: string) => readonly ActionCard[];
   /** The Review changes card drawn under the terminal's lane, or null when it has none; none when absent. */
@@ -581,8 +584,9 @@ export const LaneCard = ({ drawn, opening, dismissal }: { drawn: LaneCardToDraw 
 };
 
 /**
- * Ready to start and Blocked under a project's terminals, each Ready to start row with its action
- * card or the Undo of the card dismissed there, the line a card that no longer qualifies at Send
+ * Ready to start and Blocked under a project's terminals, under a header with the project's Refresh
+ * and, beside it, when a project that is not selected was last checked; each Ready to start row with
+ * its action card or the Undo of the card dismissed there, the line a card that no longer qualifies at Send
  * leaves after Ready to start, the Merged today count, the "N dismissed" toggle with each of the
  * project's dismissed cards and Restore, and the polite line that says where a card sent or which
  * card was dismissed or restored. Restoring the last dismissed card moves focus to that line.
@@ -605,6 +609,7 @@ export const PipelineSection = ({
   const onRestore = pipeline.onRestore;
   const { lists, complete } = read;
   const refresh = pipeline.onRefresh;
+  const checkedAt = pipeline.checkedAt?.(projectPath) ?? null;
   return (
     <div data-pipeline className="mt-2 pt-1 border-t border-[#30363d]/40">
       <ListSection
@@ -619,14 +624,17 @@ export const PipelineSection = ({
         onGone={gone.show}
         dismissal={{ ...dismissal, dismiss: announcedDismiss(dismissal, status.show) }}
         headerAction={
-          refresh && (
-            <RefreshButton
-              size="sm"
-              label={projectName ? `Refresh tickets for ${projectName}` : "Refresh tickets"}
-              refreshing={pipeline.isRefreshing?.(projectPath) ?? false}
-              onClick={() => refresh(projectPath)}
-            />
-          )
+          <div className="flex items-center gap-1">
+            {checkedAt !== null && <span className="text-[10px] text-[#8b949e]">checked {formatShortClock(checkedAt)}</span>}
+            {refresh && (
+              <RefreshButton
+                size="sm"
+                label={projectName ? `Refresh tickets for ${projectName}` : "Refresh tickets"}
+                refreshing={pipeline.isRefreshing?.(projectPath) ?? false}
+                onClick={() => refresh(projectPath)}
+              />
+            )}
+          </div>
         }
       />
       <GoneLine line={gone} />

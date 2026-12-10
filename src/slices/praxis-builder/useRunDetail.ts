@@ -5,7 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { GRAPH_RUN, type GraphRunDetail } from "./graphRunDetail.ts";
 import { createRunFollow, INITIAL_FOLLOW_VIEW, TEMPLATE_RUN, type FollowedRun, type RunDetail, type RunFollow, type RunFollowView } from "./runDetail.ts";
 import type { RunRow } from "./runsList.ts";
-import { useDocumentVisible } from "./useDocumentVisible.ts";
+import { useDocumentVisible } from "../../lib/useDocumentVisible.ts";
 
 const noFollow = () => () => {};
 
