@@ -5,6 +5,7 @@ import type { GithubPage } from "../github/paging.ts";
 import type { PullRequestLocation } from "../companion/usePullRequestReadiness.ts";
 import { formatUtcTimestamp, startOfLocalDay } from "../../lib/dates.ts";
 import { normalizePath } from "../../utils/paths.ts";
+import { useDocumentVisible } from "../praxis-builder/useDocumentVisible.ts";
 
 /** Tickets asked for per page. */
 export const TICKETS_PAGE_SIZE = 100;
@@ -12,8 +13,6 @@ export const TICKETS_PAGE_SIZE = 100;
 export const OPEN_TICKETS_READ_CAP = 300;
 /** Most tickets closed today read per repository. */
 export const CLOSED_TICKETS_READ_CAP = 200;
-/** How often the pipeline reads GitHub again while the app runs, in ms. */
-export const PIPELINE_REFRESH_MS = 120_000;
 
 /** What the pipeline read about one repository's tickets. */
 export interface RepoTickets {
@@ -85,54 +84,82 @@ function keepGiven<T>(prev: Readonly<Record<string, T>>, given: (key: string) =>
 }
 
 /**
- * Forgets each key in `fetched` that `given` does not hold, and bumps its run counter so a read in
+ * Forgets each key in `reads` that `given` does not hold, and bumps its run counter so a read in
  * flight for it is dropped when it lands.
  */
-function forgetNotGiven(fetched: Map<string, number>, runs: Map<string, number>, given: (key: string) => boolean): void {
-  for (const key of fetched.keys()) {
+function forgetNotGiven(reads: Map<string, unknown> | Set<string>, runs: Map<string, number>, given: (key: string) => boolean): void {
+  for (const key of reads.keys()) {
     if (given(key)) continue;
-    fetched.delete(key);
+    reads.delete(key);
     runs.set(key, (runs.get(key) ?? 0) + 1);
   }
 }
 
+/** What the pipeline follows to know when to read GitHub again. */
+export interface PipelineFollowing {
+  /** Whether the Projects panel is open. */
+  open: boolean;
+  /** The selected project's folder, which follows the shared poll; absent or empty when none is. */
+  selected?: string;
+  /** The shared poll's `githubChangeSeq`: each bump reads the selected project again. */
+  changeSeq?: number;
+  /** Bumped as polling recovers from trouble: reads the selected project again if its last read has not succeeded. */
+  recoverySeq?: number;
+}
+
+/** How a project's last read went, with each lane's read since; one never read has none. */
+type ReadState = "running" | "landed" | "failed";
+
 /**
  * Keeps the pipeline's reads: each repository's tickets, and each lane's pull request through
- * `get_github_pr_readiness` with when its last read that landed started, read when the
- * repositories or pull requests change, every
- * `PIPELINE_REFRESH_MS`, when `open` turns true as the Projects panel opens, on `reload` (all
- * repositories), and on `reloadRepo` (one repository and its lanes). `rereadRepo` is `reloadRepo`
- * that resolves to what it read, once every read has landed or failed. A read that a newer one
- * replaced, or that arrives after unmount, is dropped; a failed read keeps what was read before.
- * A repository or pull request no longer given keeps no read, and is read afresh if given again.
+ * `get_github_pr_readiness` with when its last read that landed started. No timer reads any of it
+ * (#1240):
+ *
+ * - The selected project is read when it is selected, on each `changeSeq` bump, and on a
+ *   `recoverySeq` bump if its last read has not succeeded.
+ * - Every repository is read when `open` turns true as the Projects panel opens.
+ * - `reloadOthers` reads every repository but the selected one, and `rereadRepo` reads one
+ *   repository and its lanes and resolves to what it read, once every read has landed or failed.
+ * - A repository or lane that has never been read, as at launch, gets its first read once it is the
+ *   selected project's, or once the panel is open in a window that is not minimized.
+ *
+ * A read that a newer one replaced, or that arrives after unmount, is dropped; a failed read keeps
+ * what was read before. A repository or pull request no longer given keeps no read, and is read
+ * afresh if given again.
  */
 export function usePipelineReads(
   repoPaths: readonly string[],
   pullRequests: readonly PullRequestLocation[],
-  open = true,
+  { open, selected, changeSeq, recoverySeq }: PipelineFollowing,
 ): {
   tickets: Readonly<Record<string, RepoTickets>>;
   readiness: Readonly<Record<string, PullRequestReadiness>>;
   /** When the read each entry of `readiness` came from started, in epoch ms, by the same key. */
   readinessReadAt: Readonly<Record<string, number>>;
-  reload: () => void;
-  reloadRepo: (repoPath: string) => void;
+  reloadOthers: () => void;
   rereadRepo: (repoPath: string) => Promise<RepoReread>;
   isRefreshing: (repoPath: string) => boolean;
+  /**
+   * When the last read of the repository whose tickets landed finished, its lanes' reads included,
+   * in epoch ms; null before one. A lane's failed read does not hold it back.
+   */
+  checkedAt: (repoPath: string) => number | null;
 } {
   const [tickets, setTickets] = useState<Readonly<Record<string, RepoTickets>>>({});
   const [readiness, setReadiness] = useState<Readonly<Record<string, PullRequestReadiness>>>({});
   const [readinessReadAt, setReadinessReadAt] = useState<Readonly<Record<string, number>>>({});
-  const [globalGen, setGlobalGen] = useState(0);
-  const [repoGens, setRepoGens] = useState<Readonly<Record<string, number>>>({});
   const [inFlight, setInFlight] = useState<Readonly<Record<string, number>>>({});
+  const [checked, setChecked] = useState<Readonly<Record<string, number>>>({});
   const mountedRef = useRef(true);
-  const fetchedTicketGenRef = useRef(new Map<string, number>());
-  const fetchedPrGenRef = useRef(new Map<string, number>());
+  const visible = useDocumentVisible();
+  // How each repository's last read went, by normalized path, and the key of each pull request read.
+  const repoReadsRef = useRef(new Map<string, ReadState>());
+  const prReadsRef = useRef(new Set<string>());
   const ticketRunRef = useRef(new Map<string, number>());
   const prRunRef = useRef(new Map<string, number>());
   const repoKey = [...new Set(repoPaths)].sort().join("\n");
   const prKey = [...new Set(pullRequests.map(pullRequestKey))].sort().join("\n");
+  const selectedNorm = normalizePath(selected);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -140,6 +167,13 @@ export function usePipelineReads(
       mountedRef.current = false;
     };
   }, []);
+
+  // The repositories, the lanes' pull requests and the selected project as last given. Set before
+  // the effects below, which read from it.
+  const givenRef = useRef({ repoPaths, pullRequests, selectedNorm });
+  useEffect(() => {
+    givenRef.current = { repoPaths, pullRequests, selectedNorm };
+  }, [repoPaths, pullRequests, selectedNorm]);
 
   const bumpInFlight = useCallback((normPath: string, delta: 1 | -1) => {
     if (!mountedRef.current) return;
@@ -149,19 +183,6 @@ export function usePipelineReads(
       return { ...prev, [normPath]: next };
     });
   }, []);
-
-  useEffect(() => {
-    const timer = setInterval(() => setGlobalGen((g) => g + 1), PIPELINE_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, []);
-
-  // A read when the Projects panel opens, beside the timed one; the first read covers a panel that
-  // is open from the start.
-  const wasOpen = useRef(open);
-  useEffect(() => {
-    if (open && !wasOpen.current) setGlobalGen((g) => g + 1);
-    wasOpen.current = open;
-  }, [open]);
 
   /** Reads the tickets of `repoPath` and keeps them unless a newer read started; resolves to them, or to null when the read failed. */
   const readTickets = useCallback(
@@ -190,6 +211,7 @@ export function usePipelineReads(
   const readPullRequest = useCallback(
     (location: PullRequestLocation): Promise<PullRequestRead | null> => {
       const key = pullRequestKey(location);
+      prReadsRef.current.add(key);
       const norm = normalizePath(location.repoPath);
       const run = (prRunRef.current.get(key) ?? 0) + 1;
       prRunRef.current.set(key, run);
@@ -212,66 +234,84 @@ export function usePipelineReads(
     [bumpInFlight],
   );
 
-  useEffect(() => {
-    const paths = repoKey ? repoKey.split("\n") : [];
-    const active = new Set(paths.map(normalizePath));
-    // A repository no longer given, as a hidden project's, keeps no read: one in flight is dropped
-    // when it lands, and the one kept goes, so it is read afresh if it is given again.
-    forgetNotGiven(fetchedTicketGenRef.current, ticketRunRef.current, (key) => active.has(key));
-    setTickets((prev) => keepGiven(prev, (path) => active.has(normalizePath(path))));
-    for (const repoPath of paths) {
-      const norm = normalizePath(repoPath);
-      const gen = globalGen + (repoGens[norm] ?? 0);
-      if (fetchedTicketGenRef.current.get(norm) === gen) continue;
-      fetchedTicketGenRef.current.set(norm, gen);
-      void readTickets(repoPath);
-    }
-  }, [repoKey, globalGen, repoGens, readTickets]);
-
-  useEffect(() => {
-    const keys = prKey ? prKey.split("\n") : [];
-    const active = new Set(keys);
-    // Likewise a pull request no longer given keeps no read.
-    const given = (key: string) => active.has(key);
-    forgetNotGiven(fetchedPrGenRef.current, prRunRef.current, given);
-    setReadiness((prev) => keepGiven(prev, given));
-    setReadinessReadAt((prev) => keepGiven(prev, given));
-    const byKey = new Map(pullRequests.map((location) => [pullRequestKey(location), location]));
-    for (const key of keys) {
-      const location = byKey.get(key);
-      if (!location) continue;
-      const norm = normalizePath(location.repoPath);
-      const gen = globalGen + (repoGens[norm] ?? 0);
-      if (fetchedPrGenRef.current.get(key) === gen) continue;
-      fetchedPrGenRef.current.set(key, gen);
-      void readPullRequest(location);
-    }
-    // `pullRequests` is read through `prKey`, which changes whenever a location does.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prKey, globalGen, repoGens, readPullRequest]);
-
-  // The repositories and the lanes' pull requests as last given, for `rereadRepo`.
-  const givenRef = useRef({ repoPaths, pullRequests });
-  useEffect(() => {
-    givenRef.current = { repoPaths, pullRequests };
-  }, [repoPaths, pullRequests]);
-
-  const reload = useCallback(() => setGlobalGen((g) => g + 1), []);
-  const reloadRepo = useCallback((repoPath: string) => {
-    const norm = normalizePath(repoPath);
-    setRepoGens((prev) => ({ ...prev, [norm]: (prev[norm] ?? 0) + 1 }));
-  }, []);
+  /** Reads the repository at `repoPath` and its lanes' pull requests; resolves once every read has landed or failed. */
   const rereadRepo = useCallback(
     async (repoPath: string): Promise<RepoReread> => {
       const norm = normalizePath(repoPath);
       // Kept under the repository's path as given, so the read replaces the one the panel draws from.
       const given = givenRef.current.repoPaths.find((path) => normalizePath(path) === norm) ?? repoPath;
       const lanes = [...new Map(givenRef.current.pullRequests.filter((l) => normalizePath(l.repoPath) === norm).map((l) => [pullRequestKey(l), l])).values()];
-      const [tickets, ...reads] = await Promise.all([readTickets(given), ...lanes.map(readPullRequest)]);
+      repoReadsRef.current.set(norm, "running");
+      const ticketRead = readTickets(given);
+      const run = ticketRunRef.current.get(norm);
+      const [tickets, ...reads] = await Promise.all([ticketRead, ...lanes.map(readPullRequest)]);
+      // A newer read of the repository, or its leaving the panel, took this one's place.
+      if (mountedRef.current && ticketRunRef.current.get(norm) === run) {
+        repoReadsRef.current.set(norm, tickets !== null && !reads.includes(null) ? "landed" : "failed");
+        if (tickets !== null) {
+          const now = Date.now();
+          setChecked((prev) => ({ ...prev, [norm]: now }));
+        }
+      }
       return { tickets, pullRequests: reads.filter((read): read is PullRequestRead => read !== null) };
     },
     [readTickets, readPullRequest],
   );
+
+  /**
+   * Reads each given repository `due` is true for, with its lanes, and then each given pull request
+   * still unread that `laneDue` is true for. A lane of a folder that is no given repository, as a
+   * terminal outside every project has, is read when either is.
+   */
+  const readDue = useCallback(
+    (due: (norm: string) => boolean, laneDue: (norm: string) => boolean = () => false) => {
+      const { repoPaths: paths, pullRequests: lanes } = givenRef.current;
+      const repos = new Map(paths.map((path) => [normalizePath(path), path]));
+      for (const [norm, path] of repos) if (due(norm)) void rereadRepo(path);
+      for (const [key, lane] of new Map(lanes.map((l) => [pullRequestKey(l), l]))) {
+        const norm = normalizePath(lane.repoPath);
+        const unread = !prReadsRef.current.has(key) && laneDue(norm);
+        if (!unread && (repos.has(norm) || !due(norm))) continue;
+        void readPullRequest(lane).then((read) => {
+          if (read === null && repoReadsRef.current.get(norm) === "landed") repoReadsRef.current.set(norm, "failed");
+        });
+      }
+    },
+    [rereadRepo, readPullRequest],
+  );
+
+  const seenRef = useRef<{ open: boolean; selectedNorm: string; changeSeq?: number; recoverySeq?: number } | null>(null);
+  useEffect(() => {
+    // A repository no longer given, as a hidden project's, keeps no read: one in flight is dropped
+    // when it lands, and the one kept goes, so it is read afresh if it is given again. Likewise a
+    // pull request.
+    const repos = new Set(givenRef.current.repoPaths.map(normalizePath));
+    const prs = new Set(givenRef.current.pullRequests.map(pullRequestKey));
+    forgetNotGiven(repoReadsRef.current, ticketRunRef.current, (norm) => repos.has(norm));
+    forgetNotGiven(prReadsRef.current, prRunRef.current, (key) => prs.has(key));
+    setTickets((prev) => keepGiven(prev, (path) => repos.has(normalizePath(path))));
+    setChecked((prev) => keepGiven(prev, (norm) => repos.has(norm)));
+    setReadiness((prev) => keepGiven(prev, (key) => prs.has(key)));
+    setReadinessReadAt((prev) => keepGiven(prev, (key) => prs.has(key)));
+
+    const seen = seenRef.current;
+    seenRef.current = { open, selectedNorm, changeSeq, recoverySeq };
+    const opened = seen !== null && open && !seen.open;
+    const readOfSelected = repoReadsRef.current.get(selectedNorm);
+    const followed =
+      seen !== null &&
+      // A read already running, as the first one at launch, also serves the switch to its project.
+      ((selectedNorm !== seen.selectedNorm && readOfSelected !== "running") ||
+        changeSeq !== seen.changeSeq ||
+        (recoverySeq !== seen.recoverySeq && readOfSelected !== "landed"));
+    const mayStart = (norm: string) => norm === selectedNorm || (open && visible);
+    const firstDue = (norm: string) => repos.has(norm) && !repoReadsRef.current.has(norm) && mayStart(norm);
+    readDue((norm) => opened || (followed && norm === selectedNorm) || firstDue(norm), mayStart);
+    // `repoKey` and `prKey` stand for the repositories and pull requests read through `givenRef`.
+  }, [repoKey, prKey, open, visible, selectedNorm, changeSeq, recoverySeq, readDue]);
+
+  const reloadOthers = useCallback(() => readDue((norm) => norm !== givenRef.current.selectedNorm), [readDue]);
   const isRefreshing = useCallback((repoPath: string) => (inFlight[normalizePath(repoPath)] ?? 0) > 0, [inFlight]);
-  return { tickets, readiness, readinessReadAt, reload, reloadRepo, rereadRepo, isRefreshing };
+  const checkedAt = useCallback((repoPath: string) => checked[normalizePath(repoPath)] ?? null, [checked]);
+  return { tickets, readiness, readinessReadAt, reloadOthers, rereadRepo, isRefreshing, checkedAt };
 }

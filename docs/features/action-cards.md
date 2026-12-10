@@ -374,20 +374,32 @@ card whose terminal is working again leaves the list until the terminal stops fo
 
 ## How fresh a card is
 
-The Projects panel reads each project's tickets, and the pull request of each lane, from GitHub
-every 120 seconds, and again each time you open the Projects panel. Quay doesn't ask GitHub
-whether anything changed since the last read; each read is a full one.
+The Projects panel reads a project's tickets, and the pull request of each lane, from GitHub in
+full. When it does depends on whether the project is selected:
 
-A card's age, such as "as of 3 min ago", counts from the last of those reads that landed. A read
-that fails changes nothing on the card, so its age keeps growing. Once the card's data is more
-than 10 minutes old, the age turns the warning colour, and hovering over it says it was read more
-than 10 minutes ago. The rest of the card stays as it was.
+- **The selected project** is read when you select it, and again each time Quay's GitHub polling
+  finds a change there or Quay itself changes something on GitHub.
+- **Every other project** is never read on a timer. It is read when you open the Projects panel,
+  when you press the refresh button on its row, when you close one of its tickets from the panel,
+  and after a merge from the Merge undo window. Its row shows when its last read finished, such as
+  "checked 2:14 PM", next to the refresh button.
+
+Opening the panel, or pressing the refresh button on its row, reads the selected project too. A
+project or lane the panel has not read yet, as at launch, is read once the panel is open and Quay
+is not minimized.
+
+A card's age, such as "as of 3 min ago", counts from the last of those reads that landed, not from
+the last poll, so it also grows while polling finds nothing new. A read that fails changes nothing
+on the card, so its age keeps growing. Once the card's data is more than 10 minutes old, the age
+turns the warning colour, and hovering over it says it was read more than 10 minutes ago. The rest
+of the card stays as it was.
 
 ### Checked again on Send
 
 When you click **Send**, before it checks the terminal or the folder the card sends to, Quay reads
 the card's repository from GitHub again, the same read the project's refresh button makes, and
-checks the card against what it finds.
+checks the card against what it finds. That read also updates the project's lists, lanes and
+"checked" time.
 
 An Implement ticket card's ticket must still be:
 

@@ -116,7 +116,7 @@ async function renderPipeline(given: Given, tickets: (repoPath: string) => Githu
   let pipeline: ProjectsPipeline | null = null;
   const Harness = () => {
     const cardStore = useCardStore(storage);
-    pipeline = useProjectsPipeline(current.terminals, current.projects, {}, linking, () => false, moves, cardStore, true, true).pipeline;
+    pipeline = useProjectsPipeline(current.terminals, current.projects, {}, linking, () => false, moves, cardStore, { open: true }, true).pipeline;
     return null;
   };
   const container = document.createElement("div");

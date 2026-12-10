@@ -8,6 +8,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { formatShortClock } from "../../lib/dates.ts";
 import type { GithubIssue } from "../github/types.ts";
 import type { TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
@@ -213,4 +214,18 @@ test("the pipeline refresh button refreshes only its project and reflects busy s
   assert.equal(btn.disabled, false);
   act(() => btn.click());
   assert.deepEqual(calls, ["refresh E:/alpha"]);
+});
+
+test("a project that is not selected says when it was last checked next to its Refresh; the selected one does not (#1240)", () => {
+  const at = Date.UTC(2026, 11, 10, 19, 14, 30);
+  const checkedText = (checkedAt: number | null) => {
+    const { container } = render({ onRefresh: () => {}, checkedAt: (path) => (path === ALPHA.path ? checkedAt : null) });
+    const beside = button(container, "Refresh tickets for alpha")!.parentElement!.textContent;
+    act(() => mounted!.root.unmount());
+    container.remove();
+    mounted = null;
+    return beside;
+  };
+  assert.equal(checkedText(at), `checked ${formatShortClock(at)}`);
+  assert.equal(checkedText(null)?.includes("checked"), false);
 });
