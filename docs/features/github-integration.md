@@ -69,9 +69,11 @@ Quay checks GitHub for the **selected project** by itself, so its GitHub views s
 - **Switching project**: Quay checks the new project at once. The views read the new project in full anyway, so this first check only records where it stands.
 - **Quay's own actions**: merging, commenting, closing, reopening, deleting or restoring a pull request's branch, and changing a ticket's assignees, labels or type reload the views at once. They don't wait for a check, and the next successful check doesn't reload the views again for the same action.
 
+A project with [no GitHub remote](#projects-with-no-github-remote) isn't polled.
+
 Checks never overlap. One that comes due while the last is still running is skipped, and each request may take up to 20 s.
 
-Refresh reads a view again whatever polling is doing. Unless polling has stopped, it doesn't set off a check, so the [Polling marker](#the-polling-marker)'s time stays.
+Refresh reads a view again whatever polling is doing. Unless polling has stopped, or the project had no GitHub remote, it doesn't set off a check, so the [Polling marker](#the-polling-marker)'s time stays.
 
 ### What reloads
 
@@ -117,6 +119,22 @@ A rate limit that one of the views' own GraphQL reads runs into pauses polling t
 
 The views keep their last good data through all of this.
 
+### Projects with no GitHub remote
+
+When the selected project's folder isn't in a git repository, or none of its remotes fetches from a GitHub host, there is nothing to poll. The marker doesn't show, the status bar has no **GitHub** item, and Quay makes no more checks.
+
+These count as GitHub hosts:
+
+- `github.com`;
+- the host in the `GH_HOST` environment variable, if Quay was started with one;
+- each host `gh` is signed in to, such as your GitHub Enterprise Server. Quay reads them from `gh`'s `hosts.yml`.
+
+A remote can be an HTTPS or an SSH URL. Quay looks up an SSH alias, such as `git@github-work:owner/repo.git`, with `ssh -G`, as `gh` does.
+
+After you add a GitHub remote, press Refresh in any GitHub view, switch project or come back to Quay, and polling starts. If your account is waiting out a rate limit, it starts once the wait is over.
+
+When Quay can't tell, for example because git refuses to read the repository, it polls and shows any trouble as usual. It also polls when Quay was started with `GH_REPO` set, since `gh` then uses that repository for every folder.
+
 ### GitHub in the status bar
 
 While polling is retrying, paused or stopped, the status bar shows a **GitHub** item with the marker's dot. Its tooltip is the marker's text, and clicking it opens Source control. It goes away once a check succeeds. While polling is healthy there is no item.
@@ -141,8 +159,6 @@ Press Refresh when you need one of these at once. Otherwise it shows after the n
 - **A change made just after Quay's own action.** The next successful check takes everything up to then as already seen, so a change someone else makes between the action's reload and that check doesn't reload the views.
 - **A commit status.** The checks probe asks about check runs, such as those of GitHub Actions. It doesn't see a service that reports through the older commit statuses finish.
 - **A reload that failed.** If a view's reload fails but the checks keep succeeding, the view keeps what it had.
-
-A project with no GitHub remote reads as retrying for as long as it is selected, although retrying can't help. This is a known gap: see [P11: A project with no GitHub remote reads as polling trouble](https://github.com/seanrobertwright/Quay-2/issues/1290).
 
 #### What GitHub counts as an update
 
