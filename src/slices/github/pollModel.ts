@@ -12,6 +12,11 @@ const RETRY_WAITS_MS = [30_000, 60_000, 120_000, 300_000];
 const RATE_LIMIT_WAITS_MS = [60_000, 120_000, 240_000, 300_000];
 /** The longest delay `setTimeout` takes, in ms; a longer one fires at once. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
+/**
+ * How many healthy checks in a row after a bump show that the views' reloads got through. One is too
+ * few: a read may run for 20 s, so it can still fail after the next check, 15 s on, has answered.
+ */
+const RELOAD_PROVING_CHECKS = 2;
 
 /** What the Polling marker's tooltip says about the cadence. */
 export const POLL_TOOLTIP = "Checks GitHub every 15 s while Quay is in front, every 60 s otherwise, paused while minimized.";
@@ -81,6 +86,8 @@ export interface PollState {
   baseline: boolean;
   /** Whether Quay acted while the probe in flight ran, so the probe after it records the baseline too. */
   actedInFlight: boolean;
+  /** How many more healthy checks until the last bump's reloads count as done; trouble before then means they may have failed. */
+  reloadUnproven: number;
   /** When the selected project's last successful probe answered (epoch ms), or null before one. */
   checkedAt: number | null;
   /** What is wrong with polling, until a probe succeeds; null while nothing is. */
@@ -108,7 +115,10 @@ export interface PollStep {
   bump: boolean;
   /** What to tell a screen reader, or null. Only a change of state is told: never a healthy check or a change found. */
   announce: string | null;
-  /** Whether this is the first success after trouble, so a read that failed meanwhile may be tried again. */
+  /**
+   * Whether this is the first success after trouble, so a read that failed meanwhile may be tried
+   * again. False when it also bumps, since every view then reads again anyway.
+   */
   recovered: boolean;
 }
 
@@ -132,6 +142,7 @@ export function initialPollState(window: WindowState): PollState {
     probeWanted: false,
     baseline: true,
     actedInFlight: false,
+    reloadUnproven: 0,
     checkedAt: null,
     trouble: null,
     waiting: false,
@@ -189,7 +200,7 @@ const troubleKey = (trouble: PollTrouble) => (trouble.kind === "stopped" ? `stop
 /**
  * The shared GitHub poll's next step after `event`: whether to probe, when the timer next comes
  * due and whether to bump the change counter. A tick that comes due while a probe runs is skipped,
- * not queued. A switch's first successful answer records a baseline and never bumps, and an answer
+ * not queued. A switch's first successful answer records a baseline, so what it found never bumps, and an answer
  * for a project that is no longer selected is dropped. Quay's own action bumps at once, and the
  * next successful probe started after it records a baseline, so Quay's own write does not bump
  * again. An action on another repository, or on one that cannot be told apart from another, leaves
@@ -198,7 +209,8 @@ const troubleKey = (trouble: PollTrouble) => (trouble.kind === "stopped" ? `stop
  * An unhealthy answer starts a backoff wait, which only its timer ends, or stops the poll when
  * polling cannot fix itself. A stopped poll probes again on Refresh, a switch, focus or show. A
  * switch ends a failed check's wait, which may be the old project's own, but not a rate limit's,
- * which is the account's.
+ * which is the account's. The success that ends trouble bumps again when the trouble came soon after
+ * a bump, since GitHub reports each change once and the views' reloads may have failed.
  */
 export function pollStep(state: PollState, event: PollEvent): PollStep {
   const quiet = { bump: false, announce: null, recovered: false };
@@ -221,10 +233,12 @@ export function pollStep(state: PollState, event: PollEvent): PollStep {
         const troubled = { ...settled, probeWanted: false, trouble, waiting: wait !== null, announced: key };
         return { ...none, state: troubled, delay: wait, announce: key === state.announced ? null : troubleText(pollMarker(troubled)) };
       }
-      const bump = answer.changed && !state.baseline;
-      const recovered = state.announced !== null;
-      const healthy = { ...next.state, baseline: state.actedInFlight, checkedAt: now, trouble: null, announced: null };
-      return { state: healthy, probe: next.probe, delay: "keep", bump, announce: recovered ? "GitHub polling resumed" : null, recovered };
+      const resumed = state.announced !== null;
+      const bump = (answer.changed && !state.baseline) || (resumed && state.reloadUnproven > 0);
+      const reloadUnproven = bump ? RELOAD_PROVING_CHECKS : Math.max(0, state.reloadUnproven - 1);
+      const healthy = { ...next.state, baseline: state.actedInFlight, reloadUnproven, checkedAt: now, trouble: null, announced: null };
+      const announce = resumed ? "GitHub polling resumed" : null;
+      return { state: healthy, probe: next.probe, delay: "keep", bump, announce, recovered: resumed && !bump };
     }
     case "focus":
     case "show": {
@@ -256,7 +270,7 @@ export function pollStep(state: PollState, event: PollEvent): PollStep {
       const onSelected =
         event.repo === null ? isSamePath(event.repoPath, state.projectPath) : event.selectedRepo !== null && sameRepo(event.repo, event.selectedRepo);
       const next = onSelected ? { ...state, baseline: true, actedInFlight: state.inFlight } : state;
-      return { state: next, ...none, delay: "keep", bump: true };
+      return { state: { ...next, reloadUnproven: RELOAD_PROVING_CHECKS }, ...none, delay: "keep", bump: true };
     }
   }
 }

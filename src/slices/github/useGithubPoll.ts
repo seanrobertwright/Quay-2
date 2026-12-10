@@ -15,14 +15,15 @@ import {
 export interface GithubPoll {
   /**
    * What a view needs to follow the poll. Its `changeSeq` is bumped each time the selected project
-   * changes on GitHub or Quay changes something there itself. A new object only with a new `changeSeq`.
+   * changes on GitHub or Quay changes something there itself, and again after trouble that may have
+   * failed the reloads for such a change. A new object only with a new `changeSeq`.
    */
   follow: GithubFollow;
   /** What the Polling marker shows for the selected project. */
   marker: PollMarker;
   /** What polling last told a screen reader, for one polite live region; empty until it has something to say. */
   announcement: string;
-  /** Bumped each time a check succeeds after trouble, so a read that failed meanwhile is tried again. */
+  /** Bumped when a check succeeds after trouble without bumping `changeSeq`, so a read that failed meanwhile is tried again. */
   recoverySeq: number;
 }
 

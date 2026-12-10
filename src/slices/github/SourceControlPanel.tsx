@@ -286,7 +286,7 @@ export const SourceControlPanel = ({
 
   // Each load spawns `gh`, so each reruns only when its own inputs change: a filter change
   // refetches its own list and nothing else.
-  // A quiet load is the shared poll's: a failure keeps what is shown, and the next change retries.
+  // A quiet load is the shared poll's: a failure keeps what is shown, and the next bump retries.
   const loadRepo = useCallback((quiet = false) => {
     if (!repoPath) return;
     const run = ++repoRunRef.current;

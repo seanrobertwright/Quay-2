@@ -288,14 +288,20 @@ test("an action while a probe runs leaves the probe after it as the baseline too
 });
 
 test("a failed probe after an action leaves the next successful one as the baseline (#1239)", () => {
-  const poll = new FakePoller(PROJECT);
-  poll.answer();
-  poll.send(acted());
-  poll.advance(FOCUSED_POLL_MS);
-  poll.answer({ health: FAILED });
-  poll.advance(30_000);
-  poll.answer({ changed: true });
-  assert.equal(poll.bumps, 1);
+  for (const changed of [true, false]) {
+    const poll = new FakePoller(PROJECT);
+    poll.answer();
+    poll.send(acted());
+    poll.advance(FOCUSED_POLL_MS);
+    poll.answer({ health: FAILED });
+    poll.advance(30_000);
+    poll.answer({ changed });
+    // The one bump is the action's reload asked for again (#1238), whatever the baseline answers.
+    assert.equal(poll.bumps, 2);
+    poll.advance(FOCUSED_POLL_MS);
+    poll.answer({ changed: false });
+    assert.equal(poll.bumps, 2);
+  }
 });
 
 test("an action on another repository bumps, but the selected project's next change still does too (#1239)", () => {
@@ -561,6 +567,66 @@ test("the first success after trouble counts as a recovery, even as the baseline
   assert.equal(poll.bumps, 0);
   poll.advanceAnswering(60_000);
   assert.equal(poll.recoveries, 1);
+});
+
+test("a change whose reloads may have failed is reloaded again once polling recovers (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 1);
+  // The views' GraphQL reads hit the rate limit, which the next check reports.
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: LIMITED });
+  assert.equal(poll.bumps, 1, "nothing reloads during the wait");
+  poll.advance(60_000);
+  poll.answer({ changed: false });
+  assert.equal(poll.bumps, 2, "GitHub reports no new change, yet the views still owe the last one");
+
+  // The reloads hit the limit again, so the change is still owed.
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: LIMITED });
+  poll.advance(60_000);
+  poll.answer({ changed: false });
+  assert.equal(poll.bumps, 3);
+  poll.advanceAnswering(60_000);
+  assert.equal(poll.bumps, 3, "healthy checks reload nothing");
+});
+
+test("a reload that fails after the next check already answered is asked for again too (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  // A read may run for 20 s, longer than one 15 s check apart.
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: LIMITED });
+  poll.advance(60_000);
+  poll.answer();
+  assert.equal(poll.bumps, 2);
+});
+
+test("a recovery reloads nothing when no change was owed, and once when it brings a change of its own (#1238)", () => {
+  const poll = new FakePoller(PROJECT);
+  poll.answer();
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  poll.advanceAnswering(2 * FOCUSED_POLL_MS);
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: FAILED });
+  poll.advance(30_000);
+  poll.answer({ changed: false });
+  assert.equal(poll.bumps, 1);
+
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ changed: true });
+  poll.advance(FOCUSED_POLL_MS);
+  poll.answer({ health: FAILED });
+  poll.advance(30_000);
+  poll.answer({ changed: true });
+  assert.equal(poll.bumps, 3);
 });
 
 test("the status bar's item names the state and what pressing it does, and is absent while healthy (#1238)", () => {
