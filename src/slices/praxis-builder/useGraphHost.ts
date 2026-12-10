@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { createGraphHost, type GraphHost, type LocalGraphWorkflow } from "./graphHost.ts";
 import type { HostCondition } from "./praxisHost.ts";
 import type { DefinitionEntry } from "./types.ts";
-import { useDocumentVisible } from "./useDocumentVisible.ts";
+import { useDocumentVisible } from "../../lib/useDocumentVisible.ts";
 import { useProjectModels } from "./useProjectModels.ts";
 
 const newGraphHost = (projectPath: string) => createGraphHost({ projectPath });

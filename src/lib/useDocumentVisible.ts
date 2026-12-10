@@ -1,4 +1,4 @@
-// Whether Quay's window is shown. A view that polls the Praxis host stops while it isn't (#362).
+// Whether Quay's window is shown, for a view that stops or puts off its reads while it isn't (#362, #1240).
 import { useEffect, useState } from "react";
 
 /** True while the window is shown, not minimized or in a background tab. */

@@ -5,7 +5,7 @@ import type { GithubPage } from "../github/paging.ts";
 import type { PullRequestLocation } from "../companion/usePullRequestReadiness.ts";
 import { formatUtcTimestamp, startOfLocalDay } from "../../lib/dates.ts";
 import { normalizePath } from "../../utils/paths.ts";
-import { useDocumentVisible } from "../praxis-builder/useDocumentVisible.ts";
+import { useDocumentVisible } from "../../lib/useDocumentVisible.ts";
 
 /** Tickets asked for per page. */
 export const TICKETS_PAGE_SIZE = 100;

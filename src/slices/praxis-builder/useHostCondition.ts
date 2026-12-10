@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { hostConditionView } from "./hostCondition.ts";
 import { createHostRecheck } from "./hostRecheck.ts";
 import { createLatestCondition } from "./latestCondition.ts";
-import { useDocumentVisible } from "./useDocumentVisible.ts";
+import { useDocumentVisible } from "../../lib/useDocumentVisible.ts";
 import { checkHost, listenHostCondition, type HostCondition } from "./praxisHost.ts";
 
 export interface HostConditionState {

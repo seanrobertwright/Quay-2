@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import type { HostCondition } from "./praxisHost.ts";
 import { createTriggerHost, type LocalGraphTrigger, type TriggerHost } from "./triggerHost.ts";
 import type { DefinitionEntry } from "./types.ts";
-import { useDocumentVisible } from "./useDocumentVisible.ts";
+import { useDocumentVisible } from "../../lib/useDocumentVisible.ts";
 import { useProjectModels } from "./useProjectModels.ts";
 
 const newTriggerHost = (projectPath: string) => createTriggerHost({ projectPath });
