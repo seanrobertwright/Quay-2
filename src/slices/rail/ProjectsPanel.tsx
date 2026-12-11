@@ -15,7 +15,7 @@ import { folderMark } from "../workspace/projectFolder.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { SurfaceKey } from "../surface/surfaceTypes.ts";
 import { TerminalRow } from "./TerminalRow.tsx";
-import { LaneCard, LaneView, PipelineSection, laneCardOf, useRowDismissal, type ProjectsPipeline } from "./TicketPipeline.tsx";
+import { GoneLine, LaneCard, LaneView, PipelineSection, laneCardOf, useGoneLine, useRowDismissal, type ProjectsPipeline } from "./TicketPipeline.tsx";
 import { CardChip, useCardOpening } from "../action-cards/ActionCardView.tsx";
 
 export type { ProjectsPipeline } from "./TicketPipeline.tsx";
@@ -194,6 +194,8 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   };
 
   const [actionError, setActionError] = useState<string | null>(null);
+  /** The gone line of an action card whose lane, or whose project's lists, went with it. */
+  const gone = useGoneLine();
   /** What the panel could not do, shown at the top of the list until dismissed. */
   const panelError = actionError ?? reorder.error;
 
@@ -284,7 +286,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
         onRelaunch={onRelaunchTerminal}
         onOpenSurface={onOpenSurface}
       />
-      {pipeline && <LaneFor terminal={term} isActive={term.id === activeTerminalId} onSelect={() => onSelectTerminal(term.id)} pipeline={pipeline} />}
+      {pipeline && <LaneFor terminal={term} isActive={term.id === activeTerminalId} onSelect={() => onSelectTerminal(term.id)} pipeline={pipeline} showPanelGone={gone.show} />}
     </Fragment>
   );
 
@@ -405,6 +407,13 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Above the list, so it is in view however far the list is scrolled */}
+        {gone.text && (
+          <div className="px-2 py-1">
+            <GoneLine line={gone} />
+          </div>
+        )}
 
         {/* Tree Container */}
         <div ref={reorder.listRef} data-project-list className="relative flex-1 overflow-y-auto p-2 space-y-2">
@@ -767,7 +776,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       )}
                       </div>
                     )}
-                    {pipeline && <PipelineSection projectPath={proj.path} projectName={proj.name} pipeline={pipeline} />}
+                    {pipeline && <PipelineSection projectPath={proj.path} projectName={proj.name} pipeline={pipeline} showPanelGone={gone.show} />}
                   </div>
                 )}
               </div>
@@ -881,18 +890,20 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
 /**
  * The lane under a terminal row, when the terminal holds a ticket, with its Review changes card,
  * or that card's Review ready chip on the lane when it does not start open, or the Undo of the
- * card dismissed under it.
+ * card dismissed under it. `showPanelGone` shows the card's gone line once the lane is gone too.
  */
 const LaneFor = ({
   terminal,
   isActive,
   onSelect,
   pipeline,
+  showPanelGone,
 }: {
   terminal: TerminalInfo;
   isActive: boolean;
   onSelect: () => void;
   pipeline: ProjectsPipeline;
+  showPanelGone: (text: string) => void;
 }) => {
   const lane = pipeline.laneOf(terminal);
   const drawn = laneCardOf(terminal, pipeline);
@@ -908,7 +919,7 @@ const LaneFor = ({
         pipeline={pipeline}
         cardChip={drawn && !opening.open ? <CardChip card={drawn.card} ports={drawn.ports} onOpen={opening.openChip} /> : undefined}
       />
-      <LaneCard drawn={drawn} opening={opening} dismissal={dismissal} />
+      <LaneCard drawn={drawn} opening={opening} dismissal={dismissal} showPanelGone={showPanelGone} />
     </>
   ) : null;
 };

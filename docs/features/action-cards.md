@@ -436,7 +436,13 @@ you confirm the card again. As with any redraw, your prompt edits are dropped.
 **If the card goes while Quay is still checking,** for example because the lane's terminal starts
 working just after you click **Send**, a send that stops still says why. Its alert line, such as
 "claude-3 is no longer idle, so nothing was sent", takes the card's place, with focus, the same way
-as for a card that no longer qualifies.
+as for a card that no longer qualifies. If the card's data changed, the line says what changed and
+leaves out "Check the card and send again".
+
+**If the lane or the project's lists go too,** for example because you close the lane's terminal or
+collapse the project while Quay is still checking, the alert line, such as "The terminal claude-3 is
+gone, so nothing was sent", shows at the top of the Projects panel instead, above the projects, with
+focus. It fades the same way once you move on.
 
 ## What Quay records
 

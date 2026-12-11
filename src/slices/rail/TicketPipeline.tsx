@@ -362,7 +362,7 @@ const ListSection = ({
   cards?: readonly ActionCard[];
   /** Reports a sent card's "Sent to <target>". */
   onSent?: (text: string) => void;
-  /** Reports the line a card that no longer qualifies at Send, or went during it, leaves in its place. */
+  /** Shows a card's gone line. */
   onGone?: (text: string) => void;
   /** The card dismissed on one of this list's rows, and the moves that dismiss and undo. */
   dismissal?: RowDismissal;
@@ -475,11 +475,12 @@ function useStatusLine(): { text: string; show: (text: string) => void } {
 const GONE_FADE_MS = 300;
 
 /**
- * The line an action card that no longer qualifies at Send, or that went while its send was checked,
- * leaves in its place, which outlives the card. Showing it moves focus to it, since the card that held focus is gone; once focus leaves it,
- * as the operator moves on, it fades over `GONE_FADE_MS` and clears.
+ * An action card's gone line (see `SendReports`), which outlives the card. Showing it moves focus to
+ * it, since the card that held focus is gone; once focus leaves it, as the operator moves on, it
+ * fades over `GONE_FADE_MS` and clears. A line whose own place went with the card, as when a lane's
+ * terminal is closed or a project is collapsed, goes to `elsewhere` instead.
  */
-function useGoneLine() {
+export function useGoneLine(elsewhere?: (text: string) => void) {
   const [text, setText] = useState("");
   const [fading, setFading] = useState(false);
   /** Counts the lines shown, so each one asks for focus once it is drawn. */
@@ -491,12 +492,16 @@ function useGoneLine() {
   }, [shown]);
   const show = useCallback(
     (next: string) => {
+      if (!ref.current && elsewhere) {
+        elsewhere(next);
+        return;
+      }
       timer.clear();
       setFading(false);
       setText(next);
       setShown((n) => n + 1);
     },
-    [timer],
+    [timer, elsewhere],
   );
   const fade = useCallback(() => {
     setFading(true);
@@ -509,7 +514,7 @@ function useGoneLine() {
 }
 
 /** A card's gone line, an alert that holds focus until the operator moves on. */
-const GoneLine = ({ line }: { line: ReturnType<typeof useGoneLine> }) => (
+export const GoneLine = ({ line }: { line: ReturnType<typeof useGoneLine> }) => (
   <p
     ref={line.ref}
     role="alert"
@@ -550,16 +555,26 @@ const announcedDismiss = (dismissal: RowDismissal | undefined, announce: (text: 
 };
 
 /**
- * Under a terminal's lane: its Review changes card, `drawn`, when it is open, the line a card that
- * no longer qualifies at Send, or went during it, leaves in its place, and the polite line that says where the card
- * sent or that it was dismissed; both lines outlive the card. A card that does not start open is a
+ * Under a terminal's lane: its Review changes card, `drawn`, when it is open, its gone line, and the
+ * polite line that says where the card sent or that it was dismissed; both lines outlive the card. A
+ * gone line goes to `showPanelGone` once the lane is gone too. A card that does not start open is a
  * chip on the lane instead, and `opening` says whether the operator opened it. A card dismissed
  * under the lane, as `dismissal` holds, leaves "Dismissed. Undo" in its place, and Undo brings the
  * card back in full with focus on it.
  */
-export const LaneCard = ({ drawn, opening, dismissal }: { drawn: LaneCardToDraw | null; opening: CardOpening; dismissal?: RowDismissal }) => {
+export const LaneCard = ({
+  drawn,
+  opening,
+  dismissal,
+  showPanelGone,
+}: {
+  drawn: LaneCardToDraw | null;
+  opening: CardOpening;
+  dismissal?: RowDismissal;
+  showPanelGone: (text: string) => void;
+}) => {
   const status = useStatusLine();
-  const gone = useGoneLine();
+  const gone = useGoneLine(showPanelGone);
   const dismiss = announcedDismiss(dismissal, status.show);
   const lastDismissed = dismissal?.lastDismissed ?? null;
   return (
@@ -586,22 +601,25 @@ export const LaneCard = ({ drawn, opening, dismissal }: { drawn: LaneCardToDraw 
 /**
  * Ready to start and Blocked under a project's terminals, under a header with the project's Refresh
  * and, beside it, when a project that is not selected was last checked; each Ready to start row with
- * its action card or the Undo of the card dismissed there, the line a card that no longer qualifies at Send,
- * or went during it, leaves after Ready to start, the Merged today count, the "N dismissed" toggle with each of the
- * project's dismissed cards and Restore, and the polite line that says where a card sent or which
- * card was dismissed or restored. Restoring the last dismissed card moves focus to that line.
+ * its action card or the Undo of the card dismissed there, a card's gone line after Ready to start,
+ * the Merged today count, the "N dismissed" toggle with each of the project's dismissed cards and
+ * Restore, and the polite line that says where a card sent or which card was dismissed or restored.
+ * Restoring the last dismissed card moves focus to that line. A gone line goes to `showPanelGone`
+ * once these lists are no longer drawn.
  */
 export const PipelineSection = ({
   projectPath,
   projectName,
   pipeline,
+  showPanelGone,
 }: {
   projectPath: string;
   projectName?: string;
   pipeline: ProjectsPipeline;
+  showPanelGone: (text: string) => void;
 }) => {
   const status = useStatusLine();
-  const gone = useGoneLine();
+  const gone = useGoneLine(showPanelGone);
   const dismissal = useRowDismissal(pipeline);
   const statusRef = useRef<HTMLParagraphElement>(null);
   const read = pipeline.listsOf(projectPath);
