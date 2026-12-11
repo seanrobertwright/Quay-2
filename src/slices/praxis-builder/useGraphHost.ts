@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { createGraphHost, type GraphHost, type LocalGraphWorkflow } from "./graphHost.ts";
 import type { HostCondition } from "./praxisHost.ts";
 import type { DefinitionEntry } from "./types.ts";
-import { useDocumentVisible } from "../../lib/useDocumentVisible.ts";
+import { useWindowShown } from "../../lib/windowShown.ts";
 import { useProjectModels } from "./useProjectModels.ts";
 
 const newGraphHost = (projectPath: string) => createGraphHost({ projectPath });
@@ -57,7 +57,7 @@ export function useGraphHost(
   }, [graphs, groupShown, listed]);
 
   // The candidate poll stops whenever the form leaves the screen, the window included.
-  const visible = useDocumentVisible();
+  const visible = useWindowShown();
   const watched = visible ? onScreen : null;
   useEffect(() => {
     if (!graphs) return;

@@ -44,6 +44,7 @@ type Callback = (event: { event: string; id: number; payload: unknown }) => void
 const callbacks: Callback[] = [];
 const listeners = new Map<number, { event: string; callback: Callback }>();
 let lastListener = 0;
+let minimized = false;
 const fakeEventCommands = new Map<string, (args: Record<string, unknown>) => unknown>([
   [
     "plugin:event|listen",
@@ -53,6 +54,7 @@ const fakeEventCommands = new Map<string, (args: Record<string, unknown>) => unk
     },
   ],
   ["plugin:event|unlisten", () => null],
+  ["plugin:window|is_minimized", () => minimized],
 ]);
 Object.assign(window, {
   __TAURI_INTERNALS__: {
@@ -96,6 +98,12 @@ export function fakeInvoke(impl: Invoke): void {
 /** Delivers the Tauri event `event` to whatever listens for it. */
 export function emitEvent(event: string, payload: unknown): void {
   for (const [id, listener] of [...listeners]) if (listener.event === event) listener.callback({ event, id, payload });
+}
+
+/** Minimizes Quay's window, or restores it, telling the page only what Tauri does: that the window was resized. Call it inside `act`, and restore it before the test ends. */
+export function setMinimized(to: boolean): void {
+  minimized = to;
+  emitEvent("tauri://resize", to ? { width: 0, height: 0 } : { width: 1280, height: 800 });
 }
 
 /** Types `value` into `field` as the operator would: sets its value past React's tracker and fires the input event React listens for. Call it inside `act`. */

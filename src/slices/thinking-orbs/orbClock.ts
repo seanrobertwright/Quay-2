@@ -1,5 +1,7 @@
 // One shared requestAnimationFrame clock so every visible thinking orb stays in phase and
-// stops ticking completely when no orbs are visible or the document is hidden.
+// stops ticking completely when no orbs are visible or Quay's window is not showing.
+
+import { isWindowShown, onWindowShownChange } from "../../lib/windowShown.ts";
 
 export type OrbClockListener = (seconds: number) => void;
 
@@ -93,11 +95,10 @@ const browserHost: OrbClockHost = {
   now: () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
   requestFrame: (cb) => requestAnimationFrame(cb),
   cancelFrame: (id) => cancelAnimationFrame(id),
-  isHidden: () => typeof document !== "undefined" && document.visibilityState === "hidden",
+  isHidden: () => typeof document !== "undefined" && !isWindowShown(),
   onVisibilityChange: (cb) => {
     if (typeof document === "undefined") return () => {};
-    document.addEventListener("visibilitychange", cb);
-    return () => document.removeEventListener("visibilitychange", cb);
+    return onWindowShownChange(cb);
   },
 };
 

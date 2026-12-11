@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { hostConditionView } from "./hostCondition.ts";
 import { createHostRecheck } from "./hostRecheck.ts";
 import { createLatestCondition } from "./latestCondition.ts";
-import { useDocumentVisible } from "../../lib/useDocumentVisible.ts";
+import { useWindowShown } from "../../lib/windowShown.ts";
 import { checkHost, listenHostCondition, type HostCondition } from "./praxisHost.ts";
 
 export interface HostConditionState {
@@ -24,7 +24,7 @@ export function useHostCondition(projectPath: string | null, hostNeeded: boolean
   const [latest] = useState(createLatestCondition);
   const [condition, setCondition] = useState<HostCondition>({ state: "notCheckedYet" });
   const [error, setError] = useState<string | null>(null);
-  const visible = useDocumentVisible();
+  const visible = useWindowShown();
 
   // Reads the backend's condition for the project, keeping the answer only if it is the newest.
   const read = useCallback(

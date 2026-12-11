@@ -1,9 +1,10 @@
 // Background Archon server health probe for the status bar: polls the lightweight
-// `archon_check_health` command only while the status bar is visible and the window is not hidden,
+// `archon_check_health` command only while the status bar is visible and the window is showing,
 // and immediately mirrors any fresher online/offline reading from the Workflows panel.
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ArchonHealth } from "../archon/types.ts";
+import { isWindowShown, onWindowShownChange } from "../../lib/windowShown.ts";
 import { archonHealthFrom, mergeArchonHealth, type ArchonHealthState } from "./statusBarState.ts";
 
 /** How often the status bar probes Archon when the bar is shown and visible, in ms. */
@@ -25,7 +26,7 @@ export function useArchonHealth({ enabled, workflowsOnline }: Options): ArchonHe
     let active = true;
 
     const probe = async () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (!isWindowShown()) return;
       const seq = ++seqRef.current;
       try {
         const result = await invoke<ArchonHealth>("archon_check_health");
@@ -38,17 +39,15 @@ export function useArchonHealth({ enabled, workflowsOnline }: Options): ArchonHe
 
     void probe();
     const timer = window.setInterval(() => void probe(), ARCHON_HEALTH_POLL_MS);
-    const onVisible = () => {
-      if (document.visibilityState !== "hidden") void probe();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onVisible);
+    const onShown = () => void probe();
+    const stopFollowing = onWindowShownChange(onShown);
+    window.addEventListener("focus", onShown);
 
     return () => {
       active = false;
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", onVisible);
+      stopFollowing();
+      window.removeEventListener("focus", onShown);
     };
   }, [enabled]);
 

@@ -5,7 +5,7 @@ import type { GithubPage } from "../github/paging.ts";
 import type { PullRequestLocation } from "../companion/usePullRequestReadiness.ts";
 import { formatUtcTimestamp, startOfLocalDay } from "../../lib/dates.ts";
 import { normalizePath } from "../../utils/paths.ts";
-import { useDocumentVisible } from "../../lib/useDocumentVisible.ts";
+import { useWindowShown } from "../../lib/windowShown.ts";
 
 /** Tickets asked for per page. */
 export const TICKETS_PAGE_SIZE = 100;
@@ -156,7 +156,7 @@ export function usePipelineReads(
   const [inFlight, setInFlight] = useState<Readonly<Record<string, number>>>({});
   const [checked, setChecked] = useState<Readonly<Record<string, number>>>({});
   const mountedRef = useRef(true);
-  const visible = useDocumentVisible();
+  const visible = useWindowShown();
   // How each repository's last read went, by normalized path, and the key of each pull request read.
   const repoReadsRef = useRef(new Map<string, ReadState>());
   const prReadsRef = useRef(new Set<string>());

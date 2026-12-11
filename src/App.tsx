@@ -26,6 +26,7 @@ import { SettingsDialog, type SettingsFocusRequest } from "./slices/shell/Settin
 import { StatusBar } from "./slices/shell/StatusBar";
 import { activeProjectBranch } from "./slices/shell/statusBarState";
 import { useArchonHealth } from "./slices/shell/useArchonHealth";
+import { isWindowShown, onWindowShownChange } from "./lib/windowShown";
 import { useShellPrefs } from "./slices/shell/useShellPrefs";
 import { applyShellAccent } from "./slices/shell/shellAccent";
 import { PieMenuHost } from "./slices/pie/PieMenuHost";
@@ -1165,16 +1166,16 @@ export function App() {
   useEffect(() => {
     if (!shellPrefs.statusBar || !activeRootRepo) return;
     const refresh = () => {
-      if (document.visibilityState !== "hidden") void refreshWorktrees(activeRootRepo);
+      if (isWindowShown()) void refreshWorktrees(activeRootRepo);
     };
     refresh();
     const timer = window.setInterval(refresh, 15_000);
     window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
+    const stopFollowing = onWindowShownChange(refresh);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
+      stopFollowing();
     };
   }, [shellPrefs.statusBar, activeRootRepo, activeProject, refreshWorktrees]);
   // The picked run as last read, or as it was picked until the engines are read again.
