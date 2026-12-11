@@ -1,4 +1,4 @@
-// The live parts the shell look stylesheet (`src/slices/shell/shellLook.css`) draws in neon. A
+// Note: The live parts the shell look stylesheet (`src/slices/shell/shellLook.css`) draws in neon. A
 // component marks a lit part with `data-neon={neonPart(part, lit)}`; the stylesheet has one
 // `[data-neon="…"]` rule per name here, which `neon.test.ts` checks.
 
