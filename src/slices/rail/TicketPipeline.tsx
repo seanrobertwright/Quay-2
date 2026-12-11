@@ -362,7 +362,7 @@ const ListSection = ({
   cards?: readonly ActionCard[];
   /** Reports a sent card's "Sent to <target>". */
   onSent?: (text: string) => void;
-  /** Reports the line a card that no longer qualifies at Send leaves in its place. */
+  /** Reports the line a card that no longer qualifies at Send, or went during it, leaves in its place. */
   onGone?: (text: string) => void;
   /** The card dismissed on one of this list's rows, and the moves that dismiss and undo. */
   dismissal?: RowDismissal;
@@ -475,8 +475,8 @@ function useStatusLine(): { text: string; show: (text: string) => void } {
 const GONE_FADE_MS = 300;
 
 /**
- * The line an action card that no longer qualifies at Send leaves in its place, which outlives the
- * card. Showing it moves focus to it, since the card that held focus is gone; once focus leaves it,
+ * The line an action card that no longer qualifies at Send, or that went while its send was checked,
+ * leaves in its place, which outlives the card. Showing it moves focus to it, since the card that held focus is gone; once focus leaves it,
  * as the operator moves on, it fades over `GONE_FADE_MS` and clears.
  */
 function useGoneLine() {
@@ -551,7 +551,7 @@ const announcedDismiss = (dismissal: RowDismissal | undefined, announce: (text: 
 
 /**
  * Under a terminal's lane: its Review changes card, `drawn`, when it is open, the line a card that
- * no longer qualifies at Send leaves in its place, and the polite line that says where the card
+ * no longer qualifies at Send, or went during it, leaves in its place, and the polite line that says where the card
  * sent or that it was dismissed; both lines outlive the card. A card that does not start open is a
  * chip on the lane instead, and `opening` says whether the operator opened it. A card dismissed
  * under the lane, as `dismissal` holds, leaves "Dismissed. Undo" in its place, and Undo brings the
@@ -586,8 +586,8 @@ export const LaneCard = ({ drawn, opening, dismissal }: { drawn: LaneCardToDraw 
 /**
  * Ready to start and Blocked under a project's terminals, under a header with the project's Refresh
  * and, beside it, when a project that is not selected was last checked; each Ready to start row with
- * its action card or the Undo of the card dismissed there, the line a card that no longer qualifies at Send
- * leaves after Ready to start, the Merged today count, the "N dismissed" toggle with each of the
+ * its action card or the Undo of the card dismissed there, the line a card that no longer qualifies at Send,
+ * or went during it, leaves after Ready to start, the Merged today count, the "N dismissed" toggle with each of the
  * project's dismissed cards and Restore, and the polite line that says where a card sent or which
  * card was dismissed or restored. Restoring the last dismissed card moves focus to that line.
  */

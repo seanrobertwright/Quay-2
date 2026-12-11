@@ -87,27 +87,29 @@ function CardAge({ card, now }: { card: ActionCard; now: number }) {
   );
 }
 
-/** What a card view reports once a send settles: where it sent, or why its card no longer qualifies. */
+/** What a card view reports once a send settles: where it sent, or why nothing was sent when its card is gone. */
 export interface SendReports {
   /** Reports a sent card's "Sent to <target>", since the card goes once the link takes hold. */
   onSent: (text: string) => void;
-  /** Reports the line a card that no longer qualifies leaves in its place, since the card goes with the new read. */
+  /** Reports the line a card that went leaves in its place: one that no longer qualifies at the re-read, or one that went while its send was checked. */
   onGone: (text: string) => void;
 }
 
-/** An outcome the card shows itself: a refusal that leaves the card standing, or a change. */
+/** An outcome the card shows itself while it stands: a refusal or a change. */
 type ShownOutcome = Exclude<SendOutcome, { kind: "sent" }>;
 
 /**
- * Reports `outcome` through `reports` when it outlives the card: a send, or a card that no longer
- * qualifies. Returns the outcome the card shows itself instead, or null when it reported it.
+ * Reports `outcome` through `reports` when it outlives the card: a send, a card that no longer
+ * qualifies, or any other outcome once the card is not `drawn`, as when its terminal started working
+ * while the send was checked. Returns the outcome the card shows itself instead, or null when it
+ * reported it.
  */
-function reportOutcome(outcome: SendOutcome, { onSent, onGone }: SendReports): ShownOutcome | null {
+function reportOutcome(outcome: SendOutcome, drawn: boolean, { onSent, onGone }: SendReports): ShownOutcome | null {
   if (outcome.kind === "sent") {
     onSent(`Sent to ${outcome.target}`);
     return null;
   }
-  if (outcome.kind === "refused" && outcome.reason === "no_longer_qualifies") {
+  if (!drawn || (outcome.kind === "refused" && outcome.reason === "no_longer_qualifies")) {
     onGone(outcome.message);
     return null;
   }
@@ -416,7 +418,7 @@ function useTakeFocus(ref: RefObject<HTMLElement | null>, take: boolean | undefi
  * going away drops them. A refused send shows one alert line and moves focus to the field to fix; a
  * sent one is reported through `onSent`, since the card goes once the link takes hold. A card that
  * no longer qualifies at the send's re-read is reported through `onGone`, since it goes with the
- * new read; one whose data changed shows what changed in the alert line and moves focus back to the
+ * new read, and so is any send that stops after the card went; one whose data changed shows what changed in the alert line and moves focus back to the
  * button that opens the confirm row, so the operator confirms the redrawn card again. With
  * `takeFocus`, as when the operator opens its chip, the card takes focus as it is drawn.
  */
@@ -473,7 +475,8 @@ export function ImplementCardView({
     const target: TicketTarget = offered
       ? { kind: "idle_terminal", terminalId: offered.id, name: offered.name, folder: offered.folder, branch, base }
       : { kind: "new_worktree", projectPath: card.projectPath, branch, base };
-    const shown = reportOutcome(await sendCard(card, target, prompt, ports), reports);
+    const outcome = await sendCard(card, target, prompt, ports);
+    const shown = reportOutcome(outcome, mounted.current, reports);
     if (!mounted.current) return;
     setSending(false);
     setConfirming(false);
@@ -639,7 +642,8 @@ const REVIEW_TARGET_VIEW: Record<ReviewCardTarget["kind"], { option: (card: Revi
  * redraw of the card, such as at a new head, or its going away drops them. A refused send shows one
  * alert line and moves focus to the Send to list; a sent one is reported through `onSent`, since the
  * card goes once the review is recorded. A card that no longer qualifies at the send's re-read is
- * reported through `onGone`, since it goes with the new read; one whose pull request has a new head
+ * reported through `onGone`, since it goes with the new read, and so is any send that stops after
+ * the card went, as when its terminal started working; one whose pull request has a new head
  * shows that in the alert line and moves focus back to the button that opens the confirm row, so the
  * operator confirms the redrawn card again. With `takeFocus`, as when the operator opens its chip,
  * the card takes focus as it is drawn.
@@ -681,7 +685,8 @@ export function ReviewCardView({
 
   const send = async (text: string) => {
     setSending(true);
-    const shown = reportOutcome(await sendCard(card, reviewSendTarget(card), text, ports), reports);
+    const outcome = await sendCard(card, reviewSendTarget(card), text, ports);
+    const shown = reportOutcome(outcome, mounted.current, reports);
     if (!mounted.current) return;
     setSending(false);
     setConfirming(null);

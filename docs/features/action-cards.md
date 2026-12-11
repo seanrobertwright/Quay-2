@@ -433,6 +433,11 @@ you confirm the card again. As with any redraw, your prompt edits are dropped.
 **If Quay can't read GitHub,** nothing is sent, and the card's alert line says so, such as
 "Couldn't read #1097 from GitHub, so nothing was sent".
 
+**If the card goes while Quay is still checking,** for example because the lane's terminal starts
+working just after you click **Send**, a send that stops still says why. Its alert line, such as
+"claude-3 is no longer idle, so nothing was sent", takes the card's place, with focus, the same way
+as for a card that no longer qualifies.
+
 ## What Quay records
 
 Quay keeps the [card record](../guide/surfaces.md#the-card-record), a daily file of what becomes

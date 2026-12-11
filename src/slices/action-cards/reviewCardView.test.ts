@@ -366,6 +366,18 @@ test("a Review card that no longer qualifies at Send goes, leaving one alert lin
   assert.equal(container.querySelector("[data-card-gone]")?.textContent, "");
 });
 
+test("a Review card that goes while its send is checked, as when its terminal starts working, still says why nothing was sent, in one alert line under the lane that takes focus", async () => {
+  const { container, calls } = await render({ terminal: { ...LANE_TERMINAL, project_path: FOLDER, claude_status: "working" }, afterReread: null });
+  act(() => buttonNamed(cardIn(container), "Run in claude-3")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, ["read t3"]);
+  assert.equal(container.querySelector("[data-action-card]") === null, true);
+  const line = container.querySelector<HTMLElement>("[data-lane='t3'] + div [role='alert']")!;
+  assert.equal(line.textContent, "claude-3 is no longer idle, so nothing was sent");
+  assert.equal(document.activeElement === line, true);
+});
+
 test("a Review card whose pull request has new commits by Send redraws at the new head, says so, and asks to be confirmed again", async () => {
   const head = "b".repeat(40);
   const { container, calls } = await render({

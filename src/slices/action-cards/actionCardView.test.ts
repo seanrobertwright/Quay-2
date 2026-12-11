@@ -444,6 +444,21 @@ test("a chosen terminal that leaves the offer while the confirm row is open clos
   assert.deepEqual(calls, []);
 });
 
+test("a card that goes while its send is checked, as when a lower ticket takes the project's card, still says why nothing was sent, in one alert line that takes focus", async () => {
+  const { container, calls } = await render(2, { branch: "taken", afterReread: [card(1)] });
+  act(() => buttonNamed(cardIn(container), "Start in new worktree")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, []);
+  assert.equal(cardIn(container).dataset.actionCard, "1");
+  const alerts = [...container.querySelectorAll<HTMLElement>("[role='alert']")].filter((alert) => alert.textContent !== "");
+  assert.deepEqual(
+    alerts.map((alert) => alert.textContent),
+    ["The branch feat/2-ticket-2 is already used by a branch or a worktree, so nothing was sent"],
+  );
+  assert.equal(document.activeElement === alerts[0], true);
+});
+
 test("a card that no longer qualifies at Send goes, leaving one alert line in its place that takes focus and fades once the operator moves on", async () => {
   const { container, calls } = await render(2, {
     reread: { type: "implement", ticket: issue(2, { state: "CLOSED", labels: [{ name: "ready-for-agent" }] }), viewer: "you", linkedTo: null },
