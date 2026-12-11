@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import type { HostCondition } from "./praxisHost.ts";
 import { createTriggerHost, type LocalGraphTrigger, type TriggerHost } from "./triggerHost.ts";
 import type { DefinitionEntry } from "./types.ts";
-import { useDocumentVisible } from "../../lib/useDocumentVisible.ts";
+import { useWindowShown } from "../../lib/windowShown.ts";
 import { useProjectModels } from "./useProjectModels.ts";
 
 const newTriggerHost = (projectPath: string) => createTriggerHost({ projectPath });
@@ -59,7 +59,7 @@ export function useTriggerHost(
   }, [triggers, groupShown, listed]);
 
   // The candidate poll stops whenever the form leaves the screen, the window included.
-  const visible = useDocumentVisible();
+  const visible = useWindowShown();
   const watched = visible ? onScreen : null;
   useEffect(() => {
     if (!triggers) return;

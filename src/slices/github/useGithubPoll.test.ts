@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // The shared GitHub poll's wiring, with `probe_github_changes` and the timer faked: trouble backs
 // off and shows, a success clears it, and the operator's Refresh restarts a stopped poll.
-import { fakeInvoke, mount, unmount } from "../../test-support/dom.ts";
+import { fakeInvoke, mount, setMinimized, unmount } from "../../test-support/dom.ts";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
@@ -12,6 +12,7 @@ const { useGithubPoll } = await import("./useGithubPoll.ts");
 
 beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
 afterEach(async () => {
+  await act(async () => setMinimized(false));
   await unmount();
   mock.timers.reset();
   fakeInvoke((cmd) => Promise.reject(new Error(`no fake for ${cmd}`)));
@@ -135,4 +136,18 @@ test("a check still running its probes when the next comes due is not joined by 
   await act(async () => answer(null));
   await pass(15_000);
   assert.equal(github.checks, 3);
+});
+
+test("a minimized Quay never checks GitHub, though its page still counts as visible, and checks at once when restored (#1236)", async () => {
+  const { github } = await render({ kind: "healthy" });
+  assert.equal(github.checks, 1);
+  // Minimizing takes the focus as well, which alone would leave a check every 60 s.
+  await act(async () => void window.dispatchEvent(new window.Event("blur")));
+  await act(async () => setMinimized(true));
+  await pass(60 * 60_000);
+  assert.equal(document.visibilityState, "visible");
+  assert.equal(github.checks, 1);
+  await act(async () => setMinimized(false));
+  await pass(0);
+  assert.equal(github.checks, 2);
 });

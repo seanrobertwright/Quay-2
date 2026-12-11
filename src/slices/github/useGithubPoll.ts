@@ -11,6 +11,7 @@ import {
   type ProbeAnswer,
   type WindowState,
 } from "./pollModel.ts";
+import { isWindowShown, onWindowShownChange } from "../../lib/windowShown.ts";
 
 export interface GithubPoll {
   /**
@@ -31,7 +32,7 @@ export interface GithubPoll {
 }
 
 function windowState(): WindowState {
-  if (document.visibilityState === "hidden") return "hidden";
+  if (!isWindowShown()) return "hidden";
   return document.hasFocus() ? "focused" : "visible";
 }
 
@@ -98,16 +99,16 @@ export function useGithubPoll(
     liveRef.current = true;
     const onFocus = () => send({ type: "focus" });
     const onBlur = () => send({ type: "blur" });
-    const onVisibility = () =>
-      send(document.visibilityState === "hidden" ? { type: "hide" } : { type: "show", focused: document.hasFocus() });
+    const stopFollowing = onWindowShownChange(() =>
+      send(isWindowShown() ? { type: "show", focused: document.hasFocus() } : { type: "hide" }),
+    );
     window.addEventListener("focus", onFocus);
     window.addEventListener("blur", onBlur);
-    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       liveRef.current = false;
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
-      document.removeEventListener("visibilitychange", onVisibility);
+      stopFollowing();
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       timerRef.current = null;
     };
