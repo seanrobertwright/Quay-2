@@ -46,6 +46,17 @@ test("IDEAS.md marks P17 as built and points to the page", () => {
   assert.ok(row.includes("(docs/features/group-chat.md)"), "P17 points to the page");
 });
 
+test("IDEAS.md marks P25 as built, experimental until the pilot the page names, and points to the page's Debate section", () => {
+  const row = read("IDEAS.md").split("\n").find((line) => line.startsWith("| **P25**"));
+  assert.ok(row !== undefined, "P25 row");
+  assert.ok(row.startsWith("| **P25** ✅ |"), "P25 is ticked");
+  assert.ok(row.includes("**Built as the Debate round**"), "P25 says built");
+  const [, pilot] = /\/issues\/(\d+)\) decides/.exec(section("### The Debate")) ?? [];
+  assert.ok(pilot !== undefined, "the page links the pilot ticket");
+  assert.ok(row.includes(`*experimental* until the pilot, #${pilot},`), "P25 is experimental until the page's pilot");
+  assert.ok(row.includes("(docs/features/group-chat.md#the-debate)"), "P25 points to the page's Debate section");
+});
+
 test("the page says perspective, never lens", () => {
   assert.ok(page().includes("perspective"), "perspective");
   assert.equal(/\blens(es)?\b/i.test(page()), false, "lens");
