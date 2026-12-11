@@ -31,7 +31,7 @@ This document captures the strategic features, architectural proposals, and futu
 * **The Companion Folds**: `Ctrl+Shift+B b`, the **Fold companion** command and a toggle at the right end of the stage tab bar fold the companion, so the stage and any lens run to the window's edge. It unfolds when you ask for something in it, not when an agent does; the toggle shows the amber waiting dot instead. The fold is kept between launches (#861). This covers enhancement 13 below.
 * **Settings Dialog**: A dedicated two-column, instant-apply **Settings dialog** (`src/slices/shell/SettingsDialog.tsx`) opened from its own gear button on the module bar, `Ctrl+,`, or **Open Settings** in the command palette. Groups Quay's app-wide settings into **General** (companion default view, merge undo window, status bar toggle, sound chime toggle, chime volume and test chimes moved out of `TokenSpendModal`), **Pie menu** (live preview, palette, label outline, display delay), **Connections** (Antigravity `Connect` row), and **Quay** (Token spend, Logs folder, Check for updates), leaving the **Project** panel (`FolderCog` icon) scoped strictly to the selected project. This covers enhancement 7 and priority P10 below.
 * **Status Bar**: A 26 px full-width bar along the bottom edge of Quay's window (`src/slices/shell/StatusBar.tsx`) showing the selected project and checked-out git branch on the left, and Archon server health (via a lightweight `archon_check_health` probe that hides itself when Archon is not installed), the Waiting on you count, and today's spend on the right. Each item opens its panel or modal when pressed, right-clicking offers **Hide status bar**, and the **Status bar** toggle lives in Settings → General and the Command Palette (on by default; while visible, the module bar hides its duplicate spend ticker). This covers enhancement 6 and priority P12 below (agent usage & rate-limit meters and plugin items remain follow-ups).
-* **Group chat**: A team of 2 to 9 agent seats plus a Synthesizer deliberates on one problem in a stage tab, read-only, through fixed phases (Proposals, then rounds of Synthesis and Review) up to a gate where the operator approves, edits, saves or discards the plan. Approving hands it to one terminal or to Machina as work orders. Spec #882; see [the Group chat feature page](docs/features/group-chat.md). This covers notebook idea 2 and priority P17 below.
+* **Group chat**: A team of 2 to 9 agent seats plus a Synthesizer deliberates on one problem in a stage tab, read-only, through fixed phases (Proposals, then rounds of Synthesis and Review) up to a gate where the operator approves, edits, saves or discards the plan. Approving hands it to one terminal or to Machina as work orders. Spec #882; see [the Group chat feature page](docs/features/group-chat.md). This covers notebook idea 2 and priority P17 below. A room can also run one optional **Debate** between Proposals and the first Synthesis, in which each participant answers one or two other seats' proposals and only the Synthesizer reads the replies. The **Debate round** checkbox in the New Group chat dialog turns it on; it is off by default and *experimental* until the pilot in #1214 decides whether it stays. Spec #1207, PRs #1253, #1254, #1274, #1276, #1278 and #1280, with follow-up #1282. This covers Bug 1 and priority P25 below.
 * **Action Cards ("What's Next?" v1)**: Two kinds of action card in the Projects panel, each drawn under the row it is about and sent only when the operator confirms. **Implement ticket** starts the next `ready-for-agent` ticket on **Ready to start** in a new worktree with a new Claude Code terminal, or in an idle agent terminal. **Review changes** runs `/code-review` on a pull request an agent opened for its ticket. Cards show their age, re-read the repository on Send, can have their prompt edited, and can be dismissed with **Undo** and **Restore**; at most 10 are open at once. Every card event goes to a local card record, and `pnpm cards:report` summarizes it. Spec #1108, PRs #1122 to #1135, shipped in v0.11.0; see [the Action cards feature page](docs/features/action-cards.md). This covers strategic Feature 1 and priority P14 below. Judging v1 from the card record is #1121, due on or after 2026-12-20.
 * **Hide and Show Projects**: **Hide project** in a project's menu takes a project out of the Projects panel but keeps its views, settings and place in the project order, and it stays hidden between launches. A "N hidden" line at the bottom of the project list opens the hidden projects, each with **Show**, which puts it back where it was. Quay won't hide a project while a terminal runs or a Group chat is live in it or one of its worktrees, and starting work in a hidden project, or opening its folder from the Open Project dialog, shows it again. A hidden project leaves the command palette and the terminal status list, and gets no background reads and no action cards. Spec #1183, PRs #1194, #1229, #1230, #1231 and #1234, with follow-ups #1233, #1243, #1246 and #1248. The live check is recorded in #1189. This covers enhancement 15 and priority P21 below.
 
@@ -278,12 +278,33 @@ From `.ideas/2026-12-06 - Idea log.md`. Its two enhancements are enhancements 18
 (Expand all / Collapse all) and 19 (Group chat handoff defaults to Skip) above.
 Its two bugs follow. The log listed no new features.
 
-### Bug 1. Group chat seats don't debate each other
+### Bug 1. Group chat seats don't debate each other [DEBATE ROUND COMPLETED ✅]
+* **Implementation**: Built from spec #1207 in PRs #1253, #1254, #1274, #1276,
+  #1278 and #1280, with follow-up #1282, as the **Debate round**: a checkbox in
+  the New Group chat dialog, off by default, which presets and **New Group chat
+  from this record** carry. A room with it on runs one **Debate** between
+  Proposals and the first Synthesis. Each participant gets the other seats'
+  proposals and writes one reply, of at most 300 words, to one or two of them,
+  each under a `## To <seat name>` heading. Only the Synthesizer reads the
+  replies, and it is asked to end round 1's draft with a **Debate outcome**:
+  the objections that changed the draft and those still unresolved. See
+  [The Debate](docs/features/group-chat.md#the-debate).
+* **How the open questions below were settled**: The Debate has no cap or
+  budget of its own. It runs once, with one turn per participant, under the
+  room budget's usual pause, so a room with `p` participants and a round cap of
+  `r` runs at most `2p + r × (p + 1) + 1` turns before its gate. A seat answers
+  one or two seats of its choice, not every seat. The stream shows the Debate
+  as a phase card whose tiles each name the seats answered, with no threads and
+  no quoted replies.
+* **Still open**: The option is *experimental* until the pilot in #1214, which
+  the operator runs, decides whether it graduates, stays experimental or is
+  removed. It stays off by default whatever the pilot finds.
 * **Report**: Agents in a Group chat don't really talk to each other. Each one
   answers the prompt and sends it back to the Synthesizer, which merges the
   answers. There should be much more interaction among the agents themselves,
   so they can debate the ideas they share.
-* **Current design**: This is how spec #882 was built, not a defect in it.
+* **Design without the Debate round**: This is how spec #882 was built, not a
+  defect in it, and how a room still runs with the Debate round off.
   Proposals are written in parallel and no seat sees another's answer. The
   Synthesizer merges them into a draft, and every seat then reviews only the
   draft, with an `AGREE` or `OBJECT` verdict. Seats never answer one another
@@ -327,7 +348,9 @@ was done out of turn in #853. All five keep their rows so the other numbers stay
 the same. P7 was closed without being built: the panel's divider and fold button
 were judged not needed once the companion could fold (#861). P5 was completed in
 #1091 on 2026-12-05. P14 was done out of turn as action cards and shipped in
-v0.11.0 on 2026-12-06. P21 was done out of turn on 2026-12-06. P8 is the next
+v0.11.0 on 2026-12-06. P21 was done out of turn on 2026-12-06. P25 was built
+out of turn as the Group chat Debate round, finished on 2026-12-09 and
+experimental until its pilot, #1214. P8 is the next
 unfinished priority. P24, the attention queue bug, is worth fixing before it,
 because a wrong **Waiting** status makes the attention queue untrustworthy.
 The next items are the quickest to build: each is a small first step on code
@@ -360,7 +383,7 @@ S, M or L.
 | **P22** ✅ | **Mute button in the status bar** (enhancement 16) | S | **Done.** A speaker button at the right end of the status bar (`src/slices/shell/StatusBar.tsx`) that turns the saved **Sound chime** setting off and on, with `aria-pressed` and a crossed-out speaker while muted. The chime volume is kept, and Quay stays muted across launches until unmuted. |
 | **P23** | **Scroll arrows on the session tabs** (enhancement 17) | S | Added after the ranking above, so it sits last rather than by value. The tab strip already scrolls sideways and brings the current tab into view; the arrows, overflow check and edge fade go around it. |
 | **P24** | **Attention queue shows Waiting while an agent works** (Bug 2) | S–M | Added 2026-12-06. A correctness bug in a shipped feature, so fix it before P8. Reproduce it with a long shell command and a background subagent first; the fix is likely small once the hook events are known. |
-| **P25** | **Group chat seats debate each other** (Bug 1) | M–L | Added 2026-12-06. A new phase in the Group chat room's phase machine, with its own prompts, cap and stream view; it changes spec #882's design, so decide the shape before building. |
+| **P25** ✅ | **Group chat seats debate each other** (Bug 1) | M–L | **Built as the Debate round** from spec #1207 in PRs #1253, #1254, #1274, #1276, #1278 and #1280, with follow-up #1282: one optional Debate between Proposals and the first Synthesis, off by default. It is *experimental* until the pilot, #1214, decides whether it stays. See [The Debate](docs/features/group-chat.md#the-debate). |
 | **P26** | **Expand all / Collapse all projects** (enhancement 18) | S | Added 2026-12-06. One header button over the existing per-project fold state in `ProjectsPanel.tsx`. |
 | **P27** | **Group chat handoff defaults to Skip** (enhancement 19) | S | Added 2026-12-06. A one-line default change, but it reverses a safety default from spec #882; decide the rule first, then update the feature page with it. |
 
