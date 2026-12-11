@@ -182,7 +182,7 @@ export type SendOutcome =
        * panel draws the card again from the new read and the operator confirms again.
        */
       kind: "changed";
-      /** One line saying what changed, then that nothing was sent. */
+      /** One line saying what changed, ending in "so nothing was sent". */
       message: string;
     };
 
@@ -295,7 +295,7 @@ function recordSent(card: ActionCard, targetKind: CardTarget["kind"], built: str
 
 /** The outcome when `what` changed on a card that still qualifies: nothing was sent, and the operator confirms again. */
 function changed(what: string): SendOutcome {
-  return { kind: "changed", message: `${what}, so nothing was sent. Check the card and send again` };
+  return { kind: "changed", message: `${what}, so nothing was sent` };
 }
 
 /** Why the Implement card for ticket `number` no longer qualifies by what the re-read found, or null when it still does. */

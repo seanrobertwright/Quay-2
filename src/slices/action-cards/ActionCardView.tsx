@@ -87,45 +87,50 @@ function CardAge({ card, now }: { card: ActionCard; now: number }) {
   );
 }
 
-/** What a card view reports once a send settles: where it sent, or why nothing was sent when its card is gone. */
+/** What a card view reports once a send settles, for a place that outlives the card. */
 export interface SendReports {
   /** Reports a sent card's "Sent to <target>", since the card goes once the link takes hold. */
   onSent: (text: string) => void;
-  /** Reports the line a card that went leaves in its place: one that no longer qualifies at the re-read, or one that went while its send was checked. */
+  /**
+   * Reports the gone line: why nothing was sent, for a card that can't say so itself. That is a card
+   * that no longer qualifies at the send's re-read, or one that went for any other reason before its
+   * send stopped, as when its terminal started working.
+   */
   onGone: (text: string) => void;
 }
 
-/** An outcome the card shows itself while it stands: a refusal or a change. */
-type ShownOutcome = Exclude<SendOutcome, { kind: "sent" }>;
+/** An outcome that stopped a send: a refusal or a change. */
+type StoppedOutcome = Exclude<SendOutcome, { kind: "sent" }>;
 
 /**
- * Reports `outcome` through `reports` when it outlives the card: a send, a card that no longer
- * qualifies, or any other outcome once the card is not `drawn`, as when its terminal started working
- * while the send was checked. Returns the outcome the card shows itself instead, or null when it
- * reported it.
+ * A card's send. `run` waits for `outcome` and reports it through `reports` when it outlives the
+ * card, as `SendReports` says. While the card is still drawn it then calls `settle`, with the outcome
+ * the card shows itself, or null when it was reported. `alert` is the line the card shows for that
+ * outcome, null when there is none; `sending` is true while a send runs.
  */
-function reportOutcome(outcome: SendOutcome, drawn: boolean, { onSent, onGone }: SendReports): ShownOutcome | null {
-  if (outcome.kind === "sent") {
-    onSent(`Sent to ${outcome.target}`);
-    return null;
-  }
-  if (!drawn || (outcome.kind === "refused" && outcome.reason === "no_longer_qualifies")) {
-    onGone(outcome.message);
-    return null;
-  }
-  return outcome;
-}
-
-/** Whether the view is still drawn, for a send that settles after it may have gone. */
-function useMounted(): RefObject<boolean> {
-  const mounted = useRef(true);
+function useSend({ onSent, onGone }: SendReports) {
+  const drawn = useRef(true);
   useEffect(() => {
-    mounted.current = true;
+    drawn.current = true;
     return () => {
-      mounted.current = false;
+      drawn.current = false;
     };
   }, []);
-  return mounted;
+  const [sending, setSending] = useState(false);
+  const [alert, setAlert] = useState<string | null>(null);
+  const run = async (outcome: Promise<SendOutcome>, settle: (shown: StoppedOutcome | null) => void) => {
+    setSending(true);
+    const result = await outcome;
+    let shown: StoppedOutcome | null = null;
+    if (result.kind === "sent") onSent(`Sent to ${result.target}`);
+    else if (!drawn.current || (result.kind === "refused" && result.reason === "no_longer_qualifies")) onGone(result.message);
+    else shown = result;
+    if (!drawn.current) return;
+    setSending(false);
+    setAlert(shown?.kind === "changed" ? `${shown.message}. Check the card and send again` : (shown?.message ?? null));
+    settle(shown);
+  };
+  return { sending, alert, run };
 }
 
 /**
@@ -416,11 +421,10 @@ function useTakeFocus(ref: RefObject<HTMLElement | null>, take: boolean | undefi
  * to the Send to list, so Send never goes to a target the operator did not confirm.
  * The edits live only in this view: a refused send keeps them, and a redraw of the card or its
  * going away drops them. A refused send shows one alert line and moves focus to the field to fix; a
- * sent one is reported through `onSent`, since the card goes once the link takes hold. A card that
- * no longer qualifies at the send's re-read is reported through `onGone`, since it goes with the
- * new read, and so is any send that stops after the card went; one whose data changed shows what changed in the alert line and moves focus back to the
- * button that opens the confirm row, so the operator confirms the redrawn card again. With
- * `takeFocus`, as when the operator opens its chip, the card takes focus as it is drawn.
+ * card whose data changed shows what changed in the alert line and moves focus back to the button
+ * that opens the confirm row, so the operator confirms the redrawn card again. A send, and a stop the
+ * card can't show, is reported as `SendReports` says. With `takeFocus`, as when the operator opens
+ * its chip, the card takes focus as it is drawn.
  */
 export function ImplementCardView({
   card,
@@ -445,14 +449,12 @@ export function ImplementCardView({
   const offered = card.idleTerminals.find((t) => t.id === chosen) ?? null;
   const targetKind: CardTarget["kind"] = offered ? "idle_terminal" : "new_worktree";
   const [confirming, setConfirming] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const { sending, alert, run } = useSend(reports);
   const runRef = useRef<HTMLButtonElement>(null);
   const sendRef = useRef<HTMLButtonElement>(null);
   const branchRef = useRef<HTMLInputElement>(null);
   const targetRef = useRef<HTMLSelectElement>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
-  const mounted = useMounted();
   const moveFocus = useFocusMove({ send: sendRef, run: runRef, branch: branchRef, target: targetRef, editor: editorRef });
   // The confirm row was opened for the chosen terminal, so it closes with it: left open, its Send
   // would go to the new worktree, a target the operator never confirmed. A send in flight settles
@@ -469,25 +471,21 @@ export function ImplementCardView({
   const built = base === null ? null : cardPrompt(card, { branch, base }, targetKind);
   const { prompt, editing, toggle, setEdited } = useEditablePrompt(built, drawnFrom(card), () => recordPlain(ports, cardKey(card), card.cardId, "edited"));
 
-  const send = async () => {
+  const send = () => {
     if (base === null || prompt === null) return;
-    setSending(true);
     const target: TicketTarget = offered
       ? { kind: "idle_terminal", terminalId: offered.id, name: offered.name, folder: offered.folder, branch, base }
       : { kind: "new_worktree", projectPath: card.projectPath, branch, base };
-    const outcome = await sendCard(card, target, prompt, ports);
-    const shown = reportOutcome(outcome, mounted.current, reports);
-    if (!mounted.current) return;
-    setSending(false);
-    setConfirming(false);
-    setRefusal(shown?.message ?? null);
-    if (!shown) return;
-    if (shown.kind === "changed") {
-      moveFocus("run");
-      return;
-    }
-    setChosen(null);
-    moveFocus(shown.focus);
+    void run(sendCard(card, target, prompt, ports), (shown) => {
+      setConfirming(false);
+      if (!shown) return;
+      if (shown.kind === "changed") {
+        moveFocus("run");
+        return;
+      }
+      setChosen(null);
+      moveFocus(shown.focus);
+    });
   };
 
   return (
@@ -550,13 +548,13 @@ export function ImplementCardView({
       <BaseLine branch={defaultBranch} target={targetKind} />
       {prompt !== null && <PromptField id={promptId} prompt={prompt} editing={editing} editorRef={editorRef} onEdit={setEdited} />}
       <p role="alert" data-card-alert className="text-[#f85149]">
-        {refusal}
+        {alert}
       </p>
       {confirming && base !== null ? (
         <ConfirmRow
           sendRef={sendRef}
           sending={sending}
-          onSend={() => void send()}
+          onSend={send}
           onBack={() => {
             setConfirming(false);
             moveFocus("run");
@@ -640,13 +638,11 @@ const REVIEW_TARGET_VIEW: Record<ReviewCardTarget["kind"], { option: (card: Revi
  * row is open closes the row and moves focus to the Send to list, so Send never goes to a target the
  * operator did not confirm. The edits live only in this view: a refused send keeps them, and a
  * redraw of the card, such as at a new head, or its going away drops them. A refused send shows one
- * alert line and moves focus to the Send to list; a sent one is reported through `onSent`, since the
- * card goes once the review is recorded. A card that no longer qualifies at the send's re-read is
- * reported through `onGone`, since it goes with the new read, and so is any send that stops after
- * the card went, as when its terminal started working; one whose pull request has a new head
- * shows that in the alert line and moves focus back to the button that opens the confirm row, so the
- * operator confirms the redrawn card again. With `takeFocus`, as when the operator opens its chip,
- * the card takes focus as it is drawn.
+ * alert line and moves focus to the Send to list; a card whose pull request has a new head shows that
+ * in the alert line and moves focus back to the button that opens the confirm row, so the operator
+ * confirms the redrawn card again. A send, and a stop the card can't show, is reported as
+ * `SendReports` says. With `takeFocus`, as when the operator opens its chip, the card takes focus as
+ * it is drawn.
  */
 export function ReviewCardView({
   card,
@@ -669,13 +665,11 @@ export function ReviewCardView({
   const { prompt, editing, toggle, setEdited } = useEditablePrompt(cardPrompt(card), drawnFrom(card), () => recordPlain(ports, cardKey(card), card.cardId, "edited"));
   /** The target the confirm row was opened for, or null while it is closed. */
   const [confirming, setConfirming] = useState<ReviewCardTarget["kind"] | null>(null);
-  const [sending, setSending] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const { sending, alert, run } = useSend(reports);
   const runRef = useRef<HTMLButtonElement>(null);
   const sendRef = useRef<HTMLButtonElement>(null);
   const targetRef = useRef<HTMLSelectElement>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
-  const mounted = useMounted();
   const moveFocus = useFocusMove({ send: sendRef, run: runRef, target: targetRef, editor: editorRef });
   // The confirm row was opened for the target the card had then; a send in flight settles the row itself.
   if (confirming !== null && confirming !== card.target.kind && !sending) {
@@ -683,16 +677,11 @@ export function ReviewCardView({
     moveFocus("target");
   }
 
-  const send = async (text: string) => {
-    setSending(true);
-    const outcome = await sendCard(card, reviewSendTarget(card), text, ports);
-    const shown = reportOutcome(outcome, mounted.current, reports);
-    if (!mounted.current) return;
-    setSending(false);
-    setConfirming(null);
-    setRefusal(shown?.message ?? null);
-    if (shown) moveFocus(shown.kind === "changed" ? "run" : "target");
-  };
+  const send = (text: string) =>
+    void run(sendCard(card, reviewSendTarget(card), text, ports), (shown) => {
+      setConfirming(null);
+      if (shown) moveFocus(shown.kind === "changed" ? "run" : "target");
+    });
 
   return (
     <section
@@ -735,13 +724,13 @@ export function ReviewCardView({
       )}
       <PromptField id={promptId} prompt={prompt} editing={editing} editorRef={editorRef} onEdit={setEdited} />
       <p role="alert" data-card-alert className="text-[#f85149]">
-        {refusal}
+        {alert}
       </p>
       {confirming !== null ? (
         <ConfirmRow
           sendRef={sendRef}
           sending={sending}
-          onSend={() => void send(prompt)}
+          onSend={() => send(prompt)}
           onBack={() => {
             setConfirming(null);
             moveFocus("run");
