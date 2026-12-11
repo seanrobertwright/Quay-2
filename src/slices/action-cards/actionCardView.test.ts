@@ -49,6 +49,8 @@ interface Fakes {
   reread?: CardReread;
   /** The cards the panel draws once the re-read lands, as the pipeline would from the new read; unchanged when absent. */
   afterReread?: readonly ImplementCard[];
+  /** What the operator does in the panel while the re-read runs; nothing when absent. */
+  duringReread?: (container: HTMLElement) => void;
   /** The project's dismissed cards when the panel is drawn; none when absent. */
   dismissed?: readonly DismissedCard[];
   /** The cards the panel draws once a card is dismissed, as the pipeline would; the others when absent. */
@@ -72,6 +74,7 @@ async function render(cardNumber: number, fakes: Fakes = {}) {
   const ports: CardPorts = {
     rereadRepo: async (read) => {
       if (fakes.afterReread) act(() => draw(fakes.afterReread!));
+      if (fakes.duringReread) act(() => fakes.duringReread!(container));
       if (fakes.reread) return fakes.reread;
       if (read.type !== "implement") throw new Error("not for a review");
       return { type: "implement", ticket: issue(read.number, { title: read.title, labels: [{ name: "ready-for-agent" }] }), viewer: "you", linkedTo: null };
@@ -442,6 +445,44 @@ test("a chosen terminal that leaves the offer while the confirm row is open clos
   assert.notEqual(buttonNamed(section, "Start in new worktree"), undefined);
   assert.equal(document.activeElement === section.querySelector("select"), true);
   assert.deepEqual(calls, []);
+});
+
+test("a card that goes while its send is checked, as when a lower ticket takes the project's card, still says why nothing was sent, in one alert line that takes focus", async () => {
+  const { container, calls } = await render(2, { branch: "taken", afterReread: [card(1)] });
+  act(() => buttonNamed(cardIn(container), "Start in new worktree")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, []);
+  assert.equal(cardIn(container).dataset.actionCard, "1");
+  const alerts = [...container.querySelectorAll<HTMLElement>("[role='alert']")].filter((alert) => alert.textContent !== "");
+  assert.deepEqual(
+    alerts.map((alert) => alert.textContent),
+    ["The branch feat/2-ticket-2 is already used by a branch or a worktree, so nothing was sent"],
+  );
+  assert.equal(document.activeElement === alerts[0], true);
+});
+
+test("a send whose project is collapsed while it is checked says why nothing was sent in one alert line that takes focus", async () => {
+  const { container, calls } = await render(2, { branch: "taken", duringReread: (panel) => panel.querySelector<HTMLElement>("[title='Collapse project']")!.click() });
+  await startAndSend(container);
+  assert.deepEqual(calls, []);
+  assert.equal(container.querySelector("[data-pipeline]") === null, true);
+  const alerts = [...container.querySelectorAll<HTMLElement>("[role='alert']")].filter((alert) => alert.textContent !== "");
+  assert.deepEqual(
+    alerts.map((alert) => alert.textContent),
+    ["The branch feat/2-ticket-2 is already used by a branch or a worktree, so nothing was sent"],
+  );
+  assert.equal(document.activeElement === alerts[0], true);
+});
+
+test("a renamed ticket whose card went to another ticket says what changed, without pointing at a card", async () => {
+  const { container, calls } = await render(2, {
+    reread: { type: "implement", ticket: issue(2, { title: "Ticket 2, renamed", labels: [{ name: "ready-for-agent" }] }), viewer: "you", linkedTo: null },
+    afterReread: [card(1)],
+  });
+  await startAndSend(container);
+  assert.deepEqual(calls, []);
+  assert.equal(container.querySelector("[data-pipeline] [data-card-gone]")?.textContent, "#2's title changed, so nothing was sent");
 });
 
 test("a card that no longer qualifies at Send goes, leaving one alert line in its place that takes focus and fades once the operator moves on", async () => {

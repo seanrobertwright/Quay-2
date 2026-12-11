@@ -453,7 +453,7 @@ test("an Implement card whose ticket was renamed still qualifies but changed: no
     const { ports: p, calls } = ports({ reread: rereadTicket({ title: "Tracer, renamed" }) });
     assert.deepEqual(await sendCard(CARD, target, "the prompt", p), {
       kind: "changed",
-      message: "#1109's title changed, so nothing was sent. Check the card and send again",
+      message: "#1109's title changed, so nothing was sent",
     });
     assert.deepEqual(calls, ["reread implement #1109"]);
   }
@@ -482,7 +482,7 @@ test("a Review card whose pull request moved its head still qualifies but change
     const { ports: p, calls } = ports({ reread: { type: "review", pullRequest: pullRequest(574, { headRefOid: "b".repeat(40) }) }, terminal: LANE });
     assert.deepEqual(await sendCard(REVIEW, target, "/code-review 574", p), {
       kind: "changed",
-      message: "PR #574 has new commits, so nothing was sent. Check the card and send again",
+      message: "PR #574 has new commits, so nothing was sent",
     });
     assert.deepEqual(calls, ["reread review #574"]);
   }

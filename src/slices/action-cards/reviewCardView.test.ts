@@ -87,6 +87,8 @@ interface Fakes {
   reread?: CardReread;
   /** The card the panel draws under the lane once the re-read lands, as the pipeline would from the new read; unchanged when absent. */
   afterReread?: ReviewCard | null;
+  /** How the lane goes once the re-read lands: its terminal is closed, or loses its ticket slot; it stays when absent. */
+  laneGoes?: "closed" | "unlinked";
 }
 
 /** Draws the panel with the lane's Review card under it. `calls` lists each port step. */
@@ -97,10 +99,10 @@ async function render(fakes: Fakes = {}) {
   const events: string[] = [];
   const ports: CardPorts = {
     rereadRepo: async (read) => {
-      if (fakes.afterReread !== undefined) {
-        laneCard = fakes.afterReread;
-        act(draw);
-      }
+      if (fakes.afterReread !== undefined) laneCard = fakes.afterReread;
+      if (fakes.laneGoes === "closed") terminals = [];
+      if (fakes.laneGoes === "unlinked") lane = null;
+      act(draw);
       if (fakes.reread) return fakes.reread;
       if (read.type !== "review") throw new Error("not for a ticket");
       return { type: "review", pullRequest: pullRequest(read.number, { headRefOid: read.headSha }) };
@@ -124,10 +126,12 @@ async function render(fakes: Fakes = {}) {
     markSent: () => {},
   };
   let laneCard: ReviewCard | null = fakes.card === undefined ? card() : fakes.card;
+  let terminals: TerminalInfo[] = [LANE_TERMINAL];
+  let lane: TicketLane | null = LANE;
   // The project's dismissed cards, which Dismiss and Restore change as the pipeline would.
   let dismissed: readonly DismissedCard[] = [];
   const pipeline = (): ProjectsPipeline => ({
-    laneOf: (t) => (t.id === LANE_TERMINAL.id ? LANE : null),
+    laneOf: (t) => (t.id === LANE_TERMINAL.id ? lane : null),
     listsOf: () => ({ lists: { ready: { shown: [], more: 0 }, blocked: { shown: [], more: 0 }, mergedToday: 0 }, complete: true }),
     onMerge: () => {},
     onOpenTicket: () => {},
@@ -160,7 +164,7 @@ async function render(fakes: Fakes = {}) {
       createElement(ProjectsPanel, {
         projects: [ALPHA],
         activeProject: ALPHA.path,
-        terminals: [LANE_TERMINAL],
+        terminals,
         activeTerminalId: null,
         bridgePort: 0,
         projectWorktrees: {},
@@ -186,6 +190,8 @@ async function render(fakes: Fakes = {}) {
 
 const cardIn = (container: HTMLElement) => container.querySelector<HTMLElement>("[data-action-card]")!;
 const buttonNamed = (root: HTMLElement, name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === name);
+/** Every alert that says something. */
+const alertsIn = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>("[role='alert']")].filter((alert) => alert.textContent !== "");
 
 test("the Review card is drawn directly under its lane, named by its type and number, with why it appeared and a link to the pull request", async () => {
   const { container } = await render();
@@ -364,6 +370,54 @@ test("a Review card that no longer qualifies at Send goes, leaving one alert lin
   act(() => line.blur());
   await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
   assert.equal(container.querySelector("[data-card-gone]")?.textContent, "");
+});
+
+test("a Review card that goes while its send is checked, as when its terminal starts working, still says why nothing was sent, in one alert line under the lane that takes focus", async () => {
+  const { container, calls } = await render({ terminal: { ...LANE_TERMINAL, project_path: FOLDER, claude_status: "working" }, afterReread: null });
+  act(() => buttonNamed(cardIn(container), "Run in claude-3")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, ["read t3"]);
+  assert.equal(container.querySelector("[data-action-card]") === null, true);
+  const line = container.querySelector<HTMLElement>("[data-lane='t3'] + div [role='alert']")!;
+  assert.equal(line.textContent, "claude-3 is no longer idle, so nothing was sent");
+  assert.equal(document.activeElement === line, true);
+});
+
+test("a send whose lane's terminal is closed while it is checked says why nothing was sent in one alert line that takes focus, and fades once the operator moves on", async () => {
+  const { container, calls } = await render({ terminal: null, laneGoes: "closed" });
+  act(() => buttonNamed(cardIn(container), "Run in claude-3")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, ["read t3"]);
+  assert.equal(container.querySelector("[data-lane]") === null, true);
+  const alerts = alertsIn(container);
+  assert.deepEqual(alerts.map((alert) => alert.textContent), ["The terminal claude-3 is gone, so nothing was sent"]);
+  assert.equal(document.activeElement === alerts[0], true);
+  act(() => alerts[0].blur());
+  await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  assert.deepEqual(alertsIn(container), []);
+});
+
+test("a send whose lane goes while it is checked, as when its terminal loses its ticket, says why nothing was sent in one alert line that takes focus", async () => {
+  const { container, calls } = await render({ reread: { type: "review", pullRequest: null }, laneGoes: "unlinked" });
+  act(() => buttonNamed(cardIn(container), "Run in claude-3")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, []);
+  assert.equal(container.querySelector("[data-lane]") === null, true);
+  const alerts = alertsIn(container);
+  assert.deepEqual(alerts.map((alert) => alert.textContent), ["PR #574 is no longer on claude-3's lane, so nothing was sent"]);
+  assert.equal(document.activeElement === alerts[0], true);
+});
+
+test("a Review card that goes although only its pull request's commits stopped the send says what changed, without pointing at a card", async () => {
+  const { container, calls } = await render({ reread: { type: "review", pullRequest: pullRequest(574, { headRefOid: "b".repeat(40) }) }, afterReread: null });
+  act(() => buttonNamed(cardIn(container), "Run in claude-3")!.click());
+  act(() => buttonNamed(cardIn(container), "Send")!.click());
+  await settle();
+  assert.deepEqual(calls, []);
+  assert.deepEqual(alertsIn(container).map((alert) => alert.textContent), ["PR #574 has new commits, so nothing was sent"]);
 });
 
 test("a Review card whose pull request has new commits by Send redraws at the new head, says so, and asks to be confirmed again", async () => {
