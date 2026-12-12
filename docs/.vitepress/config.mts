@@ -69,6 +69,7 @@ export default ({ command }: ConfigEnv) => {
           { text: 'Changelog', link: 'https://github.com/seanrobertwright/Quay-2/commits/master' },
           { text: 'Contributing', link: '/community/contributing' },
           { text: 'License (AGPL-3.0)', link: '/community/license' },
+          { text: 'Privacy Policy', link: '/privacy' },
         ],
       },
     ],
@@ -142,6 +143,7 @@ export default ({ command }: ConfigEnv) => {
           items: [
             { text: 'Contributing Guide', link: '/community/contributing' },
             { text: 'Restrictive License (AGPL-3.0)', link: '/community/license' },
+            { text: 'Privacy Policy', link: '/privacy' },
           ],
         },
       ],
@@ -159,7 +161,7 @@ export default ({ command }: ConfigEnv) => {
     ],
 
     footer: {
-      message: 'Released under the GNU Affero General Public License v3.0 (AGPL-3.0).',
+      message: 'Released under the GNU Affero General Public License v3.0 (AGPL-3.0) · <a href="/Quay-2/privacy">Privacy Policy</a>',
       copyright: 'Copyright © 2026 Sean Robert Wright',
     },
 
