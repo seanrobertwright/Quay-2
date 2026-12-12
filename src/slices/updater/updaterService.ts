@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { fetchReleaseNotes, GITHUB_REPO } from "./releaseNotes.ts";
 import type { UpdateInfo, UpdateProgress } from "./types.ts";
 
-export const APP_CURRENT_VERSION = "0.11.0";
+export const APP_CURRENT_VERSION = "0.12.0";
 
 const HTTPS_URL_PREFIX = /^https:\/\//i;
 
