@@ -46,6 +46,7 @@ import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";
 import { worktreeRemovalQuestion, worktreeRowName } from "./worktreeMenu.ts";
 import { useProjectReorder } from "./useProjectReorder.ts";
+import { FilesSection } from "../project-files/FilesSection.tsx";
 
 interface ProjectsPanelProps {
   projects: Project[];
@@ -777,6 +778,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       )}
                       </div>
                     )}
+                    <FilesSection root={proj.path} projectName={proj.name} />
                     {pipeline && <PipelineSection projectPath={proj.path} projectName={proj.name} pipeline={pipeline} showPanelGone={gone.show} />}
                   </div>
                 )}
