@@ -35,6 +35,8 @@ import {
   Coins,
   X,
   AlertTriangle,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { VsCodeIcon } from "../workspace/VsCodeIcon.tsx";
 import type { ClaudeTokenStats } from "../sessions/types.ts";
@@ -159,6 +161,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   // Folded at every launch; whether it is open is never saved.
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const hiddenLineRef = useRef<HTMLButtonElement>(null);
+  const hiddenSectionRef = useRef<HTMLDivElement>(null);
   /**
    * Where focus goes once a hide or show shows, since either takes away the element that had it:
    * the hidden line after a hide, where it can be undone, or the shown project's row after a show.
@@ -212,6 +215,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     try {
       await onSetProjectHidden(proj.path, hide);
       if (hide) reorder.announce(`Hid ${proj.name}. Show it from the hidden list at the bottom of the panel.`);
+      else if (hidden.length <= 1) setHiddenOpen(false);
     } catch (err) {
       refocus.current = null;
       setActionError(err instanceof Error ? err.message : String(err));
@@ -371,6 +375,33 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#21262d] text-[#c9d1d9] font-mono">
               {shown.length}
             </span>
+            {hidden.length > 0 && (
+              <button
+                type="button"
+                data-hidden-projects-toggle
+                onClick={() => {
+                  setHiddenOpen((open) => {
+                    const next = !open;
+                    if (next) {
+                      requestAnimationFrame(() => hiddenSectionRef.current?.scrollIntoView?.({ block: "nearest" }));
+                    }
+                    return next;
+                  });
+                }}
+                aria-expanded={hiddenOpen}
+                aria-controls={`${railId}-hidden`}
+                aria-label={`${hiddenOpen ? "Collapse" : "Show"} ${hidden.length} hidden ${hidden.length === 1 ? "project" : "projects"}`}
+                title={`${hiddenOpen ? "Collapse" : "Reveal"} ${hidden.length} hidden ${hidden.length === 1 ? "project" : "projects"}`}
+                className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono normal-case tracking-normal transition-colors ${
+                  hiddenOpen
+                    ? "bg-[#58a6ff]/20 text-[#58a6ff] hover:bg-[#58a6ff]/30"
+                    : "bg-[#21262d] text-[#8b949e] hover:text-white hover:bg-[#30363d]"
+                }`}
+              >
+                <Eye className="w-3 h-3" aria-hidden="true" />
+                <span>{hidden.length}</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1">
@@ -593,6 +624,29 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       </button>
                     )}
 
+                    {onSetProjectHidden && (() => {
+                      const blocked = hideBlocked(proj);
+                      return (
+                        <button
+                          type="button"
+                          disabled={Boolean(blocked)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void setHidden(proj, true);
+                          }}
+                          className={`opacity-0 ${
+                            blocked
+                              ? "group-hover:opacity-40 focus-visible:opacity-40 cursor-not-allowed"
+                              : "group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#30363d] hover:text-white"
+                          } p-0.5 text-[#8b949e] rounded transition-all`}
+                          title={blocked ? `Cannot hide ${proj.name}: ${blocked}` : `Hide project ${proj.name}`}
+                          aria-label={`Hide project ${proj.name}`}
+                        >
+                          <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      );
+                    })()}
+
                     <button
                       type="button"
                       onClick={(e) => {
@@ -785,7 +839,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
           })}
 
           {hidden.length > 0 && (
-            <div data-hidden-projects>
+            <div ref={hiddenSectionRef} data-hidden-projects>
               <button
                 ref={hiddenLineRef}
                 type="button"
