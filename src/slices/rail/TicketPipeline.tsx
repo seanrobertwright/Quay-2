@@ -22,6 +22,8 @@ import {
   type SendReports,
 } from "../action-cards/ActionCardView.tsx";
 import { blockerRef, moreLabel, type LaneStepTone, type NeedsYou, type PipelineList, type PipelineLists, type TicketLane } from "./ticketLane.ts";
+import { CollapsibleSection } from "./CollapsibleSection.tsx";
+import { readSectionCollapsed, writeSectionCollapsed } from "./sectionCollapse.ts";
 
 /** What the Projects panel's ticket pipeline reads and does. */
 export interface ProjectsPipeline {
@@ -350,8 +352,10 @@ const ListSection = ({
   onSent,
   onGone,
   dismissal,
+  hideHeader,
 }: {
   name: string;
+  hideHeader?: boolean;
   list: PipelineList;
   complete: boolean;
   repoPath: string;
@@ -385,10 +389,12 @@ const ListSection = ({
   }
   return (
     <section aria-label={name} className="mt-1">
-      <div className="flex items-center justify-between px-1">
-        <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">{name}</h4>
-        {headerAction}
-      </div>
+      {!hideHeader && (
+        <div className="flex items-center justify-between px-1">
+          <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">{name}</h4>
+          {headerAction}
+        </div>
+      )}
       {list.shown.length === 0 ? (
         <p className="px-1 text-[11px] text-[#6e7681]">None</p>
       ) : (
@@ -622,41 +628,84 @@ export const PipelineSection = ({
   const gone = useGoneLine(showPanelGone);
   const dismissal = useRowDismissal(pipeline);
   const statusRef = useRef<HTMLParagraphElement>(null);
+  const [readyCollapsed, setReadyCollapsed] = useState(() =>
+    readSectionCollapsed(window.localStorage, projectPath, "ready")
+  );
+  const toggleReady = useCallback(() => {
+    setReadyCollapsed((collapsed) => {
+      const next = !collapsed;
+      writeSectionCollapsed(window.localStorage, projectPath, "ready", next);
+      return next;
+    });
+  }, [projectPath]);
   const read = pipeline.listsOf(projectPath);
   if (!read) return null;
   const onRestore = pipeline.onRestore;
   const { lists, complete } = read;
   const refresh = pipeline.onRefresh;
   const checkedAt = pipeline.checkedAt?.(projectPath) ?? null;
+  const readyId = `ready-section-${projectPath.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+  const cards = pipeline.cardsOf?.(projectPath) ?? [];
+  const implementCards = cards.filter((card): card is ImplementCard => card.type === "implement");
+  const ports = pipeline.cardPorts;
+  const headerAction = (
+    <div className="flex items-center gap-1">
+      {checkedAt !== null && <span className="text-[10px] text-[#8b949e]">checked {formatShortClock(checkedAt)}</span>}
+      {refresh && (
+        <RefreshButton
+          size="sm"
+          label={projectName ? `Refresh tickets for ${projectName}` : "Refresh tickets"}
+          refreshing={pipeline.isRefreshing?.(projectPath) ?? false}
+          onClick={() => refresh(projectPath)}
+        />
+      )}
+    </div>
+  );
+  const collapsedChildren = ports && implementCards.length > 0 ? (
+    <ul className="px-1 space-y-1">
+      {implementCards.map((card) => (
+        <li key={card.cardId}>
+          <ImplementCardView
+            card={card}
+            ports={ports}
+            onSent={status.show}
+            onGone={gone.show}
+          />
+        </li>
+      ))}
+    </ul>
+  ) : undefined;
   return (
     <div data-pipeline className="mt-2 pt-1 border-t border-[#30363d]/40">
-      <ListSection
+      <CollapsibleSection
+        id={readyId}
         name="Ready to start"
-        list={lists.ready}
-        complete={complete}
-        repoPath={projectPath}
-        ready
-        pipeline={pipeline}
-        cards={pipeline.cardsOf?.(projectPath)}
-        onSent={status.show}
-        onGone={gone.show}
-        dismissal={{ ...dismissal, dismiss: announcedDismiss(dismissal, status.show) }}
-        headerAction={
-          <div className="flex items-center gap-1">
-            {checkedAt !== null && <span className="text-[10px] text-[#8b949e]">checked {formatShortClock(checkedAt)}</span>}
-            {refresh && (
-              <RefreshButton
-                size="sm"
-                label={projectName ? `Refresh tickets for ${projectName}` : "Refresh tickets"}
-                refreshing={pipeline.isRefreshing?.(projectPath) ?? false}
-                onClick={() => refresh(projectPath)}
-              />
-            )}
-          </div>
-        }
-      />
-      <GoneLine line={gone} />
-      <ListSection name="Blocked" list={lists.blocked} complete={complete} repoPath={projectPath} ready={false} pipeline={pipeline} />
+        count={lists.ready.shown.length + lists.blocked.shown.length}
+        collapsed={readyCollapsed}
+        onToggle={toggleReady}
+        headerAction={headerAction}
+        collapsedChildren={collapsedChildren}
+        children={() => (
+        <>
+        <ListSection
+          name="Ready to start"
+          hideHeader
+          list={lists.ready}
+          complete={complete}
+          repoPath={projectPath}
+          ready
+          pipeline={pipeline}
+          cards={pipeline.cardsOf?.(projectPath)}
+          onSent={status.show}
+          onGone={gone.show}
+          dismissal={{ ...dismissal, dismiss: announcedDismiss(dismissal, status.show) }}
+        />
+        <GoneLine line={gone} />
+        <ListSection name="Blocked" hideHeader list={lists.blocked} complete={complete} repoPath={projectPath} ready={false} pipeline={pipeline} />
+        </>
+        )}
+      >
+      </CollapsibleSection>
       {lists.mergedToday > 0 && <p className="mt-1 px-1 text-[11px] text-[#a371f7]">Merged today · {lists.mergedToday}</p>}
       {onRestore && (
         <DismissedList

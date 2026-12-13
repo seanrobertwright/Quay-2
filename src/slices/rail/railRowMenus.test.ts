@@ -33,6 +33,7 @@ let mounted: { root: Root; container: HTMLElement } | null = null;
 let calls: string[] = [];
 
 beforeEach(() => {
+  window.localStorage.clear();
   invoked = [];
   calls = [];
   fakeInvoke(async (cmd, args) => {

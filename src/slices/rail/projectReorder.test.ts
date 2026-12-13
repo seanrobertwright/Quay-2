@@ -25,6 +25,7 @@ let calls: string[] = [];
 let refuse = false;
 
 beforeEach(() => {
+  window.localStorage.clear();
   calls = [];
   refuse = false;
   fakeInvoke(async () => null);

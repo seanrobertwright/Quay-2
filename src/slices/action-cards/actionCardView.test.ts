@@ -66,6 +66,9 @@ const OFFERED = { id: SPARE.id, name: SPARE.name, folder: SPARE.project_path };
  * each prompt a new terminal got, and `redraw` draws the panel again with `cards` instead.
  */
 async function render(cardNumber: number, fakes: Fakes = {}) {
+  window.localStorage.clear();
+  // The Ready to start section starts folded; these tests want it open.
+  window.localStorage.setItem("quay_section_collapsed", JSON.stringify({ [ALPHA.path]: { ready: false } }));
   fakeInvoke(async () => null);
   const calls: string[] = [];
   const prompts: string[] = [];

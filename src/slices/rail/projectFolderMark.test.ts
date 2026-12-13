@@ -15,6 +15,7 @@ const GONE: Project = { path: "C:\\src\\gone", name: "gone", terminal_ids: [], f
 const RELATIVE: Project = { path: "src\\relative", name: "relative", terminal_ids: [], folder_state: "invalid" };
 
 beforeEach(() => {
+  window.localStorage.clear();
   fakeInvoke(async () => null);
 });
 afterEach(unmount);

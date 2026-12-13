@@ -17,6 +17,7 @@ const BETA: Project = { path: "C:\\src\\beta", name: "beta", terminal_ids: [] };
 let mounted: { root: Root; container: HTMLElement } | null = null;
 
 beforeEach(() => {
+  window.localStorage.clear();
   fakeInvoke(async () => null);
 });
 afterEach(() => {
