@@ -46,14 +46,15 @@ test("IDEAS.md marks P17 as built and points to the page", () => {
   assert.ok(row.includes("(docs/features/group-chat.md)"), "P17 points to the page");
 });
 
-test("IDEAS.md marks P25 as built, experimental until the pilot the page names, and points to the page's Debate section", () => {
+test("IDEAS.md marks P25 as built, still experimental after the pilot the page names, and points to the pilot's result and the page's Debate section", () => {
   const row = read("IDEAS.md").split("\n").find((line) => line.startsWith("| **P25**"));
   assert.ok(row !== undefined, "P25 row");
   assert.ok(row.startsWith("| **P25** ✅ |"), "P25 is ticked");
   assert.ok(row.includes("**Built as the Debate round**"), "P25 says built");
-  const [, pilot] = /\/issues\/(\d+)\) decides/.exec(section("### The Debate")) ?? [];
+  const [, pilot, result] = /\/issues\/(\d+)\)[^[]*\[the pilot's result\]\(([^)]+)\)/.exec(section("### The Debate")) ?? [];
   assert.ok(pilot !== undefined, "the page links the pilot ticket");
-  assert.ok(row.includes(`*experimental* until the pilot, #${pilot},`), "P25 is experimental until the page's pilot");
+  assert.ok(row.includes(`stays *experimental* after the pilot, #${pilot},`), "P25 stays experimental after the page's pilot");
+  assert.ok(row.includes(`(${result})`), "P25 links the result the page links");
   assert.ok(row.includes("(docs/features/group-chat.md#the-debate)"), "P25 points to the page's Debate section");
 });
 
@@ -128,7 +129,7 @@ test("the page says where a removed worktree's rooms are listed, in the row's ow
   states("listed in the Group chats section of the project the worktree belonged to");
 });
 
-test("the page names the Debate round as the dialog's checkbox does, and marks it experimental until the pilot decides", () => {
+test("the page names the Debate round as the dialog's checkbox does, and says it stays experimental after the pilot, linking the result", () => {
   const dialog = read("src/slices/group-chat/NewGroupChatDialog.tsx");
   const [, label] = /<label htmlFor=\{ids\.debate\}[^>]*>\s*([^<]+?)\s*<\/label>/.exec(dialog) ?? [];
   assert.equal(label, "Debate round");
@@ -136,7 +137,8 @@ test("the page names the Debate round as the dialog's checkbox does, and marks i
   assert.equal(newForm("claude", () => "seat").debate, false);
   sectionStates("## Starting a room", "It is off by default");
   const pilot = "[P25 pilot: run and judge](https://github.com/seanrobertwright/Quay-2/issues/1214)";
-  sectionStates("### The Debate", `The **${label}** is *experimental* until ${pilot} decides`);
+  sectionStates("### The Debate", `The **${label}** stays *experimental* after ${pilot}.`);
+  sectionStates("### The Debate", `[the pilot's result](${pilot.slice(pilot.indexOf("(") + 1, -1)}#issuecomment-`);
 });
 
 test("the page gives the Debate round's turn formula and limits line as Quay works them out", () => {

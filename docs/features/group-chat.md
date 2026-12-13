@@ -74,7 +74,7 @@ Every draft has the same headings: **Problem**, which Quay fills with your probl
 
 ### The Debate
 
-The **Debate round** is *experimental* until [P25 pilot: run and judge](https://github.com/seanrobertwright/Quay-2/issues/1214) decides whether it earns its place.
+The **Debate round** stays *experimental* after [P25 pilot: run and judge](https://github.com/seanrobertwright/Quay-2/issues/1214). In all three of the pilot's problems, the first draft dealt with more valid objections when the room had the Debate. In one problem, though, the plan at the gate was worse than without it. See [the pilot's result](https://github.com/seanrobertwright/Quay-2/issues/1214#issuecomment-7677036326). It stays off by default.
 
 A room with it on runs one Debate after Proposals. Each participant gets the other seats' proposals and writes one reply, of at most 300 words, to one or two of the other seats. Each seat it answers gets a heading of its own, `## To <seat name>`, over a list of items that start with `Objection:`, `Question:` or `Concession:`. A seat that made no proposal can still answer the others, but no seat can answer it.
 
