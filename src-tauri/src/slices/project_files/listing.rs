@@ -1,5 +1,5 @@
 //! Lists one folder of a project for the Files section (#1311). The folder root must be a
-//! registered project's folder, the relative path is parsed with the discard code's target check,
+//! registered project's folder, the relative path is parsed with the shared target-path check,
 //! and no folder on the way may be a symbolic link or a junction, so a listing never leaves the
 //! project.
 
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::slices::git::parse_target_path;
+use crate::rel_path::parse_target_path;
 
 /// What an entry is. A link is a symbolic link or a junction, which the Files section never follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
