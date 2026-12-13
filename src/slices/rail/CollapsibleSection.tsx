@@ -10,6 +10,7 @@ export const CollapsibleSection = ({
   onToggle,
   headerAction,
   hidesActive,
+  activeHint,
   icon,
   children,
   collapsedChildren,
@@ -25,6 +26,8 @@ export const CollapsibleSection = ({
   headerAction?: ReactNode;
   /** When collapsed, flag that the section hides the active terminal. */
   hidesActive?: boolean;
+  /** Flag label and title hint; defaults to "contains the active terminal". */
+  activeHint?: string;
   /** The section's body, drawn when expanded. A thunk so callers can skip it when collapsed. */
   children: () => ReactNode;
   /** Rendered instead of nothing when collapsed (e.g. the action cards). */
@@ -41,7 +44,7 @@ export const CollapsibleSection = ({
         title={
           collapsed
             ? hidesActive
-              ? `Expand ${name.toLowerCase()} (contains the active terminal)`
+              ? `Expand ${name.toLowerCase()} (${(activeHint ?? "contains the active terminal")})`
               : `Expand ${name.toLowerCase()}`
             : `Collapse ${name.toLowerCase()}`
         }
@@ -54,7 +57,10 @@ export const CollapsibleSection = ({
         {icon}
         <span>{name} ({count})</span>
         {collapsed && hidesActive && (
-          <span className="w-1.5 h-1.5 rounded-full bg-[#58a6ff]" aria-label="contains the active terminal" />
+          <span
+            className="w-1.5 h-1.5 rounded-full bg-[#58a6ff]"
+            aria-label={activeHint ?? "contains the active terminal"}
+          />
         )}
       </button>
       {headerAction}

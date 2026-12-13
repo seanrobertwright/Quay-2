@@ -17,7 +17,7 @@ import type { SurfaceKey } from "../surface/surfaceTypes.ts";
 import { TerminalRow } from "./TerminalRow.tsx";
 import { GoneLine, LaneCard, LaneView, PipelineSection, laneCardOf, useGoneLine, useRowDismissal, type ProjectsPipeline } from "./TicketPipeline.tsx";
 import { CollapsibleSection } from "./CollapsibleSection.tsx";
-import { readAllSections, writeSectionCollapsed } from "./sectionCollapse.ts";
+import { readAllSections, sectionState, toggleSectionState, writeSectionCollapsed, type SectionId } from "./sectionCollapse.ts";
 import { CardChip, useCardOpening } from "../action-cards/ActionCardView.tsx";
 
 export type { ProjectsPipeline } from "./TicketPipeline.tsx";
@@ -141,7 +141,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
 }) => {
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
   // Worktree lists start collapsed; an entry of `false` means the user expanded it
-  const [sectionCollapsed, setSectionCollapsed] = useState<Record<string, Record<string, boolean>>>(() => readAllSections(window.localStorage));
+  const [sectionCollapsed, setSectionCollapsed] = useState<Record<string, Partial<Record<SectionId, boolean>>>>(() => readAllSections(window.localStorage));
   const railId = useId();
   // The panel lists visible projects only. Its moves reorder them, and each saved order keeps every
   // hidden project in its anchored place.
@@ -182,12 +182,12 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     }));
   };
 
-  const isSectionCollapsed = (path: string, section: string) => sectionCollapsed[path]?.[section] ?? true;
+  const isSectionCollapsed = (path: string, section: SectionId) => sectionState(sectionCollapsed, path, section);
 
-  const toggleSection = (path: string, section: string, e?: MouseEvent) => {
+  const toggleSection = (path: string, section: SectionId, e?: MouseEvent) => {
     e?.stopPropagation();
     const next = !isSectionCollapsed(path, section);
-    setSectionCollapsed((prev) => ({ ...prev, [path]: { ...prev[path], [section]: next } }));
+    setSectionCollapsed((prev) => toggleSectionState(prev, path, section));
     writeSectionCollapsed(window.localStorage, path, section, next);
   };
 
@@ -753,7 +753,15 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       >
                       </CollapsibleSection>
                     )}
-                    {pipeline && <PipelineSection projectPath={proj.path} projectName={proj.name} pipeline={pipeline} showPanelGone={gone.show} />}
+                    {pipeline && (
+                      <PipelineSection
+                        projectPath={proj.path}
+                        projectName={proj.name}
+                        pipeline={pipeline}
+                        showPanelGone={gone.show}
+                        projectHasActiveTerminal={projectTerminals.some((t) => t.id === activeTerminalId)}
+                      />
+                    )}
                   </div>
                 )}
               </div>

@@ -23,7 +23,7 @@ import {
 } from "../action-cards/ActionCardView.tsx";
 import { blockerRef, moreLabel, type LaneStepTone, type NeedsYou, type PipelineList, type PipelineLists, type TicketLane } from "./ticketLane.ts";
 import { CollapsibleSection } from "./CollapsibleSection.tsx";
-import { readSectionCollapsed, writeSectionCollapsed } from "./sectionCollapse.ts";
+import { useSectionCollapsed } from "./sectionCollapse.ts";
 
 /** What the Projects panel's ticket pipeline reads and does. */
 export interface ProjectsPipeline {
@@ -618,26 +618,25 @@ export const PipelineSection = ({
   projectName,
   pipeline,
   showPanelGone,
+  projectHasActiveTerminal = false,
 }: {
   projectPath: string;
   projectName?: string;
   pipeline: ProjectsPipeline;
   showPanelGone: (text: string) => void;
+  /** Whether this project has the active terminal; a collapsed Ready to start flags it. */
+  projectHasActiveTerminal?: boolean;
 }) => {
   const status = useStatusLine();
   const gone = useGoneLine(showPanelGone);
   const dismissal = useRowDismissal(pipeline);
   const statusRef = useRef<HTMLParagraphElement>(null);
-  const [readyCollapsed, setReadyCollapsed] = useState(() =>
-    readSectionCollapsed(window.localStorage, projectPath, "ready")
+  const { isCollapsed: isSectionCollapsed, toggle: toggleSection } = useSectionCollapsed(projectPath);
+  const readyCollapsed = isSectionCollapsed("ready");
+  const toggleReady = useCallback(
+    () => toggleSection("ready"),
+    [toggleSection]
   );
-  const toggleReady = useCallback(() => {
-    setReadyCollapsed((collapsed) => {
-      const next = !collapsed;
-      writeSectionCollapsed(window.localStorage, projectPath, "ready", next);
-      return next;
-    });
-  }, [projectPath]);
   const read = pipeline.listsOf(projectPath);
   if (!read) return null;
   const onRestore = pipeline.onRestore;
@@ -684,6 +683,8 @@ export const PipelineSection = ({
         collapsed={readyCollapsed}
         onToggle={toggleReady}
         headerAction={headerAction}
+        hidesActive={projectHasActiveTerminal}
+        activeHint="this project has the active terminal"
         collapsedChildren={collapsedChildren}
         children={() => (
         <>
