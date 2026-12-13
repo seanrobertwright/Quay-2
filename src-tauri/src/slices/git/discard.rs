@@ -321,12 +321,21 @@ pub(super) fn link_inside_worktree(worktree: &Path, path: &str) -> Result<PathBu
     checked_target(worktree, path, true)
 }
 
-fn checked_target(worktree: &Path, path: &str, allow_link: bool) -> Result<PathBuf, GitError> {
+/// `path` as a relative path inside a folder, refused when it is empty, absolute or
+/// drive-prefixed, has an empty, `.` or `..` component, or starts with `.git` in any case. A
+/// trailing `/` is dropped. It checks the text only; the folders on the way are the caller's to
+/// check on disk.
+pub fn parse_target_path(path: &str) -> Result<&str, GitError> {
     let path = parse_rel_path(path)?;
-    let outside = || other(format!("{path} is outside the worktree"));
     if path.split(['/', '\\']).next().is_some_and(|first| first.eq_ignore_ascii_case(".git")) {
-        return Err(outside());
+        return Err(other(format!("{path} is outside the worktree")));
     }
+    Ok(path)
+}
+
+fn checked_target(worktree: &Path, path: &str, allow_link: bool) -> Result<PathBuf, GitError> {
+    let path = parse_target_path(path)?;
+    let outside = || other(format!("{path} is outside the worktree"));
     let root = worktree.canonicalize().map_err(|e| other(format!("could not open the worktree: {e}")))?;
     let target = root.join(path);
     let mut existing = target.as_path();

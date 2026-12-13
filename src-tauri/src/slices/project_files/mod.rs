@@ -1,0 +1,9 @@
+//! The Files section's reads of a project's folder (#1311): a folder listed one level at a time,
+//! inside a registered project's folder, never through a link.
+
+pub mod commands;
+pub mod listing;
+#[cfg(test)]
+mod listing_tests;
+
+pub use commands::*;

@@ -380,6 +380,7 @@ pub fn run() {
             set_terminal_live_mode,
             is_git_repo,
             list_git_worktrees,
+            slices::project_files::project_files_list,
             create_git_worktree,
             git_default_branch,
             git_branch_use,
