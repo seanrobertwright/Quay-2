@@ -23,6 +23,20 @@ export function childPath(parent: string, name: string): string {
   return parent === "" ? name : `${parent}/${name}`;
 }
 
+/** The key of a folder's loading or error row. */
+function statusKey(folder: string): string {
+  return `status:${folder}`;
+}
+
+/**
+ * The key of the row that holds the row keyed `key`: an entry's folder, or the folder a status row
+ * stands in for. null for a row at the root.
+ */
+export function parentKey(key: string): string | null {
+  const folder = key.startsWith(statusKey("")) ? key.slice(statusKey("").length) : key.slice(0, Math.max(0, key.lastIndexOf("/")));
+  return folder === "" ? null : folder;
+}
+
 /** The text of the row that stands in for a folder that couldn't be read. */
 export function errorText(message: string): string {
   return `Couldn't read this folder: ${message}`;
@@ -40,11 +54,11 @@ export function visibleRows(listings: ReadonlyMap<string, Listing>, expanded: Re
     const parent = folder === "" ? null : folder;
     if (!listing) return;
     if (listing.state === "loading") {
-      rows.push({ type: "status", key: `status:${folder}`, text: "Loading…", error: false, level, parent });
+      rows.push({ type: "status", key: statusKey(folder), text: "Loading…", error: false, level, parent });
       return;
     }
     if (listing.state === "error") {
-      rows.push({ type: "status", key: `status:${folder}`, text: errorText(listing.message), error: true, level, parent });
+      rows.push({ type: "status", key: statusKey(folder), text: errorText(listing.message), error: true, level, parent });
       return;
     }
     for (const entry of listing.entries) {

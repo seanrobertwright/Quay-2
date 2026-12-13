@@ -35,6 +35,7 @@ import {
   Coins,
   X,
   AlertTriangle,
+  FolderTree,
 } from "lucide-react";
 import { VsCodeIcon } from "../workspace/VsCodeIcon.tsx";
 import type { ClaudeTokenStats } from "../sessions/types.ts";
@@ -46,7 +47,8 @@ import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";
 import { worktreeRemovalQuestion, worktreeRowName } from "./worktreeMenu.ts";
 import { useProjectReorder } from "./useProjectReorder.ts";
-import { FilesSection } from "../project-files/FilesSection.tsx";
+import { FilesTree } from "../project-files/FilesTree.tsx";
+import { CardSection } from "./CardSection.tsx";
 
 interface ProjectsPanelProps {
   projects: Project[];
@@ -778,7 +780,9 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       )}
                       </div>
                     )}
-                    <FilesSection root={proj.path} projectName={proj.name} />
+                    <CardSection title="Files" icon={<FolderTree className="w-3 h-3" aria-hidden="true" />}>
+                      <FilesTree root={proj.path} projectName={proj.name} />
+                    </CardSection>
                     {pipeline && <PipelineSection projectPath={proj.path} projectName={proj.name} pipeline={pipeline} showPanelGone={gone.show} />}
                   </div>
                 )}

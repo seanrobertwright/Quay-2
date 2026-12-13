@@ -1,20 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, ChevronDown, ChevronRight, File, Folder, FolderOpen, FolderTree, Link2 } from "lucide-react";
-import { CardSection } from "../rail/CardSection.tsx";
-import { rowLabel, typeAheadMatch, visibleRows, type FileEntry, type Listing, type TreeRow } from "./fileTree.ts";
+import { AlertTriangle, ChevronDown, ChevronRight, File, Folder, FolderOpen, Link2 } from "lucide-react";
+import { parentKey, rowLabel, typeAheadMatch, visibleRows, type FileEntry, type Listing, type TreeRow } from "./fileTree.ts";
 
 /** How long after a typed letter the next one still extends the type-ahead search, in milliseconds. */
 const TYPE_AHEAD_MS = 500;
-
-/** The Files section of a project card: the folders and files of `root`, a project's folder, as a tree. */
-export function FilesSection({ root, projectName }: { root: string; projectName: string }) {
-  return (
-    <CardSection title="Files" icon={<FolderTree className="w-3 h-3" aria-hidden="true" />}>
-      <FilesTree root={root} projectName={projectName} />
-    </CardSection>
-  );
-}
 
 /**
  * The folders listed so far under `root`, and `load`, which lists one. A listing that comes back
@@ -52,8 +42,11 @@ function useFolderListings(root: string) {
   return { listings, load };
 }
 
-/** The tree itself, following the WAI-ARIA tree pattern with one tab stop. */
-function FilesTree({ root, projectName }: { root: string; projectName: string }) {
+/**
+ * The folders and files of `root`, a project's folder, as a tree: the body of a project card's
+ * Files section. It follows the WAI-ARIA tree pattern with one tab stop.
+ */
+export function FilesTree({ root, projectName }: { root: string; projectName: string }) {
   const { listings, load } = useFolderListings(root);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [focusKey, setFocusKey] = useState<string | null>(null);
@@ -164,8 +157,7 @@ function currentRow(rows: readonly TreeRow[], focusKey: string | null): TreeRow 
   while (key !== null) {
     const found = rows.find((r) => r.key === key);
     if (found) return found;
-    const cut = key.startsWith("status:") ? key.slice("status:".length) : key.slice(0, Math.max(0, key.lastIndexOf("/")));
-    key = cut === "" || cut === key ? null : cut;
+    key = parentKey(key);
   }
   return rows[0];
 }
