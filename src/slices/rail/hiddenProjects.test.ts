@@ -225,7 +225,13 @@ test("Hide project is off while a terminal runs in the project or one of its wor
       { id: "b1", name: "b1", project_path: "D:\\wt\\beta-one", claude_status: "waiting" },
       { id: "g1", name: "g1", project_path: GAMMA.path, claude_status: "exited" },
     ],
-    worktrees: { [BETA.path]: [{ path: BETA.path, is_main: true }, { path: "D:\\wt\\beta-one", is_main: false }] },
+    // The worktree holds a terminal, so its list is open and its row, with its branch, is drawn
+    worktrees: {
+      [BETA.path]: [
+        { path: BETA.path, branch: "main", is_main: true },
+        { path: "D:\\wt\\beta-one", branch: "beta-one", is_main: false },
+      ],
+    },
   });
 
   openMenu(row("alpha"));

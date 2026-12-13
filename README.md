@@ -140,7 +140,7 @@ flowchart LR
 
 ### 🌿 Git Worktrees Integration
 - Create and manage isolated Git worktree branches without leaving Quay (`Ctrl+Shift+B W`).
-- Worktrees in the Projects panel start collapsed by default to save precious vertical space.
+- Worktrees in the Projects panel start collapsed to save vertical space, unless one of them holds a terminal; then the list starts open so the terminal's row is in sight.
 - A smart indicator dot marks any collapsed worktree housing the active terminal.
 
 ### 🐙 Source Control Panel with Dependency Triage
