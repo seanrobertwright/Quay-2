@@ -40,6 +40,7 @@ import { VsCodeIcon } from "../workspace/VsCodeIcon.tsx";
 import type { ClaudeTokenStats } from "../sessions/types.ts";
 import { isSamePath, isSubpathOf, normalizePath } from "../../utils/paths.ts";
 import { projectFolders, secondaryWorktrees } from "../workspace/projectFolder.ts";
+import { terminalCountTitle, terminalsInWorktrees, worktreesCollapsed } from "./worktreeList.ts";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
 import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";
@@ -138,7 +139,8 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   pipeline = null,
 }) => {
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
-  // Worktree lists start collapsed; an entry of `false` means the user expanded it
+  // The operator's own toggle of each project's Worktrees list: true collapsed, false open. A list
+  // with no entry is collapsed only while none of its worktrees holds a terminal
   const [collapsedWorktrees, setCollapsedWorktrees] = useState<Record<string, boolean>>({});
   const railId = useId();
   // The panel lists visible projects only. Its moves reorder them, and each saved order keeps every
@@ -180,17 +182,10 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     }));
   };
 
-  const isWorktreesCollapsed = (path: string) => {
-    // Default mode is collapsed
-    return collapsedWorktrees[path] !== false;
-  };
-
-  const toggleWorktreesCollapse = (path: string, e?: MouseEvent) => {
+  /** Toggles the Worktrees list of the project at `path`, which is drawn collapsed or open as `collapsed` says. */
+  const toggleWorktreesCollapse = (path: string, collapsed: boolean, e?: MouseEvent) => {
     e?.stopPropagation();
-    setCollapsedWorktrees((prev) => ({
-      ...prev,
-      [path]: prev[path] === false ? true : false,
-    }));
+    setCollapsedWorktrees((prev) => ({ ...prev, [path]: !collapsed }));
   };
 
   const [actionError, setActionError] = useState<string | null>(null);
@@ -455,7 +450,9 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             const projectTerminals = terminals.filter((t) => isSamePath(t.project_path, proj.path));
             const projectWts = projectWorktrees?.[proj.path] || [];
             const secondaryWts = secondaryWorktrees(proj.path, projectWts);
-            const wtCollapsed = isWorktreesCollapsed(proj.path);
+            const wtTerminalCount = terminalsInWorktrees(secondaryWts, terminals).length;
+            const terminalCount = projectTerminals.length + wtTerminalCount;
+            const wtCollapsed = worktreesCollapsed(collapsedWorktrees[proj.path], wtTerminalCount);
             const wtListId = `${railId}-worktrees-${projIdx}`;
             // A collapsed header flags when it hides the active worktree or terminal
             const wtHidesActive = secondaryWts.some(
@@ -533,8 +530,12 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#30363d] text-[#8b949e] font-mono">
-                      {projectTerminals.length}
+                    <span
+                      data-terminal-count
+                      title={terminalCountTitle(terminalCount, wtTerminalCount)}
+                      className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#30363d] text-[#8b949e] font-mono"
+                    >
+                      {terminalCount}
                     </span>
 
                     <button
@@ -630,7 +631,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                         <div className="flex items-center justify-between px-1 py-1 text-[10px] font-semibold text-[#8b949e] uppercase tracking-wider">
                           <button
                             type="button"
-                            onClick={(e) => toggleWorktreesCollapse(proj.path, e)}
+                            onClick={(e) => toggleWorktreesCollapse(proj.path, wtCollapsed, e)}
                             aria-expanded={!wtCollapsed}
                             aria-controls={wtListId}
                             className="flex items-center gap-1 text-[#58a6ff] hover:text-white uppercase tracking-wider transition-colors"
