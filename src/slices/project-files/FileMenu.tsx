@@ -2,7 +2,7 @@
 // row menus use. Every item acts on the row's path; Quay never reads the file itself.
 import type { FC } from "react";
 import { ContextMenu, type MenuPoint } from "../overlay/ContextMenu.tsx";
-import { bindMenuItems, copyToClipboard, revealFolder, type MenuEntry } from "../overlay/menuActions.ts";
+import { bindMenuItems, copyToClipboard, revealInExplorer, type MenuEntry } from "../overlay/menuActions.ts";
 import { absolutePath, relativePath, type FileEntry } from "./fileTree.ts";
 
 /** What a Files row menu item asks for. */
@@ -32,7 +32,7 @@ interface FileMenuProps {
 
 export const FileMenu: FC<FileMenuProps> = ({ root, path, entry, at, onClose }) => {
   const items = bindMenuItems<FileMenuAction>(FILE_MENU, {
-    reveal: () => revealFolder(absolutePath(root, path)),
+    reveal: () => revealInExplorer(absolutePath(root, path)),
     copyPath: () => copyToClipboard(absolutePath(root, path), "path"),
     copyRelativePath: () => copyToClipboard(relativePath(root, path), "relative path"),
   });
