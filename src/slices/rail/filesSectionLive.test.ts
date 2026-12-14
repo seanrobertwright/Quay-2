@@ -6,6 +6,7 @@
 // a changed folder lists again, a folder past the watch limit is marked "not live", what the tree
 // stops showing is unwatched, and the Refresh button lists the expanded folders again.
 import { emitEvent, fakeInvoke } from "../../test-support/dom.ts";
+import { FOLDER_CHANGED_EVENT } from "../project-files/fileTree.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement, useState } from "react";
@@ -14,8 +15,6 @@ import { createRoot, type Root } from "react-dom/client";
 const { ProjectsPanel } = await import("./ProjectsPanel.tsx");
 type Project = import("../workspace/types.ts").Project;
 type GitWorktree = import("../git/types.ts").GitWorktree;
-
-const FOLDER_CHANGED = "project-files-folder-changed";
 
 const BETA: Project = { path: "C:\\src\\beta", name: "beta", terminal_ids: [] };
 const BETA_MAIN: GitWorktree = {
@@ -166,14 +165,14 @@ test("a folder changed event lists that folder again, and only that folder", asy
 
   folders[BETA.path].src = [...folders[BETA.path].src, { name: "new.rs", kind: "file" }];
   listed = [];
-  act(() => emitEvent(FOLDER_CHANGED, { root: BETA.path, path: "src" }));
+  act(() => emitEvent(FOLDER_CHANGED_EVENT, { root: BETA.path, path: "src" }));
   await settle();
   assert.deepEqual(listed, [{ root: BETA.path, path: "src" }]);
   assert.deepEqual(rowNames(), ["docs", "src", "deep", "lib.rs", "new.rs", "README.md"]);
 
   listed = [];
-  act(() => emitEvent(FOLDER_CHANGED, { root: BETA_WT.path, path: "" }));
-  act(() => emitEvent(FOLDER_CHANGED, { root: BETA.path, path: "docs" }));
+  act(() => emitEvent(FOLDER_CHANGED_EVENT, { root: BETA_WT.path, path: "" }));
+  act(() => emitEvent(FOLDER_CHANGED_EVENT, { root: BETA.path, path: "docs" }));
   await settle();
   assert.deepEqual(listed, [], "another root's folder, or a folder not shown, isn't listed");
 });
