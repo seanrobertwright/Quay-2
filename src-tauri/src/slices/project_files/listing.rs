@@ -121,7 +121,7 @@ pub fn list_folder(
 /// Ok when `root` is one of the `registered` project folders, or a worktree that
 /// `git worktree list` names for one of them. Otherwise the refusal, which names each project git
 /// couldn't list worktrees for (one that is no repository, or a failed git), with git's error.
-fn check_known_root(registered: &[String], root: &str) -> Result<(), String> {
+pub(super) fn check_known_root(registered: &[String], root: &str) -> Result<(), String> {
     if registered.iter().any(|project| project == root) {
         return Ok(());
     }
@@ -145,7 +145,7 @@ fn check_known_root(registered: &[String], root: &str) -> Result<(), String> {
 
 /// The folder at `path` inside `root`, checked component by component with `symlink_metadata`:
 /// each must exist and be a real folder, not a symbolic link or a junction.
-fn folder_inside(root: &Path, path: &str) -> Result<PathBuf, String> {
+pub(super) fn folder_inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     let mut folder = root.to_path_buf();
     if path.is_empty() {
         return Ok(folder);

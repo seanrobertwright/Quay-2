@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { AlertTriangle, ChevronDown, ChevronRight, File, Folder, FolderOpen, Link2 } from "lucide-react";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
 import { isContextMenuKey } from "../overlay/menuKeys.ts";
@@ -7,22 +8,26 @@ import { FileMenu } from "./FileMenu.tsx";
 import {
   absolutePath,
   childPath,
+  FOLDER_CHANGED_EVENT,
   parentKey,
   rowLabel,
+  shownFolders,
   typeAheadMatch,
   visibleRows,
   type FileEntry,
+  type FolderChanged,
   type FolderPage,
   type Listing,
   type TreeRow,
+  type WatchOutcome,
 } from "./fileTree.ts";
 
 /** How long after a typed letter the next one still extends the type-ahead search, in milliseconds. */
 const TYPE_AHEAD_MS = 500;
 
 /**
- * The folders listed so far under `root`; `load`, which lists a folder's first page; and
- * `loadMore`, which adds the page after the `offset` entries a folder shows, resolving to the
+ * The folders listed so far under `root`; `load`, which lists a folder's first page; `refresh`,
+ * which lists it again and keeps what it shows until the new listing arrives; and `loadMore`, which adds the page after the `offset` entries a folder shows, resolving to the
  * entries it added, or to null when it added none. A listing that comes back after a newer one for
  * the same folder was asked for is dropped, as is one that comes back after the tree is gone.
  */
@@ -49,10 +54,9 @@ function useFolderListings(root: string) {
     return () => alive.current && latest.current.get(path) === request;
   }, []);
 
-  const load = useCallback(
+  const refresh = useCallback(
     (path: string) => {
       const current = begin(path);
-      setListings((was) => new Map(was).set(path, { state: "loading" }));
       const settle = (listing: Listing) => {
         if (current()) setListings((was) => new Map(was).set(path, listing));
       };
@@ -62,6 +66,14 @@ function useFolderListings(root: string) {
       );
     },
     [root, begin]
+  );
+
+  const load = useCallback(
+    (path: string) => {
+      setListings((was) => new Map(was).set(path, { state: "loading" }));
+      refresh(path);
+    },
+    [refresh]
   );
 
   const loadMore = useCallback(
@@ -88,7 +100,102 @@ function useFolderListings(root: string) {
     },
     [root, begin]
   );
-  return { listings, load, loadMore };
+  return { listings, load, refresh, loadMore };
+}
+
+/**
+ * The watch and unwatch calls of every tree, made one at a time in the order asked for. The
+ * backend keeps one watch per folder, so an unwatch from a tree going away must never land after
+ * the watch a new tree of the same root made for the same folder.
+ */
+let watchCalls: Promise<unknown> = Promise.resolve();
+function queueWatchCall<T>(cmd: "project_files_watch" | "project_files_unwatch", args: { root: string; path: string }): Promise<T> {
+  const call = watchCalls.then(() => invoke<T>(cmd, args));
+  watchCalls = call.catch(() => undefined);
+  return call;
+}
+
+/** Stops watching the folder `path` inside `root`, logging a failure. */
+function unwatch(root: string, path: string): void {
+  queueWatchCall("project_files_unwatch", { root, path }).catch((e: unknown) => console.error(`Couldn't stop watching ${path || root}:`, e));
+}
+
+/**
+ * Keeps the folders the tree shows watched (#1316): the root and each shown expanded folder (see
+ * `shownFolders`). A folder the tree stops showing, because it or a folder it is in was
+ * collapsed, is unwatched, and so is every folder when the tree goes away. Calls `onChanged` with
+ * a watched folder's path when the backend says its entries changed. Returns the shown folders
+ * that aren't kept up to date: over the backend's watch limit, or whose watch failed. A folder git
+ * ignores isn't watched either, but isn't counted: nothing in it is expected to matter.
+ */
+function useFolderWatches(root: string, expanded: ReadonlySet<string>, onChanged: (path: string) => void): ReadonlySet<string> {
+  const [notLive, setNotLive] = useState<ReadonlySet<string>>(() => new Set());
+  const watched = useRef(new Set<string>());
+  // NUL never appears in a path, so the shown folders survive the round trip through one string.
+  const wanted = shownFolders(expanded).join("\0");
+
+  useEffect(() => {
+    const want = new Set(wanted.split("\0"));
+    const mark = (path: string, off: boolean) =>
+      setNotLive((was) => {
+        if (was.has(path) === off) return was;
+        const next = new Set(was);
+        if (off) next.add(path);
+        else next.delete(path);
+        return next;
+      });
+    for (const path of want) {
+      if (watched.current.has(path)) continue;
+      watched.current.add(path);
+      const stillWatched = () => watched.current.has(path);
+      queueWatchCall<WatchOutcome>("project_files_watch", { root, path }).then(
+        (outcome) => {
+          if (stillWatched()) mark(path, outcome === "overLimit");
+        },
+        (e: unknown) => {
+          console.error(`Couldn't watch ${path || root} for changes:`, e);
+          if (stillWatched()) mark(path, true);
+        }
+      );
+    }
+    for (const path of [...watched.current]) {
+      if (want.has(path)) continue;
+      watched.current.delete(path);
+      mark(path, false);
+      unwatch(root, path);
+    }
+  }, [root, wanted]);
+
+  // Every watch goes with the tree. Cleared here, so a remount's run of the effect above makes them again.
+  useEffect(() => {
+    const folders = watched.current;
+    return () => {
+      for (const path of folders) {
+        unwatch(root, path);
+      }
+      folders.clear();
+    };
+  }, [root]);
+
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    let gone = false;
+    listen<FolderChanged>(FOLDER_CHANGED_EVENT, (event) => {
+      if (event.payload.root === root && watched.current.has(event.payload.path)) onChanged(event.payload.path);
+    }).then(
+      (unlisten) => {
+        if (gone) unlisten();
+        else stop = unlisten;
+      },
+      (e: unknown) => console.error("Couldn't listen for folder changes:", e)
+    );
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [root, onChanged]);
+
+  return notLive;
 }
 
 /** The text of a rejected command. */
@@ -108,6 +215,8 @@ interface FilesTreeProps {
   expanded: ReadonlySet<string>;
   /** Called with the folders expanded under `root` after a folder is expanded or collapsed. */
   onExpandedChange: (expanded: ReadonlySet<string>) => void;
+  /** Each change of it lists the root and the shown expanded folders again: the section's Refresh button. */
+  refreshToken?: number;
 }
 
 /**
@@ -117,8 +226,9 @@ interface FilesTreeProps {
  * pressing Enter on it, opens it in VS Code; right-click, the Menu key or Shift+F10 opens an
  * entry's row menu.
  */
-export function FilesTree({ root, folderName, expanded, onExpandedChange }: FilesTreeProps) {
-  const { listings, load, loadMore } = useFolderListings(root);
+export function FilesTree({ root, folderName, expanded, onExpandedChange, refreshToken = 0 }: FilesTreeProps) {
+  const { listings, load, refresh, loadMore } = useFolderListings(root);
+  const notLive = useFolderWatches(root, expanded, refresh);
   const [openError, setOpenError] = useState<string | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const elements = useRef(new Map<string, HTMLElement>());
@@ -134,6 +244,12 @@ export function FilesTree({ root, folderName, expanded, onExpandedChange }: File
     load("");
     for (const path of expandedAtMount.current) load(path);
   }, [load]);
+  const refreshedFor = useRef(refreshToken);
+  useEffect(() => {
+    if (refreshedFor.current === refreshToken) return;
+    refreshedFor.current = refreshToken;
+    for (const path of shownFolders(expanded)) refresh(path);
+  }, [refreshToken, expanded, refresh]);
   useEffect(() => {
     const el = pendingFocus.current === null ? undefined : elements.current.get(pendingFocus.current);
     if (el) {
@@ -158,7 +274,8 @@ export function FilesTree({ root, folderName, expanded, onExpandedChange }: File
     if (opening) next.add(path);
     else next.delete(path);
     onExpandedChange(next);
-    if (opening) load(path);
+    // Folders expanded inside this one show again; they weren't watched while hidden, so they list afresh.
+    if (opening) for (const shown of shownFolders(next)) if (shown === path || shown.startsWith(`${path}/`)) load(shown);
   };
 
   /** Opens a file, or a link, in VS Code, in the window for this tree's root. */
@@ -248,17 +365,29 @@ export function FilesTree({ root, folderName, expanded, onExpandedChange }: File
     return true;
   };
 
+  const rootNotLive = notLive.has("") && (
+    <p data-not-live className="px-2 py-1 text-[11px] text-[#8b949e]">
+      Not live: this folder may be out of date. Use Refresh to list it again.
+    </p>
+  );
   if (rows.length === 0) {
-    return <p className="px-2 py-1 text-[11px] text-[#8b949e]">This folder is empty.</p>;
+    return (
+      <>
+        {rootNotLive}
+        <p className="px-2 py-1 text-[11px] text-[#8b949e]">This folder is empty.</p>
+      </>
+    );
   }
   const open = rowMenu.open;
   return (
     <>
+      {rootNotLive}
       <div role="tree" aria-label={`Files of ${folderName}`} tabIndex={-1} className="text-[11px] font-mono">
         {rows.map((row) => (
           <TreeItem
             key={row.key}
             row={row}
+            notLive={row.type === "entry" && row.expanded && notLive.has(row.path)}
             tabStop={row === current}
             onKeyDown={onKeyDown}
             refTo={(el) => {
@@ -295,6 +424,8 @@ function currentRow(rows: readonly TreeRow[], focusKey: string | null): TreeRow 
 
 interface TreeItemProps {
   row: TreeRow;
+  /** Whether the row is an expanded folder that isn't kept up to date, which it shows with a "not live" marker. */
+  notLive: boolean;
   /** Whether the row holds the tree's one tab stop, which is also its selection. */
   tabStop: boolean;
   refTo: (el: HTMLElement | null) => void;
@@ -303,7 +434,7 @@ interface TreeItemProps {
   onKeyDown: (e: KeyboardEvent<HTMLElement>) => void;
 }
 
-function TreeItem({ row, tabStop, refTo, onClick, onContextMenu, onKeyDown }: TreeItemProps) {
+function TreeItem({ row, notLive, tabStop, refTo, onClick, onContextMenu, onKeyDown }: TreeItemProps) {
   const indent = { paddingLeft: `${(row.level - 1) * 12 + 4}px` };
   const base = "flex items-center gap-1 py-0.5 pr-1 rounded cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#58a6ff]";
   if (row.type === "action") {
@@ -353,7 +484,7 @@ function TreeItem({ row, tabStop, refTo, onClick, onContextMenu, onKeyDown }: Tr
       role="treeitem"
       aria-level={row.level}
       aria-expanded={isFolder ? row.expanded : undefined}
-      aria-label={rowLabel(row)}
+      aria-label={rowLabel(row, notLive)}
       aria-selected={tabStop}
       tabIndex={tabStop ? 0 : -1}
       onClick={onClick}
@@ -380,6 +511,16 @@ function TreeItem({ row, tabStop, refTo, onClick, onContextMenu, onKeyDown }: Tr
       {entry.kind === "link" && (
         <span data-link-marker title="Symbolic link or junction, not followed" className="shrink-0 text-[#8b949e]">
           <Link2 className="w-3 h-3" aria-hidden="true" />
+        </span>
+      )}
+      {notLive && (
+        <span
+          data-not-live
+          aria-hidden="true"
+          title="Not live: Quay isn't watching this folder for changes, so it may be out of date. Use Refresh to list it again."
+          className="shrink-0 text-[10px] text-[#d29922]"
+        >
+          not live
         </span>
       )}
     </div>

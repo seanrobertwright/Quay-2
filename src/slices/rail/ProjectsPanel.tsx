@@ -39,6 +39,7 @@ import {
   FolderTree,
   Eye,
   EyeOff,
+  RefreshCw,
 } from "lucide-react";
 import { VsCodeIcon } from "../workspace/VsCodeIcon.tsx";
 import type { ClaudeTokenStats } from "../sessions/types.ts";
@@ -161,6 +162,8 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   // The folders expanded in each Files section root, a project's or a worktree's folder, kept while
   // Quay runs so switching roots and back restores them. Never saved.
   const [filesExpanded, setFilesExpanded] = useState<Record<string, ReadonlySet<string>>>({});
+  // How many times each project's Files section Refresh button was pressed; each press lists its tree again.
+  const [filesRefreshed, setFilesRefreshed] = useState<Record<string, number>>({});
   // The panel lists visible projects only. Its moves reorder them, and each saved order keeps every
   // hidden project in its anchored place.
   const shown = visibleProjects(projects);
@@ -837,6 +840,22 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       detailTitle={files.root}
                       collapsed={!filesOpen[proj.path]}
                       onToggle={(e) => toggleFiles(proj.path, e)}
+                      headerAction={
+                        filesOpen[proj.path] ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFilesRefreshed((prev) => ({ ...prev, [proj.path]: (prev[proj.path] ?? 0) + 1 }));
+                            }}
+                            className="p-0.5 text-[#8b949e] hover:text-[#58a6ff] rounded transition-colors"
+                            aria-label="Refresh files"
+                            title="List the expanded folders again"
+                          >
+                            <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        ) : undefined
+                      }
                     >
                       {() => (
                         <FilesTree
@@ -845,6 +864,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                           folderName={files.name}
                           expanded={filesExpanded[files.key] ?? NOTHING_EXPANDED}
                           onExpandedChange={(next) => setFilesExpanded((prev) => ({ ...prev, [files.key]: next }))}
+                          refreshToken={filesRefreshed[proj.path] ?? 0}
                         />
                       )}
                     </CardSection>
