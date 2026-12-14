@@ -44,7 +44,7 @@ import { VsCodeIcon } from "../workspace/VsCodeIcon.tsx";
 import type { ClaudeTokenStats } from "../sessions/types.ts";
 import { isSamePath, isSubpathOf, normalizePath } from "../../utils/paths.ts";
 import { projectFolders, secondaryWorktrees } from "../workspace/projectFolder.ts";
-import { terminalCountTitle, terminalsInWorktrees, worktreesCollapsed } from "./worktreeList.ts";
+import { filesRootOf, terminalCountTitle, terminalsInWorktrees, worktreesCollapsed } from "./worktreeList.ts";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
 import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";
@@ -102,6 +102,9 @@ interface ProjectsPanelProps {
   pipeline?: ProjectsPipeline | null;
 }
 
+/** The expanded folders of a Files section root that has none. */
+const NOTHING_EXPANDED: ReadonlySet<string> = new Set();
+
 /** The row a Projects panel menu is open for: a project's row, or one of its worktrees' rows. */
 type RowMenuTarget = { kind: "project"; path: string } | { kind: "worktree"; repoPath: string; path: string };
 
@@ -155,6 +158,9 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     e.stopPropagation();
     setFilesOpen((prev) => ({ ...prev, [path]: !prev[path] }));
   };
+  // The folders expanded in each Files section root, a project's or a worktree's folder, kept while
+  // Quay runs so switching roots and back restores them. Never saved.
+  const [filesExpanded, setFilesExpanded] = useState<Record<string, ReadonlySet<string>>>({});
   // The panel lists visible projects only. Its moves reorder them, and each saved order keeps every
   // hidden project in its anchored place.
   const shown = visibleProjects(projects);
@@ -497,6 +503,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             const terminalCount = projectTerminals.length + wtTerminalCount;
             const wtCollapsed = worktreesCollapsed(sectionCollapsed[proj.path]?.worktrees, wtTerminalCount);
             const wtListId = `${railId}-worktrees-${projIdx}`;
+            const files = filesRootOf(proj, secondaryWts, activeProject);
             // A collapsed header flags when it hides the active worktree or terminal
             const wtHidesActive = secondaryWts.some(
               (wt) =>
@@ -826,10 +833,20 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       id={`${railId}-files-${projIdx}`}
                       name="Files"
                       icon={<FolderTree className="w-3 h-3" aria-hidden="true" />}
+                      detail={files.name}
+                      detailTitle={files.root}
                       collapsed={!filesOpen[proj.path]}
                       onToggle={(e) => toggleFiles(proj.path, e)}
                     >
-                      {() => <FilesTree root={proj.path} projectName={proj.name} />}
+                      {() => (
+                        <FilesTree
+                          key={files.key}
+                          root={files.root}
+                          folderName={files.name}
+                          expanded={filesExpanded[files.key] ?? NOTHING_EXPANDED}
+                          onExpandedChange={(next) => setFilesExpanded((prev) => ({ ...prev, [files.key]: next }))}
+                        />
+                      )}
                     </CardSection>
                     {pipeline && (
                       <PipelineSection

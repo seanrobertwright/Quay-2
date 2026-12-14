@@ -45,22 +45,41 @@ function useFolderListings(root: string) {
   return { listings, load };
 }
 
+interface FilesTreeProps {
+  /**
+   * The folder shown: a project's folder or one of its worktrees'. Give the tree a `key` of it, so
+   * a new root starts a new tree.
+   */
+  root: string;
+  /** The name of the folder shown, which labels the tree. */
+  folderName: string;
+  /** The folders expanded under `root`, by path relative to it. Each is listed when the tree mounts. */
+  expanded: ReadonlySet<string>;
+  /** Called with the folders expanded under `root` after a folder is expanded or collapsed. */
+  onExpandedChange: (expanded: ReadonlySet<string>) => void;
+}
+
 /**
- * The folders and files of `root`, a project's folder, as a tree: the body of a project card's
- * Files section. It follows the WAI-ARIA tree pattern with one tab stop. Clicking a file or a
- * link, or pressing Enter on it, opens it in VS Code; right-click, the Menu key or Shift+F10 opens
- * an entry's row menu.
+ * The folders and files of `root`, a project's or a worktree's folder, as a tree: the body of a
+ * project card's Files section. Its caller keeps which folders are expanded, so they outlive the
+ * tree. It follows the WAI-ARIA tree pattern with one tab stop. Clicking a file or a link, or
+ * pressing Enter on it, opens it in VS Code; right-click, the Menu key or Shift+F10 opens an
+ * entry's row menu.
  */
-export function FilesTree({ root, projectName }: { root: string; projectName: string }) {
+export function FilesTree({ root, folderName, expanded, onExpandedChange }: FilesTreeProps) {
   const { listings, load } = useFolderListings(root);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const typed = useRef({ text: "", at: 0 });
   // One row menu at a time, named by the row's path.
   const rowMenu = useContextMenu<{ path: string; entry: FileEntry }>({ keyOf: (t) => t.path });
 
-  useEffect(() => load(""), [load]);
+  // The root and the folders expanded when the tree mounts; later expansions list as they happen.
+  const expandedAtMount = useRef(expanded);
+  useEffect(() => {
+    load("");
+    for (const path of expandedAtMount.current) load(path);
+  }, [load]);
 
   const rows = visibleRows(listings, expanded);
   const current = currentRow(rows, focusKey);
@@ -72,12 +91,10 @@ export function FilesTree({ root, projectName }: { root: string; projectName: st
 
   const toggle = (path: string) => {
     const opening = !expanded.has(path);
-    setExpanded((was) => {
-      const next = new Set(was);
-      if (opening) next.add(path);
-      else next.delete(path);
-      return next;
-    });
+    const next = new Set(expanded);
+    if (opening) next.add(path);
+    else next.delete(path);
+    onExpandedChange(next);
     if (opening) load(path);
   };
 
@@ -157,7 +174,7 @@ export function FilesTree({ root, projectName }: { root: string; projectName: st
   const open = rowMenu.open;
   return (
     <>
-      <div role="tree" aria-label={`Files of ${projectName}`} tabIndex={-1} className="text-[11px] font-mono">
+      <div role="tree" aria-label={`Files of ${folderName}`} tabIndex={-1} className="text-[11px] font-mono">
         {rows.map((row) => (
           <TreeItem
             key={row.key}

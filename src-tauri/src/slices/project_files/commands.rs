@@ -5,8 +5,8 @@ use crate::slices::workspace::WorkspaceManager;
 use super::listing::{list_folder, FileEntry};
 
 /// The entries of the folder at `path`, relative to `root`, which must be a registered project's
-/// folder; empty `path` lists the root itself. Runs off the async workers, so a slow drive holds
-/// up only this listing.
+/// folder or a worktree git lists for one; empty `path` lists the root itself. Runs off the async
+/// workers, so a slow drive holds up only this listing.
 #[tauri::command]
 pub async fn project_files_list(
     root: String,

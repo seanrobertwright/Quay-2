@@ -350,7 +350,7 @@ pub async fn check_git_worktree_clean(worktree_path: String) -> Result<Option<St
 
 /// Whether git lists `worktree_path` among `repo_path`'s worktrees, comparing paths as
 /// `comparable_path` does.
-fn is_registered_worktree(repo_path: &str, worktree_path: &str) -> Result<bool, String> {
+pub(crate) fn is_registered_worktree(repo_path: &str, worktree_path: &str) -> Result<bool, String> {
     let output = create_git_command(repo_path)
         .args(["worktree", "list", "--porcelain"])
         .output_tied()

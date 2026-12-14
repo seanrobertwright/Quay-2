@@ -9,6 +9,8 @@ import type { ReactNode } from "react";
 export const CardSection = ({
   id,
   name,
+  detail,
+  detailTitle,
   count,
   collapsed,
   onToggle,
@@ -22,6 +24,13 @@ export const CardSection = ({
   /** A unique id for the section; its body's id is derived from it. */
   id: string;
   name: string;
+  /**
+   * What the section shows, named after its name in the header, such as the folder the Files
+   * section lists.
+   */
+  detail?: string;
+  /** The hover title of `detail`, such as the folder's full path. */
+  detailTitle?: string;
   icon?: ReactNode;
   /** The count shown after the name in the header, when the section has one. */
   count?: number;
@@ -65,6 +74,11 @@ export const CardSection = ({
           )}
           {icon}
           <span>{count === undefined ? name : `${name} (${count})`}</span>
+          {detail !== undefined && (
+            <span data-card-section-detail title={detailTitle} className="normal-case tracking-normal font-normal text-[#8b949e] truncate">
+              · {detail}
+            </span>
+          )}
           {collapsed && hidesActive && (
             <span
               className="w-1.5 h-1.5 rounded-full bg-[#58a6ff]"
