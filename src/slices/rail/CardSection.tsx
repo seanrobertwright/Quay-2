@@ -24,7 +24,10 @@ export const CardSection = ({
   /** A unique id for the section; its body's id is derived from it. */
   id: string;
   name: string;
-  /** What the section shows, named after its name in the header, such as the folder the Files section lists. */
+  /**
+   * What the section shows, named after its name in the header, such as the folder the Files
+   * section lists.
+   */
   detail?: string;
   /** The hover title of `detail`, such as the folder's full path. */
   detailTitle?: string;

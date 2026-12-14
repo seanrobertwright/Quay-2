@@ -44,7 +44,7 @@ import { VsCodeIcon } from "../workspace/VsCodeIcon.tsx";
 import type { ClaudeTokenStats } from "../sessions/types.ts";
 import { isSamePath, isSubpathOf, normalizePath } from "../../utils/paths.ts";
 import { projectFolders, secondaryWorktrees } from "../workspace/projectFolder.ts";
-import { terminalCountTitle, terminalsInWorktrees, worktreesCollapsed } from "./worktreeList.ts";
+import { filesRootOf, terminalCountTitle, terminalsInWorktrees, worktreesCollapsed } from "./worktreeList.ts";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
 import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";
@@ -503,12 +503,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             const terminalCount = projectTerminals.length + wtTerminalCount;
             const wtCollapsed = worktreesCollapsed(sectionCollapsed[proj.path]?.worktrees, wtTerminalCount);
             const wtListId = `${railId}-worktrees-${projIdx}`;
-            // The Files section shows the folder of the card's selected row: a worktree's, or else the
-            // project's own, which is also where it falls back to once that worktree is gone.
-            const filesWt = secondaryWts.find((wt) => isSamePath(wt.path, activeProject));
-            const filesRoot = filesWt?.path ?? proj.path;
-            const filesRootKey = normalizePath(filesRoot);
-            const filesName = filesWt ? worktreeRowName(filesWt) : proj.name;
+            const files = filesRootOf(proj, secondaryWts, activeProject);
             // A collapsed header flags when it hides the active worktree or terminal
             const wtHidesActive = secondaryWts.some(
               (wt) =>
@@ -838,18 +833,18 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       id={`${railId}-files-${projIdx}`}
                       name="Files"
                       icon={<FolderTree className="w-3 h-3" aria-hidden="true" />}
-                      detail={filesName}
-                      detailTitle={filesRoot}
+                      detail={files.name}
+                      detailTitle={files.root}
                       collapsed={!filesOpen[proj.path]}
                       onToggle={(e) => toggleFiles(proj.path, e)}
                     >
                       {() => (
                         <FilesTree
-                          key={filesRootKey}
-                          root={filesRoot}
-                          folderName={filesName}
-                          expanded={filesExpanded[filesRootKey] ?? NOTHING_EXPANDED}
-                          onExpandedChange={(next) => setFilesExpanded((prev) => ({ ...prev, [filesRootKey]: next }))}
+                          key={files.key}
+                          root={files.root}
+                          folderName={files.name}
+                          expanded={filesExpanded[files.key] ?? NOTHING_EXPANDED}
+                          onExpandedChange={(next) => setFilesExpanded((prev) => ({ ...prev, [files.key]: next }))}
                         />
                       )}
                     </CardSection>

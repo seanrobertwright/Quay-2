@@ -43,11 +43,14 @@ function useFolderListings(root: string) {
 }
 
 interface FilesTreeProps {
-  /** The folder shown: a project's folder or one of its worktrees'. Give the tree a `key` of it, so a new root starts a new tree. */
+  /**
+   * The folder shown: a project's folder or one of its worktrees'. Give the tree a `key` of it, so
+   * a new root starts a new tree.
+   */
   root: string;
   /** The name of the folder shown, which labels the tree. */
   folderName: string;
-  /** The folders expanded under `root`, by path relative to it. Every one is listed when the tree mounts. */
+  /** The folders expanded under `root`, by path relative to it. Each is listed when the tree mounts. */
   expanded: ReadonlySet<string>;
   /** Called with the folders expanded under `root` after a folder is expanded or collapsed. */
   onExpandedChange: (expanded: ReadonlySet<string>) => void;
