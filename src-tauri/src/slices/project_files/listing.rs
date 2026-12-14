@@ -1,5 +1,5 @@
 //! Lists one folder of a project for the Files section (#1311). The folder root must be a
-//! registered project's folder, the relative path is parsed with the shared target-path check,
+//! registered project's folder or a worktree git lists for one (#1315), the relative path is parsed with the shared target-path check,
 //! and no folder on the way may be a symbolic link or a junction, so a listing never leaves the
 //! project.
 
@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::rel_path::parse_target_path;
+use crate::slices::git::commands::is_registered_worktree;
 
 /// What an entry is. A link is a symbolic link or a junction, which the Files section never follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -28,11 +29,12 @@ pub struct FileEntry {
 /// The entries of the folder at `path` inside `root`, folders first and then everything else, each
 /// by name ignoring case. `.git` is left out; dotfiles are listed. An empty `path` lists `root`.
 ///
-/// Refused when `root` is not exactly one of the `registered` project folders, when `path` is not a
+/// Refused when `root` is neither exactly one of the `registered` project folders nor a worktree
+/// that git lists for one of them, when `path` is not a
 /// relative path inside it (see [`parse_target_path`]), when a folder on the way, the listed one
 /// included, is a symbolic link or a junction, and when the folder can't be read.
 pub fn list_folder(registered: &[String], root: &str, path: &str) -> Result<Vec<FileEntry>, String> {
-    if !registered.iter().any(|project| project == root) {
+    if !is_known_root(registered, root) {
         return Err(format!("{root} is not a project folder in Quay"));
     }
     let folder = folder_inside(Path::new(root), path)?;
@@ -60,6 +62,14 @@ pub fn list_folder(registered: &[String], root: &str, path: &str) -> Result<Vec<
             .then_with(|| a.name.cmp(&b.name))
     });
     Ok(entries)
+}
+
+/// Whether `root` is one of the `registered` project folders, or a worktree that `git worktree list`
+/// names for one of them. A project git can't list worktrees for (not a repository) has none.
+fn is_known_root(registered: &[String], root: &str) -> bool {
+    registered.iter().any(|project| project == root)
+        || (Path::new(root).is_absolute()
+            && registered.iter().any(|project| is_registered_worktree(project, root).unwrap_or(false)))
 }
 
 /// The folder at `path` inside `root`, checked component by component with `symlink_metadata`:
