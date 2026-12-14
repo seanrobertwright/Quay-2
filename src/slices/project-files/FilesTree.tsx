@@ -115,6 +115,11 @@ function queueWatchCall<T>(cmd: "project_files_watch" | "project_files_unwatch",
   return call;
 }
 
+/** Stops watching the folder `path` inside `root`, logging a failure. */
+function unwatch(root: string, path: string): void {
+  queueWatchCall("project_files_unwatch", { root, path }).catch((e: unknown) => console.error(`Couldn't stop watching ${path || root}:`, e));
+}
+
 /**
  * Keeps the folders the tree shows watched (#1316): the root and each shown expanded folder (see
  * `shownFolders`). A folder the tree stops showing, because it or a folder it is in was
@@ -157,7 +162,7 @@ function useFolderWatches(root: string, expanded: ReadonlySet<string>, onChanged
       if (want.has(path)) continue;
       watched.current.delete(path);
       mark(path, false);
-      queueWatchCall("project_files_unwatch", { root, path }).catch((e: unknown) => console.error(`Couldn't stop watching ${path || root}:`, e));
+      unwatch(root, path);
     }
   }, [root, wanted]);
 
@@ -166,7 +171,7 @@ function useFolderWatches(root: string, expanded: ReadonlySet<string>, onChanged
     const folders = watched.current;
     return () => {
       for (const path of folders) {
-        queueWatchCall("project_files_unwatch", { root, path }).catch((e: unknown) => console.error(`Couldn't stop watching ${path || root}:`, e));
+        unwatch(root, path);
       }
       folders.clear();
     };
