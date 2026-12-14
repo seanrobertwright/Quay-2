@@ -1,0 +1,28 @@
+{
+  "updatedAt": "2026-12-08T03:04:57.9471359Z",
+  "sourceThread": "01a24fd8-a836-7053-88ef-69af3d0999d9",
+  "running": [
+    {
+      "worktree": "ticket-676",
+      "execSession": 93172
+    },
+    {
+      "worktree": "ticket-799",
+      "execSession": 64319
+    }
+  ],
+  "blocked": [
+    "ticket-475",
+    "ticket-588",
+    "ticket-633",
+    "ticket-634"
+  ],
+  "reason": "Recursive deletion rejected by automatic approval review: blocked by policy. Partial directories lack .git; guarded git worktree remove refuses them.",
+  "preserved": [
+    "live-p14",
+    "stick-scene",
+    "ticket-1179",
+    "ticket-1209",
+    "security-hardening worktrees"
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "active_project": "E:/Projects/Quay2/.scratch/history-1174/project",
+  "projects": [
+    {
+      "path": "E:\\Projects\\Quay2",
+      "name": "Quay2",
+      "env_vars": null,
+      "default_flags": null
+    },
+    {
+      "path": "E:/Projects/Quay2/.scratch/history-1174/project",
+      "name": "project",
+      "env_vars": null,
+      "default_flags": null
+    }
+  ],
+  "views": {
+    "E:\\Projects\\Quay2": {
+      "layout": "single",
+      "primary_terminal_id": null,
+      "secondary_terminal_id": null,
+      "grid_terminal_ids": [
+        null,
+        null,
+        null,
+        null
+      ],
+      "split_ratio": 50.0,
+      "zoomed_from_layout": null,
+      "focused_pane": "primary",
+      "active_terminal_id": null
+    },
+    "E:/Projects/Quay2/.scratch/history-1174/project": {
+      "layout": "single",
+      "primary_terminal_id": null,
+      "secondary_terminal_id": null,
+      "grid_terminal_ids": [
+        null,
+        null,
+        null,
+        null
+      ],
+      "split_ratio": 50.0,
+      "zoomed_from_layout": null,
+      "focused_pane": "primary",
+      "active_terminal_id": null
+    }
+  },
+  "recent": [
+    {
+      "path": "E:/Projects/Quay2/.scratch/history-1174/project",
+      "name": "project",
+      "last_opened": 1796613002
+    },
+    {
+      "path": "E:\\Projects\\Quay2",
+      "name": "Quay2",
+      "last_opened": 1796611764
+    }
+  ]
+}

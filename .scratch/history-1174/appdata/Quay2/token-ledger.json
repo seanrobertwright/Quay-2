@@ -1,0 +1,1183 @@
+{
+  "version": 1,
+  "days": {
+    "2026-10-04": {
+      "claude-opus-5-5": {
+        "input_tokens": 100,
+        "output_tokens": 36542,
+        "cache_read_tokens": 2778968,
+        "cache_write_tokens": 382613,
+        "messages": 50,
+        "cost_usd": 4.3479376,
+        "cache_savings_usd": 10.560078400000002
+      }
+    },
+    "2026-10-10": {
+      "claude-opus-5-5": {
+        "input_tokens": 68,
+        "output_tokens": 34137,
+        "cache_read_tokens": 1956068,
+        "cache_write_tokens": 162386,
+        "messages": 34,
+        "cost_usd": 2.3733136,
+        "cache_savings_usd": 7.433058400000001
+      }
+    },
+    "2026-10-13": {
+      "claude-haiku-5-5": {
+        "input_tokens": 14,
+        "output_tokens": 9068,
+        "cache_read_tokens": 197559,
+        "cache_write_tokens": 45802,
+        "messages": 7,
+        "cost_usd": 0.01567139,
+        "cache_savings_usd": 0.01778031
+      }
+    },
+    "2026-10-20": {
+      "claude-haiku-5-5": {
+        "input_tokens": 8,
+        "output_tokens": 3909,
+        "cache_read_tokens": 88736,
+        "cache_write_tokens": 34781,
+        "messages": 4,
+        "cost_usd": 0.00979886,
+        "cache_savings_usd": 0.007986240000000002
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 38,
+        "output_tokens": 6649,
+        "cache_read_tokens": 1312871,
+        "cache_write_tokens": 65488,
+        "messages": 14,
+        "cost_usd": 0.9196102,
+        "cache_savings_usd": 4.988909799999999
+      }
+    },
+    "2026-10-30": {
+      "claude-opus-5-5": {
+        "input_tokens": 102,
+        "output_tokens": 31618,
+        "cache_read_tokens": 5034784,
+        "cache_write_tokens": 189583,
+        "messages": 47,
+        "cost_usd": 3.1563887999999998,
+        "cache_savings_usd": 19.132179199999996
+      }
+    },
+    "2026-10-31": {
+      "claude-opus-5-5": {
+        "input_tokens": 46,
+        "output_tokens": 13483,
+        "cache_read_tokens": 4849661,
+        "cache_write_tokens": 244636,
+        "messages": 20,
+        "cost_usd": 3.1968642000000003,
+        "cache_savings_usd": 18.4287118
+      }
+    },
+    "2026-11-02": {
+      "claude-opus-5-5": {
+        "input_tokens": 4,
+        "output_tokens": 1272,
+        "cache_read_tokens": 304848,
+        "cache_write_tokens": 250690,
+        "messages": 2,
+        "cost_usd": 2.0919456000000003,
+        "cache_savings_usd": 1.1584224
+      }
+    },
+    "2026-11-05": {
+      "claude-opus-5-5": {
+        "input_tokens": 184,
+        "output_tokens": 145197,
+        "cache_read_tokens": 22870567,
+        "cache_write_tokens": 738341,
+        "messages": 84,
+        "cost_usd": 13.3855174,
+        "cache_savings_usd": 86.90815459999999
+      }
+    },
+    "2026-11-06": {
+      "claude-opus-5-5": {
+        "input_tokens": 148,
+        "output_tokens": 94146,
+        "cache_read_tokens": 12572759,
+        "cache_write_tokens": 677656,
+        "messages": 65,
+        "cost_usd": 9.819311800000003,
+        "cache_savings_usd": 47.776484200000034
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 226,
+        "output_tokens": 49785,
+        "cache_read_tokens": 12105623,
+        "cache_write_tokens": 334167,
+        "messages": 104,
+        "cost_usd": 4.256094599999998,
+        "cache_savings_usd": 21.790121399999997
+      }
+    },
+    "2026-11-07": {
+      "claude-haiku-5-5": {
+        "input_tokens": 122,
+        "output_tokens": 104041,
+        "cache_read_tokens": 1635794,
+        "cache_write_tokens": 415108,
+        "messages": 61,
+        "cost_usd": 0.15141224000000003,
+        "cache_savings_usd": 0.14722146000000008
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 1772,
+        "output_tokens": 821203,
+        "cache_read_tokens": 247988073,
+        "cache_write_tokens": 4421957,
+        "messages": 828,
+        "cost_usd": 99.27508759999994,
+        "cache_savings_usd": 942.3546774000002
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 996,
+        "output_tokens": 290928,
+        "cache_read_tokens": 80882352,
+        "cache_write_tokens": 2727917,
+        "messages": 453,
+        "cost_usd": 29.607073399999994,
+        "cache_savings_usd": 145.58823359999994
+      }
+    },
+    "2026-11-08": {
+      "claude-haiku-5-5": {
+        "input_tokens": 104,
+        "output_tokens": 78472,
+        "cache_read_tokens": 1536475,
+        "cache_write_tokens": 340805,
+        "messages": 52,
+        "cost_usd": 0.12277215000000005,
+        "cache_savings_usd": 0.13828275000000004
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 9608,
+        "output_tokens": 3132450,
+        "cache_read_tokens": 742186830,
+        "cache_write_tokens": 12000795,
+        "messages": 4589,
+        "cost_usd": 307.13115799999986,
+        "cache_savings_usd": 2820.3099540000035
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 836,
+        "output_tokens": 164525,
+        "cache_read_tokens": 32122561,
+        "cache_write_tokens": 2507388,
+        "messages": 336,
+        "cost_usd": 18.1009862,
+        "cache_savings_usd": 57.820609799999986
+      }
+    },
+    "2026-11-09": {
+      "claude-fable-5-2": {
+        "input_tokens": 40,
+        "output_tokens": 18670,
+        "cache_read_tokens": 1447571,
+        "cache_write_tokens": 76514,
+        "messages": 17,
+        "cost_usd": 3.911751,
+        "cache_savings_usd": 13.028139
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 106,
+        "output_tokens": 74044,
+        "cache_read_tokens": 2080894,
+        "cache_write_tokens": 384490,
+        "messages": 53,
+        "cost_usd": 0.16870178,
+        "cache_savings_usd": 0.25968942
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 12264,
+        "output_tokens": 4486357,
+        "cache_read_tokens": 1148944623,
+        "cache_write_tokens": 17937823,
+        "messages": 5945,
+        "cost_usd": 462.28352860000075,
+        "cache_savings_usd": 4365.989567400007
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 1238,
+        "output_tokens": 322097,
+        "cache_read_tokens": 69189368,
+        "cache_write_tokens": 2713217,
+        "messages": 557,
+        "cost_usd": 26.540322600000014,
+        "cache_savings_usd": 124.54086239999995
+      }
+    },
+    "2026-11-10": {
+      "claude-fable-5-2": {
+        "input_tokens": 314,
+        "output_tokens": 110666,
+        "cache_read_tokens": 15496116,
+        "cache_write_tokens": 696221,
+        "messages": 129,
+        "cost_usd": 34.956976000000004,
+        "cache_savings_usd": 139.46504400000003
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 32,
+        "output_tokens": 23055,
+        "cache_read_tokens": 525508,
+        "cache_write_tokens": 146968,
+        "messages": 16,
+        "cost_usd": 0.046179380000000006,
+        "cache_savings_usd": 0.04729572000000001
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 1186,
+        "output_tokens": 344313,
+        "cache_read_tokens": 67757983,
+        "cache_write_tokens": 1607664,
+        "messages": 555,
+        "cost_usd": 33.30391260000003,
+        "cache_savings_usd": 257.4803354
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 46,
+        "output_tokens": 9286,
+        "cache_read_tokens": 818494,
+        "cache_write_tokens": 155098,
+        "messages": 19,
+        "cost_usd": 0.8770428,
+        "cache_savings_usd": 1.4732892000000004
+      }
+    },
+    "2026-11-11": {
+      "claude-fable-5-2": {
+        "input_tokens": 272,
+        "output_tokens": 128117,
+        "cache_read_tokens": 17526298,
+        "cache_write_tokens": 624802,
+        "messages": 117,
+        "cost_usd": 36.430908000000024,
+        "cache_savings_usd": 157.73668200000012
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 26,
+        "output_tokens": 19800,
+        "cache_read_tokens": 389336,
+        "cache_write_tokens": 78387,
+        "messages": 13,
+        "cost_usd": 0.029473360000000004,
+        "cache_savings_usd": 0.03504024000000001
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 600,
+        "output_tokens": 143569,
+        "cache_read_tokens": 41145980,
+        "cache_write_tokens": 724645,
+        "messages": 292,
+        "cost_usd": 16.900136000000014,
+        "cache_savings_usd": 156.3547239999999
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 8,
+        "output_tokens": 2613,
+        "cache_read_tokens": 96216,
+        "cache_write_tokens": 55529,
+        "messages": 3,
+        "cost_usd": 0.2675052,
+        "cache_savings_usd": 0.1731888
+      }
+    },
+    "2026-11-12": {
+      "claude-fable-5-2": {
+        "input_tokens": 2208,
+        "output_tokens": 925448,
+        "cache_read_tokens": 190582135,
+        "cache_write_tokens": 5333998,
+        "messages": 995,
+        "cost_usd": 343.55657499999995,
+        "cache_savings_usd": 1715.2392149999998
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 200,
+        "output_tokens": 140643,
+        "cache_read_tokens": 3065376,
+        "cache_write_tokens": 622367,
+        "messages": 100,
+        "cost_usd": 0.22546866,
+        "cache_savings_usd": 0.27588384
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 624,
+        "output_tokens": 209864,
+        "cache_read_tokens": 42439880,
+        "cache_write_tokens": 947193,
+        "messages": 310,
+        "cost_usd": 20.265296000000003,
+        "cache_savings_usd": 161.27154399999986
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 8,
+        "output_tokens": 2811,
+        "cache_read_tokens": 104380,
+        "cache_write_tokens": 63691,
+        "messages": 3,
+        "cost_usd": 0.30376600000000004,
+        "cache_savings_usd": 0.187884
+      }
+    },
+    "2026-11-13": {
+      "claude-fable-5-2": {
+        "input_tokens": 3268,
+        "output_tokens": 1477099,
+        "cache_read_tokens": 357736546,
+        "cache_write_tokens": 14606755,
+        "messages": 1501,
+        "cost_usd": 625.256368500002,
+        "cache_savings_usd": 3219.6289139999944
+      }
+    },
+    "2026-11-14": {
+      "claude-fable-5-2": {
+        "input_tokens": 4368,
+        "output_tokens": 2175851,
+        "cache_read_tokens": 524094504,
+        "cache_write_tokens": 20130954,
+        "messages": 1979,
+        "cost_usd": 895.5174865000012,
+        "cache_savings_usd": 4716.850536000004
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 132,
+        "output_tokens": 60375,
+        "cache_read_tokens": 2556129,
+        "cache_write_tokens": 866917,
+        "messages": 66,
+        "cost_usd": 0.17365401499999997,
+        "cache_savings_usd": 0.23005160999999996
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 4972,
+        "output_tokens": 1623001,
+        "cache_read_tokens": 436324049,
+        "cache_write_tokens": 10028297,
+        "messages": 2404,
+        "cost_usd": 177.9744008000004,
+        "cache_savings_usd": 1658.0313861999973
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 654,
+        "output_tokens": 137863,
+        "cache_read_tokens": 27493795,
+        "cache_write_tokens": 2242359,
+        "messages": 325,
+        "cost_usd": 12.818406000000008,
+        "cache_savings_usd": 49.488831
+      }
+    },
+    "2026-11-15": {
+      "claude-fable-5-2": {
+        "input_tokens": 2,
+        "output_tokens": 232,
+        "cache_read_tokens": 34569,
+        "cache_write_tokens": 257045,
+        "messages": 1,
+        "cost_usd": 5.187089,
+        "cache_savings_usd": 0.31112100000000004
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 410,
+        "output_tokens": 204415,
+        "cache_read_tokens": 8616058,
+        "cache_write_tokens": 2730943,
+        "messages": 204,
+        "cost_usd": 0.5906568099999999,
+        "cache_savings_usd": 0.7986371399999993
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 15612,
+        "output_tokens": 4757912,
+        "cache_read_tokens": 1121268375,
+        "cache_write_tokens": 26451719,
+        "messages": 7666,
+        "cost_usd": 477.5839070000001,
+        "cache_savings_usd": 4260.819824999984
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 900,
+        "output_tokens": 165776,
+        "cache_read_tokens": 34954921,
+        "cache_write_tokens": 2336765,
+        "messages": 409,
+        "cost_usd": 15.516257699999997,
+        "cache_savings_usd": 62.91885780000003
+      }
+    },
+    "2026-11-16": {
+      "claude-haiku-5-5": {
+        "input_tokens": 246,
+        "output_tokens": 90437,
+        "cache_read_tokens": 7448162,
+        "cache_write_tokens": 3149090,
+        "messages": 123,
+        "cost_usd": 0.6868589949999993,
+        "cache_savings_usd": 1.2827629800000004
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 14280,
+        "output_tokens": 3914224,
+        "cache_read_tokens": 1100079759,
+        "cache_write_tokens": 31520314,
+        "messages": 7029,
+        "cost_usd": 472.33016080000107,
+        "cache_savings_usd": 4180.303084199988
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 1236,
+        "output_tokens": 274915,
+        "cache_read_tokens": 79280188,
+        "cache_write_tokens": 3132678,
+        "messages": 558,
+        "cost_usd": 28.240970099999984,
+        "cache_savings_usd": 142.70433840000007
+      }
+    },
+    "2026-11-17": {
+      "claude-fable-5-2": {
+        "input_tokens": 808,
+        "output_tokens": 376079,
+        "cache_read_tokens": 62649199,
+        "cache_write_tokens": 1412219,
+        "messages": 377,
+        "cost_usd": 102.09864400000012,
+        "cache_savings_usd": 563.8427909999994
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 164,
+        "output_tokens": 66085,
+        "cache_read_tokens": 5725034,
+        "cache_write_tokens": 2654945,
+        "messages": 82,
+        "cost_usd": 1.3945011349999996,
+        "cache_savings_usd": 2.4904193400000008
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 6422,
+        "output_tokens": 1776930,
+        "cache_read_tokens": 569271323,
+        "cache_write_tokens": 17382717,
+        "messages": 3168,
+        "cost_usd": 241.72068960000055,
+        "cache_savings_usd": 2163.2310273999965
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 504,
+        "output_tokens": 106253,
+        "cache_read_tokens": 26799339,
+        "cache_write_tokens": 2530067,
+        "messages": 252,
+        "cost_usd": 13.1141353,
+        "cache_savings_usd": 48.2388102
+      }
+    },
+    "2026-11-18": {
+      "claude-fable-5-2": {
+        "input_tokens": 5870,
+        "output_tokens": 3013125,
+        "cache_read_tokens": 584193678,
+        "cache_write_tokens": 15526190,
+        "messages": 2785,
+        "cost_usd": 970.8539879999994,
+        "cache_savings_usd": 5257.743101999997
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 152,
+        "output_tokens": 61628,
+        "cache_read_tokens": 5511492,
+        "cache_write_tokens": 2760148,
+        "messages": 76,
+        "cost_usd": 1.9936206300000003,
+        "cache_savings_usd": 2.35882692
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 3290,
+        "output_tokens": 941850,
+        "cache_read_tokens": 317724130,
+        "cache_write_tokens": 7717457,
+        "messages": 1627,
+        "cost_usd": 121.83709099999987,
+        "cache_savings_usd": 1207.351693999997
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 492,
+        "output_tokens": 98671,
+        "cache_read_tokens": 33557977,
+        "cache_write_tokens": 2633429,
+        "messages": 246,
+        "cost_usd": 14.438891899999993,
+        "cache_savings_usd": 60.4043586
+      }
+    },
+    "2026-11-19": {
+      "claude-fable-5-2": {
+        "input_tokens": 1286,
+        "output_tokens": 1056958,
+        "cache_read_tokens": 135162182,
+        "cache_write_tokens": 7273111,
+        "messages": 621,
+        "cost_usd": 284.42166950000023,
+        "cache_savings_usd": 1216.459638000001
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 334,
+        "output_tokens": 92096,
+        "cache_read_tokens": 14099179,
+        "cache_write_tokens": 4661393,
+        "messages": 167,
+        "cost_usd": 3.350914295,
+        "cache_savings_usd": 4.56154083
+      },
+      "claude-opus-4-8": {
+        "input_tokens": 10,
+        "output_tokens": 2392,
+        "cache_read_tokens": 728286,
+        "cache_write_tokens": 28657,
+        "messages": 5,
+        "cost_usd": 0.7105630000000001,
+        "cache_savings_usd": 3.2772870000000003
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 19028,
+        "output_tokens": 5908582,
+        "cache_read_tokens": 1401442773,
+        "cache_write_tokens": 56571743,
+        "messages": 9367,
+        "cost_usd": 729.1371685999982,
+        "cache_savings_usd": 5325.482537399989
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 1634,
+        "output_tokens": 410918,
+        "cache_read_tokens": 168052771,
+        "cache_write_tokens": 6217911,
+        "messages": 729,
+        "cost_usd": 55.086205700000015,
+        "cache_savings_usd": 302.4949877999999
+      }
+    },
+    "2026-11-20": {
+      "claude-haiku-5-5": {
+        "input_tokens": 106,
+        "output_tokens": 33706,
+        "cache_read_tokens": 4408694,
+        "cache_write_tokens": 1999100,
+        "messages": 53,
+        "cost_usd": 1.4751416199999996,
+        "cache_savings_usd": 1.8803287799999997
+      },
+      "claude-opus-4-8": {
+        "input_tokens": 20,
+        "output_tokens": 5034,
+        "cache_read_tokens": 1733678,
+        "cache_write_tokens": 7020,
+        "messages": 10,
+        "cost_usd": 1.062989,
+        "cache_savings_usd": 7.801550999999999
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 7640,
+        "output_tokens": 2123441,
+        "cache_read_tokens": 628291958,
+        "cache_write_tokens": 22668195,
+        "messages": 3713,
+        "cost_usd": 299.2301655999996,
+        "cache_savings_usd": 2387.5094403999915
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 760,
+        "output_tokens": 191045,
+        "cache_read_tokens": 76844590,
+        "cache_write_tokens": 3068011,
+        "messages": 343,
+        "cost_usd": 25.868499999999994,
+        "cache_savings_usd": 138.32026199999993
+      }
+    },
+    "2026-11-21": {
+      "claude-haiku-5-5": {
+        "input_tokens": 36,
+        "output_tokens": 21372,
+        "cache_read_tokens": 193879,
+        "cache_write_tokens": 125216,
+        "messages": 17,
+        "cost_usd": 0.03157799,
+        "cache_savings_usd": 0.01744911
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 1877,
+        "output_tokens": 499196,
+        "cache_read_tokens": 181255174,
+        "cache_write_tokens": 3119435,
+        "messages": 813,
+        "cost_usd": 68.78769479999997,
+        "cache_savings_usd": 688.769661200001
+      }
+    },
+    "2026-11-22": {
+      "claude-haiku-5-5": {
+        "input_tokens": 42,
+        "output_tokens": 26906,
+        "cache_read_tokens": 654513,
+        "cache_write_tokens": 147656,
+        "messages": 21,
+        "cost_usd": 0.04953353,
+        "cache_savings_usd": 0.058906169999999994
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 1292,
+        "output_tokens": 427686,
+        "cache_read_tokens": 109550114,
+        "cache_write_tokens": 3209271,
+        "messages": 566,
+        "cost_usd": 54.87196980000004,
+        "cache_savings_usd": 416.29043320000017
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 4,
+        "output_tokens": 30,
+        "cache_read_tokens": 6446,
+        "cache_write_tokens": 18582,
+        "messages": 2,
+        "cost_usd": 0.0759252,
+        "cache_savings_usd": 0.011602800000000002
+      }
+    },
+    "2026-11-23": {
+      "claude-haiku-5-5": {
+        "input_tokens": 90,
+        "output_tokens": 41254,
+        "cache_read_tokens": 1696411,
+        "cache_write_tokens": 580100,
+        "messages": 45,
+        "cost_usd": 0.11961076000000001,
+        "cache_savings_usd": 0.15267699000000004
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 2070,
+        "output_tokens": 561554,
+        "cache_read_tokens": 130406345,
+        "cache_write_tokens": 5248437,
+        "messages": 1009,
+        "cost_usd": 66.14431699999993,
+        "cache_savings_usd": 495.5441109999995
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 114,
+        "output_tokens": 20522,
+        "cache_read_tokens": 3909729,
+        "cache_write_tokens": 405941,
+        "messages": 57,
+        "cost_usd": 2.0022463,
+        "cache_savings_usd": 7.037512199999999
+      }
+    },
+    "2026-11-24": {
+      "claude-haiku-5-5": {
+        "input_tokens": 352,
+        "output_tokens": 214244,
+        "cache_read_tokens": 6074017,
+        "cache_write_tokens": 1284368,
+        "messages": 173,
+        "cost_usd": 0.4137657700000002,
+        "cache_savings_usd": 0.54666153
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 7100,
+        "output_tokens": 5055665,
+        "cache_read_tokens": 826538765,
+        "cache_write_tokens": 28842778,
+        "messages": 3303,
+        "cost_usd": 484.5211439999999,
+        "cache_savings_usd": 3140.8473070000027
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 640,
+        "output_tokens": 88207,
+        "cache_read_tokens": 13975521,
+        "cache_write_tokens": 1522254,
+        "messages": 241,
+        "cost_usd": 9.767470200000002,
+        "cache_savings_usd": 25.155937800000004
+      },
+      "gemma4:26b-a4b-it-qat": {
+        "input_tokens": 187883,
+        "output_tokens": 18116,
+        "cache_read_tokens": 537606,
+        "cache_write_tokens": 0,
+        "messages": 13,
+        "cost_usd": 0.0,
+        "cache_savings_usd": 0.0
+      }
+    },
+    "2026-11-25": {
+      "claude-haiku-5-5": {
+        "input_tokens": 276,
+        "output_tokens": 137067,
+        "cache_read_tokens": 4791903,
+        "cache_write_tokens": 1851561,
+        "messages": 138,
+        "cost_usd": 0.42522262999999993,
+        "cache_savings_usd": 0.4496222700000002
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 4796,
+        "output_tokens": 2720140,
+        "cache_read_tokens": 431525947,
+        "cache_write_tokens": 23156936,
+        "messages": 2248,
+        "cost_usd": 286.4872594000002,
+        "cache_savings_usd": 1639.7985986000035
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 632,
+        "output_tokens": 101258,
+        "cache_read_tokens": 15983545,
+        "cache_write_tokens": 1355511,
+        "messages": 257,
+        "cost_usd": 8.775649999999995,
+        "cache_savings_usd": 28.770381000000004
+      }
+    },
+    "2026-11-26": {
+      "claude-haiku-5-5": {
+        "input_tokens": 290,
+        "output_tokens": 157644,
+        "cache_read_tokens": 5573627,
+        "cache_write_tokens": 1892986,
+        "messages": 145,
+        "cost_usd": 0.3980372699999999,
+        "cache_savings_usd": 0.5016264300000001
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 20410,
+        "output_tokens": 5950246,
+        "cache_read_tokens": 1642662976,
+        "cache_write_tokens": 57242353,
+        "messages": 9841,
+        "cost_usd": 762.9219592000002,
+        "cache_savings_usd": 6242.119308800053
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 708,
+        "output_tokens": 327342,
+        "cache_read_tokens": 31002023,
+        "cache_write_tokens": 2753759,
+        "messages": 345,
+        "cost_usd": 19.300595099999992,
+        "cache_savings_usd": 55.80364140000003
+      }
+    },
+    "2026-11-27": {
+      "claude-fable-5-2": {
+        "input_tokens": 940,
+        "output_tokens": 407575,
+        "cache_read_tokens": 74861529,
+        "cache_write_tokens": 1804178,
+        "messages": 402,
+        "cost_usd": 128.39746150000008,
+        "cache_savings_usd": 673.7537609999996
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 80,
+        "output_tokens": 52829,
+        "cache_read_tokens": 1947010,
+        "cache_write_tokens": 897449,
+        "messages": 40,
+        "cost_usd": 0.23889696500000004,
+        "cache_savings_usd": 0.3181332600000001
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 8578,
+        "output_tokens": 2351449,
+        "cache_read_tokens": 610489038,
+        "cache_write_tokens": 25065099,
+        "messages": 4120,
+        "cost_usd": 321.9635046,
+        "cache_savings_usd": 2319.858344400005
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 498,
+        "output_tokens": 203336,
+        "cache_read_tokens": 21455949,
+        "cache_write_tokens": 2403150,
+        "messages": 241,
+        "cost_usd": 14.686083799999992,
+        "cache_savings_usd": 38.620708199999996
+      }
+    },
+    "2026-11-28": {
+      "claude-haiku-5-5": {
+        "input_tokens": 96,
+        "output_tokens": 48834,
+        "cache_read_tokens": 2158535,
+        "cache_write_tokens": 1035109,
+        "messages": 48,
+        "cost_usd": 0.19764725500000005,
+        "cache_savings_usd": 0.22515867000000006
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 5618,
+        "output_tokens": 1532771,
+        "cache_read_tokens": 442809607,
+        "cache_write_tokens": 16494490,
+        "messages": 2714,
+        "cost_usd": 214.30718440000004,
+        "cache_savings_usd": 1682.6765065999975
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 230,
+        "output_tokens": 74971,
+        "cache_read_tokens": 7114916,
+        "cache_write_tokens": 925752,
+        "messages": 106,
+        "cost_usd": 5.146685699999998,
+        "cache_savings_usd": 12.80684879999999
+      }
+    },
+    "2026-11-29": {
+      "claude-fable-5-2": {
+        "input_tokens": 20,
+        "output_tokens": 7097,
+        "cache_read_tokens": 861718,
+        "cache_write_tokens": 84146,
+        "messages": 10,
+        "cost_usd": 2.8996880000000003,
+        "cache_savings_usd": 7.755462000000001
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 172,
+        "output_tokens": 67974,
+        "cache_read_tokens": 3355247,
+        "cache_write_tokens": 952347,
+        "messages": 86,
+        "cost_usd": 0.22483940500000002,
+        "cache_savings_usd": 0.33550227000000027
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 3536,
+        "output_tokens": 962292,
+        "cache_read_tokens": 283520601,
+        "cache_write_tokens": 13531312,
+        "messages": 1695,
+        "cost_usd": 158.8999462000001,
+        "cache_savings_usd": 1077.3782837999972
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 418,
+        "output_tokens": 71931,
+        "cache_read_tokens": 19543096,
+        "cache_write_tokens": 1966268,
+        "messages": 208,
+        "cost_usd": 9.640571700000002,
+        "cache_savings_usd": 35.1775728
+      }
+    },
+    "2026-11-30": {
+      "claude-fable-5-2": {
+        "input_tokens": 392,
+        "output_tokens": 324408,
+        "cache_read_tokens": 33114625,
+        "cache_write_tokens": 831879,
+        "messages": 163,
+        "cost_usd": 65.97652499999998,
+        "cache_savings_usd": 298.03162499999996
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 18,
+        "output_tokens": 8664,
+        "cache_read_tokens": 331981,
+        "cache_write_tokens": 49275,
+        "messages": 9,
+        "cost_usd": 0.01750861,
+        "cache_savings_usd": 0.029878290000000005
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 428,
+        "output_tokens": 138742,
+        "cache_read_tokens": 38135932,
+        "cache_write_tokens": 1688634,
+        "messages": 197,
+        "cost_usd": 23.912810400000005,
+        "cache_savings_usd": 144.9165416
+      }
+    },
+    "2026-12-01": {
+      "claude-fable-5-2": {
+        "input_tokens": 2760,
+        "output_tokens": 1169573,
+        "cache_read_tokens": 485800442,
+        "cache_write_tokens": 5104297,
+        "messages": 1268,
+        "cost_usd": 619.3354295000004,
+        "cache_savings_usd": 4372.203977999994
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 76,
+        "output_tokens": 66146,
+        "cache_read_tokens": 1049232,
+        "cache_write_tokens": 212386,
+        "messages": 38,
+        "cost_usd": 0.08385479500000002,
+        "cache_savings_usd": 0.09443088000000001
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 9768,
+        "output_tokens": 3484893,
+        "cache_read_tokens": 599762975,
+        "cache_write_tokens": 15470201,
+        "messages": 4820,
+        "cost_usd": 313.45113499999957,
+        "cache_savings_usd": 2279.099305000001
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 530,
+        "output_tokens": 243777,
+        "cache_read_tokens": 16016307,
+        "cache_write_tokens": 2373952,
+        "messages": 239,
+        "cost_usd": 15.1378994,
+        "cache_savings_usd": 28.829352599999993
+      }
+    },
+    "2026-12-02": {
+      "claude-fable-5-2": {
+        "input_tokens": 956,
+        "output_tokens": 414610,
+        "cache_read_tokens": 171963715,
+        "cache_write_tokens": 4477796,
+        "messages": 437,
+        "cost_usd": 259.25423249999994,
+        "cache_savings_usd": 1547.673435000001
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 18,
+        "output_tokens": 16458,
+        "cache_read_tokens": 230184,
+        "cache_write_tokens": 72895,
+        "messages": 9,
+        "cost_usd": 0.02511164,
+        "cache_savings_usd": 0.020716560000000002
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 2374,
+        "output_tokens": 720149,
+        "cache_read_tokens": 134107773,
+        "cache_write_tokens": 3931877,
+        "messages": 1166,
+        "cost_usd": 72.68904660000001,
+        "cache_savings_usd": 509.6095373999999
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 108,
+        "output_tokens": 26865,
+        "cache_read_tokens": 1693492,
+        "cache_write_tokens": 441061,
+        "messages": 42,
+        "cost_usd": 2.3718084,
+        "cache_savings_usd": 3.0482856
+      }
+    },
+    "2026-12-03": {
+      "claude-fable-5-1": {
+        "input_tokens": 2,
+        "output_tokens": 258,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 80532,
+        "messages": 1,
+        "cost_usd": 1.6235600000000001,
+        "cache_savings_usd": 0.0
+      },
+      "claude-fable-5-2": {
+        "input_tokens": 608,
+        "output_tokens": 447651,
+        "cache_read_tokens": 58028405,
+        "cache_write_tokens": 2412562,
+        "messages": 288,
+        "cost_usd": 125.61518999999991,
+        "cache_savings_usd": 522.2556450000003
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 62,
+        "output_tokens": 27310,
+        "cache_read_tokens": 851575,
+        "cache_write_tokens": 236985,
+        "messages": 31,
+        "cost_usd": 0.06957395000000001,
+        "cache_savings_usd": 0.07664175000000004
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 5286,
+        "output_tokens": 1603571,
+        "cache_read_tokens": 343312626,
+        "cache_write_tokens": 8289690,
+        "messages": 2518,
+        "cost_usd": 163.37578120000012,
+        "cache_savings_usd": 1304.5879788000009
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 136,
+        "output_tokens": 38378,
+        "cache_read_tokens": 2213504,
+        "cache_write_tokens": 651912,
+        "messages": 57,
+        "cost_usd": 3.4344008000000006,
+        "cache_savings_usd": 3.9843071999999986
+      }
+    },
+    "2026-12-04": {
+      "claude-fable-5-2": {
+        "input_tokens": 1094,
+        "output_tokens": 540813,
+        "cache_read_tokens": 98779903,
+        "cache_write_tokens": 2325087,
+        "messages": 516,
+        "cost_usd": 161.02402800000007,
+        "cache_savings_usd": 889.0191269999997
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 754,
+        "output_tokens": 624644,
+        "cache_read_tokens": 10641792,
+        "cache_write_tokens": 1492595,
+        "messages": 377,
+        "cost_usd": 0.7173343199999994,
+        "cache_savings_usd": 0.9577612799999997
+      },
+      "claude-opus-4-8": {
+        "input_tokens": 20,
+        "output_tokens": 9709,
+        "cache_read_tokens": 721868,
+        "cache_write_tokens": 55076,
+        "messages": 10,
+        "cost_usd": 1.1545189999999999,
+        "cache_savings_usd": 3.2484059999999997
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 6768,
+        "output_tokens": 1498895,
+        "cache_read_tokens": 765539131,
+        "cache_write_tokens": 9715971,
+        "messages": 3166,
+        "cost_usd": 249.8377211999994,
+        "cache_savings_usd": 2909.0486977999926
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 210,
+        "output_tokens": 38071,
+        "cache_read_tokens": 5226289,
+        "cache_write_tokens": 759370,
+        "messages": 90,
+        "cost_usd": 4.4638678,
+        "cache_savings_usd": 9.4073202
+      }
+    },
+    "2026-12-05": {
+      "claude-fable-5-2": {
+        "input_tokens": 6,
+        "output_tokens": 716,
+        "cache_read_tokens": 48103,
+        "cache_write_tokens": 96711,
+        "messages": 3,
+        "cost_usd": 2.018183,
+        "cache_savings_usd": 0.432927
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 120,
+        "output_tokens": 85934,
+        "cache_read_tokens": 1905848,
+        "cache_write_tokens": 269620,
+        "messages": 60,
+        "cost_usd": 0.11596147999999998,
+        "cache_savings_usd": 0.17152632
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 2204,
+        "output_tokens": 501301,
+        "cache_read_tokens": 93474026,
+        "cache_write_tokens": 4005922,
+        "messages": 1000,
+        "cost_usd": 59.38808919999999,
+        "cache_savings_usd": 355.2012987999998
+      }
+    },
+    "2026-12-06": {
+      "claude-fable-5-2": {
+        "input_tokens": 694,
+        "output_tokens": 458934,
+        "cache_read_tokens": 79250697,
+        "cache_write_tokens": 2028507,
+        "messages": 316,
+        "cost_usd": 136.41191950000004,
+        "cache_savings_usd": 713.2562730000001
+      },
+      "claude-haiku-5-5": {
+        "input_tokens": 288,
+        "output_tokens": 250364,
+        "cache_read_tokens": 4224544,
+        "cache_write_tokens": 855582,
+        "messages": 144,
+        "cost_usd": 0.33126396499999994,
+        "cache_savings_usd": 0.3802089600000004
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 10486,
+        "output_tokens": 3188716,
+        "cache_read_tokens": 695541199,
+        "cache_write_tokens": 14168330,
+        "messages": 4874,
+        "cost_usd": 308.64878579999964,
+        "cache_savings_usd": 2643.056556200017
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 196,
+        "output_tokens": 40410,
+        "cache_read_tokens": 3624712,
+        "cache_write_tokens": 984529,
+        "messages": 85,
+        "cost_usd": 4.989725900000002,
+        "cache_savings_usd": 6.524481600000001
+      }
+    },
+    "2026-12-07": {
+      "claude-fable-5-2": {
+        "input_tokens": 40,
+        "output_tokens": 18557,
+        "cache_read_tokens": 5315601,
+        "cache_write_tokens": 389409,
+        "messages": 14,
+        "cost_usd": 14.032031,
+        "cache_savings_usd": 47.84040900000001
+      },
+      "claude-opus-5-5": {
+        "input_tokens": 1518,
+        "output_tokens": 387209,
+        "cache_read_tokens": 144511437,
+        "cache_write_tokens": 1703441,
+        "messages": 697,
+        "cost_usd": 49.216789399999975,
+        "cache_savings_usd": 549.1434605999997
+      },
+      "claude-sonnet-5-5": {
+        "input_tokens": 12,
+        "output_tokens": 3972,
+        "cache_read_tokens": 208756,
+        "cache_write_tokens": 80585,
+        "messages": 6,
+        "cost_usd": 0.40383520000000006,
+        "cache_savings_usd": 0.3757608
+      }
+    }
+  }
+}
