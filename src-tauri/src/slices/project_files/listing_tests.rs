@@ -132,3 +132,60 @@ fn a_path_through_a_directory_junction_is_refused() {
         assert!(list(&dir, path).is_err(), "{path} was listed through a junction");
     }
 }
+
+/// Runs git in `dir` and fails the test when it fails.
+fn git(dir: &Path, args: &[&str]) {
+    let out = crate::spawn::hidden_command("git").current_dir(dir).args(args).output().unwrap();
+    assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// A repository with one commit at `<root>/repo` and a linked worktree at `<root>/wt`.
+/// Returns (root, repo, worktree).
+fn repo_with_worktree() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let root = TempDir::new("files-wt");
+    let repo = root.join("repo");
+    let worktree = root.join("wt");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    for (k, v) in [("user.name", "Quay Test"), ("user.email", "quay@example.invalid"), ("core.hooksPath", ".git/no-hooks")] {
+        git(&repo, &["config", k, v]);
+    }
+    std::fs::write(repo.join("README.md"), "readme\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "init"]);
+    git(&repo, &["worktree", "add", "-q", "-b", "feat", &worktree.to_string_lossy()]);
+    std::fs::write(worktree.join("only-here.txt"), "x").unwrap();
+    (root, repo, worktree)
+}
+
+#[test]
+fn a_linked_worktree_of_a_registered_project_is_accepted_as_a_root() {
+    let (_root, repo, worktree) = repo_with_worktree();
+    // The front end names a worktree as git lists it, with forward slashes.
+    let named = worktree.to_string_lossy().replace('\\', "/");
+    let entries = list_folder(&registered(&repo), &named, "").unwrap();
+    assert_eq!(names(&entries), vec![("only-here.txt", EntryKind::File), ("README.md", EntryKind::File)]);
+}
+
+#[test]
+fn a_folder_that_is_no_worktree_of_a_registered_project_is_refused() {
+    let (root, repo, _worktree) = repo_with_worktree();
+    let stray = root.join("stray");
+    std::fs::create_dir_all(&stray).unwrap();
+    let err = list_folder(&registered(&repo), &stray.to_string_lossy(), "").unwrap_err();
+    assert!(err.contains("not a project"), "{err}");
+    // A folder inside a worktree is not a worktree root either.
+    std::fs::create_dir_all(root.join("wt/sub")).unwrap();
+    assert!(list_folder(&registered(&repo), &root.join("wt/sub").to_string_lossy(), "").is_err());
+}
+
+#[test]
+fn a_refusal_names_a_project_git_could_not_list_worktrees_for() {
+    let root = TempDir::new("files-nogit");
+    let gone = root.join("gone-project");
+    let stray = root.join("stray");
+    std::fs::create_dir_all(&stray).unwrap();
+    let err = list_folder(&registered(&gone), &stray.to_string_lossy(), "").unwrap_err();
+    assert!(err.contains("not a project folder in Quay"), "{err}");
+    assert!(err.contains("couldn't list the worktrees of") && err.contains("gone-project"), "{err}");
+}
