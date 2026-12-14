@@ -140,3 +140,19 @@ export function typeAheadMatch(rows: readonly TreeRow[], typed: string, from: nu
   }
   return -1;
 }
+
+/** The separator `root` uses: `\` for a Windows path, `/` otherwise. */
+function separatorOf(root: string): string {
+  return root.includes("\\") ? "\\" : "/";
+}
+
+/** The tree path `path` written with the separator `root` uses, as Copy relative path gives it. */
+export function relativePath(root: string, path: string): string {
+  return path.split("/").join(separatorOf(root));
+}
+
+/** The absolute path of the entry at tree path `path` inside `root`. */
+export function absolutePath(root: string, path: string): string {
+  const sep = separatorOf(root);
+  return root.endsWith(sep) ? root + relativePath(root, path) : root + sep + relativePath(root, path);
+}

@@ -5,7 +5,7 @@
 // and the body's clipboard actions, which are the same functions the terminal's keys call.
 import type { FC } from "react";
 import { ContextMenu, type MenuPoint } from "../overlay/ContextMenu.tsx";
-import { bindMenuItems, copyToClipboard, revealFolder } from "../overlay/menuActions.ts";
+import { bindMenuItems, copyToClipboard, revealInExplorer } from "../overlay/menuActions.ts";
 import { copySelection, pasteClipboard, type BodyTerminal } from "./terminalBody.ts";
 import {
   terminalBodyMenu,
@@ -24,7 +24,7 @@ export type TerminalMenuHandlers = Record<Exclude<TerminalMenuAction, "copyWorki
 function folderHandlers(terminal: TerminalInfo) {
   return {
     copyWorkingDirectory: () => copyToClipboard(terminal.project_path, "working directory"),
-    openFolder: () => revealFolder(terminal.project_path),
+    openFolder: () => revealInExplorer(terminal.project_path),
   };
 }
 
