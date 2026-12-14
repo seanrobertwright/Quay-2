@@ -18,6 +18,7 @@ docs/.vitepress/cache
 docs/public/starters/
 /capture-reports/
 /.vitepress/
+/.ideas/
 
 # Editor directories and files
 .vscode/*
