@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VscodeOpenResult {
@@ -282,6 +282,19 @@ pub fn validate_vscode_path(path: &str) -> Result<PathBuf, String> {
     Ok(p)
 }
 
+/// Launches the VS Code executable with `args`, detached from Quay.
+fn launch_vscode(args: &[&Path]) -> Result<(), String> {
+    let binary = find_vscode_executable().ok_or_else(|| {
+        "Could not locate the VS Code executable in PATH or standard install directories. Please ensure VS Code is installed.".to_string()
+    })?;
+    let mut cmd = crate::spawn::hidden_command(&binary);
+    cmd.args(args);
+    // untied: VS Code is the operator's editor, opened to outlive Quay.
+    cmd.spawn()
+        .map_err(|e| format!("Failed to launch VS Code ('{}'): {}", binary.to_string_lossy(), e))?;
+    Ok(())
+}
+
 /// Opens or focuses VS Code in the given path.
 pub fn open_or_focus_vscode(path: &str) -> Result<VscodeOpenResult, String> {
     validate_vscode_path(path)?;
@@ -303,23 +316,7 @@ pub fn open_or_focus_vscode(path: &str) -> Result<VscodeOpenResult, String> {
     }
 
     // Window not found or not on Windows: launch executable
-    let binary = find_vscode_executable().ok_or_else(|| {
-        format!(
-            "Could not locate the VS Code executable in PATH or standard install directories. Please ensure VS Code is installed."
-        )
-    })?;
-
-    let mut cmd = crate::spawn::hidden_command(&binary);
-    cmd.arg(&target_path);
-
-    // untied: VS Code is the operator's editor, opened to outlive Quay.
-    cmd.spawn().map_err(|e| {
-        format!(
-            "Failed to launch VS Code ('{}'): {}",
-            binary.to_string_lossy(),
-            e
-        )
-    })?;
+    launch_vscode(&[&target_path])?;
 
     Ok(VscodeOpenResult {
         success: true,
@@ -345,15 +342,7 @@ pub fn open_file_in_vscode(root: &str, path: &str) -> Result<VscodeOpenResult, S
         return Err(format!("'{}' is a folder, not a file", path));
     }
     let (target_path, target_name) = resolve_target(root);
-
-    let binary = find_vscode_executable().ok_or_else(|| {
-        "Could not locate the VS Code executable in PATH or standard install directories. Please ensure VS Code is installed.".to_string()
-    })?;
-    let mut cmd = crate::spawn::hidden_command(&binary);
-    cmd.arg(&target_path).arg(&file_path);
-    // untied: VS Code is the operator's editor, opened to outlive Quay.
-    cmd.spawn()
-        .map_err(|e| format!("Failed to launch VS Code ('{}'): {}", binary.to_string_lossy(), e))?;
+    launch_vscode(&[&target_path, &file_path])?;
 
     Ok(VscodeOpenResult {
         success: true,
