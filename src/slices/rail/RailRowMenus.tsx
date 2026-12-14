@@ -3,7 +3,7 @@
 // components add the clipboard and folder actions, shared with the terminal menu.
 import type { FC } from "react";
 import { ContextMenu, type MenuPoint } from "../overlay/ContextMenu.tsx";
-import { bindMenuItems, copyToClipboard, revealFolder } from "../overlay/menuActions.ts";
+import { bindMenuItems, copyToClipboard, revealInExplorer } from "../overlay/menuActions.ts";
 import type { Project } from "../workspace/types.ts";
 import type { GitWorktree } from "../git/types.ts";
 import { projectMenu, projectMenuLabel, type ProjectMenuAction, type ProjectMenuState } from "./projectMenu.ts";
@@ -32,7 +32,7 @@ export const ProjectMenu: FC<MenuProps<keyof ProjectMenuHandlers> & { project: P
   const items = bindMenuItems<ProjectMenuAction>(projectMenu({ collapsed, first, last, hideBlocked }), {
     ...handlers,
     copyPath: () => copyToClipboard(project.path, "path"),
-    openFolder: () => revealFolder(project.path),
+    openFolder: () => revealInExplorer(project.path),
   });
   return <ContextMenu label={projectMenuLabel(project)} items={items} at={at} onClose={onClose} />;
 };
@@ -54,7 +54,7 @@ export const WorktreeMenu: FC<MenuProps<keyof WorktreeMenuHandlers> & { worktree
     copyBranchName: () => {
       if (branch !== null) copyToClipboard(branch, "branch name");
     },
-    openFolder: () => revealFolder(worktree.path),
+    openFolder: () => revealInExplorer(worktree.path),
   });
   return <ContextMenu label={worktreeMenuLabel(rowName)} items={items} at={at} onClose={onClose} />;
 };

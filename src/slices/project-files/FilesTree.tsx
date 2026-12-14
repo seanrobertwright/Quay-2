@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, ChevronDown, ChevronRight, File, Folder, FolderOpen, Link2 } from "lucide-react";
-import { parentKey, rowLabel, typeAheadMatch, visibleRows, type FileEntry, type Listing, type TreeRow } from "./fileTree.ts";
+import { useContextMenu } from "../overlay/useContextMenu.ts";
+import { isContextMenuKey } from "../overlay/menuKeys.ts";
+import { FileMenu } from "./FileMenu.tsx";
+import { absolutePath, parentKey, rowLabel, typeAheadMatch, visibleRows, type FileEntry, type Listing, type TreeRow } from "./fileTree.ts";
 
 /** How long after a typed letter the next one still extends the type-ahead search, in milliseconds. */
 const TYPE_AHEAD_MS = 500;
@@ -59,13 +62,17 @@ interface FilesTreeProps {
 /**
  * The folders and files of `root`, a project's or a worktree's folder, as a tree: the body of a
  * project card's Files section. Its caller keeps which folders are expanded, so they outlive the
- * tree. It follows the WAI-ARIA tree pattern with one tab stop.
+ * tree. It follows the WAI-ARIA tree pattern with one tab stop. Clicking a file or a link, or
+ * pressing Enter on it, opens it in VS Code; right-click, the Menu key or Shift+F10 opens an
+ * entry's row menu.
  */
 export function FilesTree({ root, folderName, expanded, onExpandedChange }: FilesTreeProps) {
   const { listings, load } = useFolderListings(root);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const typed = useRef({ text: "", at: 0 });
+  // One row menu at a time, named by the row's path.
+  const rowMenu = useContextMenu<{ path: string; entry: FileEntry }>({ keyOf: (t) => t.path });
 
   // The root and the folders expanded when the tree mounts; later expansions list as they happen.
   const expandedAtMount = useRef(expanded);
@@ -91,7 +98,25 @@ export function FilesTree({ root, folderName, expanded, onExpandedChange }: File
     if (opening) load(path);
   };
 
+  /** Opens a file, or a link, in VS Code, in the window for this tree's root. */
+  const openFile = (path: string) => {
+    invoke("open_file_in_vscode", { root, path: absolutePath(root, path) }).catch((err) =>
+      console.error("Failed to open the file in VS Code:", err)
+    );
+  };
+
+  /** What clicking a row or pressing Enter on it does: a folder toggles, a file or a link opens. */
+  const activate = (row: TreeRow) => {
+    if (row.type !== "entry") return;
+    if (row.entry.kind === "folder") toggle(row.path);
+    else openFile(row.path);
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (current?.type === "entry" && isContextMenuKey(e)) {
+      rowMenu.onKeyDown(e, { path: current.path, entry: current.entry });
+      return;
+    }
     if (!current || e.ctrlKey || e.metaKey || e.altKey) return;
     const at = rows.indexOf(current);
     const folder = current.type === "entry" && current.entry.kind === "folder" ? current : null;
@@ -121,7 +146,7 @@ export function FilesTree({ root, folderName, expanded, onExpandedChange }: File
         break;
       }
       case "Enter":
-        if (folder) toggle(folder.path);
+        activate(current);
         break;
       default:
         handled = e.key.length === 1 && e.key !== " " && typeAhead(e.key, at);
@@ -146,25 +171,34 @@ export function FilesTree({ root, folderName, expanded, onExpandedChange }: File
   if (rows.length === 0) {
     return <p className="px-2 py-1 text-[11px] text-[#8b949e]">This folder is empty.</p>;
   }
+  const open = rowMenu.open;
   return (
-    <div role="tree" aria-label={`Files of ${folderName}`} tabIndex={-1} className="text-[11px] font-mono">
-      {rows.map((row) => (
-        <TreeItem
-          key={row.key}
-          row={row}
-          tabStop={row === current}
-          onKeyDown={onKeyDown}
-          refTo={(el) => {
-            if (el) elements.current.set(row.key, el);
-            else elements.current.delete(row.key);
-          }}
-          onClick={() => {
-            focusRow(row);
-            if (row.type === "entry" && row.entry.kind === "folder") toggle(row.path);
-          }}
-        />
-      ))}
-    </div>
+    <>
+      <div role="tree" aria-label={`Files of ${folderName}`} tabIndex={-1} className="text-[11px] font-mono">
+        {rows.map((row) => (
+          <TreeItem
+            key={row.key}
+            row={row}
+            tabStop={row === current}
+            onKeyDown={onKeyDown}
+            refTo={(el) => {
+              if (el) elements.current.set(row.key, el);
+              else elements.current.delete(row.key);
+            }}
+            onClick={() => {
+              focusRow(row);
+              activate(row);
+            }}
+            onContextMenu={(e) => {
+              if (row.type !== "entry") return;
+              focusRow(row);
+              rowMenu.onContextMenu(e, { path: row.path, entry: row.entry });
+            }}
+          />
+        ))}
+      </div>
+      {open && <FileMenu root={root} path={open.target.path} entry={open.target.entry} at={open.at} onClose={rowMenu.close} />}
+    </>
   );
 }
 
@@ -185,10 +219,11 @@ interface TreeItemProps {
   tabStop: boolean;
   refTo: (el: HTMLElement | null) => void;
   onClick: () => void;
+  onContextMenu: (e: MouseEvent<HTMLElement>) => void;
   onKeyDown: (e: KeyboardEvent<HTMLElement>) => void;
 }
 
-function TreeItem({ row, tabStop, refTo, onClick, onKeyDown }: TreeItemProps) {
+function TreeItem({ row, tabStop, refTo, onClick, onContextMenu, onKeyDown }: TreeItemProps) {
   const indent = { paddingLeft: `${(row.level - 1) * 12 + 4}px` };
   const base = "flex items-center gap-1 py-0.5 pr-1 rounded cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#58a6ff]";
   if (row.type === "status") {
@@ -222,6 +257,7 @@ function TreeItem({ row, tabStop, refTo, onClick, onKeyDown }: TreeItemProps) {
       aria-selected={tabStop}
       tabIndex={tabStop ? 0 : -1}
       onClick={onClick}
+      onContextMenu={onContextMenu}
       onKeyDown={onKeyDown}
       style={indent}
       title={row.path}
