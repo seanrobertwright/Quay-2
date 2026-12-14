@@ -120,6 +120,7 @@ export default ({ command }: ConfigEnv) => {
             { text: 'Praxis Builder', link: '/features/praxis-builder' },
             { text: 'Git Worktrees Management', link: '/features/git-worktrees' },
             { text: 'Action Cards', link: '/features/action-cards' },
+            { text: 'Files Section', link: '/features/files-section' },
             { text: 'Source Control & Triage', link: '/features/github-integration' },
             { text: 'Token Spend & Telemetry', link: '/features/token-telemetry' },
             { text: 'Pre-PR Audit Gate', link: '/features/security-audit' },
