@@ -32,8 +32,10 @@ pub const PAGE_SIZE: usize = 500;
 /// as these and marked capped.
 pub const READ_CAP: usize = 10_000;
 
-/// One page of a folder's listing.
+/// One page of a folder's listing. It carries the listing's bounds so the front end's row text
+/// takes them from here rather than keeping its own copy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FolderPage {
     /// At most [`PAGE_SIZE`] entries, starting at the page's offset in the sorted listing.
     pub entries: Vec<FileEntry>,
@@ -41,6 +43,10 @@ pub struct FolderPage {
     pub remaining: usize,
     /// Whether the folder holds more than [`READ_CAP`] entries, so the listing leaves some out.
     pub capped: bool,
+    /// [`PAGE_SIZE`]: how many entries a page holds.
+    pub page_size: usize,
+    /// [`READ_CAP`]: the most entries of one folder a listing reads.
+    pub read_cap: usize,
 }
 
 /// The page starting at `offset` of the entries of the folder at `path` inside `root`, folders
@@ -89,7 +95,7 @@ pub fn list_folder(registered: &[String], root: &str, path: &str, offset: usize)
     let end = start.saturating_add(PAGE_SIZE).min(entries.len());
     let remaining = entries.len() - end;
     let entries = entries.drain(start..end).collect();
-    Ok(FolderPage { entries, remaining, capped })
+    Ok(FolderPage { entries, remaining, capped, page_size: PAGE_SIZE, read_cap: READ_CAP })
 }
 
 /// The folder at `path` inside `root`, checked component by component with `symlink_metadata`:

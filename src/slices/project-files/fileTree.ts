@@ -10,12 +10,6 @@ export interface FileEntry {
   kind: EntryKind;
 }
 
-/** How many entries a page of a listing holds, as the backend pages them. */
-export const PAGE_SIZE = 500;
-
-/** The most entries of one folder the backend reads. */
-export const READ_CAP = 10_000;
-
 /** One page of a folder's listing, as `project_files_list` returns it. */
 export interface FolderPage {
   entries: FileEntry[];
@@ -23,6 +17,10 @@ export interface FolderPage {
   remaining: number;
   /** Whether the folder has more entries than the backend reads. */
   capped: boolean;
+  /** How many entries a page holds. The row text takes it from here, so it never drifts from the backend. */
+  pageSize: number;
+  /** The most entries of one folder the backend reads. */
+  readCap: number;
 }
 
 /**
@@ -31,7 +29,7 @@ export interface FolderPage {
  */
 export type Listing =
   | { state: "loading" }
-  | { state: "loaded"; entries: FileEntry[]; remaining: number; capped: boolean; more?: { state: "loading" } | { state: "error"; message: string } }
+  | ({ state: "loaded"; more?: { state: "loading" } | { state: "error"; message: string } } & FolderPage)
   | { state: "error"; message: string };
 
 /** What an action row does: load a folder's next page, or open the project in VS Code to see past the cap. */
@@ -69,13 +67,15 @@ export function parentKey(key: string): string | null {
   return folder === "" ? null : folder;
 }
 
-/** The text of the row that loads a folder's next page, with `remaining` entries still to come. */
-export function moreText(remaining: number): string {
-  return `Show ${PAGE_SIZE} more (${remaining.toLocaleString("en-US")} left)`;
+/** The text of the row that loads a folder's next page of `pageSize`, with `remaining` entries still to come. */
+export function moreText(pageSize: number, remaining: number): string {
+  return `Show ${pageSize.toLocaleString("en-US")} more (${remaining.toLocaleString("en-US")} left)`;
 }
 
-/** The text of the row that ends a folder with more entries than the backend reads. */
-export const CAP_TEXT = `More than ${READ_CAP.toLocaleString("en-US")} entries. Open in VS Code to see them all`;
+/** The text of the row that ends a folder with more than `readCap` entries, the most the backend reads. */
+export function capText(readCap: number): string {
+  return `More than ${readCap.toLocaleString("en-US")} entries. Open in VS Code to see them all`;
+}
 
 /** The text of the row that stands in for a folder that couldn't be read. */
 export function errorText(message: string): string {
@@ -111,10 +111,10 @@ export function visibleRows(listings: ReadonlyMap<string, Listing>, expanded: Re
     }
     const offset = listing.entries.length;
     if (listing.remaining > 0) {
-      const text = listing.more?.state === "loading" ? "Loading…" : listing.more?.state === "error" ? `Couldn't load more: ${listing.more.message}` : moreText(listing.remaining);
+      const text = listing.more?.state === "loading" ? "Loading…" : listing.more?.state === "error" ? `Couldn't load more: ${listing.more.message}` : moreText(listing.pageSize, listing.remaining);
       rows.push({ type: "action", key: `more:${folder}`, action: "more", text, folder, offset, level, parent });
     } else if (listing.capped) {
-      rows.push({ type: "action", key: `open:${folder}`, action: "open", text: CAP_TEXT, folder, offset, level, parent });
+      rows.push({ type: "action", key: `open:${folder}`, action: "open", text: capText(listing.readCap), folder, offset, level, parent });
     }
   };
   add("", 1);

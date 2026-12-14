@@ -49,21 +49,21 @@ const FOLDERS: Record<string, Entry[]> = {
 };
 
 /** A page of a listing, as `project_files_list` returns it. */
-type Page = { entries: Entry[]; remaining: number; capped: boolean };
+type Page = { entries: Entry[]; remaining: number; capped: boolean; pageSize: number; readCap: number };
 /** A whole folder as one page. */
-const whole = (entries: Entry[]): Page => ({ entries, remaining: 0, capped: false });
+const whole = (entries: Entry[]): Page => ({ entries, remaining: 0, capped: false, pageSize: 500, readCap: 10_000 });
 
 /**
- * A long folder, paged 3 entries at a time so the tree stays small: the tree takes the backend's
- * word for the page size, so how many come in a page doesn't matter to it.
+ * A long folder, paged 3 entries at a time so the tree stays small. The tree takes the backend's
+ * word for the page size, row text included, so its row reads "Show 3 more".
  */
 const MANY: Entry[] = Array.from({ length: 7 }, (_, i) => ({ name: `f${i}.txt`, kind: "file" as const }));
 function manyPage(offset: number): Page {
   const entries = MANY.slice(offset, offset + 3);
-  return { entries, remaining: MANY.length - offset - entries.length, capped: false };
+  return { entries, remaining: MANY.length - offset - entries.length, capped: false, pageSize: 3, readCap: 10_000 };
 }
 /** A folder past the 10,000-entry cap: its last page, with nothing left to read. */
-const HUGE: Page = { entries: [{ name: "z.txt", kind: "file" }], remaining: 0, capped: true };
+const HUGE: Page = { entries: [{ name: "z.txt", kind: "file" }], remaining: 0, capped: true, pageSize: 500, readCap: 10_000 };
 
 let listed: { root: unknown; path: unknown; offset?: unknown }[] = [];
 let opened: unknown[] = [];
@@ -320,29 +320,29 @@ test("the tree is one tab stop and walks by arrow keys, Home, End, type-ahead an
   assert.deepEqual(tabStops(), ["docs"]);
 });
 
-test("a long folder lists a page at a time, and Show 500 more loads the next page by click and by keyboard", async () => {
+test("a long folder lists a page at a time, and its Show more row loads the next page by click and by keyboard", async () => {
   renderRail();
   await openFiles();
   act(() => row("many").click());
   await settle();
   assert.deepEqual(listed[listed.length - 1], { root: BETA.path, path: "many", offset: 0 });
   const under = () => rowNames().slice(rowNames().indexOf("many") + 1, rowNames().indexOf("src"));
-  assert.deepEqual(under(), ["f0.txt", "f1.txt", "f2.txt", "Show 500 more (4 left)"]);
-  const more = row("Show 500 more (4 left)");
+  assert.deepEqual(under(), ["f0.txt", "f1.txt", "f2.txt", "Show 3 more (4 left)"]);
+  const more = row("Show 3 more (4 left)");
   assert.equal(more.getAttribute("aria-level"), "2", "the row sits in the folder it pages");
   assert.equal(more.hasAttribute("aria-expanded"), false);
 
   act(() => more.click());
   await settle();
   assert.deepEqual(listed[listed.length - 1], { root: BETA.path, path: "many", offset: 3 }, "the next page starts after the entries shown");
-  assert.deepEqual(under(), ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt", "Show 500 more (1 left)"]);
+  assert.deepEqual(under(), ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt", "Show 3 more (1 left)"]);
   assert.equal(focused(), "f3.txt", "focus moves to the first entry the row loaded");
 
   press("ArrowDown");
   press("ArrowDown");
   assert.equal(focused(), "f5.txt");
   press("ArrowDown");
-  assert.equal(focused(), "Show 500 more (1 left)", "↓ reaches the row");
+  assert.equal(focused(), "Show 3 more (1 left)", "↓ reaches the row");
   press("Enter");
   await settle();
   assert.deepEqual(listed[listed.length - 1], { root: BETA.path, path: "many", offset: 6 });

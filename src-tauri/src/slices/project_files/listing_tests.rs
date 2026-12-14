@@ -167,6 +167,7 @@ fn a_long_folder_comes_a_page_at_a_time_in_sorted_order_with_the_count_left() {
         let page = list_page(&dir, "", offset).unwrap();
         assert!(page.entries.len() <= 500, "a page held {}", page.entries.len());
         assert!(!page.capped, "1,200 entries are under the cap");
+        assert_eq!((page.page_size, page.read_cap), (500, 10_000), "the page names its bounds for the row text");
         offset += page.entries.len();
         seen.extend(page.entries);
         lefts.push(page.remaining);
