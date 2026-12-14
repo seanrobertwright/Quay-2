@@ -123,12 +123,15 @@ export function visibleRows(listings: ReadonlyMap<string, Listing>, expanded: Re
   return rows;
 }
 
-/** The name a row is announced by: a link's adds ", link", and an entry git ignores ends in ", ignored by git". */
-export function rowLabel(row: TreeRow): string {
+/**
+ * The name a row is announced by: a link's adds ", link", an entry git ignores adds ", ignored by
+ * git", and a folder that isn't kept up to date (`notLive`) ends in ", not live".
+ */
+export function rowLabel(row: TreeRow, notLive = false): string {
   if (row.type !== "entry") return row.text;
   const link = row.entry.kind === "link" ? ", link" : "";
   const ignored = row.entry.ignored ? ", ignored by git" : "";
-  return `${row.entry.name}${link}${ignored}`;
+  return `${row.entry.name}${link}${ignored}${notLive ? ", not live" : ""}`;
 }
 
 /**
@@ -159,4 +162,29 @@ export function relativePath(root: string, path: string): string {
 export function absolutePath(root: string, path: string): string {
   const sep = separatorOf(root);
   return root.endsWith(sep) ? root + relativePath(root, path) : root + sep + relativePath(root, path);
+}
+
+/** What `project_files_watch` reports: watched, over the per-root limit and so not watched, or git ignores the folder and so not watched. */
+export type WatchOutcome = "live" | "overLimit" | "ignored";
+
+/** The payload of the backend's "folder changed" event: the folder whose entries changed. */
+export interface FolderChanged {
+  root: string;
+  /** The folder's path relative to `root`, `/` between parts; "" for the root itself. */
+  path: string;
+}
+
+/** The event the backend sends when a watched folder's entries change. */
+export const FOLDER_CHANGED_EVENT = "project-files-folder-changed";
+
+/**
+ * The folders whose entries the tree shows: the root (""), and each expanded folder whose
+ * enclosing folders are all expanded too. A folder hidden under a collapsed one isn't shown.
+ */
+export function shownFolders(expanded: ReadonlySet<string>): string[] {
+  const shown = (path: string): boolean => {
+    const at = path.lastIndexOf("/");
+    return at < 0 || (expanded.has(path.slice(0, at)) && shown(path.slice(0, at)));
+  };
+  return ["", ...[...expanded].filter((path) => shown(path))];
 }
