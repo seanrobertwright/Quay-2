@@ -2,6 +2,7 @@ use tauri::State;
 
 use crate::slices::workspace::WorkspaceManager;
 
+use super::ignore::ignored_by_git;
 use super::listing::{list_folder, FolderPage};
 
 /// The page starting at `offset` of the entries of the folder at `path`, relative to `root`, which
@@ -17,7 +18,7 @@ pub async fn project_files_list(
     let manager = manager.inner().clone();
     tokio::task::spawn_blocking(move || {
         let registered: Vec<String> = manager.list_projects().into_iter().map(|p| p.path).collect();
-        list_folder(&registered, &root, &path, offset)
+        list_folder(&registered, &root, &path, offset, ignored_by_git)
     })
     .await
     .map_err(|e| format!("Task join error: {e}"))?

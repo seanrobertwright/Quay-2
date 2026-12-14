@@ -360,8 +360,9 @@ function TreeItem({ row, tabStop, refTo, onClick, onContextMenu, onKeyDown }: Tr
       onContextMenu={onContextMenu}
       onKeyDown={onKeyDown}
       style={indent}
-      title={row.path}
-      className={`${base} text-[#c9d1d9] hover:bg-[#161b22]`}
+      title={entry.ignored ? `${row.path} (ignored by git)` : row.path}
+      data-ignored={entry.ignored || undefined}
+      className={`${base} text-[#c9d1d9] hover:bg-[#161b22] ${entry.ignored ? "opacity-50" : ""}`}
     >
       <span className="w-3 h-3 shrink-0" aria-hidden="true">
         {isFolder && (row.expanded ? <ChevronDown className="w-3 h-3 text-[#8b949e]" /> : <ChevronRight className="w-3 h-3 text-[#8b949e]" />)}

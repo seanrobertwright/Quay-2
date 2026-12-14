@@ -8,6 +8,8 @@ export type EntryKind = "folder" | "file" | "link";
 export interface FileEntry {
   name: string;
   kind: EntryKind;
+  /** Whether git ignores the entry; never true outside a git repository. */
+  ignored: boolean;
 }
 
 /** One page of a folder's listing, as `project_files_list` returns it. */
@@ -121,10 +123,12 @@ export function visibleRows(listings: ReadonlyMap<string, Listing>, expanded: Re
   return rows;
 }
 
-/** The name a row is announced and searched by: a link's ends in ", link". */
+/** The name a row is announced by: a link's adds ", link", and an entry git ignores ends in ", ignored by git". */
 export function rowLabel(row: TreeRow): string {
   if (row.type !== "entry") return row.text;
-  return row.entry.kind === "link" ? `${row.entry.name}, link` : row.entry.name;
+  const link = row.entry.kind === "link" ? ", link" : "";
+  const ignored = row.entry.ignored ? ", ignored by git" : "";
+  return `${row.entry.name}${link}${ignored}`;
 }
 
 /**

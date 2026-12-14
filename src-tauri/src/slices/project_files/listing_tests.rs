@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use super::ignore::ignored_by_git;
 use super::listing::{list_folder, EntryKind, FileEntry, FolderPage, PAGE_SIZE, READ_CAP};
 use crate::test_support::TempDir;
 
@@ -27,7 +28,7 @@ fn list(dir: &Path, path: &str) -> Result<Vec<FileEntry>, String> {
 }
 
 fn list_page(dir: &Path, path: &str, offset: usize) -> Result<FolderPage, String> {
-    list_folder(&registered(dir), &dir.to_string_lossy(), path, offset)
+    list_folder(&registered(dir), &dir.to_string_lossy(), path, offset, ignored_by_git)
 }
 
 fn names(entries: &[FileEntry]) -> Vec<(&str, EntryKind)> {
@@ -65,10 +66,10 @@ fn a_subfolder_lists_its_own_entries() {
 fn a_root_that_is_not_a_registered_project_is_refused() {
     let dir = project();
     let other = TempDir::new("files-other");
-    let err = list_folder(&registered(&dir), &other.to_string_lossy(), "", 0).unwrap_err();
+    let err = list_folder(&registered(&dir), &other.to_string_lossy(), "", 0, ignored_by_git).unwrap_err();
     assert!(err.contains("not a project"), "{err}");
     let inside = dir.join("src");
-    assert!(list_folder(&registered(&dir), &inside.to_string_lossy(), "", 0).is_err(), "a folder inside a project isn't a root");
+    assert!(list_folder(&registered(&dir), &inside.to_string_lossy(), "", 0, ignored_by_git).is_err(), "a folder inside a project isn't a root");
 }
 
 #[test]
@@ -234,7 +235,7 @@ fn a_linked_worktree_of_a_registered_project_is_accepted_as_a_root() {
     let (_root, repo, worktree) = repo_with_worktree();
     // The front end names a worktree as git lists it, with forward slashes.
     let named = worktree.to_string_lossy().replace('\\', "/");
-    let entries = list_folder(&registered(&repo), &named, "", 0).unwrap().entries;
+    let entries = list_folder(&registered(&repo), &named, "", 0, ignored_by_git).unwrap().entries;
     assert_eq!(names(&entries), vec![("only-here.txt", EntryKind::File), ("README.md", EntryKind::File)]);
 }
 
@@ -243,11 +244,11 @@ fn a_folder_that_is_no_worktree_of_a_registered_project_is_refused() {
     let (root, repo, _worktree) = repo_with_worktree();
     let stray = root.join("stray");
     std::fs::create_dir_all(&stray).unwrap();
-    let err = list_folder(&registered(&repo), &stray.to_string_lossy(), "", 0).unwrap_err();
+    let err = list_folder(&registered(&repo), &stray.to_string_lossy(), "", 0, ignored_by_git).unwrap_err();
     assert!(err.contains("not a project"), "{err}");
     // A folder inside a worktree is not a worktree root either.
     std::fs::create_dir_all(root.join("wt/sub")).unwrap();
-    assert!(list_folder(&registered(&repo), &root.join("wt/sub").to_string_lossy(), "", 0).is_err());
+    assert!(list_folder(&registered(&repo), &root.join("wt/sub").to_string_lossy(), "", 0, ignored_by_git).is_err());
 }
 
 #[test]
@@ -256,7 +257,7 @@ fn a_refusal_names_a_project_git_could_not_list_worktrees_for() {
     let gone = root.join("gone-project");
     let stray = root.join("stray");
     std::fs::create_dir_all(&stray).unwrap();
-    let err = list_folder(&registered(&gone), &stray.to_string_lossy(), "", 0).unwrap_err();
+    let err = list_folder(&registered(&gone), &stray.to_string_lossy(), "", 0, ignored_by_git).unwrap_err();
     assert!(err.contains("not a project folder in Quay"), "{err}");
     assert!(err.contains("couldn't list the worktrees of") && err.contains("gone-project"), "{err}");
 }

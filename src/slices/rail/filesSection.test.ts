@@ -26,7 +26,7 @@ const BETA_WT: GitWorktree = {
 };
 const BETA_MAIN: GitWorktree = { ...BETA_WT, path: BETA.path, branch: "refs/heads/master", is_main: true };
 
-type Entry = { name: string; kind: "folder" | "file" | "link" };
+type Entry = { name: string; kind: "folder" | "file" | "link"; ignored?: boolean };
 /** The folders of beta as the backend lists them, already sorted. */
 const FOLDERS: Record<string, Entry[]> = {
   "": [
@@ -40,7 +40,11 @@ const FOLDERS: Record<string, Entry[]> = {
     { name: "Build.md", kind: "file" },
     { name: "README.md", kind: "file" },
   ],
-  docs: [{ name: "guide.md", kind: "file" }],
+  docs: [
+    { name: "build", kind: "folder", ignored: true },
+    { name: "guide.md", kind: "file" },
+    { name: "notes.tmp", kind: "file", ignored: true },
+  ],
   src: [
     { name: "deep", kind: "folder" },
     { name: "lib.rs", kind: "file" },
@@ -85,7 +89,7 @@ beforeEach(() => {
     if (path === "huge") return HUGE;
     const entries = FOLDERS[path];
     if (!entries) throw `no such folder ${path}`;
-    return whole(entries);
+    return whole(entries.map((e) => ({ ignored: false, ...e })));
   });
 });
 afterEach(() => {
@@ -218,6 +222,17 @@ test("a link shows its marker, has no expanded state, and doesn't expand", async
   press("ArrowRight");
   await settle();
   assert.equal(listed.length, before, "a link is never listed");
+});
+
+test("entries git ignores are dimmed and announce that git ignores them; the rest are not", async () => {
+  renderRail();
+  await openFiles();
+  act(() => row("docs").click());
+  await settle();
+  const dimmed = () => rows().filter((r) => r.hasAttribute("data-ignored")).map((r) => r.getAttribute("aria-label"));
+  assert.deepEqual(dimmed(), ["build, ignored by git", "notes.tmp, ignored by git"]);
+  assert.equal(row("guide.md").hasAttribute("data-ignored"), false);
+  assert.equal(row("build, ignored by git").getAttribute("aria-expanded"), "false", "an ignored folder still expands");
 });
 
 test("a folder Quay can't read shows an inline error row, and the rest of the tree still works", async () => {

@@ -1,8 +1,9 @@
 //! Lists one folder of a project for the Files section (#1311). The folder root must be a
 //! registered project's folder or a worktree git lists for one (#1315), the relative path is
 //! parsed with the shared target-path check, and no folder on the way may be a symbolic link or a
-//! junction, so a listing never leaves the project.
+//! junction, so a listing never leaves the project. Each entry carries whether git ignores it (#1312).
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -24,6 +25,8 @@ pub enum EntryKind {
 pub struct FileEntry {
     pub name: String,
     pub kind: EntryKind,
+    /// Whether git ignores the entry. Never set outside a git repository.
+    pub ignored: bool,
 }
 
 /// How many entries a page of a listing holds (#1313).
@@ -58,12 +61,21 @@ pub struct FolderPage {
 /// at the entry after them, which only tells it the folder is capped. Each page reads the folder
 /// afresh.
 ///
+/// Each entry of the page is flagged `ignored` from one call of `ignore_check` with the folder root and each
+/// such entry's path relative to it, `/` between parts; the command passes [`super::ignore::ignored_by_git`].
+///
 /// Refused when `root` is neither exactly one of the `registered` project folders nor a worktree
 /// that git lists for one of them, when `path` is not a relative path inside it (see
 /// [`parse_target_path`]), when a folder on the way, the listed one included, is a symbolic link or
 /// a junction, and when the folder can't be read. A refused root's message also names each project
 /// git couldn't list worktrees for, since one of those may be the root's.
-pub fn list_folder(registered: &[String], root: &str, path: &str, offset: usize) -> Result<FolderPage, String> {
+pub fn list_folder(
+    registered: &[String],
+    root: &str,
+    path: &str,
+    offset: usize,
+    ignore_check: impl FnOnce(&Path, &[String]) -> HashSet<String>,
+) -> Result<FolderPage, String> {
     check_known_root(registered, root)?;
     let folder = folder_inside(Path::new(root), path)?;
     let reader = std::fs::read_dir(&folder).map_err(|e| format!("Couldn't read {}: {e}", folder.display()))?;
@@ -80,7 +92,7 @@ pub fn list_folder(registered: &[String], root: &str, path: &str, offset: usize)
                 t if t.is_dir() => EntryKind::Folder,
                 _ => EntryKind::File,
             };
-            Some(FileEntry { name, kind })
+            Some(FileEntry { name, kind, ignored: false })
         })
         .take(READ_CAP + 1)
         .collect();
@@ -95,7 +107,14 @@ pub fn list_folder(registered: &[String], root: &str, path: &str, offset: usize)
     let start = offset.min(entries.len());
     let end = start.saturating_add(PAGE_SIZE).min(entries.len());
     let remaining = entries.len() - end;
-    let entries = entries.drain(start..end).collect();
+    let mut entries: Vec<FileEntry> = entries.drain(start..end).collect();
+    let rel_folder = path.trim_end_matches(['/', '\\']).replace('\\', "/");
+    let paths: Vec<String> =
+        entries.iter().map(|e| if rel_folder.is_empty() { e.name.clone() } else { format!("{rel_folder}/{}", e.name) }).collect();
+    let ignored = ignore_check(Path::new(root), &paths);
+    for (entry, path) in entries.iter_mut().zip(&paths) {
+        entry.ignored = ignored.contains(path);
+    }
     Ok(FolderPage { entries, remaining, capped, page_size: PAGE_SIZE, read_cap: READ_CAP })
 }
 
