@@ -46,7 +46,7 @@ fn a_file_created_in_a_watched_folder_gives_one_debounced_event_naming_the_folde
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let root = root_of(&dir);
     let (watches, rx) = watches();
-    assert_eq!(watches.watch(&[root.clone()], &root, "src").unwrap(), WatchOutcome::Live);
+    assert_eq!(watches.watch(std::slice::from_ref(&root), &root, "src").unwrap(), WatchOutcome::Live);
     std::thread::sleep(Duration::from_millis(100));
 
     std::fs::write(dir.join("src/new.rs"), "fn main() {}\n").unwrap();
@@ -66,9 +66,9 @@ fn a_folder_git_ignores_and_a_folder_inside_it_are_listed_but_never_watched() {
     let root = root_of(&dir);
     let (watches, rx) = watches();
 
-    assert_eq!(watches.watch(&[root.clone()], &root, "node_modules").unwrap(), WatchOutcome::Ignored);
-    assert_eq!(watches.watch(&[root.clone()], &root, "node_modules/pkg").unwrap(), WatchOutcome::Ignored);
-    assert_eq!(watches.watch(&[root.clone()], &root, "src").unwrap(), WatchOutcome::Live);
+    assert_eq!(watches.watch(std::slice::from_ref(&root), &root, "node_modules").unwrap(), WatchOutcome::Ignored);
+    assert_eq!(watches.watch(std::slice::from_ref(&root), &root, "node_modules/pkg").unwrap(), WatchOutcome::Ignored);
+    assert_eq!(watches.watch(std::slice::from_ref(&root), &root, "src").unwrap(), WatchOutcome::Live);
     std::thread::sleep(Duration::from_millis(100));
     std::fs::write(dir.join("node_modules/added.js"), "x").unwrap();
     std::fs::write(dir.join("node_modules/pkg/added.js"), "x").unwrap();
@@ -85,17 +85,17 @@ fn past_the_limit_a_folder_is_reported_over_it_and_unwatching_one_makes_room() {
     let root = root_of(&dir);
     let (watches, rx) = watches();
     for i in 0..MAX_WATCHED_PER_ROOT {
-        assert_eq!(watches.watch(&[root.clone()], &root, &format!("d{i}")).unwrap(), WatchOutcome::Live, "d{i}");
+        assert_eq!(watches.watch(std::slice::from_ref(&root), &root, &format!("d{i}")).unwrap(), WatchOutcome::Live, "d{i}");
     }
     let last = format!("d{MAX_WATCHED_PER_ROOT}");
-    assert_eq!(watches.watch(&[root.clone()], &root, &last).unwrap(), WatchOutcome::OverLimit);
-    assert_eq!(watches.watch(&[root.clone()], &root, "d0").unwrap(), WatchOutcome::Live, "a folder already watched stays live");
+    assert_eq!(watches.watch(std::slice::from_ref(&root), &root, &last).unwrap(), WatchOutcome::OverLimit);
+    assert_eq!(watches.watch(std::slice::from_ref(&root), &root, "d0").unwrap(), WatchOutcome::Live, "a folder already watched stays live");
     std::thread::sleep(Duration::from_millis(100));
     std::fs::write(dir.join(&last).join("a.txt"), "x").unwrap();
     assert_eq!(settle(&rx), vec![], "a folder over the limit sends no events");
 
     watches.unwatch(&root, "d0").unwrap();
-    assert_eq!(watches.watch(&[root.clone()], &root, &last).unwrap(), WatchOutcome::Live);
+    assert_eq!(watches.watch(std::slice::from_ref(&root), &root, &last).unwrap(), WatchOutcome::Live);
 }
 
 #[test]
@@ -104,8 +104,8 @@ fn an_unwatched_folder_sends_no_more_events() {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let root = root_of(&dir);
     let (watches, rx) = watches();
-    assert_eq!(watches.watch(&[root.clone()], &root, "").unwrap(), WatchOutcome::Live);
-    assert_eq!(watches.watch(&[root.clone()], &root, "src").unwrap(), WatchOutcome::Live);
+    assert_eq!(watches.watch(std::slice::from_ref(&root), &root, "").unwrap(), WatchOutcome::Live);
+    assert_eq!(watches.watch(std::slice::from_ref(&root), &root, "src").unwrap(), WatchOutcome::Live);
     watches.unwatch(&root, "src").unwrap();
     std::thread::sleep(Duration::from_millis(100));
     std::fs::write(dir.join("src/a.txt"), "x").unwrap();
@@ -121,7 +121,7 @@ fn a_rename_and_a_delete_change_the_folder_but_writing_a_file_does_not() {
     std::fs::write(dir.join("src/b.txt"), "x").unwrap();
     let root = root_of(&dir);
     let (watches, rx) = watches();
-    assert_eq!(watches.watch(&[root.clone()], &root, "src").unwrap(), WatchOutcome::Live);
+    assert_eq!(watches.watch(std::slice::from_ref(&root), &root, "src").unwrap(), WatchOutcome::Live);
     std::thread::sleep(Duration::from_millis(100));
 
     std::fs::write(dir.join("src/a.txt"), "changed").unwrap();
@@ -140,10 +140,10 @@ fn a_watch_is_refused_where_a_listing_is() {
     let other = TempDir::new("files-watch-other");
     let root = root_of(&dir);
     let (watches, _rx) = watches();
-    let err = watches.watch(&[root.clone()], &root_of(&other), "").unwrap_err();
+    let err = watches.watch(std::slice::from_ref(&root), &root_of(&other), "").unwrap_err();
     assert!(err.contains("not a project"), "{err}");
     for path in ["..", "src/..", "/src", "C:\\", ".git", "missing"] {
-        assert!(watches.watch(&[root.clone()], &root, path).is_err(), "{path:?} was watched");
+        assert!(watches.watch(std::slice::from_ref(&root), &root, path).is_err(), "{path:?} was watched");
     }
     assert!(watches.unwatch(&root, "..").is_err(), "unwatch parses its path too");
 }
