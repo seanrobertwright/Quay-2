@@ -25,13 +25,36 @@ pub struct FileEntry {
     pub kind: EntryKind,
 }
 
-/// The entries of the folder at `path` inside `root`, folders first and then everything else, each
-/// by name ignoring case. `.git` is left out; dotfiles are listed. An empty `path` lists `root`.
+/// How many entries a page of a listing holds (#1313).
+pub const PAGE_SIZE: usize = 500;
+
+/// The most entries of one folder a listing reads and sorts (#1313); a folder with more is listed
+/// as these and marked capped.
+pub const READ_CAP: usize = 10_000;
+
+/// One page of a folder's listing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FolderPage {
+    /// At most [`PAGE_SIZE`] entries, starting at the page's offset in the sorted listing.
+    pub entries: Vec<FileEntry>,
+    /// How many of the entries read come after this page.
+    pub remaining: usize,
+    /// Whether the folder holds more than [`READ_CAP`] entries, so the listing leaves some out.
+    pub capped: bool,
+}
+
+/// The page starting at `offset` of the entries of the folder at `path` inside `root`, folders
+/// first and then everything else, each by name ignoring case. `.git` is left out; dotfiles are
+/// listed. An empty `path` lists `root`. An `offset` past the end gives an empty page.
+///
+/// Only the first [`READ_CAP`] entries the system returns are kept and sorted; the listing stops
+/// at the entry after them, which only tells it the folder is capped. Each page reads the folder
+/// afresh.
 ///
 /// Refused when `root` is not exactly one of the `registered` project folders, when `path` is not a
 /// relative path inside it (see [`parse_target_path`]), when a folder on the way, the listed one
 /// included, is a symbolic link or a junction, and when the folder can't be read.
-pub fn list_folder(registered: &[String], root: &str, path: &str) -> Result<Vec<FileEntry>, String> {
+pub fn list_folder(registered: &[String], root: &str, path: &str, offset: usize) -> Result<FolderPage, String> {
     if !registered.iter().any(|project| project == root) {
         return Err(format!("{root} is not a project folder in Quay"));
     }
@@ -52,14 +75,21 @@ pub fn list_folder(registered: &[String], root: &str, path: &str) -> Result<Vec<
             };
             Some(FileEntry { name, kind })
         })
+        .take(READ_CAP + 1)
         .collect();
+    let capped = entries.len() > READ_CAP;
+    entries.truncate(READ_CAP);
     entries.sort_by(|a, b| {
         (a.kind != EntryKind::Folder)
             .cmp(&(b.kind != EntryKind::Folder))
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
             .then_with(|| a.name.cmp(&b.name))
     });
-    Ok(entries)
+    let start = offset.min(entries.len());
+    let end = start.saturating_add(PAGE_SIZE).min(entries.len());
+    let remaining = entries.len() - end;
+    let entries = entries.drain(start..end).collect();
+    Ok(FolderPage { entries, remaining, capped })
 }
 
 /// The folder at `path` inside `root`, checked component by component with `symlink_metadata`:
