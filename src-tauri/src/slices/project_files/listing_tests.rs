@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use super::ignore::ignored_by_git;
 use super::listing::{list_folder, EntryKind, FileEntry};
 use crate::test_support::TempDir;
 
@@ -22,7 +23,7 @@ fn registered(dir: &Path) -> Vec<String> {
 }
 
 fn list(dir: &Path, path: &str) -> Result<Vec<FileEntry>, String> {
-    list_folder(&registered(dir), &dir.to_string_lossy(), path)
+    list_folder(&registered(dir), &dir.to_string_lossy(), path, ignored_by_git)
 }
 
 fn names(entries: &[FileEntry]) -> Vec<(&str, EntryKind)> {
@@ -60,10 +61,10 @@ fn a_subfolder_lists_its_own_entries() {
 fn a_root_that_is_not_a_registered_project_is_refused() {
     let dir = project();
     let other = TempDir::new("files-other");
-    let err = list_folder(&registered(&dir), &other.to_string_lossy(), "").unwrap_err();
+    let err = list_folder(&registered(&dir), &other.to_string_lossy(), "", ignored_by_git).unwrap_err();
     assert!(err.contains("not a project"), "{err}");
     let inside = dir.join("src");
-    assert!(list_folder(&registered(&dir), &inside.to_string_lossy(), "").is_err(), "a folder inside a project isn't a root");
+    assert!(list_folder(&registered(&dir), &inside.to_string_lossy(), "", ignored_by_git).is_err(), "a folder inside a project isn't a root");
 }
 
 #[test]

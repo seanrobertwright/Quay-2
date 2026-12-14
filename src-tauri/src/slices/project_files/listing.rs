@@ -1,8 +1,9 @@
 //! Lists one folder of a project for the Files section (#1311). The folder root must be a
 //! registered project's folder, the relative path is parsed with the shared target-path check,
 //! and no folder on the way may be a symbolic link or a junction, so a listing never leaves the
-//! project.
+//! project. Each entry carries whether git ignores it (#1312).
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -23,15 +24,25 @@ pub enum EntryKind {
 pub struct FileEntry {
     pub name: String,
     pub kind: EntryKind,
+    /// Whether git ignores the entry. Never set outside a git repository.
+    pub ignored: bool,
 }
 
 /// The entries of the folder at `path` inside `root`, folders first and then everything else, each
 /// by name ignoring case. `.git` is left out; dotfiles are listed. An empty `path` lists `root`.
 ///
+/// Each entry is flagged `ignored` from one call of `ignored` with the folder root and every
+/// entry's path relative to it, `/` between parts; the command passes [`super::ignore::ignored_by_git`].
+///
 /// Refused when `root` is not exactly one of the `registered` project folders, when `path` is not a
 /// relative path inside it (see [`parse_target_path`]), when a folder on the way, the listed one
 /// included, is a symbolic link or a junction, and when the folder can't be read.
-pub fn list_folder(registered: &[String], root: &str, path: &str) -> Result<Vec<FileEntry>, String> {
+pub fn list_folder(
+    registered: &[String],
+    root: &str,
+    path: &str,
+    ignored: impl FnOnce(&Path, &[String]) -> HashSet<String>,
+) -> Result<Vec<FileEntry>, String> {
     if !registered.iter().any(|project| project == root) {
         return Err(format!("{root} is not a project folder in Quay"));
     }
@@ -50,7 +61,7 @@ pub fn list_folder(registered: &[String], root: &str, path: &str) -> Result<Vec<
                 t if t.is_dir() => EntryKind::Folder,
                 _ => EntryKind::File,
             };
-            Some(FileEntry { name, kind })
+            Some(FileEntry { name, kind, ignored: false })
         })
         .collect();
     entries.sort_by(|a, b| {
@@ -59,6 +70,13 @@ pub fn list_folder(registered: &[String], root: &str, path: &str) -> Result<Vec<
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
             .then_with(|| a.name.cmp(&b.name))
     });
+    let folder = path.trim_end_matches(['/', '\\']).replace('\\', "/");
+    let paths: Vec<String> =
+        entries.iter().map(|e| if folder.is_empty() { e.name.clone() } else { format!("{folder}/{}", e.name) }).collect();
+    let ignored = ignored(Path::new(root), &paths);
+    for (entry, path) in entries.iter_mut().zip(&paths) {
+        entry.ignored = ignored.contains(path);
+    }
     Ok(entries)
 }
 

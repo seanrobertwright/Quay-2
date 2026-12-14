@@ -2,6 +2,9 @@
 //! inside a registered project's folder, never through a link.
 
 pub mod commands;
+pub mod ignore;
+#[cfg(test)]
+mod ignore_tests;
 pub mod listing;
 #[cfg(test)]
 mod listing_tests;
