@@ -31,7 +31,7 @@ pub struct FileEntry {
 /// The entries of the folder at `path` inside `root`, folders first and then everything else, each
 /// by name ignoring case. `.git` is left out; dotfiles are listed. An empty `path` lists `root`.
 ///
-/// Each entry is flagged `ignored` from one call of `ignored` with the folder root and every
+/// Each entry is flagged `ignored` from one call of `ignore_check` with the folder root and every
 /// entry's path relative to it, `/` between parts; the command passes [`super::ignore::ignored_by_git`].
 ///
 /// Refused when `root` is not exactly one of the `registered` project folders, when `path` is not a
@@ -41,7 +41,7 @@ pub fn list_folder(
     registered: &[String],
     root: &str,
     path: &str,
-    ignored: impl FnOnce(&Path, &[String]) -> HashSet<String>,
+    ignore_check: impl FnOnce(&Path, &[String]) -> HashSet<String>,
 ) -> Result<Vec<FileEntry>, String> {
     if !registered.iter().any(|project| project == root) {
         return Err(format!("{root} is not a project folder in Quay"));
@@ -70,10 +70,10 @@ pub fn list_folder(
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
             .then_with(|| a.name.cmp(&b.name))
     });
-    let folder = path.trim_end_matches(['/', '\\']).replace('\\', "/");
+    let rel_folder = path.trim_end_matches(['/', '\\']).replace('\\', "/");
     let paths: Vec<String> =
-        entries.iter().map(|e| if folder.is_empty() { e.name.clone() } else { format!("{folder}/{}", e.name) }).collect();
-    let ignored = ignored(Path::new(root), &paths);
+        entries.iter().map(|e| if rel_folder.is_empty() { e.name.clone() } else { format!("{rel_folder}/{}", e.name) }).collect();
+    let ignored = ignore_check(Path::new(root), &paths);
     for (entry, path) in entries.iter_mut().zip(&paths) {
         entry.ignored = ignored.contains(path);
     }
