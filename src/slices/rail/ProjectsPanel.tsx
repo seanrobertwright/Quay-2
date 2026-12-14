@@ -16,7 +16,6 @@ import type { GitWorktree } from "../git/types.ts";
 import type { SurfaceKey } from "../surface/surfaceTypes.ts";
 import { TerminalRow } from "./TerminalRow.tsx";
 import { GoneLine, LaneCard, LaneView, PipelineSection, laneCardOf, useGoneLine, useRowDismissal, type ProjectsPipeline } from "./TicketPipeline.tsx";
-import { CollapsibleSection } from "./CollapsibleSection.tsx";
 import { readAllSections, writeSectionCollapsed, type SectionId } from "./sectionCollapse.ts";
 import { CardChip, useCardOpening } from "../action-cards/ActionCardView.tsx";
 
@@ -37,6 +36,7 @@ import {
   Coins,
   X,
   AlertTriangle,
+  FolderTree,
   Eye,
   EyeOff,
 } from "lucide-react";
@@ -50,6 +50,8 @@ import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";
 import { worktreeRemovalQuestion, worktreeRowName } from "./worktreeMenu.ts";
 import { useProjectReorder } from "./useProjectReorder.ts";
+import { FilesTree } from "../project-files/FilesTree.tsx";
+import { CardSection } from "./CardSection.tsx";
 
 interface ProjectsPanelProps {
   projects: Project[];
@@ -147,6 +149,12 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   // entry is collapsed only while none of its worktrees holds a terminal; other sections start collapsed.
   const [sectionCollapsed, setSectionCollapsed] = useState<Record<string, Partial<Record<SectionId, boolean>>>>(() => readAllSections(window.localStorage));
   const railId = useId();
+  // Which projects' Files sections are open: folded at every launch, and never saved.
+  const [filesOpen, setFilesOpen] = useState<Record<string, boolean>>({});
+  const toggleFiles = (path: string, e: MouseEvent) => {
+    e.stopPropagation();
+    setFilesOpen((prev) => ({ ...prev, [path]: !prev[path] }));
+  };
   // The panel lists visible projects only. Its moves reorder them, and each saved order keeps every
   // hidden project in its anchored place.
   const shown = visibleProjects(projects);
@@ -685,7 +693,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
 
                     {/* Secondary Git Worktrees under this repo */}
                     {secondaryWts.length > 0 && (
-                      <CollapsibleSection
+                      <CardSection
                         id={wtListId}
                         name="Worktrees"
                         count={secondaryWts.length}
@@ -812,8 +820,17 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                         </div>
                         )}
                       >
-                      </CollapsibleSection>
+                      </CardSection>
                     )}
+                    <CardSection
+                      id={`${railId}-files-${projIdx}`}
+                      name="Files"
+                      icon={<FolderTree className="w-3 h-3" aria-hidden="true" />}
+                      collapsed={!filesOpen[proj.path]}
+                      onToggle={(e) => toggleFiles(proj.path, e)}
+                    >
+                      {() => <FilesTree root={proj.path} projectName={proj.name} />}
+                    </CardSection>
                     {pipeline && (
                       <PipelineSection
                         projectPath={proj.path}

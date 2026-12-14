@@ -254,17 +254,7 @@ pub fn read_status(worktree: &Path, request_id: u32, folder: Option<&str>) -> Re
 /// A path relative to the worktree root as git prints it, without a trailing `/`. Refused when it
 /// is empty, absolute, holds a NUL or a drive colon, or has an empty, `.` or `..` component.
 pub(super) fn parse_rel_path(path: &str) -> Result<&str, GitError> {
-    let trimmed = path.strip_suffix('/').unwrap_or(path);
-    let bad = trimmed.is_empty()
-        || trimmed.contains('\0')
-        || trimmed.starts_with('/')
-        || Path::new(trimmed).is_absolute()
-        || trimmed.contains(':')
-        || trimmed.split(['/', '\\']).any(|part| part == ".." || part == "." || part.is_empty());
-    if bad {
-        return Err(GitError::Other { stderr: format!("not a path inside the worktree: {path:?}") });
-    }
-    Ok(trimmed)
+    crate::rel_path::parse_rel_path(path).map_err(|_| GitError::Other { stderr: format!("not a path inside the worktree: {path:?}") })
 }
 
 /// The listed paths, each checked by [`parse_rel_path`], refusing an empty list.

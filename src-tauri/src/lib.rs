@@ -1,6 +1,7 @@
 pub mod atomic_file;
 pub mod dates;
 pub mod day_record;
+pub mod rel_path;
 pub mod single_instance;
 pub mod slices;
 pub mod spawn;
@@ -380,6 +381,7 @@ pub fn run() {
             set_terminal_live_mode,
             is_git_repo,
             list_git_worktrees,
+            slices::project_files::project_files_list,
             create_git_worktree,
             git_default_branch,
             git_branch_use,

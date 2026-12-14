@@ -84,9 +84,7 @@ function card(name: string): HTMLElement {
 
 /** The header button of the Worktrees list in the card of the project named `name`. */
 function worktreesHeader(name: string): HTMLButtonElement {
-  const found = [...card(name).querySelectorAll<HTMLButtonElement>("button[aria-controls]")].find((b) =>
-    b.textContent?.startsWith("Worktrees (")
-  );
+  const found = card(name).querySelector<HTMLButtonElement>("button[data-card-section='Worktrees']");
   assert.ok(found, `no Worktrees list in ${name}`);
   return found;
 }
