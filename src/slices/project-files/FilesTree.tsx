@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, ChevronDown, ChevronRight, File, Folder, FolderOpen, Link2 } from "lucide-react";
-import { parentKey, rowLabel, typeAheadMatch, visibleRows, type FileEntry, type Listing, type TreeRow } from "./fileTree.ts";
+import { absolutePath, parentKey, rowLabel, typeAheadMatch, visibleRows, type FileEntry, type Listing, type TreeRow } from "./fileTree.ts";
 
 /** How long after a typed letter the next one still extends the type-ahead search, in milliseconds. */
 const TYPE_AHEAD_MS = 500;
@@ -74,6 +74,20 @@ export function FilesTree({ root, projectName }: { root: string; projectName: st
     if (opening) load(path);
   };
 
+  /** Opens a file, or a link, in VS Code, in the window for this tree's root. */
+  const openFile = (path: string) => {
+    invoke("open_file_in_vscode", { root, path: absolutePath(root, path) }).catch((err) =>
+      console.error("Failed to open the file in VS Code:", err)
+    );
+  };
+
+  /** What clicking a row or pressing Enter on it does: a folder toggles, a file or a link opens. */
+  const activate = (row: TreeRow) => {
+    if (row.type !== "entry") return;
+    if (row.entry.kind === "folder") toggle(row.path);
+    else openFile(row.path);
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (!current || e.ctrlKey || e.metaKey || e.altKey) return;
     const at = rows.indexOf(current);
@@ -104,7 +118,7 @@ export function FilesTree({ root, projectName }: { root: string; projectName: st
         break;
       }
       case "Enter":
-        if (folder) toggle(folder.path);
+        activate(current);
         break;
       default:
         handled = e.key.length === 1 && e.key !== " " && typeAhead(e.key, at);
@@ -143,7 +157,7 @@ export function FilesTree({ root, projectName }: { root: string; projectName: st
           }}
           onClick={() => {
             focusRow(row);
-            if (row.type === "entry" && row.entry.kind === "folder") toggle(row.path);
+            activate(row);
           }}
         />
       ))}
