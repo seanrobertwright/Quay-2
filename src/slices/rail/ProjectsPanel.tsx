@@ -29,6 +29,7 @@ import {
   Layers,
   ChevronDown,
   ChevronRight,
+  ListChevronsDownUp,
   FolderPlus,
   Trash2,
   Settings,
@@ -174,6 +175,15 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
         .find((el) => el.dataset.projectHeader === target.path)
         ?.focus();
   }, [projects, reorder.listRef]);
+  const setAllCollapsed = (collapse: boolean) => {
+    setCollapsedProjects((prev) => {
+      const next = { ...prev };
+      for (const proj of shown) next[proj.path] = collapse;
+      return next;
+    });
+  };
+  const allCollapsed = shown.length > 0 && shown.every((proj) => !!collapsedProjects[proj.path]);
+
   const toggleCollapse = (path: string, e?: MouseEvent) => {
     e?.stopPropagation();
     setCollapsedProjects((prev) => ({
@@ -394,6 +404,14 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Term</span>
+            </button>
+            <button
+              onClick={() => setAllCollapsed(!allCollapsed)}
+              className="flex items-center gap-1 px-1.5 py-0.5 hover:bg-[#21262d] text-[#8b949e] hover:text-white rounded text-xs transition-colors"
+              title={allCollapsed ? "Expand all projects" : "Collapse all projects"}
+              aria-label={allCollapsed ? "Expand all projects" : "Collapse all projects"}
+            >
+              <ListChevronsDownUp className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={onAddProject}
