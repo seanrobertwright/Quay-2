@@ -30,6 +30,7 @@ let calls: string[] = [];
 let askedAbout: string[][] = [];
 
 beforeEach(() => {
+  window.localStorage.clear();
   calls = [];
   askedAbout = [];
   fakeInvoke(async () => null);

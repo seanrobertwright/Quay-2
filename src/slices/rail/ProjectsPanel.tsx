@@ -16,6 +16,7 @@ import type { GitWorktree } from "../git/types.ts";
 import type { SurfaceKey } from "../surface/surfaceTypes.ts";
 import { TerminalRow } from "./TerminalRow.tsx";
 import { GoneLine, LaneCard, LaneView, PipelineSection, laneCardOf, useGoneLine, useRowDismissal, type ProjectsPipeline } from "./TicketPipeline.tsx";
+import { readAllSections, writeSectionCollapsed, type SectionId } from "./sectionCollapse.ts";
 import { CardChip, useCardOpening } from "../action-cards/ActionCardView.tsx";
 
 export type { ProjectsPipeline } from "./TicketPipeline.tsx";
@@ -144,10 +145,16 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   pipeline = null,
 }) => {
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
-  // The operator's own toggle of each project's Worktrees list: true collapsed, false open. A list
-  // with no entry is collapsed only while none of its worktrees holds a terminal
-  const [collapsedWorktrees, setCollapsedWorktrees] = useState<Record<string, boolean>>({});
+  // The operator's own fold of each project's sections, kept between launches. A Worktrees list with no
+  // entry is collapsed only while none of its worktrees holds a terminal; other sections start collapsed.
+  const [sectionCollapsed, setSectionCollapsed] = useState<Record<string, Partial<Record<SectionId, boolean>>>>(() => readAllSections(window.localStorage));
   const railId = useId();
+  // Which projects' Files sections are open: folded at every launch, and never saved.
+  const [filesOpen, setFilesOpen] = useState<Record<string, boolean>>({});
+  const toggleFiles = (path: string, e: MouseEvent) => {
+    e.stopPropagation();
+    setFilesOpen((prev) => ({ ...prev, [path]: !prev[path] }));
+  };
   // The panel lists visible projects only. Its moves reorder them, and each saved order keeps every
   // hidden project in its anchored place.
   const shown = visibleProjects(projects);
@@ -188,10 +195,12 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     }));
   };
 
-  /** Toggles the Worktrees list of the project at `path`, which is drawn collapsed or open as `collapsed` says. */
-  const toggleWorktreesCollapse = (path: string, collapsed: boolean, e?: MouseEvent) => {
+  /** Folds or unfolds `section` of the project at `path`, which is drawn collapsed or open as `collapsed` says. */
+  const toggleSection = (path: string, section: SectionId, collapsed: boolean, e?: MouseEvent) => {
     e?.stopPropagation();
-    setCollapsedWorktrees((prev) => ({ ...prev, [path]: !collapsed }));
+    const next = !collapsed;
+    setSectionCollapsed((prev) => ({ ...prev, [path]: { ...prev[path], [section]: next } }));
+    writeSectionCollapsed(window.localStorage, path, section, next);
   };
 
   const [actionError, setActionError] = useState<string | null>(null);
@@ -486,7 +495,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             const secondaryWts = secondaryWorktrees(proj.path, projectWts);
             const wtTerminalCount = terminalsInWorktrees(secondaryWts, terminals).length;
             const terminalCount = projectTerminals.length + wtTerminalCount;
-            const wtCollapsed = worktreesCollapsed(collapsedWorktrees[proj.path], wtTerminalCount);
+            const wtCollapsed = worktreesCollapsed(sectionCollapsed[proj.path]?.worktrees, wtTerminalCount);
             const wtListId = `${railId}-worktrees-${projIdx}`;
             // A collapsed header flags when it hides the active worktree or terminal
             const wtHidesActive = secondaryWts.some(
@@ -684,37 +693,16 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
 
                     {/* Secondary Git Worktrees under this repo */}
                     {secondaryWts.length > 0 && (
-                      <div className="mt-2 pt-2 border-t border-[#30363d]/40">
-                        <div className="flex items-center justify-between px-1 py-1 text-[10px] font-semibold text-[#8b949e] uppercase tracking-wider">
-                          <button
-                            type="button"
-                            onClick={(e) => toggleWorktreesCollapse(proj.path, wtCollapsed, e)}
-                            aria-expanded={!wtCollapsed}
-                            aria-controls={wtListId}
-                            className="flex items-center gap-1 text-[#58a6ff] hover:text-white uppercase tracking-wider transition-colors"
-                            title={
-                              wtCollapsed && wtHidesActive
-                                ? "Expand worktrees (contains the active terminal)"
-                                : wtCollapsed
-                                ? "Expand worktrees"
-                                : "Collapse worktrees"
-                            }
-                          >
-                            {wtCollapsed ? (
-                              <ChevronRight className="w-3 h-3 text-[#8b949e]" />
-                            ) : (
-                              <ChevronDown className="w-3 h-3 text-[#8b949e]" />
-                            )}
-                            <GitBranch className="w-3 h-3" />
-                            <span>Worktrees ({secondaryWts.length})</span>
-                            {wtCollapsed && wtHidesActive && (
-                              <span
-                                className="w-1.5 h-1.5 rounded-full bg-[#58a6ff]"
-                                aria-label="contains the active terminal"
-                              />
-                            )}
-                          </button>
-                          {onOpenNewWorktree && (
+                      <CardSection
+                        id={wtListId}
+                        name="Worktrees"
+                        count={secondaryWts.length}
+                        collapsed={wtCollapsed}
+                        onToggle={(e) => toggleSection(proj.path, "worktrees", wtCollapsed, e)}
+                        hidesActive={wtHidesActive}
+                        icon={<GitBranch className="w-3 h-3" />}
+                        headerAction={
+                          onOpenNewWorktree ? (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -726,11 +714,10 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                             >
                               <Plus className="w-3 h-3" />
                             </button>
-                          )}
-                        </div>
-
-                        {!wtCollapsed && (
-                          <div id={wtListId} className="space-y-1 mt-1">
+                          ) : undefined
+                        }
+                        children={() => (
+                        <div className="space-y-1">
                           {secondaryWts.map((wt) => {
                             const branchName = worktreeRowName(wt);
                             const wtMenuTarget: RowMenuTarget = { kind: "worktree", repoPath: proj.path, path: wt.path };
@@ -831,13 +818,28 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                             );
                           })}
                         </div>
-                      )}
-                      </div>
+                        )}
+                      >
+                      </CardSection>
                     )}
-                    <CardSection title="Files" icon={<FolderTree className="w-3 h-3" aria-hidden="true" />}>
-                      <FilesTree root={proj.path} projectName={proj.name} />
+                    <CardSection
+                      id={`${railId}-files-${projIdx}`}
+                      name="Files"
+                      icon={<FolderTree className="w-3 h-3" aria-hidden="true" />}
+                      collapsed={!filesOpen[proj.path]}
+                      onToggle={(e) => toggleFiles(proj.path, e)}
+                    >
+                      {() => <FilesTree root={proj.path} projectName={proj.name} />}
                     </CardSection>
-                    {pipeline && <PipelineSection projectPath={proj.path} projectName={proj.name} pipeline={pipeline} showPanelGone={gone.show} />}
+                    {pipeline && (
+                      <PipelineSection
+                        projectPath={proj.path}
+                        projectName={proj.name}
+                        pipeline={pipeline}
+                        showPanelGone={gone.show}
+                        projectHasActiveTerminal={projectTerminals.some((t) => t.id === activeTerminalId)}
+                      />
+                    )}
                   </div>
                 )}
               </div>

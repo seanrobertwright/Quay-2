@@ -30,6 +30,8 @@ const terminal = (id: string, folder: string): Partial<TerminalInfo> => ({ id, n
 let mounted: { root: Root; container: HTMLElement } | null = null;
 
 beforeEach(() => {
+  // A list's fold is kept between launches, so one test's click must not open the next test's list.
+  window.localStorage.clear();
   fakeInvoke(async () => null);
 });
 afterEach(() => {
@@ -82,9 +84,7 @@ function card(name: string): HTMLElement {
 
 /** The header button of the Worktrees list in the card of the project named `name`. */
 function worktreesHeader(name: string): HTMLButtonElement {
-  const found = [...card(name).querySelectorAll<HTMLButtonElement>("button[aria-controls]")].find((b) =>
-    b.textContent?.startsWith("Worktrees (")
-  );
+  const found = card(name).querySelector<HTMLButtonElement>("button[data-card-section='Worktrees']");
   assert.ok(found, `no Worktrees list in ${name}`);
   return found;
 }

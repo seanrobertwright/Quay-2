@@ -31,6 +31,7 @@ let mounted: { root: Root; container: HTMLElement } | null = null;
 let calls: string[] = [];
 
 beforeEach(() => {
+  window.localStorage.clear();
   calls = [];
   fakeInvoke(async () => null);
   confirmReturnsPromise();

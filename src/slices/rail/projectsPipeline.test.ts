@@ -74,6 +74,9 @@ afterEach(() => {
 });
 
 function render(over: Partial<ProjectsPipeline> = {}, laneFor: (t: TerminalInfo) => TicketLane | null = (t) => (t.id === AGENT.id ? lane() : null)) {
+  window.localStorage.clear();
+  // The Ready to start section starts folded; these tests want it open.
+  window.localStorage.setItem("quay_section_collapsed", JSON.stringify({ [ALPHA.path]: { ready: false } }));
   fakeInvoke(async () => null);
   const calls: string[] = [];
   const log = (name: string) => (...args: unknown[]) => void calls.push([name, ...args.map((a) => (typeof a === "object" ? JSON.stringify(a) : String(a)))].join(" "));
