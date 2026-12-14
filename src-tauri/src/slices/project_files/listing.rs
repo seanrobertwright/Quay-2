@@ -1,13 +1,14 @@
 //! Lists one folder of a project for the Files section (#1311). The folder root must be a
-//! registered project's folder, the relative path is parsed with the shared target-path check,
-//! and no folder on the way may be a symbolic link or a junction, so a listing never leaves the
-//! project.
+//! registered project's folder or a worktree git lists for one (#1315), the relative path is
+//! parsed with the shared target-path check, and no folder on the way may be a symbolic link or a
+//! junction, so a listing never leaves the project.
 
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
 use crate::rel_path::parse_target_path;
+use crate::slices::git::commands::is_registered_worktree;
 
 /// What an entry is. A link is a symbolic link or a junction, which the Files section never follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -57,13 +58,13 @@ pub struct FolderPage {
 /// at the entry after them, which only tells it the folder is capped. Each page reads the folder
 /// afresh.
 ///
-/// Refused when `root` is not exactly one of the `registered` project folders, when `path` is not a
-/// relative path inside it (see [`parse_target_path`]), when a folder on the way, the listed one
-/// included, is a symbolic link or a junction, and when the folder can't be read.
+/// Refused when `root` is neither exactly one of the `registered` project folders nor a worktree
+/// that git lists for one of them, when `path` is not a relative path inside it (see
+/// [`parse_target_path`]), when a folder on the way, the listed one included, is a symbolic link or
+/// a junction, and when the folder can't be read. A refused root's message also names each project
+/// git couldn't list worktrees for, since one of those may be the root's.
 pub fn list_folder(registered: &[String], root: &str, path: &str, offset: usize) -> Result<FolderPage, String> {
-    if !registered.iter().any(|project| project == root) {
-        return Err(format!("{root} is not a project folder in Quay"));
-    }
+    check_known_root(registered, root)?;
     let folder = folder_inside(Path::new(root), path)?;
     let reader = std::fs::read_dir(&folder).map_err(|e| format!("Couldn't read {}: {e}", folder.display()))?;
     let mut entries: Vec<FileEntry> = reader
@@ -96,6 +97,31 @@ pub fn list_folder(registered: &[String], root: &str, path: &str, offset: usize)
     let remaining = entries.len() - end;
     let entries = entries.drain(start..end).collect();
     Ok(FolderPage { entries, remaining, capped, page_size: PAGE_SIZE, read_cap: READ_CAP })
+}
+
+/// Ok when `root` is one of the `registered` project folders, or a worktree that
+/// `git worktree list` names for one of them. Otherwise the refusal, which names each project git
+/// couldn't list worktrees for (one that is no repository, or a failed git), with git's error.
+fn check_known_root(registered: &[String], root: &str) -> Result<(), String> {
+    if registered.iter().any(|project| project == root) {
+        return Ok(());
+    }
+    let mut unlisted = Vec::new();
+    if Path::new(root).is_absolute() {
+        for project in registered {
+            match is_registered_worktree(project, root) {
+                Ok(true) => return Ok(()),
+                Ok(false) => {}
+                Err(e) => unlisted.push(format!("git couldn't list the worktrees of {project}: {e}")),
+            }
+        }
+    }
+    let mut refusal = format!("{root} is not a project folder in Quay");
+    for line in unlisted {
+        refusal.push('\n');
+        refusal.push_str(&line);
+    }
+    Err(refusal)
 }
 
 /// The folder at `path` inside `root`, checked component by component with `symlink_metadata`:
