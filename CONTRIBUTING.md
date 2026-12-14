@@ -26,7 +26,7 @@ Quay 2 is strictly organized around **Vertical Slice Architecture (VSA)** rather
 - **`sessions`**: Claude Code transcript scanner, token spend accounting, deduplication engine, and disk caching.
 - **`audit`**: Pre-PR Audit Gate: scans changed file names and the git diff for secrets, key files and personal paths.
 - **`workspace`**: Project directory registration, configuration persistence, and worktree discovery.
-- **`project_files`**: Lists one folder of a registered project, or of a worktree git lists for one, for the Files section, folders first, never through a symbolic link or junction.
+- **`project_files`**: Lists one folder of a registered project, or of a worktree git lists for one, for the Files section, folders first, never through a symbolic link or junction. Also watches the folders the Files section shows expanded, up to a limit per root, and sends a debounced `project-files-folder-changed` event when one's entries change.
 
 ### Frontend Slices (`src/slices/`)
 - **`terminal/`**: Terminal lifecycle powered by `@xterm/xterm`, fit addon, emoji width provider, and modal launcher.
