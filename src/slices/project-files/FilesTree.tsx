@@ -1,15 +1,30 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, ChevronDown, ChevronRight, File, Folder, FolderOpen, Link2 } from "lucide-react";
-import { parentKey, rowLabel, typeAheadMatch, visibleRows, type FileEntry, type Listing, type TreeRow } from "./fileTree.ts";
+import { useContextMenu } from "../overlay/useContextMenu.ts";
+import { isContextMenuKey } from "../overlay/menuKeys.ts";
+import { FileMenu } from "./FileMenu.tsx";
+import {
+  absolutePath,
+  childPath,
+  parentKey,
+  rowLabel,
+  typeAheadMatch,
+  visibleRows,
+  type FileEntry,
+  type FolderPage,
+  type Listing,
+  type TreeRow,
+} from "./fileTree.ts";
 
 /** How long after a typed letter the next one still extends the type-ahead search, in milliseconds. */
 const TYPE_AHEAD_MS = 500;
 
 /**
- * The folders listed so far under `root`, and `load`, which lists one. A listing that comes back
- * after a newer one for the same folder was asked for is dropped, as is one that comes back after
- * the tree is gone.
+ * The folders listed so far under `root`; `load`, which lists a folder's first page; and
+ * `loadMore`, which adds the page after the `offset` entries a folder shows, resolving to the
+ * entries it added, or to null when it added none. A listing that comes back after a newer one for
+ * the same folder was asked for is dropped, as is one that comes back after the tree is gone.
  */
 function useFolderListings(root: string) {
   const [listings, setListings] = useState<ReadonlyMap<string, Listing>>(() => new Map());
@@ -23,23 +38,62 @@ function useFolderListings(root: string) {
     };
   }, []);
 
+  /**
+   * Starts a request for the folder at `path`, making it that folder's latest. The returned check
+   * says whether a response to it still counts: the tree is still shown and no newer request for
+   * the folder was made.
+   */
+  const begin = useCallback((path: string) => {
+    const request = (nextRequest.current += 1);
+    latest.current.set(path, request);
+    return () => alive.current && latest.current.get(path) === request;
+  }, []);
+
   const load = useCallback(
     (path: string) => {
-      const request = (nextRequest.current += 1);
-      latest.current.set(path, request);
+      const current = begin(path);
       setListings((was) => new Map(was).set(path, { state: "loading" }));
       const settle = (listing: Listing) => {
-        if (!alive.current || latest.current.get(path) !== request) return;
-        setListings((was) => new Map(was).set(path, listing));
+        if (current()) setListings((was) => new Map(was).set(path, listing));
       };
-      invoke<FileEntry[]>("project_files_list", { root, path }).then(
-        (entries) => settle({ state: "loaded", entries }),
-        (e: unknown) => settle({ state: "error", message: e instanceof Error ? e.message : String(e) })
+      invoke<FolderPage>("project_files_list", { root, path, offset: 0 }).then(
+        (page) => settle({ state: "loaded", ...page }),
+        (e: unknown) => settle({ state: "error", message: errorMessage(e) })
       );
     },
-    [root]
+    [root, begin]
   );
-  return { listings, load };
+
+  const loadMore = useCallback(
+    async (path: string, offset: number): Promise<FileEntry[] | null> => {
+      const current = begin(path);
+      /** Changes the folder's listing when this is still its latest request and it still shows `offset` entries. */
+      const update = (change: (listing: Extract<Listing, { state: "loaded" }>) => Listing) => {
+        if (!current()) return false;
+        setListings((was) => {
+          const listing = was.get(path);
+          if (listing?.state !== "loaded" || listing.entries.length !== offset) return was;
+          return new Map(was).set(path, change(listing));
+        });
+        return true;
+      };
+      update((listing) => ({ ...listing, more: { state: "loading" } }));
+      try {
+        const page = await invoke<FolderPage>("project_files_list", { root, path, offset });
+        return update((listing) => ({ ...listing, ...page, entries: [...listing.entries, ...page.entries], more: undefined })) ? page.entries : null;
+      } catch (e) {
+        update((listing) => ({ ...listing, more: { state: "error", message: errorMessage(e) } }));
+        return null;
+      }
+    },
+    [root, begin]
+  );
+  return { listings, load, loadMore };
+}
+
+/** The text of a rejected command. */
+function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 interface FilesTreeProps {
@@ -59,13 +113,20 @@ interface FilesTreeProps {
 /**
  * The folders and files of `root`, a project's or a worktree's folder, as a tree: the body of a
  * project card's Files section. Its caller keeps which folders are expanded, so they outlive the
- * tree. It follows the WAI-ARIA tree pattern with one tab stop.
+ * tree. It follows the WAI-ARIA tree pattern with one tab stop. Clicking a file or a link, or
+ * pressing Enter on it, opens it in VS Code; right-click, the Menu key or Shift+F10 opens an
+ * entry's row menu.
  */
 export function FilesTree({ root, folderName, expanded, onExpandedChange }: FilesTreeProps) {
-  const { listings, load } = useFolderListings(root);
+  const { listings, load, loadMore } = useFolderListings(root);
+  const [openError, setOpenError] = useState<string | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const typed = useRef({ text: "", at: 0 });
+  /** The key of a row to focus once it is shown: the first entry a "Show more" row loaded. */
+  const pendingFocus = useRef<string | null>(null);
+  // One row menu at a time, named by the row's path.
+  const rowMenu = useContextMenu<{ path: string; entry: FileEntry }>({ keyOf: (t) => t.path });
 
   // The root and the folders expanded when the tree mounts; later expansions list as they happen.
   const expandedAtMount = useRef(expanded);
@@ -73,8 +134,17 @@ export function FilesTree({ root, folderName, expanded, onExpandedChange }: File
     load("");
     for (const path of expandedAtMount.current) load(path);
   }, [load]);
+  useEffect(() => {
+    const el = pendingFocus.current === null ? undefined : elements.current.get(pendingFocus.current);
+    if (el) {
+      pendingFocus.current = null;
+      el.focus();
+    }
+  });
 
-  const rows = visibleRows(listings, expanded);
+  const rows = visibleRows(listings, expanded).map((row) =>
+    row.type === "action" && row.action === "open" && openError ? { ...row, text: `Couldn't open VS Code: ${openError}` } : row
+  );
   const current = currentRow(rows, focusKey);
 
   const focusRow = (row: TreeRow) => {
@@ -91,7 +161,42 @@ export function FilesTree({ root, folderName, expanded, onExpandedChange }: File
     if (opening) load(path);
   };
 
+  /** Opens a file, or a link, in VS Code, in the window for this tree's root. */
+  const openFile = (path: string) => {
+    invoke("open_file_in_vscode", { root, path: absolutePath(root, path) }).catch((err) =>
+      console.error("Failed to open the file in VS Code:", err)
+    );
+  };
+
+  /** What clicking a row or pressing Enter on it does: a folder toggles, a file or a link opens, an action row runs. */
+  const activate = (row: TreeRow) => {
+    if (row.type === "entry") {
+      if (row.entry.kind === "folder") toggle(row.path);
+      else openFile(row.path);
+    } else if (row.type === "action") act(row);
+  };
+
+  /** Does what an action row offers: loads the folder's next page, or opens the project in VS Code. */
+  const act = (row: Extract<TreeRow, { type: "action" }>) => {
+    if (row.action === "open") {
+      setOpenError(null);
+      invoke("open_in_vscode", { path: root }).catch((e: unknown) => setOpenError(errorMessage(e)));
+      return;
+    }
+    void loadMore(row.folder, row.offset).then((added) => {
+      // Focus follows into the new entries only when it is still on the row that loaded them.
+      if (!added?.length || document.activeElement !== elements.current.get(row.key)) return;
+      const key = childPath(row.folder, added[0].name);
+      setFocusKey(key);
+      pendingFocus.current = key;
+    });
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (current?.type === "entry" && isContextMenuKey(e)) {
+      rowMenu.onKeyDown(e, { path: current.path, entry: current.entry });
+      return;
+    }
     if (!current || e.ctrlKey || e.metaKey || e.altKey) return;
     const at = rows.indexOf(current);
     const folder = current.type === "entry" && current.entry.kind === "folder" ? current : null;
@@ -121,7 +226,7 @@ export function FilesTree({ root, folderName, expanded, onExpandedChange }: File
         break;
       }
       case "Enter":
-        if (folder) toggle(folder.path);
+        activate(current);
         break;
       default:
         handled = e.key.length === 1 && e.key !== " " && typeAhead(e.key, at);
@@ -146,25 +251,34 @@ export function FilesTree({ root, folderName, expanded, onExpandedChange }: File
   if (rows.length === 0) {
     return <p className="px-2 py-1 text-[11px] text-[#8b949e]">This folder is empty.</p>;
   }
+  const open = rowMenu.open;
   return (
-    <div role="tree" aria-label={`Files of ${folderName}`} tabIndex={-1} className="text-[11px] font-mono">
-      {rows.map((row) => (
-        <TreeItem
-          key={row.key}
-          row={row}
-          tabStop={row === current}
-          onKeyDown={onKeyDown}
-          refTo={(el) => {
-            if (el) elements.current.set(row.key, el);
-            else elements.current.delete(row.key);
-          }}
-          onClick={() => {
-            focusRow(row);
-            if (row.type === "entry" && row.entry.kind === "folder") toggle(row.path);
-          }}
-        />
-      ))}
-    </div>
+    <>
+      <div role="tree" aria-label={`Files of ${folderName}`} tabIndex={-1} className="text-[11px] font-mono">
+        {rows.map((row) => (
+          <TreeItem
+            key={row.key}
+            row={row}
+            tabStop={row === current}
+            onKeyDown={onKeyDown}
+            refTo={(el) => {
+              if (el) elements.current.set(row.key, el);
+              else elements.current.delete(row.key);
+            }}
+            onClick={() => {
+              focusRow(row);
+              activate(row);
+            }}
+            onContextMenu={(e) => {
+              if (row.type !== "entry") return;
+              focusRow(row);
+              rowMenu.onContextMenu(e, { path: row.path, entry: row.entry });
+            }}
+          />
+        ))}
+      </div>
+      {open && <FileMenu root={root} path={open.target.path} entry={open.target.entry} at={open.at} onClose={rowMenu.close} />}
+    </>
   );
 }
 
@@ -185,12 +299,33 @@ interface TreeItemProps {
   tabStop: boolean;
   refTo: (el: HTMLElement | null) => void;
   onClick: () => void;
+  onContextMenu: (e: MouseEvent<HTMLElement>) => void;
   onKeyDown: (e: KeyboardEvent<HTMLElement>) => void;
 }
 
-function TreeItem({ row, tabStop, refTo, onClick, onKeyDown }: TreeItemProps) {
+function TreeItem({ row, tabStop, refTo, onClick, onContextMenu, onKeyDown }: TreeItemProps) {
   const indent = { paddingLeft: `${(row.level - 1) * 12 + 4}px` };
   const base = "flex items-center gap-1 py-0.5 pr-1 rounded cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#58a6ff]";
+  if (row.type === "action") {
+    return (
+      <div
+        ref={refTo}
+        role="treeitem"
+        aria-level={row.level}
+        aria-label={row.text}
+        aria-selected={tabStop}
+        tabIndex={tabStop ? 0 : -1}
+        onClick={onClick}
+        onKeyDown={onKeyDown}
+        style={indent}
+        data-row-action={row.action}
+        className={`${base} text-[#58a6ff] hover:bg-[#161b22] hover:underline`}
+      >
+        <span className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <span className="truncate">{row.text}</span>
+      </div>
+    );
+  }
   if (row.type === "status") {
     return (
       <div
@@ -222,6 +357,7 @@ function TreeItem({ row, tabStop, refTo, onClick, onKeyDown }: TreeItemProps) {
       aria-selected={tabStop}
       tabIndex={tabStop ? 0 : -1}
       onClick={onClick}
+      onContextMenu={onContextMenu}
       onKeyDown={onKeyDown}
       style={indent}
       title={entry.ignored ? `${row.path} (ignored by git)` : row.path}

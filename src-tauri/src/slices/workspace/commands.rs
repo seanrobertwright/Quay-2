@@ -249,6 +249,15 @@ pub async fn open_in_vscode(path: String) -> Result<super::vscode::VscodeOpenRes
         .map_err(|e| format!("Task join error: {}", e))?
 }
 
+/// Opens the file at `path` in VS Code, in the window for its folder root `root`. Both must be
+/// absolute, existing paths that don't start with `-`; see [`super::vscode::open_file_in_vscode`].
+#[tauri::command]
+pub async fn open_file_in_vscode(root: String, path: String) -> Result<super::vscode::VscodeOpenResult, String> {
+    tokio::task::spawn_blocking(move || super::vscode::open_file_in_vscode(&root, &path))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,9 +1,10 @@
 /// <reference types="node" />
 // The Files section of a project card (#1311): the real `ProjectsPanel` rendered into happy-dom,
-// with only Tauri's `invoke` faked, which stands in for the `project_files_list` command. They
-// check what a user observes: the section folds and unfolds, folders list when expanded, links and
-// unreadable folders show as such, and the tree walks by keyboard. An element is compared as a
-// boolean or a string, since a failed assertion on a happy-dom element prints the whole document.
+// with only Tauri's `invoke` faked, which stands in for the `project_files_list` and
+// `open_in_vscode` commands. They check what a user observes: the section folds and unfolds,
+// folders list when expanded, links and unreadable folders show as such, a long folder pages and a
+// capped one says so (#1313), and the tree walks by keyboard. An element is compared as a boolean
+// or a string, since a failed assertion on a happy-dom element prints the whole document.
 import { fakeInvoke } from "../../test-support/dom.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -30,7 +31,9 @@ type Entry = { name: string; kind: "folder" | "file" | "link"; ignored?: boolean
 const FOLDERS: Record<string, Entry[]> = {
   "": [
     { name: "docs", kind: "folder" },
+    { name: "huge", kind: "folder" },
     { name: "locked", kind: "folder" },
+    { name: "many", kind: "folder" },
     { name: "src", kind: "folder" },
     { name: "escape", kind: "link" },
     { name: ".gitignore", kind: "file" },
@@ -49,19 +52,44 @@ const FOLDERS: Record<string, Entry[]> = {
   "src/deep": [],
 };
 
-let listed: { root: unknown; path: unknown }[] = [];
+/** A page of a listing, as `project_files_list` returns it. */
+type Page = { entries: Entry[]; remaining: number; capped: boolean; pageSize: number; readCap: number };
+/** A whole folder as one page. */
+const whole = (entries: Entry[]): Page => ({ entries, remaining: 0, capped: false, pageSize: 500, readCap: 10_000 });
+
+/**
+ * A long folder, paged 3 entries at a time so the tree stays small. The tree takes the backend's
+ * word for the page size, row text included, so its row reads "Show 3 more".
+ */
+const MANY: Entry[] = Array.from({ length: 7 }, (_, i) => ({ name: `f${i}.txt`, kind: "file" as const }));
+function manyPage(offset: number): Page {
+  const entries = MANY.slice(offset, offset + 3);
+  return { entries, remaining: MANY.length - offset - entries.length, capped: false, pageSize: 3, readCap: 10_000 };
+}
+/** A folder past the 10,000-entry cap: its last page, with nothing left to read. */
+const HUGE: Page = { entries: [{ name: "z.txt", kind: "file" }], remaining: 0, capped: true, pageSize: 500, readCap: 10_000 };
+
+let listed: { root: unknown; path: unknown; offset?: unknown }[] = [];
+let opened: unknown[] = [];
 let mounted: { root: Root; container: HTMLElement } | null = null;
 
 beforeEach(() => {
   listed = [];
+  opened = [];
   fakeInvoke(async (cmd, args) => {
+    if (cmd === "open_in_vscode") {
+      opened.push(args.path);
+      return { action: "opened" };
+    }
     if (cmd !== "project_files_list") return null;
-    listed.push({ root: args.root, path: args.path });
+    listed.push({ root: args.root, path: args.path, offset: args.offset });
     const path = String(args.path);
     if (path === "locked") throw "Access denied: C:\\src\\beta\\locked";
+    if (path === "many") return manyPage(Number(args.offset));
+    if (path === "huge") return HUGE;
     const entries = FOLDERS[path];
     if (!entries) throw `no such folder ${path}`;
-    return entries.map((e) => ({ ignored: false, ...e }));
+    return whole(entries.map((e) => ({ ignored: false, ...e })));
   });
 });
 afterEach(() => {
@@ -155,8 +183,8 @@ test("the Files section comes after Worktrees, starts folded, and unfolds and fo
   await openFiles();
   assert.equal(header.getAttribute("aria-expanded"), "true");
   assert.equal(header.getAttribute("aria-controls"), tree()?.parentElement?.id ?? tree()?.id);
-  assert.deepEqual(listed, [{ root: BETA.path, path: "" }]);
-  assert.deepEqual(rowNames(), ["docs", "locked", "src", "escape, link", ".gitignore", "Build.md", "README.md"]);
+  assert.deepEqual(listed, [{ root: BETA.path, path: "", offset: 0 }]);
+  assert.deepEqual(rowNames(), ["docs", "huge", "locked", "many", "src", "escape, link", ".gitignore", "Build.md", "README.md"]);
 
   act(() => header.click());
   assert.equal(header.getAttribute("aria-expanded"), "false");
@@ -171,9 +199,9 @@ test("expanding a folder lists it under the folder, one level deeper", async () 
   assert.equal(src.getAttribute("aria-level"), "1");
   act(() => src.click());
   await settle();
-  assert.deepEqual(listed[listed.length - 1], { root: BETA.path, path: "src" });
+  assert.deepEqual(listed[listed.length - 1], { root: BETA.path, path: "src", offset: 0 });
   assert.equal(row("src").getAttribute("aria-expanded"), "true");
-  assert.deepEqual(rowNames(), ["docs", "locked", "src", "deep", "lib.rs", "escape, link", ".gitignore", "Build.md", "README.md"]);
+  assert.deepEqual(rowNames(), ["docs", "huge", "locked", "many", "src", "deep", "lib.rs", "escape, link", ".gitignore", "Build.md", "README.md"]);
   assert.equal(row("deep").getAttribute("aria-level"), "2");
 
   act(() => row("src").click());
@@ -227,10 +255,10 @@ test("a listing that comes back after a newer one for the same folder is dropped
   let calls = 0;
   fakeInvoke(async (cmd, args) => {
     if (cmd !== "project_files_list") return null;
-    if (args.path === "") return FOLDERS[""];
+    if (args.path === "") return whole(FOLDERS[""]);
     calls += 1;
-    const answer: Entry[] = calls === 1 ? [{ name: "stale.rs", kind: "file" }] : [{ name: "fresh.rs", kind: "file" }];
-    return new Promise<Entry[]>((resolve) => releases.push(() => resolve(answer)));
+    const answer = whole(calls === 1 ? [{ name: "stale.rs", kind: "file" }] : [{ name: "fresh.rs", kind: "file" }]);
+    return new Promise<Page>((resolve) => releases.push(() => resolve(answer)));
   });
   renderRail();
   await openFiles();
@@ -254,7 +282,9 @@ test("the tree is one tab stop and walks by arrow keys, Home, End, type-ahead an
 
   row("docs").focus();
   press("ArrowDown");
-  assert.equal(focused(), "locked");
+  assert.equal(focused(), "huge");
+  press("ArrowDown");
+  press("ArrowDown");
   press("ArrowDown");
   assert.equal(focused(), "src");
   assert.deepEqual(tabStops(), ["src"], "the tab stop follows focus");
@@ -303,4 +333,56 @@ test("the tree is one tab stop and walks by arrow keys, Home, End, type-ahead an
   press("Enter");
   assert.equal(row("docs").getAttribute("aria-expanded"), "false", "Enter collapses it again");
   assert.deepEqual(tabStops(), ["docs"]);
+});
+
+test("a long folder lists a page at a time, and its Show more row loads the next page by click and by keyboard", async () => {
+  renderRail();
+  await openFiles();
+  act(() => row("many").click());
+  await settle();
+  assert.deepEqual(listed[listed.length - 1], { root: BETA.path, path: "many", offset: 0 });
+  const under = () => rowNames().slice(rowNames().indexOf("many") + 1, rowNames().indexOf("src"));
+  assert.deepEqual(under(), ["f0.txt", "f1.txt", "f2.txt", "Show 3 more (4 left)"]);
+  const more = row("Show 3 more (4 left)");
+  assert.equal(more.getAttribute("aria-level"), "2", "the row sits in the folder it pages");
+  assert.equal(more.hasAttribute("aria-expanded"), false);
+
+  act(() => more.click());
+  await settle();
+  assert.deepEqual(listed[listed.length - 1], { root: BETA.path, path: "many", offset: 3 }, "the next page starts after the entries shown");
+  assert.deepEqual(under(), ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt", "Show 3 more (1 left)"]);
+  assert.equal(focused(), "f3.txt", "focus moves to the first entry the row loaded");
+
+  press("ArrowDown");
+  press("ArrowDown");
+  assert.equal(focused(), "f5.txt");
+  press("ArrowDown");
+  assert.equal(focused(), "Show 3 more (1 left)", "↓ reaches the row");
+  press("Enter");
+  await settle();
+  assert.deepEqual(listed[listed.length - 1], { root: BETA.path, path: "many", offset: 6 });
+  assert.deepEqual(under(), ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt", "f6.txt"], "with none left the row goes");
+  assert.equal(focused(), "f6.txt", "focus moves to the first entry the row loaded");
+});
+
+test("a folder past the cap ends with a row that says so and opens VS Code, reachable by keyboard", async () => {
+  renderRail();
+  await openFiles();
+  row("docs").focus();
+  press("ArrowDown");
+  assert.equal(focused(), "huge");
+  press("ArrowRight");
+  await settle();
+  const cap = "More than 10,000 entries. Open in VS Code to see them all";
+  assert.deepEqual(rowNames().slice(rowNames().indexOf("huge") + 1, rowNames().indexOf("locked")), ["z.txt", cap]);
+  assert.equal(row(cap).getAttribute("aria-level"), "2");
+
+  press("ArrowDown");
+  press("ArrowDown");
+  assert.equal(focused(), cap, "↓ reaches the row");
+  press("Enter");
+  await settle();
+  assert.deepEqual(opened, [BETA.path], "Enter opens the project in VS Code");
+  press("ArrowLeft");
+  assert.equal(focused(), "huge", "← steps to the folder the row belongs to");
 });

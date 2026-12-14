@@ -30,7 +30,7 @@ fn repo() -> TempDir {
 }
 
 fn list(dir: &Path, path: &str) -> Vec<FileEntry> {
-    list_folder(&[dir.to_string_lossy().into_owned()], &dir.to_string_lossy(), path, ignored_by_git).unwrap()
+    list_folder(&[dir.to_string_lossy().into_owned()], &dir.to_string_lossy(), path, 0, ignored_by_git).unwrap().entries
 }
 
 /// The names of the listed entries that are flagged ignored, and those that aren't.
@@ -82,12 +82,13 @@ fn a_listing_asks_for_ignore_status_once_with_every_entry_of_the_folder() {
     let dir = repo();
     let calls = Cell::new(0);
     let asked = std::cell::RefCell::new(Vec::new());
-    let entries = list_folder(&[dir.to_string_lossy().into_owned()], &dir.to_string_lossy(), "src", |root: &Path, paths: &[String]| {
+    let entries = list_folder(&[dir.to_string_lossy().into_owned()], &dir.to_string_lossy(), "src", 0, |root: &Path, paths: &[String]| {
         calls.set(calls.get() + 1);
         asked.borrow_mut().extend(paths.iter().cloned());
         ignored_by_git(root, paths)
     })
-    .unwrap();
+    .unwrap()
+    .entries;
     assert_eq!(calls.get(), 1, "one ignore check per listed page");
     let mut asked = asked.into_inner();
     asked.sort();
