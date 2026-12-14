@@ -24,30 +24,38 @@ function useFolderListings(root: string) {
     };
   }, []);
 
+  /**
+   * Starts a request for the folder at `path`, making it that folder's latest. The returned check
+   * says whether a response to it still counts: the tree is still shown and no newer request for
+   * the folder was made.
+   */
+  const begin = useCallback((path: string) => {
+    const request = (nextRequest.current += 1);
+    latest.current.set(path, request);
+    return () => alive.current && latest.current.get(path) === request;
+  }, []);
+
   const load = useCallback(
     (path: string) => {
-      const request = (nextRequest.current += 1);
-      latest.current.set(path, request);
+      const current = begin(path);
       setListings((was) => new Map(was).set(path, { state: "loading" }));
       const settle = (listing: Listing) => {
-        if (!alive.current || latest.current.get(path) !== request) return;
-        setListings((was) => new Map(was).set(path, listing));
+        if (current()) setListings((was) => new Map(was).set(path, listing));
       };
       invoke<FolderPage>("project_files_list", { root, path, offset: 0 }).then(
         (page) => settle({ state: "loaded", ...page }),
         (e: unknown) => settle({ state: "error", message: errorMessage(e) })
       );
     },
-    [root]
+    [root, begin]
   );
 
   const loadMore = useCallback(
     async (path: string, offset: number): Promise<FileEntry[] | null> => {
-      const request = (nextRequest.current += 1);
-      latest.current.set(path, request);
+      const current = begin(path);
       /** Changes the folder's listing when this is still its latest request and it still shows `offset` entries. */
       const update = (change: (listing: Extract<Listing, { state: "loaded" }>) => Listing) => {
-        if (!alive.current || latest.current.get(path) !== request) return false;
+        if (!current()) return false;
         setListings((was) => {
           const listing = was.get(path);
           if (listing?.state !== "loaded" || listing.entries.length !== offset) return was;
@@ -64,7 +72,7 @@ function useFolderListings(root: string) {
         return null;
       }
     },
-    [root]
+    [root, begin]
   );
   return { listings, load, loadMore };
 }
@@ -118,6 +126,12 @@ export function FilesTree({ root, projectName }: { root: string; projectName: st
     if (opening) load(path);
   };
 
+  /** Does what a row offers on Enter or a click: toggles a folder, or runs an action row. */
+  const activate = (row: TreeRow) => {
+    if (row.type === "entry" && row.entry.kind === "folder") toggle(row.path);
+    else if (row.type === "action") act(row);
+  };
+
   /** Does what an action row offers: loads the folder's next page, or opens the project in VS Code. */
   const act = (row: Extract<TreeRow, { type: "action" }>) => {
     if (row.action === "open") {
@@ -164,8 +178,7 @@ export function FilesTree({ root, projectName }: { root: string; projectName: st
         break;
       }
       case "Enter":
-        if (folder) toggle(folder.path);
-        else if (current.type === "action") act(current);
+        activate(current);
         break;
       default:
         handled = e.key.length === 1 && e.key !== " " && typeAhead(e.key, at);
@@ -204,8 +217,7 @@ export function FilesTree({ root, projectName }: { root: string; projectName: st
           }}
           onClick={() => {
             focusRow(row);
-            if (row.type === "entry" && row.entry.kind === "folder") toggle(row.path);
-            else if (row.type === "action") act(row);
+            activate(row);
           }}
         />
       ))}
