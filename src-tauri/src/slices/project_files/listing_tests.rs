@@ -178,3 +178,14 @@ fn a_folder_that_is_no_worktree_of_a_registered_project_is_refused() {
     std::fs::create_dir_all(root.join("wt/sub")).unwrap();
     assert!(list_folder(&registered(&repo), &root.join("wt/sub").to_string_lossy(), "").is_err());
 }
+
+#[test]
+fn a_refusal_names_a_project_git_could_not_list_worktrees_for() {
+    let root = TempDir::new("files-nogit");
+    let gone = root.join("gone-project");
+    let stray = root.join("stray");
+    std::fs::create_dir_all(&stray).unwrap();
+    let err = list_folder(&registered(&gone), &stray.to_string_lossy(), "").unwrap_err();
+    assert!(err.contains("not a project folder in Quay"), "{err}");
+    assert!(err.contains("couldn't list the worktrees of") && err.contains("gone-project"), "{err}");
+}
