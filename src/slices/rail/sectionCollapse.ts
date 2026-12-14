@@ -3,7 +3,9 @@ import { useCallback, useState } from "react";
 /**
  * Per-project collapsed-section state, kept in the WebView's localStorage. One entry holds every
  * project's sections, so the app reads and writes one key. Unknown projects or sections read as
- * collapsed (the default); values must be valid JSON booleans, anything else is ignored.
+ * collapsed (the default); values must be valid JSON booleans, anything else is ignored. The
+ * Projects panel draws a Worktrees list with no entry open while one of its worktrees holds a
+ * terminal (`worktreesCollapsed`).
  */
 export const SECTION_COLLAPSE_KEY = "quay_section_collapsed";
 
@@ -64,23 +66,6 @@ export function writeSectionCollapsed(
   storage.setItem(SECTION_COLLAPSE_KEY, JSON.stringify(all));
 }
 
-/** The collapsed state of `section` for `path` in a read map; absent entries read as collapsed. */
-export function sectionState(
-  map: StoredSections,
-  path: string,
-  section: SectionId
-): boolean {
-  return map[path]?.[section] ?? true;
-}
-
-/** A toggle of `section` for `path`, preserving every other project and section. */
-export function toggleSectionState(
-  map: StoredSections,
-  path: string,
-  section: SectionId
-): StoredSections {
-  return { ...map, [path]: { ...map[path], [section]: !sectionState(map, path, section) } };
-}
 
 /**
  * Collapsed state of one project's sections, persisted to localStorage on every toggle. The

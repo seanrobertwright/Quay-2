@@ -1,0 +1,9 @@
+// markdownlint-cli2 settings for the docs. Prose wraps at 100 columns; table rows and code can't wrap.
+// Run with: npx markdownlint-cli2 <files>
+{
+  "config": {
+    "MD013": { "line_length": 100, "tables": false, "code_blocks": false },
+    // Feature sections repeat subheadings such as "Overview" under different parents.
+    "MD024": { "siblings_only": true }
+  }
+}

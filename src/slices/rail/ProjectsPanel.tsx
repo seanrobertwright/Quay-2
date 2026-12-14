@@ -16,8 +16,7 @@ import type { GitWorktree } from "../git/types.ts";
 import type { SurfaceKey } from "../surface/surfaceTypes.ts";
 import { TerminalRow } from "./TerminalRow.tsx";
 import { GoneLine, LaneCard, LaneView, PipelineSection, laneCardOf, useGoneLine, useRowDismissal, type ProjectsPipeline } from "./TicketPipeline.tsx";
-import { CollapsibleSection } from "./CollapsibleSection.tsx";
-import { readAllSections, sectionState, toggleSectionState, writeSectionCollapsed, type SectionId } from "./sectionCollapse.ts";
+import { readAllSections, writeSectionCollapsed, type SectionId } from "./sectionCollapse.ts";
 import { CardChip, useCardOpening } from "../action-cards/ActionCardView.tsx";
 
 export type { ProjectsPipeline } from "./TicketPipeline.tsx";
@@ -38,16 +37,23 @@ import {
   Coins,
   X,
   AlertTriangle,
+  FolderTree,
+  Eye,
+  EyeOff,
+  RefreshCw,
 } from "lucide-react";
 import { VsCodeIcon } from "../workspace/VsCodeIcon.tsx";
 import type { ClaudeTokenStats } from "../sessions/types.ts";
 import { isSamePath, isSubpathOf, normalizePath } from "../../utils/paths.ts";
 import { projectFolders, secondaryWorktrees } from "../workspace/projectFolder.ts";
+import { filesRootOf, terminalCountTitle, terminalsInWorktrees, worktreesCollapsed } from "./worktreeList.ts";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
 import { askToConfirm } from "../overlay/confirmPrompt.ts";
 import { ProjectMenu, WorktreeMenu } from "./RailRowMenus.tsx";
 import { worktreeRemovalQuestion, worktreeRowName } from "./worktreeMenu.ts";
 import { useProjectReorder } from "./useProjectReorder.ts";
+import { FilesTree } from "../project-files/FilesTree.tsx";
+import { CardSection } from "./CardSection.tsx";
 
 interface ProjectsPanelProps {
   projects: Project[];
@@ -98,6 +104,9 @@ interface ProjectsPanelProps {
   pipeline?: ProjectsPipeline | null;
 }
 
+/** The expanded folders of a Files section root that has none. */
+const NOTHING_EXPANDED: ReadonlySet<string> = new Set();
+
 /** The row a Projects panel menu is open for: a project's row, or one of its worktrees' rows. */
 type RowMenuTarget = { kind: "project"; path: string } | { kind: "worktree"; repoPath: string; path: string };
 
@@ -141,9 +150,21 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   pipeline = null,
 }) => {
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
-  // Worktree lists start collapsed; an entry of `false` means the user expanded it
+  // The operator's own fold of each project's sections, kept between launches. A Worktrees list with no
+  // entry is collapsed only while none of its worktrees holds a terminal; other sections start collapsed.
   const [sectionCollapsed, setSectionCollapsed] = useState<Record<string, Partial<Record<SectionId, boolean>>>>(() => readAllSections(window.localStorage));
   const railId = useId();
+  // Which projects' Files sections are open: folded at every launch, and never saved.
+  const [filesOpen, setFilesOpen] = useState<Record<string, boolean>>({});
+  const toggleFiles = (path: string, e: MouseEvent) => {
+    e.stopPropagation();
+    setFilesOpen((prev) => ({ ...prev, [path]: !prev[path] }));
+  };
+  // The folders expanded in each Files section root, a project's or a worktree's folder, kept while
+  // Quay runs so switching roots and back restores them. Never saved.
+  const [filesExpanded, setFilesExpanded] = useState<Record<string, ReadonlySet<string>>>({});
+  // How many times each project's Files section Refresh button was pressed; each press lists its tree again.
+  const [filesRefreshed, setFilesRefreshed] = useState<Record<string, number>>({});
   // The panel lists visible projects only. Its moves reorder them, and each saved order keeps every
   // hidden project in its anchored place.
   const shown = visibleProjects(projects);
@@ -160,6 +181,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   // Folded at every launch; whether it is open is never saved.
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const hiddenLineRef = useRef<HTMLButtonElement>(null);
+  const hiddenSectionRef = useRef<HTMLDivElement>(null);
   /**
    * Where focus goes once a hide or show shows, since either takes away the element that had it:
    * the hidden line after a hide, where it can be undone, or the shown project's row after a show.
@@ -192,12 +214,11 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     }));
   };
 
-  const isSectionCollapsed = (path: string, section: SectionId) => sectionState(sectionCollapsed, path, section);
-
-  const toggleSection = (path: string, section: SectionId, e?: MouseEvent) => {
+  /** Folds or unfolds `section` of the project at `path`, which is drawn collapsed or open as `collapsed` says. */
+  const toggleSection = (path: string, section: SectionId, collapsed: boolean, e?: MouseEvent) => {
     e?.stopPropagation();
-    const next = !isSectionCollapsed(path, section);
-    setSectionCollapsed((prev) => toggleSectionState(prev, path, section));
+    const next = !collapsed;
+    setSectionCollapsed((prev) => ({ ...prev, [path]: { ...prev[path], [section]: next } }));
     writeSectionCollapsed(window.localStorage, path, section, next);
   };
 
@@ -225,6 +246,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     try {
       await onSetProjectHidden(proj.path, hide);
       if (hide) reorder.announce(`Hid ${proj.name}. Show it from the hidden list at the bottom of the panel.`);
+      else if (hidden.length <= 1) setHiddenOpen(false);
     } catch (err) {
       refocus.current = null;
       setActionError(err instanceof Error ? err.message : String(err));
@@ -384,6 +406,33 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#21262d] text-[#c9d1d9] font-mono">
               {shown.length}
             </span>
+            {hidden.length > 0 && (
+              <button
+                type="button"
+                data-hidden-projects-toggle
+                onClick={() => {
+                  setHiddenOpen((open) => {
+                    const next = !open;
+                    if (next) {
+                      requestAnimationFrame(() => hiddenSectionRef.current?.scrollIntoView?.({ block: "nearest" }));
+                    }
+                    return next;
+                  });
+                }}
+                aria-expanded={hiddenOpen}
+                aria-controls={`${railId}-hidden`}
+                aria-label={`${hiddenOpen ? "Collapse" : "Show"} ${hidden.length} hidden ${hidden.length === 1 ? "project" : "projects"}`}
+                title={`${hiddenOpen ? "Collapse" : "Reveal"} ${hidden.length} hidden ${hidden.length === 1 ? "project" : "projects"}`}
+                className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono normal-case tracking-normal transition-colors ${
+                  hiddenOpen
+                    ? "bg-[#58a6ff]/20 text-[#58a6ff] hover:bg-[#58a6ff]/30"
+                    : "bg-[#21262d] text-[#8b949e] hover:text-white hover:bg-[#30363d]"
+                }`}
+              >
+                <Eye className="w-3 h-3" aria-hidden="true" />
+                <span>{hidden.length}</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1">
@@ -471,8 +520,11 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             const projectTerminals = terminals.filter((t) => isSamePath(t.project_path, proj.path));
             const projectWts = projectWorktrees?.[proj.path] || [];
             const secondaryWts = secondaryWorktrees(proj.path, projectWts);
-            const wtCollapsed = isSectionCollapsed(proj.path, "worktrees");
+            const wtTerminalCount = terminalsInWorktrees(secondaryWts, terminals).length;
+            const terminalCount = projectTerminals.length + wtTerminalCount;
+            const wtCollapsed = worktreesCollapsed(sectionCollapsed[proj.path]?.worktrees, wtTerminalCount);
             const wtListId = `${railId}-worktrees-${projIdx}`;
+            const files = filesRootOf(proj, secondaryWts, activeProject);
             // A collapsed header flags when it hides the active worktree or terminal
             const wtHidesActive = secondaryWts.some(
               (wt) =>
@@ -549,8 +601,12 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#30363d] text-[#8b949e] font-mono">
-                      {projectTerminals.length}
+                    <span
+                      data-terminal-count
+                      title={terminalCountTitle(terminalCount, wtTerminalCount)}
+                      className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#30363d] text-[#8b949e] font-mono"
+                    >
+                      {terminalCount}
                     </span>
 
                     <button
@@ -608,6 +664,29 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       </button>
                     )}
 
+                    {onSetProjectHidden && (() => {
+                      const blocked = hideBlocked(proj);
+                      return (
+                        <button
+                          type="button"
+                          disabled={Boolean(blocked)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void setHidden(proj, true);
+                          }}
+                          className={`opacity-0 ${
+                            blocked
+                              ? "group-hover:opacity-40 focus-visible:opacity-40 cursor-not-allowed"
+                              : "group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#30363d] hover:text-white"
+                          } p-0.5 text-[#8b949e] rounded transition-all`}
+                          title={blocked ? `Cannot hide ${proj.name}: ${blocked}` : `Hide project ${proj.name}`}
+                          aria-label={`Hide project ${proj.name}`}
+                        >
+                          <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      );
+                    })()}
+
                     <button
                       type="button"
                       onClick={(e) => {
@@ -642,12 +721,12 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
 
                     {/* Secondary Git Worktrees under this repo */}
                     {secondaryWts.length > 0 && (
-                      <CollapsibleSection
+                      <CardSection
                         id={wtListId}
                         name="Worktrees"
                         count={secondaryWts.length}
                         collapsed={wtCollapsed}
-                        onToggle={(e) => toggleSection(proj.path, "worktrees", e)}
+                        onToggle={(e) => toggleSection(proj.path, "worktrees", wtCollapsed, e)}
                         hidesActive={wtHidesActive}
                         icon={<GitBranch className="w-3 h-3" />}
                         headerAction={
@@ -769,8 +848,44 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                         </div>
                         )}
                       >
-                      </CollapsibleSection>
+                      </CardSection>
                     )}
+                    <CardSection
+                      id={`${railId}-files-${projIdx}`}
+                      name="Files"
+                      icon={<FolderTree className="w-3 h-3" aria-hidden="true" />}
+                      detail={files.name}
+                      detailTitle={files.root}
+                      collapsed={!filesOpen[proj.path]}
+                      onToggle={(e) => toggleFiles(proj.path, e)}
+                      headerAction={
+                        filesOpen[proj.path] ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFilesRefreshed((prev) => ({ ...prev, [proj.path]: (prev[proj.path] ?? 0) + 1 }));
+                            }}
+                            className="p-0.5 text-[#8b949e] hover:text-[#58a6ff] rounded transition-colors"
+                            aria-label="Refresh files"
+                            title="List the expanded folders again"
+                          >
+                            <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        ) : undefined
+                      }
+                    >
+                      {() => (
+                        <FilesTree
+                          key={files.key}
+                          root={files.root}
+                          folderName={files.name}
+                          expanded={filesExpanded[files.key] ?? NOTHING_EXPANDED}
+                          onExpandedChange={(next) => setFilesExpanded((prev) => ({ ...prev, [files.key]: next }))}
+                          refreshToken={filesRefreshed[proj.path] ?? 0}
+                        />
+                      )}
+                    </CardSection>
                     {pipeline && (
                       <PipelineSection
                         projectPath={proj.path}
@@ -787,7 +902,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
           })}
 
           {hidden.length > 0 && (
-            <div data-hidden-projects>
+            <div ref={hiddenSectionRef} data-hidden-projects>
               <button
                 ref={hiddenLineRef}
                 type="button"

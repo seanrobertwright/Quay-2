@@ -124,6 +124,16 @@ The ticket's four-step bar (Ticket, Terminal, Pull request, Merged) and state on
 the Projects panel.
 _Avoid_: pipeline row, card
 
+**Card section**:
+A part of a project card in the Projects panel, under its terminals, with a header that folds and
+unfolds it, such as Worktrees or Files.
+_Avoid_: subpanel, since a panel is the whole column; drawer
+
+**Files section**:
+The card section that shows, as a tree, the folders and files of the project's folder or of the
+worktree of the card's selected row. It opens a file in VS Code and never shows a file's contents.
+_Avoid_: file explorer, file tree, Files module, since it is not a module
+
 **Action card**:
 A suggested next step drawn directly under its row in the Projects panel: an Implement ticket card
 under a Ready to start row, or a Review changes card under a lane. It says why it appeared and what

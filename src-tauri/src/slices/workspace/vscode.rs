@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VscodeOpenResult {
@@ -282,6 +282,19 @@ pub fn validate_vscode_path(path: &str) -> Result<PathBuf, String> {
     Ok(p)
 }
 
+/// Launches the VS Code executable with `args`, detached from Quay.
+fn launch_vscode(args: &[&Path]) -> Result<(), String> {
+    let binary = find_vscode_executable().ok_or_else(|| {
+        "Could not locate the VS Code executable in PATH or standard install directories. Please ensure VS Code is installed.".to_string()
+    })?;
+    let mut cmd = crate::spawn::hidden_command(&binary);
+    cmd.args(args);
+    // untied: VS Code is the operator's editor, opened to outlive Quay.
+    cmd.spawn()
+        .map_err(|e| format!("Failed to launch VS Code ('{}'): {}", binary.to_string_lossy(), e))?;
+    Ok(())
+}
+
 /// Opens or focuses VS Code in the given path.
 pub fn open_or_focus_vscode(path: &str) -> Result<VscodeOpenResult, String> {
     validate_vscode_path(path)?;
@@ -303,29 +316,39 @@ pub fn open_or_focus_vscode(path: &str) -> Result<VscodeOpenResult, String> {
     }
 
     // Window not found or not on Windows: launch executable
-    let binary = find_vscode_executable().ok_or_else(|| {
-        format!(
-            "Could not locate the VS Code executable in PATH or standard install directories. Please ensure VS Code is installed."
-        )
-    })?;
-
-    let mut cmd = crate::spawn::hidden_command(&binary);
-    cmd.arg(&target_path);
-
-    // untied: VS Code is the operator's editor, opened to outlive Quay.
-    cmd.spawn().map_err(|e| {
-        format!(
-            "Failed to launch VS Code ('{}'): {}",
-            binary.to_string_lossy(),
-            e
-        )
-    })?;
+    launch_vscode(&[&target_path])?;
 
     Ok(VscodeOpenResult {
         success: true,
         action: "launched".to_string(),
         target: target_str,
         message: Some(format!("Launched VS Code in '{}'", target_name)),
+    })
+}
+
+/// Opens the file at `path` in VS Code, in the window for its folder root `root`: VS Code is
+/// launched with the root's target (see [`resolve_target`]) and the file, so it reuses the window
+/// that already has that root open, or opens one, and shows the file there.
+///
+/// Both paths go through [`validate_vscode_path`]. The file must also be inside `root` and must
+/// not be a folder; a link to a file is accepted.
+pub fn open_file_in_vscode(root: &str, path: &str) -> Result<VscodeOpenResult, String> {
+    let root_path = validate_vscode_path(root)?;
+    let file_path = validate_vscode_path(path)?;
+    if !file_path.starts_with(&root_path) {
+        return Err(format!("'{}' is not inside '{}'", path, root));
+    }
+    if file_path.is_dir() {
+        return Err(format!("'{}' is a folder, not a file", path));
+    }
+    let (target_path, target_name) = resolve_target(root);
+    launch_vscode(&[&target_path, &file_path])?;
+
+    Ok(VscodeOpenResult {
+        success: true,
+        action: "launched".to_string(),
+        target: file_path.to_string_lossy().to_string(),
+        message: Some(format!("Opened '{}' in VS Code for '{}'", path, target_name)),
     })
 }
 
@@ -399,6 +422,39 @@ mod tests {
                 super::super::commands::open_in_vscode(bad.to_string()).await.is_err(),
                 "open_in_vscode should reject {bad:?}"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn open_file_in_vscode_refuses_relative_missing_flag_like_and_misplaced_paths() {
+        let root = TempDir::new("vscode-file");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src").join("lib.rs"), "x").unwrap();
+        let elsewhere = TempDir::new("vscode-elsewhere");
+        std::fs::write(elsewhere.join("other.rs"), "x").unwrap();
+        let root_str = root.to_string_lossy().to_string();
+        let file = root.join("src").join("lib.rs").to_string_lossy().to_string();
+        let missing = root.join("src").join("gone.rs").to_string_lossy().to_string();
+        let outside = elsewhere.join("other.rs").to_string_lossy().to_string();
+        let folder = root.join("src").to_string_lossy().to_string();
+
+        let refused = |root: &str, path: &str| {
+            let (root, path) = (root.to_string(), path.to_string());
+            async move { super::super::commands::open_file_in_vscode(root, path).await }
+        };
+        for (case, bad_root, bad_path) in [
+            ("relative file", root_str.as_str(), "src/lib.rs"),
+            ("empty file", root_str.as_str(), ""),
+            ("flag-like file", root_str.as_str(), "-r"),
+            ("flag-like file with a space", root_str.as_str(), " --install-extension=evil"),
+            ("missing file", root_str.as_str(), missing.as_str()),
+            ("file outside the root", root_str.as_str(), outside.as_str()),
+            ("a folder, not a file", root_str.as_str(), folder.as_str()),
+            ("relative root", "beta", file.as_str()),
+            ("flag-like root", "--new-window", file.as_str()),
+        ] {
+            let result = refused(bad_root, bad_path).await;
+            assert!(result.is_err(), "open_file_in_vscode should refuse a {case}: {result:?}");
         }
     }
 }

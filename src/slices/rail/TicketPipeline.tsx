@@ -22,7 +22,7 @@ import {
   type SendReports,
 } from "../action-cards/ActionCardView.tsx";
 import { blockerRef, moreLabel, type LaneStepTone, type NeedsYou, type PipelineList, type PipelineLists, type TicketLane } from "./ticketLane.ts";
-import { CollapsibleSection } from "./CollapsibleSection.tsx";
+import { CardSection } from "./CardSection.tsx";
 import { useSectionCollapsed } from "./sectionCollapse.ts";
 
 /** What the Projects panel's ticket pipeline reads and does. */
@@ -676,7 +676,7 @@ export const PipelineSection = ({
   ) : undefined;
   return (
     <div data-pipeline className="mt-2 pt-1 border-t border-[#30363d]/40">
-      <CollapsibleSection
+      <CardSection
         id={readyId}
         name="Ready to start"
         count={lists.ready.shown.length + lists.blocked.shown.length}
@@ -706,7 +706,7 @@ export const PipelineSection = ({
         </>
         )}
       >
-      </CollapsibleSection>
+      </CardSection>
       {lists.mergedToday > 0 && <p className="mt-1 px-1 text-[11px] text-[#a371f7]">Merged today · {lists.mergedToday}</p>}
       {onRestore && (
         <DismissedList

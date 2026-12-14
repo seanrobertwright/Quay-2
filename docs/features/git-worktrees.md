@@ -45,8 +45,9 @@ Quay always creates the worktree from the project's root repository. Pressing `C
 
 To preserve vertical real estate in the **Projects** panel when managing repositories with dozens of worktrees:
 
-- Secondary worktrees under each project start **collapsed by default**.
-- Click the chevron next to **`Worktrees (N)`** to expand or collapse the worktree list.
+- Secondary worktrees under each project start **collapsed**, unless one of them holds a terminal. A list with a terminal in one of its worktrees starts open, and a list you haven't touched opens when a terminal starts in one, so a new session's row is in sight.
+- Click the chevron next to **`Worktrees (N)`** to expand or collapse the worktree list. Once you have clicked it, the list stays as you left it until Quay restarts, whatever its worktrees hold.
+- The number beside a project's name counts its terminals, including those in its worktrees. Point at it to see how many are in worktrees.
 - **Smart Focus Dot**: If your active terminal belongs to a worktree that is currently collapsed, Quay 2 displays a distinct blue dot on the worktree header, alerting you that the active session lives inside.
 - 1-click **New Terminal in Worktree (`+`)** and **Remove Worktree (trash icon)** buttons appear when hovering over any worktree row.
 - **Safe removal**: before closing any terminal, Quay checks the worktree for modified or untracked files. If it finds any, Quay shows the refusal `git worktree remove` would give, with the changed files, and leaves the worktree and its terminals untouched. If removal fails for another reason, Quay shows git's error in the same dialog. **Remove anyway** closes the worktree's terminals and runs `git worktree remove --force`, which discards those changes.

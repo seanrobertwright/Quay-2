@@ -34,7 +34,7 @@ import { MERGE_STROKE_METHOD, pieFolder, pieTerminalId, type PieChoice, type Pie
 import { pieStrokeLog, type PieStrokeRecord } from "./slices/pie/pieStrokeLog";
 import { recentCommands } from "./slices/command-palette/recentCommands";
 import { requestTerminal } from "./slices/terminal/terminalRequests";
-import { revealFolder } from "./slices/overlay/menuActions";
+import { revealInExplorer } from "./slices/overlay/menuActions";
 import { showNotice } from "./slices/overlay/confirmPrompt";
 import { moduleAfterUnfold, type ModuleId } from "./slices/shell/modules";
 import { Stage } from "./slices/stage/Stage";
@@ -1444,7 +1444,7 @@ export function App() {
         return;
       case "open-folder": {
         const folder = pieFolder(target);
-        if (folder) revealFolder(folder);
+        if (folder) revealInExplorer(folder);
         return;
       }
       case "agents-panel":
@@ -1579,7 +1579,7 @@ export function App() {
                   const room = groupChatTabs.rooms.find((r) => r.id === roomId);
                   if (room) groupChatTabs.open(room);
                 },
-                onOpenFolder: revealFolder,
+                onOpenFolder: revealInExplorer,
                 onDelete: async (roomId) => {
                   await deleteRoomRecord(roomId);
                   unreadableRooms.forget(roomId);

@@ -226,7 +226,13 @@ test("Hide project is off while a terminal runs in the project or one of its wor
       { id: "b1", name: "b1", project_path: "D:\\wt\\beta-one", claude_status: "waiting" },
       { id: "g1", name: "g1", project_path: GAMMA.path, claude_status: "exited" },
     ],
-    worktrees: { [BETA.path]: [{ path: BETA.path, is_main: true }, { path: "D:\\wt\\beta-one", is_main: false }] },
+    // The worktree holds a terminal, so its list is open and its row, with its branch, is drawn
+    worktrees: {
+      [BETA.path]: [
+        { path: BETA.path, branch: "main", is_main: true },
+        { path: "D:\\wt\\beta-one", branch: "beta-one", is_main: false },
+      ],
+    },
   });
 
   openMenu(row("alpha"));
@@ -341,4 +347,69 @@ test("after a restart, a hidden project's terminals in its saved worktrees are n
   });
 
   assert.equal(document.body.textContent?.includes("Other Terminals"), false);
+});
+
+const inlineHideButton = (name: string) =>
+  row(name).querySelector<HTMLButtonElement>(`button[aria-label="Hide project ${name}"]`);
+const headerRevealButton = () =>
+  document.querySelector<HTMLButtonElement>("[data-hidden-projects-toggle]");
+
+test("each project row has an inline Hide button that hides it without selecting it", async () => {
+  renderPanel({ projects: [ALPHA, BETA, GAMMA] });
+
+  const btn = inlineHideButton("beta");
+  assert.ok(btn, "no inline Hide button on beta");
+  assert.equal(btn.disabled, false);
+
+  act(() => btn.click());
+  await act(async () => {});
+
+  assert.deepEqual(calls, ["hide beta"]);
+  assert.deepEqual(shownOrder(), ["alpha", "gamma"]);
+});
+
+test("the inline Hide button is disabled with a reason when a terminal runs or a Group chat is live", () => {
+  renderPanel({
+    projects: [ALPHA, BETA, GAMMA],
+    terminals: [{ id: "a1", name: "a1", project_path: ALPHA.path, claude_status: "working" }],
+    liveRooms: (folders) => (folders.includes(BETA.path) ? 1 : 0),
+  });
+
+  const alphaBtn = inlineHideButton("alpha");
+  assert.ok(alphaBtn, "no inline Hide button on alpha");
+  assert.equal(alphaBtn.disabled, true);
+  assert.match(alphaBtn.title, /1 running terminal/);
+
+  const betaBtn = inlineHideButton("beta");
+  assert.ok(betaBtn, "no inline Hide button on beta");
+  assert.equal(betaBtn.disabled, true);
+  assert.match(betaBtn.title, /1 live Group chat/);
+
+  const gammaBtn = inlineHideButton("gamma");
+  assert.ok(gammaBtn, "no inline Hide button on gamma");
+  assert.equal(gammaBtn.disabled, false);
+});
+
+test("the Projects header shows a reveal button while projects are hidden and toggles the hidden list", async () => {
+  renderPanel({ projects: [ALPHA, BETA, GAMMA] });
+  assert.equal(headerRevealButton() === null, true, "no header reveal button when nothing is hidden");
+
+  act(() => inlineHideButton("beta")!.click());
+  await act(async () => {});
+
+  const toggle = headerRevealButton();
+  assert.ok(toggle, "no header reveal button after hiding beta");
+  assert.equal(toggle.textContent, "1");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(hiddenRows().length, 0);
+
+  act(() => toggle.click());
+
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(hiddenRows().map((r) => r.querySelector("[data-hidden-project-name]")?.textContent), ["beta"]);
+
+  act(() => showButton("beta")!.click());
+  await act(async () => {});
+
+  assert.equal(headerRevealButton() === null, true, "header reveal button disappears once nothing is hidden");
 });
