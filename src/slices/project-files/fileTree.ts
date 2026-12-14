@@ -10,18 +10,47 @@ export interface FileEntry {
   kind: EntryKind;
 }
 
-/** A folder's listing: still loading, listed, or refused with the backend's message. */
-export type Listing = { state: "loading" } | { state: "loaded"; entries: FileEntry[] } | { state: "error"; message: string };
+/** One page of a folder's listing, as `project_files_list` returns it. */
+export interface FolderPage {
+  entries: FileEntry[];
+  /** How many of the entries read are still to come in later pages. */
+  remaining: number;
+  /** Whether the folder has more entries than the backend reads. */
+  capped: boolean;
+  /** How many entries a page holds. The row text takes it from here, so it never drifts from the backend. */
+  pageSize: number;
+  /** The most entries of one folder the backend reads. */
+  readCap: number;
+}
 
-/** A row of the tree: an entry, or a line that stands in for a folder's entries while they load or when they can't be read. */
+/**
+ * A folder's listing: still loading, listed, or refused with the backend's message. A listed
+ * folder holds the pages loaded so far, and whether the next page is loading or failed to.
+ */
+export type Listing =
+  | { state: "loading" }
+  | ({ state: "loaded"; more?: { state: "loading" } | { state: "error"; message: string } } & FolderPage)
+  | { state: "error"; message: string };
+
+/** What an action row does: load a folder's next page, or open the project in VS Code to see past the cap. */
+export type RowAction = "more" | "open";
+
+/**
+ * A row of the tree: an entry; a line that stands in for a folder's entries while they load or
+ * when they can't be read; or an action row at the end of a long folder's entries.
+ */
 export type TreeRow =
   | { type: "entry"; key: string; path: string; entry: FileEntry; level: number; parent: string | null; expanded: boolean }
-  | { type: "status"; key: string; text: string; error: boolean; level: number; parent: string | null };
+  | { type: "status"; key: string; text: string; error: boolean; level: number; parent: string | null }
+  | { type: "action"; key: string; action: RowAction; text: string; folder: string; offset: number; level: number; parent: string | null };
 
 /** The path of the entry `name` in the folder at `parent`, with `/` between parts; the root is "". */
 export function childPath(parent: string, name: string): string {
   return parent === "" ? name : `${parent}/${name}`;
 }
+
+/** The prefixes of the keys of rows that aren't entries; the folder the row belongs to follows. */
+const ROW_PREFIXES = ["status:", "more:", "open:"] as const;
 
 /** The key of a folder's loading or error row. */
 function statusKey(folder: string): string {
@@ -29,12 +58,23 @@ function statusKey(folder: string): string {
 }
 
 /**
- * The key of the row that holds the row keyed `key`: an entry's folder, or the folder a status row
- * stands in for. null for a row at the root.
+ * The key of the row that holds the row keyed `key`: an entry's folder, or the folder a status or
+ * action row belongs to. null for a row at the root.
  */
 export function parentKey(key: string): string | null {
-  const folder = key.startsWith(statusKey("")) ? key.slice(statusKey("").length) : key.slice(0, Math.max(0, key.lastIndexOf("/")));
+  const prefix = ROW_PREFIXES.find((p) => key.startsWith(p));
+  const folder = prefix ? key.slice(prefix.length) : key.slice(0, Math.max(0, key.lastIndexOf("/")));
   return folder === "" ? null : folder;
+}
+
+/** The text of the row that loads a folder's next page of `pageSize`, with `remaining` entries still to come. */
+export function moreText(pageSize: number, remaining: number): string {
+  return `Show ${pageSize.toLocaleString("en-US")} more (${remaining.toLocaleString("en-US")} left)`;
+}
+
+/** The text of the row that ends a folder with more than `readCap` entries, the most the backend reads. */
+export function capText(readCap: number): string {
+  return `More than ${readCap.toLocaleString("en-US")} entries. Open in VS Code to see them all`;
 }
 
 /** The text of the row that stands in for a folder that couldn't be read. */
@@ -45,7 +85,9 @@ export function errorText(message: string): string {
 /**
  * The rows to show, top to bottom: the root's entries, each expanded folder's entries under it one
  * level deeper, and a loading or error row for a folder with no entries to show yet. A folder
- * that has never been listed shows nothing under it.
+ * that has never been listed shows nothing under it. A folder with entries still to come ends
+ * with a row that loads the next page; one with every entry read but more than the backend reads
+ * ends with a row that says so.
  */
 export function visibleRows(listings: ReadonlyMap<string, Listing>, expanded: ReadonlySet<string>): TreeRow[] {
   const rows: TreeRow[] = [];
@@ -67,6 +109,13 @@ export function visibleRows(listings: ReadonlyMap<string, Listing>, expanded: Re
       rows.push({ type: "entry", key: path, path, entry, level, parent, expanded: open });
       if (open) add(path, level + 1);
     }
+    const offset = listing.entries.length;
+    if (listing.remaining > 0) {
+      const text = listing.more?.state === "loading" ? "Loading…" : listing.more?.state === "error" ? `Couldn't load more: ${listing.more.message}` : moreText(listing.pageSize, listing.remaining);
+      rows.push({ type: "action", key: `more:${folder}`, action: "more", text, folder, offset, level, parent });
+    } else if (listing.capped) {
+      rows.push({ type: "action", key: `open:${folder}`, action: "open", text: capText(listing.readCap), folder, offset, level, parent });
+    }
   };
   add("", 1);
   return rows;
@@ -74,7 +123,7 @@ export function visibleRows(listings: ReadonlyMap<string, Listing>, expanded: Re
 
 /** The name a row is announced and searched by: a link's ends in ", link". */
 export function rowLabel(row: TreeRow): string {
-  if (row.type === "status") return row.text;
+  if (row.type !== "entry") return row.text;
   return row.entry.kind === "link" ? `${row.entry.name}, link` : row.entry.name;
 }
 

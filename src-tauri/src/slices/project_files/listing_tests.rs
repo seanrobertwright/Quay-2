@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::listing::{list_folder, EntryKind, FileEntry};
+use super::listing::{list_folder, EntryKind, FileEntry, FolderPage, PAGE_SIZE, READ_CAP};
 use crate::test_support::TempDir;
 
 /// A project folder holding `src/` with files, `docs/`, dotfiles and a `.git` folder.
@@ -21,8 +21,13 @@ fn registered(dir: &Path) -> Vec<String> {
     vec![dir.to_string_lossy().into_owned()]
 }
 
+/// The first page of the folder at `path`, which the tests outside paging expect to hold it all.
 fn list(dir: &Path, path: &str) -> Result<Vec<FileEntry>, String> {
-    list_folder(&registered(dir), &dir.to_string_lossy(), path)
+    list_page(dir, path, 0).map(|page| page.entries)
+}
+
+fn list_page(dir: &Path, path: &str, offset: usize) -> Result<FolderPage, String> {
+    list_folder(&registered(dir), &dir.to_string_lossy(), path, offset)
 }
 
 fn names(entries: &[FileEntry]) -> Vec<(&str, EntryKind)> {
@@ -60,10 +65,10 @@ fn a_subfolder_lists_its_own_entries() {
 fn a_root_that_is_not_a_registered_project_is_refused() {
     let dir = project();
     let other = TempDir::new("files-other");
-    let err = list_folder(&registered(&dir), &other.to_string_lossy(), "").unwrap_err();
+    let err = list_folder(&registered(&dir), &other.to_string_lossy(), "", 0).unwrap_err();
     assert!(err.contains("not a project"), "{err}");
     let inside = dir.join("src");
-    assert!(list_folder(&registered(&dir), &inside.to_string_lossy(), "").is_err(), "a folder inside a project isn't a root");
+    assert!(list_folder(&registered(&dir), &inside.to_string_lossy(), "", 0).is_err(), "a folder inside a project isn't a root");
 }
 
 #[test]
@@ -133,6 +138,72 @@ fn a_path_through_a_directory_junction_is_refused() {
     }
 }
 
+/// A folder holding `folders` folders and `files` files, named so their sorted order is known:
+/// folder names `d00000`.., file names `f00000`.., with every other name upper-cased to check
+/// that case is ignored.
+fn big_folder(folders: usize, files: usize) -> TempDir {
+    let dir = TempDir::new("files-big");
+    let name = |prefix: &str, i: usize| {
+        let name = format!("{prefix}{i:05}");
+        if i % 2 == 0 { name.to_uppercase() } else { name }
+    };
+    for i in 0..folders {
+        std::fs::create_dir(dir.join(name("d", i))).unwrap();
+    }
+    for i in 0..files {
+        std::fs::write(dir.join(name("f", i)), "").unwrap();
+    }
+    dir
+}
+
+#[test]
+fn a_long_folder_comes_a_page_at_a_time_in_sorted_order_with_the_count_left() {
+    assert_eq!(PAGE_SIZE, 500);
+    let dir = big_folder(20, 1_180);
+    let mut seen = Vec::new();
+    let mut lefts = Vec::new();
+    let mut offset = 0;
+    loop {
+        let page = list_page(&dir, "", offset).unwrap();
+        assert!(page.entries.len() <= 500, "a page held {}", page.entries.len());
+        assert!(!page.capped, "1,200 entries are under the cap");
+        assert_eq!((page.page_size, page.read_cap), (500, 10_000), "the page names its bounds for the row text");
+        offset += page.entries.len();
+        seen.extend(page.entries);
+        lefts.push(page.remaining);
+        if lefts.last() == Some(&0) {
+            break;
+        }
+        assert!(lefts.len() < 10, "paging never ended: {lefts:?}");
+    }
+    assert_eq!(lefts, vec![700, 200, 0]);
+    let expected: Vec<String> = (0..20)
+        .map(|i| format!("d{i:05}"))
+        .chain((0..1_180).map(|i| format!("f{i:05}")))
+        .collect();
+    let got: Vec<String> = seen.iter().map(|e| e.name.to_lowercase()).collect();
+    assert_eq!(got, expected, "pages joined are the whole folder, folders first, by name ignoring case");
+    assert!(seen[..20].iter().all(|e| e.kind == EntryKind::Folder));
+    assert!(list_page(&dir, "", 1_200).unwrap().entries.is_empty(), "past the end is an empty page");
+}
+
+#[test]
+fn a_folder_past_the_cap_reports_it_and_reads_no_further() {
+    assert_eq!(READ_CAP, 10_000);
+    let dir = big_folder(0, 10_050);
+    let first = list_page(&dir, "", 0).unwrap();
+    assert!(first.capped, "10,050 entries are over the cap");
+    assert_eq!(first.entries.len(), 500);
+    assert_eq!(first.remaining, 9_500, "only the first 10,000 entries are read");
+    let last = list_page(&dir, "", 9_500).unwrap();
+    assert_eq!((last.entries.len(), last.remaining, last.capped), (500, 0, true));
+    assert!(list_page(&dir, "", 10_000).unwrap().entries.is_empty(), "nothing past the cap is listed");
+
+    let exact = big_folder(0, 10_000);
+    let page = list_page(&exact, "", 9_500).unwrap();
+    assert_eq!((page.remaining, page.capped), (0, false), "exactly 10,000 entries are not over the cap");
+}
+
 /// Runs git in `dir` and fails the test when it fails.
 fn git(dir: &Path, args: &[&str]) {
     let out = crate::spawn::hidden_command("git").current_dir(dir).args(args).output().unwrap();
@@ -163,7 +234,7 @@ fn a_linked_worktree_of_a_registered_project_is_accepted_as_a_root() {
     let (_root, repo, worktree) = repo_with_worktree();
     // The front end names a worktree as git lists it, with forward slashes.
     let named = worktree.to_string_lossy().replace('\\', "/");
-    let entries = list_folder(&registered(&repo), &named, "").unwrap();
+    let entries = list_folder(&registered(&repo), &named, "", 0).unwrap().entries;
     assert_eq!(names(&entries), vec![("only-here.txt", EntryKind::File), ("README.md", EntryKind::File)]);
 }
 
@@ -172,11 +243,11 @@ fn a_folder_that_is_no_worktree_of_a_registered_project_is_refused() {
     let (root, repo, _worktree) = repo_with_worktree();
     let stray = root.join("stray");
     std::fs::create_dir_all(&stray).unwrap();
-    let err = list_folder(&registered(&repo), &stray.to_string_lossy(), "").unwrap_err();
+    let err = list_folder(&registered(&repo), &stray.to_string_lossy(), "", 0).unwrap_err();
     assert!(err.contains("not a project"), "{err}");
     // A folder inside a worktree is not a worktree root either.
     std::fs::create_dir_all(root.join("wt/sub")).unwrap();
-    assert!(list_folder(&registered(&repo), &root.join("wt/sub").to_string_lossy(), "").is_err());
+    assert!(list_folder(&registered(&repo), &root.join("wt/sub").to_string_lossy(), "", 0).is_err());
 }
 
 #[test]
@@ -185,7 +256,7 @@ fn a_refusal_names_a_project_git_could_not_list_worktrees_for() {
     let gone = root.join("gone-project");
     let stray = root.join("stray");
     std::fs::create_dir_all(&stray).unwrap();
-    let err = list_folder(&registered(&gone), &stray.to_string_lossy(), "").unwrap_err();
+    let err = list_folder(&registered(&gone), &stray.to_string_lossy(), "", 0).unwrap_err();
     assert!(err.contains("not a project folder in Quay"), "{err}");
     assert!(err.contains("couldn't list the worktrees of") && err.contains("gone-project"), "{err}");
 }

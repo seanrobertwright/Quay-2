@@ -54,7 +54,7 @@ beforeEach(() => {
     listed.push({ root: args.root, path: args.path });
     const entries = FOLDERS[String(args.root)]?.[String(args.path)];
     if (!entries) throw `no such folder ${String(args.path)}`;
-    return entries;
+    return { entries, remaining: 0, capped: false, pageSize: 500, readCap: 10_000 };
   });
 });
 afterEach(() => {

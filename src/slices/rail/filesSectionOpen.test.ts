@@ -41,7 +41,7 @@ beforeEach(() => {
     if (cmd !== "project_files_list") return null;
     const entries = FOLDERS[String(args.path)];
     if (!entries) throw `no such folder ${String(args.path)}`;
-    return entries;
+    return { entries, remaining: 0, capped: false, pageSize: 500, readCap: 10_000 };
   });
 });
 afterEach(() => {

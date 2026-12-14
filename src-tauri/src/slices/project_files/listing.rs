@@ -26,15 +26,44 @@ pub struct FileEntry {
     pub kind: EntryKind,
 }
 
-/// The entries of the folder at `path` inside `root`, folders first and then everything else, each
-/// by name ignoring case. `.git` is left out; dotfiles are listed. An empty `path` lists `root`.
+/// How many entries a page of a listing holds (#1313).
+pub const PAGE_SIZE: usize = 500;
+
+/// The most entries of one folder a listing reads and sorts (#1313); a folder with more is listed
+/// as these and marked capped.
+pub const READ_CAP: usize = 10_000;
+
+/// One page of a folder's listing. It carries the listing's bounds so the front end's row text
+/// takes them from here rather than keeping its own copy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderPage {
+    /// At most [`PAGE_SIZE`] entries, starting at the page's offset in the sorted listing.
+    pub entries: Vec<FileEntry>,
+    /// How many of the entries read come after this page.
+    pub remaining: usize,
+    /// Whether the folder holds more than [`READ_CAP`] entries, so the listing leaves some out.
+    pub capped: bool,
+    /// [`PAGE_SIZE`]: how many entries a page holds.
+    pub page_size: usize,
+    /// [`READ_CAP`]: the most entries of one folder a listing reads.
+    pub read_cap: usize,
+}
+
+/// The page starting at `offset` of the entries of the folder at `path` inside `root`, folders
+/// first and then everything else, each by name ignoring case. `.git` is left out; dotfiles are
+/// listed. An empty `path` lists `root`. An `offset` past the end gives an empty page.
+///
+/// Only the first [`READ_CAP`] entries the system returns are kept and sorted; the listing stops
+/// at the entry after them, which only tells it the folder is capped. Each page reads the folder
+/// afresh.
 ///
 /// Refused when `root` is neither exactly one of the `registered` project folders nor a worktree
 /// that git lists for one of them, when `path` is not a relative path inside it (see
 /// [`parse_target_path`]), when a folder on the way, the listed one included, is a symbolic link or
 /// a junction, and when the folder can't be read. A refused root's message also names each project
 /// git couldn't list worktrees for, since one of those may be the root's.
-pub fn list_folder(registered: &[String], root: &str, path: &str) -> Result<Vec<FileEntry>, String> {
+pub fn list_folder(registered: &[String], root: &str, path: &str, offset: usize) -> Result<FolderPage, String> {
     check_known_root(registered, root)?;
     let folder = folder_inside(Path::new(root), path)?;
     let reader = std::fs::read_dir(&folder).map_err(|e| format!("Couldn't read {}: {e}", folder.display()))?;
@@ -53,14 +82,21 @@ pub fn list_folder(registered: &[String], root: &str, path: &str) -> Result<Vec<
             };
             Some(FileEntry { name, kind })
         })
+        .take(READ_CAP + 1)
         .collect();
+    let capped = entries.len() > READ_CAP;
+    entries.truncate(READ_CAP);
     entries.sort_by(|a, b| {
         (a.kind != EntryKind::Folder)
             .cmp(&(b.kind != EntryKind::Folder))
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
             .then_with(|| a.name.cmp(&b.name))
     });
-    Ok(entries)
+    let start = offset.min(entries.len());
+    let end = start.saturating_add(PAGE_SIZE).min(entries.len());
+    let remaining = entries.len() - end;
+    let entries = entries.drain(start..end).collect();
+    Ok(FolderPage { entries, remaining, capped, page_size: PAGE_SIZE, read_cap: READ_CAP })
 }
 
 /// Ok when `root` is one of the `registered` project folders, or a worktree that
