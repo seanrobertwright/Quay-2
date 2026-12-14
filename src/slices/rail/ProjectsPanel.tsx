@@ -102,6 +102,9 @@ interface ProjectsPanelProps {
   pipeline?: ProjectsPipeline | null;
 }
 
+/** The expanded folders of a Files section root that has none. */
+const NOTHING_EXPANDED: ReadonlySet<string> = new Set();
+
 /** The row a Projects panel menu is open for: a project's row, or one of its worktrees' rows. */
 type RowMenuTarget = { kind: "project"; path: string } | { kind: "worktree"; repoPath: string; path: string };
 
@@ -155,6 +158,9 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
     e.stopPropagation();
     setFilesOpen((prev) => ({ ...prev, [path]: !prev[path] }));
   };
+  // The folders expanded in each Files section root, a project's or a worktree's folder, kept while
+  // Quay runs so switching roots and back restores them. Never saved.
+  const [filesExpanded, setFilesExpanded] = useState<Record<string, ReadonlySet<string>>>({});
   // The panel lists visible projects only. Its moves reorder them, and each saved order keeps every
   // hidden project in its anchored place.
   const shown = visibleProjects(projects);
@@ -497,6 +503,12 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             const terminalCount = projectTerminals.length + wtTerminalCount;
             const wtCollapsed = worktreesCollapsed(sectionCollapsed[proj.path]?.worktrees, wtTerminalCount);
             const wtListId = `${railId}-worktrees-${projIdx}`;
+            // The Files section shows the folder of the card's selected row: a worktree's, or else the
+            // project's own, which is also where it falls back to once that worktree is gone.
+            const filesWt = secondaryWts.find((wt) => isSamePath(wt.path, activeProject));
+            const filesRoot = filesWt?.path ?? proj.path;
+            const filesRootKey = normalizePath(filesRoot);
+            const filesName = filesWt ? worktreeRowName(filesWt) : proj.name;
             // A collapsed header flags when it hides the active worktree or terminal
             const wtHidesActive = secondaryWts.some(
               (wt) =>
@@ -826,10 +838,20 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                       id={`${railId}-files-${projIdx}`}
                       name="Files"
                       icon={<FolderTree className="w-3 h-3" aria-hidden="true" />}
+                      detail={filesName}
+                      detailTitle={filesRoot}
                       collapsed={!filesOpen[proj.path]}
                       onToggle={(e) => toggleFiles(proj.path, e)}
                     >
-                      {() => <FilesTree root={proj.path} projectName={proj.name} />}
+                      {() => (
+                        <FilesTree
+                          key={filesRootKey}
+                          root={filesRoot}
+                          folderName={filesName}
+                          expanded={filesExpanded[filesRootKey] ?? NOTHING_EXPANDED}
+                          onExpandedChange={(next) => setFilesExpanded((prev) => ({ ...prev, [filesRootKey]: next }))}
+                        />
+                      )}
                     </CardSection>
                     {pipeline && (
                       <PipelineSection
