@@ -321,12 +321,20 @@ pub(super) fn link_inside_worktree(worktree: &Path, path: &str) -> Result<PathBu
     checked_target(worktree, path, true)
 }
 
-fn checked_target(worktree: &Path, path: &str, allow_link: bool) -> Result<PathBuf, GitError> {
-    let path = parse_rel_path(path)?;
-    let outside = || other(format!("{path} is outside the worktree"));
-    if path.split(['/', '\\']).next().is_some_and(|first| first.eq_ignore_ascii_case(".git")) {
-        return Err(outside());
+/// `path` as a relative path inside the worktree and outside its `.git` folder; see
+/// [`crate::rel_path::parse_target_path`].
+fn parse_target_path(path: &str) -> Result<&str, GitError> {
+    use crate::rel_path::RelPathError;
+    match crate::rel_path::parse_target_path(path) {
+        Ok(path) => Ok(path),
+        Err(RelPathError::NotRelative) => Err(other(format!("not a path inside the worktree: {path:?}"))),
+        Err(RelPathError::InGitFolder) => Err(other(format!("{} is outside the worktree", path.strip_suffix('/').unwrap_or(path)))),
     }
+}
+
+fn checked_target(worktree: &Path, path: &str, allow_link: bool) -> Result<PathBuf, GitError> {
+    let path = parse_target_path(path)?;
+    let outside = || other(format!("{path} is outside the worktree"));
     let root = worktree.canonicalize().map_err(|e| other(format!("could not open the worktree: {e}")))?;
     let target = root.join(path);
     let mut existing = target.as_path();

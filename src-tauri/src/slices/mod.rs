@@ -11,6 +11,7 @@ pub mod logging;
 pub mod machina;
 pub mod orchestrator;
 pub mod praxis;
+pub mod project_files;
 pub mod pty;
 pub mod redirection_guard;
 pub mod sessions;
