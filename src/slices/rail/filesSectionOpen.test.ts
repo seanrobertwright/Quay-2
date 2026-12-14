@@ -156,3 +156,84 @@ test("clicking or pressing Enter on a folder toggles it and opens nothing", asyn
   assert.equal(row("src").getAttribute("aria-expanded"), "true", "Enter unfolds it");
   assert.deepEqual(opened(), []);
 });
+
+const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
+const menuItems = () => [...(menu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].map((i) => i.textContent);
+
+function rightClick(el: HTMLElement) {
+  act(() => {
+    el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 50 }));
+  });
+}
+
+test("right-click, the Menu key and Shift+F10 open a row's menu, for files and folders alike", async () => {
+  renderRail();
+  await openFiles();
+
+  rightClick(row("lib.rs"));
+  assert.equal(menu()?.getAttribute("aria-label"), "File lib.rs");
+  assert.deepEqual(menuItems(), ["Reveal in Explorer", "Copy path", "Copy relative path"]);
+  assert.deepEqual([menu()?.style.left, menu()?.style.top], ["40px", "50px"], "a right-click opens the menu at the pointer");
+  press("Escape");
+  assert.equal(menu() === null, true);
+
+  assert.equal(document.activeElement === row("lib.rs"), true, "focus goes back to the row");
+  press("Home");
+  const src = row("src");
+  assert.equal(document.activeElement === src, true);
+  src.getBoundingClientRect = () => ({ left: 12, top: 30, right: 200, bottom: 44, width: 188, height: 14, x: 12, y: 30, toJSON: () => ({}) });
+  for (const keys of [{ key: "F10", shiftKey: true }, { key: "ContextMenu" }]) {
+    press(keys.key, keys);
+    assert.equal(menu()?.getAttribute("aria-label"), "Folder src", keys.key);
+    assert.deepEqual([menu()?.style.left, menu()?.style.top], ["12px", "44px"], keys.key);
+    assert.equal(document.activeElement?.textContent, "Reveal in Explorer", "focus starts on the first item");
+    press("Escape");
+    assert.equal(menu() === null, true, "Escape closes the menu");
+    assert.equal(document.activeElement === row("src"), true, "focus goes back to the row");
+  }
+  assert.deepEqual(opened(), [], "opening a menu opens no file");
+});
+
+/** Fakes the clipboard; what is written to it lands in the returned list. */
+function fakeClipboard(): string[] {
+  const written: string[] = [];
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void written.push(text) }, configurable: true });
+  return written;
+}
+
+/** Opens the menu on `el` and chooses the item named `name`. */
+function choose(el: HTMLElement, name: string) {
+  rightClick(el);
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === name);
+  assert.ok(item, `no item ${name}`);
+  act(() => item.click());
+}
+
+test("Copy path and Copy relative path put the row's absolute and relative path on the clipboard", async () => {
+  const written = fakeClipboard();
+  renderRail();
+  await openFiles();
+  choose(row("mod.rs"), "Copy path");
+  choose(row("mod.rs"), "Copy relative path");
+  choose(row("README.md"), "Copy relative path");
+  choose(row("deep"), "Copy path");
+  await settle();
+  assert.deepEqual(written, ["C:\\src\\beta\\src\\deep\\mod.rs", "src\\deep\\mod.rs", "README.md", "C:\\src\\beta\\src\\deep"]);
+  assert.equal(menu() === null, true, "choosing an item closes the menu");
+});
+
+test("Reveal in Explorer asks the opener plugin to reveal that row's path", async () => {
+  renderRail();
+  await openFiles();
+  choose(row("lib.rs"), "Reveal in Explorer");
+  choose(row("shared.md, link"), "Reveal in Explorer");
+  await settle();
+  assert.deepEqual(
+    invoked.filter((c) => c.cmd.startsWith("plugin:opener")),
+    [
+      { cmd: "plugin:opener|reveal_item_in_dir", args: { paths: ["C:\\src\\beta\\src\\lib.rs"] } },
+      { cmd: "plugin:opener|reveal_item_in_dir", args: { paths: ["C:\\src\\beta\\shared.md"] } },
+    ]
+  );
+  assert.deepEqual(opened(), []);
+});
