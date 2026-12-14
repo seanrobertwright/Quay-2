@@ -234,6 +234,7 @@ pub fn run() {
         .manage(surfaces)
         .manage(card_record)
         .manage(GraphSessions::default())
+        .manage(slices::project_files::watch::FolderWatches::default())
         .manage(GitOps::default())
         .manage(GitSearches::default())
         .manage(StagingLocks::default())
@@ -292,6 +293,12 @@ pub fn run() {
             let git_events = app_handle.clone();
             app.state::<GraphSessions>().on_repo_changed(move |change| {
                 let _ = git_events.emit("git-repo-changed", change);
+            });
+
+            // An expanded folder of a Files section that changed reaches its tree (#1316).
+            let files_events = app_handle.clone();
+            app.state::<slices::project_files::watch::FolderWatches>().on_folder_changed(move |change| {
+                let _ = files_events.emit(slices::project_files::watch::FOLDER_CHANGED_EVENT, change);
             });
 
             // A project's Praxis host condition reaches the builder as `praxis-host-condition` (#446).
@@ -383,6 +390,8 @@ pub fn run() {
             is_git_repo,
             list_git_worktrees,
             slices::project_files::project_files_list,
+            slices::project_files::project_files_watch,
+            slices::project_files::project_files_unwatch,
             create_git_worktree,
             git_default_branch,
             git_branch_use,
