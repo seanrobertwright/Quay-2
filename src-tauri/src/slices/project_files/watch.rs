@@ -38,8 +38,9 @@ pub const DEBOUNCE: Duration = Duration::from_millis(300);
 /// The longest a folder's event waits while changes keep coming.
 pub const CEILING: Duration = Duration::from_secs(1);
 
-/// The payload of a "folder changed" event: which folder's entries changed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// The payload of a "folder changed" event: which folder's entries changed. Also the key a
+/// folder's pending event is debounced under.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderChanged {
     /// The folder root, exactly as the watch was asked for it.
@@ -218,12 +219,12 @@ impl Inner {
             .collect()
     }
 
-    /// Sends a "folder changed" event for the folder `key` inside `root` if it is still watched.
-    fn emit(&self, root: &str, key: &str) {
-        let still = self.roots.lock().unwrap().get(root).is_some_and(|w| w.folders.contains_key(key));
+    /// Sends the "folder changed" event `changed` if its folder is still watched.
+    fn emit(&self, changed: FolderChanged) {
+        let still = self.roots.lock().unwrap().get(&changed.root).is_some_and(|w| w.folders.contains_key(&changed.path));
         let sink = self.sink.lock().unwrap().clone();
         if let (true, Some(sink)) = (still, sink) {
-            sink(FolderChanged { root: root.to_string(), path: key.to_string() });
+            sink(changed);
         }
     }
 }
@@ -242,7 +243,7 @@ impl Pending {
 
 /// Turns raw events into debounced "folder changed" events until the watches are dropped.
 fn debounce(inner: Weak<Inner>, rx: Receiver<Raw>) {
-    let mut pending: HashMap<(String, String), Pending> = HashMap::new();
+    let mut pending: HashMap<FolderChanged, Pending> = HashMap::new();
     loop {
         let next = match pending.values().map(Pending::due).min() {
             None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -253,15 +254,15 @@ fn debounce(inner: Weak<Inner>, rx: Receiver<Raw>) {
             Ok((root, event)) => {
                 let now = Instant::now();
                 for key in inner.changed_folders(&root, &event) {
-                    pending.entry((root.clone(), key)).and_modify(|p| p.last = now).or_insert(Pending { first: now, last: now });
+                    pending.entry(FolderChanged { root: root.clone(), path: key }).and_modify(|p| p.last = now).or_insert(Pending { first: now, last: now });
                 }
             }
             Err(RecvTimeoutError::Timeout) => {
                 let now = Instant::now();
-                let due: Vec<(String, String)> = pending.iter().filter(|(_, p)| p.due() <= now).map(|(k, _)| k.clone()).collect();
-                for (root, key) in due {
-                    pending.remove(&(root.clone(), key.clone()));
-                    inner.emit(&root, &key);
+                let due: Vec<FolderChanged> = pending.iter().filter(|(_, p)| p.due() <= now).map(|(k, _)| k.clone()).collect();
+                for changed in due {
+                    pending.remove(&changed);
+                    inner.emit(changed);
                 }
             }
             Err(RecvTimeoutError::Disconnected) => return,
