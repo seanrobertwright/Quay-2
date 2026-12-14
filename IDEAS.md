@@ -212,7 +212,7 @@ Beyond the three strategic features above, several tactical enhancements have em
 * **Source**: Idea log, 2026-12-06.
 * **Current Behavior**: Each project card in the Projects panel folds and unfolds on its own chevron (`collapsedProjects` in `src/slices/rail/ProjectsPanel.tsx`). There is no way to fold or unfold every project at once. The folded state lives in component state only, so it is not saved between launches.
 * **Proposed Enhancement**: An **Expand all** / **Collapse all** button in the panel header beside **Workspaces**, which folds or unfolds every project card in one click. It shows **Collapse all** while any project is expanded, and **Expand all** once every project is folded. Matching **Expand all projects** and **Collapse all projects** commands could go in the command palette.
-* **Open questions**: Whether worktree lists, which start folded on their own (`collapsedWorktrees`), follow the same button. Whether the folded state should be saved between launches, which would make the button more useful.
+* **Open questions**: Whether worktree lists, which start folded on their own unless a worktree holds a terminal (`collapsedWorktrees`), follow the same button. Whether the folded state should be saved between launches, which would make the button more useful.
 
 ### 19. Group chat: the handoff defaults to Skip (YOLO) mode
 * **Source**: Idea log, 2026-12-06.
