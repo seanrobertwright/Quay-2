@@ -307,6 +307,19 @@ pub fn run() {
                 let _ = praxis_events.emit("praxis-host-condition", change);
             });
 
+            // The System One connection looks at the local Laya's port when running it is on (#1344).
+            let app_settings = slices::workspace::settings::load();
+            let system_one_events = app_handle.clone();
+            app.manage(slices::system_one::SystemOne::start(
+                slices::system_one::core::Config {
+                    run_local_laya: app_settings.run_local_laya,
+                    port: app_settings.laya_port,
+                },
+                move |snapshot| {
+                    let _ = system_one_events.emit(slices::system_one::commands::SYSTEM_ONE_CHANGED_EVENT, snapshot);
+                },
+            ));
+
             // Launch the claude-mod-events HTTP bridge & MCP server on a Tokio task.
             // A bad QUAY_BRIDGE_PORT stops the bridge instead of falling back to random.
             match parse_bridge_port(std::env::var(BRIDGE_PORT_VAR)) {
@@ -620,6 +633,8 @@ pub fn run() {
             praxis_host_event_sources_list,
             praxis_host_workflow_show,
             praxis_host_workflows_list,
+            slices::system_one::commands::system_one_snapshot,
+            slices::system_one::commands::system_one_save_settings,
         ])
         .build(context)
         .expect("error while building tauri application")
