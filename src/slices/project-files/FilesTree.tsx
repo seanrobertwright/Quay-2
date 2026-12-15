@@ -449,7 +449,7 @@ function TreeItem({ row, notLive, tabStop, refTo, onClick, onContextMenu, onKeyD
         onClick={onClick}
         onKeyDown={onKeyDown}
         style={indent}
-        data-row-action={row.action}
+        data-row-command={row.action}
         className={`${base} text-[#58a6ff] hover:bg-[#161b22] hover:underline`}
       >
         <span className="w-3 h-3 shrink-0" aria-hidden="true" />
