@@ -439,7 +439,7 @@ export const SettingsDialog = ({
                 <div className="pt-4 border-t border-[#30363d]">
                   <ToggleSetting
                     label="Status bar"
-                    detail="Shows the selected project, branch, waiting count, Archon health, and today's spend at the bottom of the window"
+                    detail="Shows the selected project, branch, waiting count, Archon health, System One, and today's spend at the bottom of the window"
                     on={prefs.statusBar}
                     onSet={(on) => onSetPref("statusBar", on)}
                   />
