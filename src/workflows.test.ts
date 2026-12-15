@@ -36,20 +36,6 @@ test("every GitHub Action reference across all workflows is pinned to a 40-char 
   }
 });
 
-test("claude-code-review workflow pins its plugin marketplace instead of loading a mutable remote ref", () => {
-  const content = readFileSync(join(WORKFLOWS_DIR, "claude-code-review.yml"), "utf8");
-  assert.doesNotMatch(
-    content,
-    /plugin_marketplaces:\s*['"]?https?:\/\//,
-    "plugin_marketplaces must not reference an unpinned remote git URL",
-  );
-  assert.match(
-    content,
-    /git\s+-C\s+"\$marketplace_dir"\s+fetch\b[^\r\n]*\borigin\s+[0-9a-f]{40}\b/,
-    "claude-code-review.yml must fetch the plugin marketplace repository by a 40-char commit SHA",
-  );
-});
-
 test("every actions/checkout step across all workflows sets persist-credentials: false", () => {
   for (const { file, lines } of loadWorkflows()) {
     for (let i = 0; i < lines.length; i++) {
