@@ -549,3 +549,49 @@ _Avoid_: "record" alone, since the surface record and the card record are other 
 **Room item**:
 The attention queue's item for a waiting room.
 _Avoid_: notification, alert
+
+## System One
+
+The words for the System One connection: the one app-wide service that knows which backend
+answers quick typed judgments (a choice, a yes or no, a probability), can reach it, and shows its
+state in the status bar and in Settings › Connections.
+
+**System One choice**:
+The one app-wide setting for which backend answers: local only (the default), local first or hosted
+first. An unrecognised stored value reads as local only.
+_Avoid_: mode, routing, provider setting
+
+**Local-only project**:
+A project whose folder, or a folder above it, holds the claude-mods marker file
+`.claude/system-one-local-only`. System One from that project is the local model or nothing,
+whatever the System One choice says.
+_Avoid_: private project, offline project
+
+**Local model**:
+The `laya-serve` answering on a loopback port on this machine, called Laya in the status bar.
+_Avoid_: local server alone, which says nothing of what it serves; Laya app, which is the unrelated
+desktop app
+
+**Hosted model**:
+Jev, answering at `https://api.typesafe.ai` with the operator's key.
+_Avoid_: cloud model, remote model
+
+**Unavailable**:
+Said of a backend that is unreachable or busy (Laya `503`; Jev `429` or `529`), and so of a System
+One that has no backend able to answer. A failed or unsure single answer doesn't make a backend
+unavailable.
+_Avoid_: down, offline, failed
+
+**Supervised**:
+Said of a local model Quay started: Quay owns its lifetime, probes it, restarts it and stops it.
+_Avoid_: managed, owned
+
+**Adopted**:
+Said of a local model someone else started, found on the configured port by its identity check.
+Quay uses it and probes it, but never restarts or stops it.
+_Avoid_: attached, external, borrowed
+
+**Gave up**:
+Where a supervised local model ends after its last restart fails. Quay stops restarting it and
+waits for Restart, though it still adopts a `laya-serve` started by hand.
+_Avoid_: crashed, dead, failed
