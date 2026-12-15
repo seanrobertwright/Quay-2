@@ -70,7 +70,7 @@ impl SystemOne {
     /// Writes `config` to Quay's settings file, then hands it to the core.
     pub fn save(&self, config: Config) -> Result<(), String> {
         let _saving = self.saving.lock();
-        crate::slices::workspace::settings::save_system_one(config.run_local_laya, config.port)
+        super::settings::save(config)
             .map_err(|e| format!("Could not save the System One settings: {}", e))?;
         self.settings_saved(config);
         Ok(())

@@ -5,5 +5,6 @@ pub mod commands;
 pub mod core;
 pub mod driver;
 pub mod identity;
+pub mod settings;
 
 pub use driver::SystemOne;

@@ -4,7 +4,7 @@ use tauri::State;
 
 use super::core::{Config, Snapshot};
 use super::driver::SystemOne;
-use crate::slices::workspace::settings;
+use super::settings;
 
 /// The event the webview hears each time the snapshot changes.
 pub const SYSTEM_ONE_CHANGED_EVENT: &str = "system-one-changed";

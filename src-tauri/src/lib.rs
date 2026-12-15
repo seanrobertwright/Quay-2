@@ -308,13 +308,9 @@ pub fn run() {
             });
 
             // The System One connection looks at the local Laya's port when running it is on (#1344).
-            let app_settings = slices::workspace::settings::load();
             let system_one_events = app_handle.clone();
             app.manage(slices::system_one::SystemOne::start(
-                slices::system_one::core::Config {
-                    run_local_laya: app_settings.run_local_laya,
-                    port: app_settings.laya_port,
-                },
+                slices::system_one::settings::load(),
                 move |snapshot| {
                     let _ = system_one_events.emit(slices::system_one::commands::SYSTEM_ONE_CHANGED_EVENT, snapshot);
                 },

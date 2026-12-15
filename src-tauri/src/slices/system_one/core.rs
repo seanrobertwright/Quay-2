@@ -116,7 +116,7 @@ pub struct Snapshot {
 impl Core {
     /// The state before any settings are read: off, on the default port.
     pub fn new() -> Core {
-        Core { config: Config { run_local_laya: false, port: crate::slices::workspace::settings::DEFAULT_LAYA_PORT }, local: Local::Off, epoch: 0 }
+        Core { config: Config { run_local_laya: false, port: super::settings::DEFAULT_LAYA_PORT }, local: Local::Off, epoch: 0 }
     }
 
     pub fn local(&self) -> Local {
