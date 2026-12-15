@@ -7,6 +7,7 @@ import { Bell, Coins, Folder, GitBranch, Volume2, VolumeX } from "lucide-react";
 import { neonPart } from "../../lib/neon.ts";
 import { ContextMenu, type ContextMenuItem } from "../overlay/ContextMenu.tsx";
 import { useContextMenu } from "../overlay/useContextMenu.ts";
+import { SYSTEM_ONE_TONE_CLASS } from "../system-one/status.ts";
 import {
   STATUS_BAR_HEIGHT,
   spendDisplay,
@@ -56,12 +57,6 @@ const BAR_STYLE: CSSProperties = { height: STATUS_BAR_HEIGHT };
 
 const ITEM_BASE =
   "h-full inline-flex items-center gap-1.5 px-2 rounded-xs transition-colors hover:bg-[#21262d] hover:text-[#e6edf3] cursor-pointer";
-
-const SYSTEM_ONE_DOT_CLASS: Record<SystemOneStatus["dot"], string> = {
-  green: "bg-[#3fb950] text-[#3fb950]",
-  amber: "bg-[#d29922] text-[#d29922]",
-  red: "bg-[#f85149] text-[#f85149]",
-};
 
 const SPEND_TONE_CLASS: Record<SpendTone, string> = {
   normal: "text-[#e3b341] hover:text-[#f2cc60]",
@@ -201,7 +196,7 @@ export const StatusBar = ({
               <span
                 aria-hidden="true"
                 data-dot={systemOne.dot}
-                className={`w-2 h-2 rounded-full shrink-0 ${SYSTEM_ONE_DOT_CLASS[systemOne.dot]}`}
+                className={`w-2 h-2 rounded-full shrink-0 ${SYSTEM_ONE_TONE_CLASS[systemOne.dot].dot}`}
               />
               <span>{systemOne.label}</span>
             </button>

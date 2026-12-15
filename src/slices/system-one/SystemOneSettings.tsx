@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Cpu } from "lucide-react";
 
+import { SYSTEM_ONE_TONE_CLASS, systemOneStateView } from "./status.ts";
 import type { SystemOneSnapshot } from "./types.ts";
 
 /** The `data-settings-anchor` `SettingsDialog` scrolls to for a request to open Settings at System One. */
@@ -11,33 +12,12 @@ export const SYSTEM_ONE_ANCHOR = "system-one";
 
 /** The Local Laya status line for `snapshot`, saying what Quay sees on the port. */
 export function localLayaStatusLine(snapshot: SystemOneSnapshot | null): string {
-  if (!snapshot) return "Reading…";
-  const { port } = snapshot;
-  switch (snapshot.local.kind) {
-    case "off":
-      return "Off.";
-    case "checking-port":
-      return `Checking port ${port}…`;
-    case "adopted":
-      return `Ready on port ${port}, started outside Quay. Quay won't restart or stop it.`;
-    case "port-taken":
-      return `Port ${port} taken by a program that isn't laya-serve. Quay won't stop it.`;
-    case "not-running":
-      return `Not running on port ${port}. Start laya-serve on that port and Quay will use it.`;
-  }
+  return snapshot ? systemOneStateView(snapshot.local, snapshot.port).settingsLine : "Reading…";
 }
 
-/** The Local Laya status line's colour, matching the status bar item's dot. */
+/** The Local Laya status line's colour, the same tone as the status bar item's dot. */
 function statusClass(snapshot: SystemOneSnapshot | null): string {
-  switch (snapshot?.local.kind) {
-    case "adopted":
-      return "text-[#3fb950]";
-    case "port-taken":
-    case "not-running":
-      return "text-[#f85149]";
-    default:
-      return "text-[#8b949e]";
-  }
+  return SYSTEM_ONE_TONE_CLASS[snapshot ? systemOneStateView(snapshot.local, snapshot.port).tone : "grey"].text;
 }
 
 export const SystemOneSettings = ({ snapshot }: { snapshot: SystemOneSnapshot | null }) => {

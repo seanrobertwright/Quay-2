@@ -71,6 +71,21 @@ test("the status line follows the snapshot", async () => {
   assert.equal(line(), "Checking port 8765…");
 });
 
+test("the status line takes the status bar dot's colour for each state", async () => {
+  fakeSave();
+  const tone = () => document.querySelector('[role="status"]')?.className ?? "";
+  const cases: [SystemOneSnapshot["local"]["kind"], string][] = [
+    ["adopted", "text-[#3fb950]"],
+    ["checking-port", "text-[#d29922]"],
+    ["port-taken", "text-[#f85149]"],
+    ["not-running", "text-[#f85149]"],
+  ];
+  for (const [kind, colour] of cases) {
+    await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind } } }));
+    assert.ok(tone().includes(colour), `${kind} reads ${colour}`);
+  }
+});
+
 test("ticking the run checkbox saves it with the port shown", async () => {
   const saves = fakeSave();
   await mount(createElement(SystemOneSettings, { snapshot: OFF }));
