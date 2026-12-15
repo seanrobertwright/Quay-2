@@ -59,7 +59,7 @@ fn stored_laya_port<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result
 
 /// The Local Laya settings saved in Quay's storage folder.
 pub fn load() -> Config {
-    app_settings::load_section::<Stored>().into()
+    read_from(&app_settings::settings_path())
 }
 
 /// Saves the Local Laya settings in Quay's storage folder, keeping every other setting.

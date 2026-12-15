@@ -1,8 +1,8 @@
 //! Quay's global settings, kept in `settings.json` in Quay's storage folder. A missing
 //! file, key or unreadable file leaves every setting at its default.
 //!
-//! Other slices keep their own sections of the file: they read them with [`load_section`] and
-//! write them with [`merge_into`], which keeps every other setting.
+//! Other slices keep their own sections of the file: they read them with [`read_from`] on
+//! [`settings_path`] and write them with [`merge_into`], which keeps every other setting.
 
 use std::path::{Path, PathBuf};
 
@@ -30,11 +30,6 @@ pub fn settings_path() -> PathBuf {
 
 /// The settings saved in Quay's storage folder.
 pub fn load() -> AppSettings {
-    read_from(&settings_path())
-}
-
-/// One slice's settings, read from the settings file in Quay's storage folder.
-pub fn load_section<T: DeserializeOwned + Default>() -> T {
     read_from(&settings_path())
 }
 
