@@ -3,6 +3,8 @@
 // and today's spend formatting against the daily spend limit (P5).
 import { isSamePath } from "../../utils/paths.ts";
 import type { ArchonHealth } from "../archon/types.ts";
+import { systemOneStateView, type SystemOneTone } from "../system-one/status.ts";
+import type { SystemOneSnapshot } from "../system-one/types.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { Project } from "../workspace/types.ts";
 import { spendText } from "./barBadges.ts";
@@ -43,6 +45,20 @@ export function mergeArchonHealth(
     return { kind: "offline", port: polled.port };
   }
   return polled;
+}
+
+/** The System One item as the status bar shows it: the label, the dot's colour and the tooltip. */
+export interface SystemOneStatus {
+  label: string;
+  dot: SystemOneTone;
+  tooltip: string;
+}
+
+/** The System One item for `snapshot`, or null while it is hidden. */
+export function systemOneStatusFrom(snapshot: SystemOneSnapshot | null): SystemOneStatus | null {
+  if (!snapshot || !snapshot.runLocalLaya) return null;
+  const view = systemOneStateView(snapshot.local, snapshot.port);
+  return view.barLabel === null ? null : { label: view.barLabel, dot: view.tone, tooltip: view.tooltip };
 }
 
 /** The active project and its checked-out git branch, for the left side of the status bar. */

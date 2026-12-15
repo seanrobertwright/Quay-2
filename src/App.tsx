@@ -24,8 +24,10 @@ import { ModulePanel } from "./slices/shell/ModulePanel";
 import { ProjectPanel, type ProjectPanelFocus } from "./slices/shell/ProjectPanel";
 import { SettingsDialog, type SettingsFocusRequest } from "./slices/shell/SettingsDialog";
 import { StatusBar } from "./slices/shell/StatusBar";
-import { activeProjectBranch } from "./slices/shell/statusBarState";
+import { activeProjectBranch, systemOneStatusFrom } from "./slices/shell/statusBarState";
 import { useArchonHealth } from "./slices/shell/useArchonHealth";
+import { useSystemOne } from "./slices/system-one/useSystemOne";
+import { SystemOneSettings } from "./slices/system-one/SystemOneSettings";
 import { isWindowShown, onWindowShownChange } from "./lib/windowShown";
 import { useShellPrefs } from "./slices/shell/useShellPrefs";
 import { applyShellAccent } from "./slices/shell/shellAccent";
@@ -1158,6 +1160,7 @@ export function App() {
     enabled: shellPrefs.statusBar,
     workflowsOnline: workflowsActive ? workflows.data.archon.online : null,
   });
+  const systemOne = useSystemOne();
   const statusBarProjectBranch = useMemo(
     () => activeProjectBranch(activeProject, projects, projectWorktrees),
     [activeProject, projects, projectWorktrees],
@@ -1744,6 +1747,7 @@ export function App() {
           spendAllTimeUsd={claudeStats?.total_cost_usd ?? null}
           archon={archonHealth}
           githubTrouble={pollTrouble(githubPollMarker)}
+          systemOne={systemOneStatusFrom(systemOne)}
           soundChime={shellPrefs.soundChime}
           onSetSoundChime={(on) => setShellPref("soundChime", on)}
           onOpenProjects={() => setOpenModule("projects")}
@@ -1752,6 +1756,7 @@ export function App() {
           onOpenAgents={() => setOpenModule("agents")}
           onOpenWorkflows={openEngineStrip}
           onOpenSpend={() => setIsTokenSpendOpen(true)}
+          onOpenSystemOne={() => openSettingsOn("system-one")}
           onHide={() => setShellPref("statusBar", false)}
         />
       )}
@@ -1966,6 +1971,7 @@ export function App() {
             }
           />
         }
+        systemOneSection={<SystemOneSettings snapshot={systemOne} />}
         focusRequest={settingsState.focus}
         onOpenTokenSpend={() => setIsTokenSpendOpen(true)}
         onOpenLogsFolder={openLogsFolder}
