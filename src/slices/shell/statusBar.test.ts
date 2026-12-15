@@ -17,6 +17,7 @@ import {
   archonHealthFrom,
   mergeArchonHealth,
   spendDisplay,
+  systemOneStatusFrom,
   waitingSummary,
 } from "./statusBarState.ts";
 
@@ -139,6 +140,34 @@ test("mergeArchonHealth reflects immediate online/offline transitions from the W
   });
 });
 
+test("systemOneStatusFrom hides the item while System One is off or not yet read", () => {
+  assert.equal(systemOneStatusFrom(null), null);
+  assert.equal(systemOneStatusFrom({ runLocalLaya: false, port: 8000, local: { kind: "off" } }), null);
+});
+
+test("systemOneStatusFrom shows an adopted laya-serve as Laya, green, owned by someone else", () => {
+  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, local: { kind: "adopted" } });
+  assert.ok(status);
+  assert.equal(status.label, "System One · Laya");
+  assert.equal(status.dot, "green");
+  assert.match(status.tooltip, /Quay won't restart or stop it/);
+  assert.match(status.tooltip, /8765/);
+});
+
+test("systemOneStatusFrom shows a port held by another program as port N taken, red", () => {
+  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, local: { kind: "port-taken" } });
+  assert.ok(status);
+  assert.equal(status.label, "System One · port 8765 taken");
+  assert.equal(status.dot, "red");
+});
+
+test("systemOneStatusFrom shows a free port as unavailable, red, and a port check as checking, amber", () => {
+  const free = systemOneStatusFrom({ runLocalLaya: true, port: 8765, local: { kind: "not-running" } });
+  assert.deepEqual([free?.label, free?.dot], ["System One · unavailable", "red"]);
+  const checking = systemOneStatusFrom({ runLocalLaya: true, port: 8765, local: { kind: "checking-port" } });
+  assert.deepEqual([checking?.label, checking?.dot], ["System One · checking", "amber"]);
+});
+
 test("spendDisplay formats unknown, normal, warning (80%+), and over-limit (100%+) spend", () => {
   assert.deepEqual(spendDisplay(null), {
     text: "$–",
@@ -215,6 +244,7 @@ function renderBar(over: Partial<Props> = {}) {
     spendAllTimeUsd: 42.5,
     archon: { kind: "online", port: 3090 },
     githubTrouble: null,
+    systemOne: null,
     soundChime: true,
     onSetSoundChime: (on) => calls.push(`soundChime:${on}`),
     onOpenProjects: () => calls.push("projects"),
@@ -223,6 +253,7 @@ function renderBar(over: Partial<Props> = {}) {
     onOpenAgents: () => calls.push("agents"),
     onOpenWorkflows: () => calls.push("workflows"),
     onOpenSpend: () => calls.push("spend"),
+    onOpenSystemOne: () => calls.push("system-one"),
     onHide: () => calls.push("hide"),
     ...over,
   };
@@ -282,6 +313,31 @@ test("StatusBar shows Archon offline without a glowing dot and omits missing pro
   assert.equal(archonBtn.querySelector('[data-neon="dot"]') === null, true);
 });
 
+test("the System One item sits beside Archon, is labelled with its state and opens Settings", () => {
+  const hidden = renderBar({ systemOne: null });
+  assert.equal(hidden.footer.querySelector('button[aria-label^="System One"]') === null, true, "hidden while off");
+  act(() => mounted?.root.unmount());
+  mounted?.container.remove();
+  mounted = null;
+
+  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, local: { kind: "adopted" } });
+  const { footer, buttonNamed, calls } = renderBar({ systemOne: status });
+  const item = buttonNamed("System One · Laya");
+  assert.match(item.title, /Quay won't restart or stop it/);
+  assert.equal(item.textContent, "System One · Laya");
+  const buttons = [...footer.querySelectorAll("button")];
+  assert.equal(buttons.indexOf(item), buttons.indexOf(buttonNamed("Archon: online")) + 1, "right after Archon");
+  act(() => item.click());
+  assert.deepEqual(calls, ["system-one"]);
+});
+
+test("the System One item's dot is coloured by its state", () => {
+  const taken = systemOneStatusFrom({ runLocalLaya: true, port: 8765, local: { kind: "port-taken" } });
+  const { buttonNamed } = renderBar({ systemOne: taken });
+  const dot = buttonNamed("System One · port 8765 taken").querySelector("[data-dot]");
+  assert.equal(dot?.getAttribute("data-dot"), "red");
+});
+
 test("right-clicking the status bar opens Hide status bar and invokes onHide", () => {
   const { footer, calls } = renderBar();
   act(() => {
@@ -336,6 +392,7 @@ test("muting from the status bar turns the saved Sound chime setting off and kee
       spendTodayUsd: null,
       archon: { kind: "unknown" },
       githubTrouble: null,
+      systemOne: null,
       soundChime: prefs.soundChime,
       onSetSoundChime: (on: boolean) => setPref("soundChime", on),
       onOpenProjects: () => {},
@@ -344,6 +401,7 @@ test("muting from the status bar turns the saved Sound chime setting off and kee
       onOpenAgents: () => {},
       onOpenWorkflows: () => {},
       onOpenSpend: () => {},
+      onOpenSystemOne: () => {},
       onHide: () => {},
     });
   };

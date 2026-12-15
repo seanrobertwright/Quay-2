@@ -3,6 +3,7 @@
 // and today's spend formatting against the daily spend limit (P5).
 import { isSamePath } from "../../utils/paths.ts";
 import type { ArchonHealth } from "../archon/types.ts";
+import type { SystemOneSnapshot } from "../system-one/types.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { Project } from "../workspace/types.ts";
 import { spendText } from "./barBadges.ts";
@@ -43,6 +44,43 @@ export function mergeArchonHealth(
     return { kind: "offline", port: polled.port };
   }
   return polled;
+}
+
+/** The System One item as the status bar shows it: the label, the dot's colour and the tooltip. */
+export interface SystemOneStatus {
+  label: string;
+  dot: "green" | "amber" | "red";
+  tooltip: string;
+}
+
+/** The System One item for `snapshot`, or null while it is hidden. */
+export function systemOneStatusFrom(snapshot: SystemOneSnapshot | null): SystemOneStatus | null {
+  if (!snapshot || !snapshot.runLocalLaya) return null;
+  const { port } = snapshot;
+  switch (snapshot.local.kind) {
+    case "off":
+      return null;
+    case "checking-port":
+      return { label: "System One · checking", dot: "amber", tooltip: `Looking at port ${port} for laya-serve` };
+    case "adopted":
+      return {
+        label: "System One · Laya",
+        dot: "green",
+        tooltip: `laya-serve on port ${port}, started outside Quay. Quay won't restart or stop it.`,
+      };
+    case "port-taken":
+      return {
+        label: `System One · port ${port} taken`,
+        dot: "red",
+        tooltip: `A program that isn't laya-serve holds port ${port}. Quay won't stop it; pick another port in Settings.`,
+      };
+    case "not-running":
+      return {
+        label: "System One · unavailable",
+        dot: "red",
+        tooltip: `Nothing is listening on port ${port}. Start laya-serve on that port and Quay will use it.`,
+      };
+  }
 }
 
 /** The active project and its checked-out git branch, for the left side of the status bar. */

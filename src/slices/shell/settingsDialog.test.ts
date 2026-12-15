@@ -51,6 +51,7 @@ async function render(over: Partial<Props> = {}) {
     spendTodayUsd: 4.12,
     appVersion: "0.9.0",
     connectRow: null,
+    systemOneSection: null,
     focusRequest: null,
     onOpenTokenSpend: () => calls.push("spend"),
     onOpenLogsFolder: () => calls.push("logs"),
@@ -265,6 +266,24 @@ test("Quay holds Token spend, Logs folder, and Check for updates; modal hand-off
   updates.blur();
   await rerender({ focusRequest: { target: "check-for-updates", seq: 2 } });
   assert.equal(isFocused(updates), true);
+});
+
+test("a request for System One opens Connections at the System One section and focuses its first control", async () => {
+  const { SystemOneSettings } = await import("../system-one/SystemOneSettings.tsx");
+  const { container } = await render({
+    focusRequest: { target: "system-one", seq: 1 },
+    systemOneSection: createElement(SystemOneSettings, {
+      snapshot: { runLocalLaya: true, port: 8765, local: { kind: "adopted" } },
+    }),
+  });
+  const dlg = dialog(container);
+  assert.equal(navButton(dlg, "Connections").getAttribute("aria-current"), "page");
+  const section = dlg.querySelector<HTMLElement>('[data-settings-anchor="system-one"]');
+  assert.ok(section, "System One section");
+  assert.equal(section.closest("[hidden]") === null, true, "shown");
+  const run = section.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  assert.ok(run);
+  assert.equal(isFocused(run), true);
 });
 
 test("Escape closes the Settings dialog via the overlay stack", async () => {

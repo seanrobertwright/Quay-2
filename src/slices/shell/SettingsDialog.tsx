@@ -14,6 +14,7 @@ import {
 import { PieWire } from "../pie/PieWire.tsx";
 import { HistorySettings } from "../conversation-history/HistorySettings.tsx";
 import { pieRing } from "../pie/pieRing.ts";
+import { SYSTEM_ONE_ANCHOR } from "../system-one/SystemOneSettings.tsx";
 import { useDialogFocus, useOverlay } from "../overlay/useOverlay.ts";
 import {
   parseSpendLimit,
@@ -33,7 +34,7 @@ export type SettingsSectionId = "general" | "pie-menu" | "connections" | "quay";
  * updates or a link to the Antigravity Connect row. `seq` increments so a repeat focuses again.
  */
 export interface SettingsFocusRequest {
-  target: "connect-antigravity" | "check-for-updates";
+  target: "connect-antigravity" | "check-for-updates" | "system-one";
   seq: number;
 }
 
@@ -47,6 +48,8 @@ interface SettingsDialogProps {
   appVersion: string;
   /** The Connect row for Antigravity, rendered in the Connections section. */
   connectRow: ReactNode;
+  /** The System One section, rendered in the Connections section under the Connect row. */
+  systemOneSection: ReactNode;
   focusRequest: SettingsFocusRequest | null;
   onOpenTokenSpend: () => void;
   onOpenLogsFolder: () => void;
@@ -306,6 +309,7 @@ export const SettingsDialog = ({
   spendTodayUsd,
   appVersion,
   connectRow,
+  systemOneSection,
   focusRequest,
   onOpenTokenSpend,
   onOpenLogsFolder,
@@ -323,7 +327,7 @@ export const SettingsDialog = ({
 
   if (focusRequest && focusRequest.seq !== handledFocusSeq) {
     setHandledFocusSeq(focusRequest.seq);
-    setSection(focusRequest.target === "connect-antigravity" ? "connections" : "quay");
+    setSection(focusRequest.target === "check-for-updates" ? "quay" : "connections");
   } else if (isOpen && !wasOpen && !focusRequest) {
     setSection("general");
   }
@@ -342,6 +346,10 @@ export const SettingsDialog = ({
       updatesButtonRef.current?.focus();
     } else if (focusTarget === "connect-antigravity") {
       connectionsRef.current?.querySelector<HTMLButtonElement>("button[aria-expanded]")?.focus();
+    } else if (focusTarget === "system-one") {
+      const section = connectionsRef.current?.querySelector<HTMLElement>(`[data-settings-anchor="${SYSTEM_ONE_ANCHOR}"]`);
+      section?.scrollIntoView?.({ block: "start" });
+      section?.querySelector<HTMLElement>("input, button")?.focus();
     }
   }, [isOpen, focusSeq, focusTarget]);
 
@@ -538,6 +546,7 @@ export const SettingsDialog = ({
                 Connect external agent CLIs that need a static MCP relay entry to reach Quay.
               </p>
               {connectRow}
+              {systemOneSection}
             </div>
 
             {section === "quay" && (

@@ -1,5 +1,5 @@
 // The full-width status bar along the bottom edge of Quay's window: selected project and branch on
-// the left, Archon server health, GitHub while polling is in trouble, Waiting on you count, today's
+// the left, Archon server health, System One while it is on, GitHub while polling is in trouble, Waiting on you count, today's
 // spend, and the chime mute button on the right. Each other item opens its panel or modal when pressed, and right-clicking offers "Hide
 // status bar" via Quay's shared context menu.
 import { useMemo, type CSSProperties } from "react";
@@ -14,6 +14,7 @@ import {
   type ActiveBranchInfo,
   type ArchonHealthState,
   type SpendTone,
+  type SystemOneStatus,
 } from "./statusBarState.ts";
 
 export interface StatusBarProps {
@@ -34,6 +35,8 @@ export interface StatusBarProps {
    * class, the state in words for the button's name, and its tooltip.
    */
   githubTrouble: { dotClass: string; text: string; tooltip: string } | null;
+  /** The System One item, from `systemOneStatusFrom`, or null while System One is off. */
+  systemOne: SystemOneStatus | null;
   /** The saved Sound chime setting: false while Quay is muted. */
   soundChime: boolean;
   /** Saves the Sound chime setting; the mute button passes the opposite of `soundChime`. */
@@ -44,6 +47,8 @@ export interface StatusBarProps {
   onOpenAgents: () => void;
   onOpenWorkflows: () => void;
   onOpenSpend: () => void;
+  /** Opens Settings at the System One section. */
+  onOpenSystemOne: () => void;
   onHide: () => void;
 }
 
@@ -51,6 +56,12 @@ const BAR_STYLE: CSSProperties = { height: STATUS_BAR_HEIGHT };
 
 const ITEM_BASE =
   "h-full inline-flex items-center gap-1.5 px-2 rounded-xs transition-colors hover:bg-[#21262d] hover:text-[#e6edf3] cursor-pointer";
+
+const SYSTEM_ONE_DOT_CLASS: Record<SystemOneStatus["dot"], string> = {
+  green: "bg-[#3fb950] text-[#3fb950]",
+  amber: "bg-[#d29922] text-[#d29922]",
+  red: "bg-[#f85149] text-[#f85149]",
+};
 
 const SPEND_TONE_CLASS: Record<SpendTone, string> = {
   normal: "text-[#e3b341] hover:text-[#f2cc60]",
@@ -66,6 +77,7 @@ export const StatusBar = ({
   dailyLimitUsd = null,
   archon,
   githubTrouble,
+  systemOne,
   soundChime,
   onSetSoundChime,
   onOpenProjects,
@@ -74,6 +86,7 @@ export const StatusBar = ({
   onOpenAgents,
   onOpenWorkflows,
   onOpenSpend,
+  onOpenSystemOne,
   onHide,
 }: StatusBarProps) => {
   const menu = useContextMenu<"bar">();
@@ -149,7 +162,7 @@ export const StatusBar = ({
           )}
         </div>
 
-        {/* Right: Archon health, GitHub polling in trouble, Waiting on you, Today's spend, chime mute */}
+        {/* Right: Archon health, System One, GitHub polling in trouble, Waiting on you, Today's spend, chime mute */}
         <div className="flex items-center h-full shrink-0 gap-0.5">
           {(archon.kind === "online" || archon.kind === "offline") && (
             <button
@@ -174,6 +187,23 @@ export const StatusBar = ({
               {archon.kind === "offline" && (
                 <span className="text-[#6e7681] @max-[42rem]:hidden">offline</span>
               )}
+            </button>
+          )}
+
+          {systemOne && (
+            <button
+              type="button"
+              onClick={onOpenSystemOne}
+              aria-label={systemOne.label}
+              title={`${systemOne.tooltip} — open Settings`}
+              className={`${ITEM_BASE} shrink-0 text-[#c9d1d9]`}
+            >
+              <span
+                aria-hidden="true"
+                data-dot={systemOne.dot}
+                className={`w-2 h-2 rounded-full shrink-0 ${SYSTEM_ONE_DOT_CLASS[systemOne.dot]}`}
+              />
+              <span>{systemOne.label}</span>
             </button>
           )}
 
