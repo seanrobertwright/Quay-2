@@ -27,6 +27,7 @@ Quay 2 is strictly organized around **Vertical Slice Architecture (VSA)** rather
 - **`audit`**: Pre-PR Audit Gate: scans changed file names and the git diff for secrets, key files and personal paths.
 - **`workspace`**: Project directory registration, configuration persistence, and worktree discovery.
 - **`project_files`**: Lists one folder of a registered project, or of a worktree git lists for one, for the Files section, folders first, never through a symbolic link or junction. Also watches the folders the Files section shows expanded, up to a limit per root, and sends a debounced `project-files-folder-changed` event when one's entries change.
+- **`system_one`**: The System One connection: the local Laya's Run and Port settings, a pure core that turns events into effects, and a driver that checks the port, adopts a `laya-serve` already on it, probes `GET /health`. Each new snapshot reaches the webview as `system-one-changed`.
 
 ### Frontend Slices (`src/slices/`)
 - **`terminal/`**: Terminal lifecycle powered by `@xterm/xterm`, fit addon, emoji width provider, and modal launcher.
@@ -42,6 +43,7 @@ Quay 2 is strictly organized around **Vertical Slice Architecture (VSA)** rather
 - **`workflows/`**: The Workflows panel (engine strip, Needs you, Running, Start, Recent) over Archon, the Machina Factory and Praxis, the companion's Run view with each run's decision, the run lens, and the Factory's New work order and Factory config stage tabs.
 - **`project-files/`**: The Files section's tree: a project's folder, or the folder of the worktree its card has selected, listed one folder at a time, walkable by keyboard as a WAI-ARIA tree.
 - **`sessions/`**: Types for the Claude Code sessions and token spend the backend reports, which Session history and the token spend meter show.
+- **`system-one/`**: The System One section of Settings › Connections (the Local Laya group) and the per-state words and colours the status bar's System One item shares with it.
 
 > [!IMPORTANT]
 > **VSA Rule**: When adding or updating a feature, keep backend logic within `src-tauri/src/slices/<feature>/` and frontend UI within `src/slices/<feature>/`. Do not introduce circular dependencies between unrelated slices.
