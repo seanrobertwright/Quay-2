@@ -226,7 +226,7 @@ export const SystemOneSettings = ({ snapshot }: { snapshot: SystemOneSnapshot | 
               Run laya-serve when Quay starts
             </label>
             <span id={runDetailId} className="text-[11px] text-[#8b949e]">
-              With the port free, Quay starts its own, restarts it up to three times if it fails, and stops it when
+              With the port free, Quay starts its own, restarts it a few times if it fails, and stops it when
               Quay exits or this is turned off. Quay uses a
               laya-serve already on the port and never restarts or stops one it didn't start.
             </span>

@@ -14,9 +14,9 @@ export type SystemOneLocal =
   /** Ready, started by Quay. */
   | { kind: "supervised" }
   | { kind: "stopping" }
-  /** A server Quay started failed; restart `attempt` (of 3) follows a wait of `waitSecs`. */
+  /** A server Quay started failed; restart `attempt` (of `RESTARTS_BEFORE_GIVING_UP`) follows a wait of `waitSecs`. */
   | { kind: "restarting"; attempt: number; waitSecs: number }
-  /** The third restart failed too. Quay only adopts a laya-serve started by hand until Restart. */
+  /** The last restart failed too. Quay only adopts a laya-serve started by hand until Restart. */
   | { kind: "gave-up" }
   | { kind: "not-found" };
 
