@@ -7,6 +7,7 @@ pub mod driver;
 pub mod hosted;
 pub mod identity;
 pub mod key;
+pub mod server_log;
 pub mod settings;
 
 pub use driver::SystemOne;

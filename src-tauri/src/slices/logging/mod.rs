@@ -135,6 +135,24 @@ mod tests {
     }
 
     #[test]
+    fn the_daily_cleanup_leaves_the_laya_serve_logs_alone() {
+        use crate::slices::system_one::server_log::{LOG_FILE, OLD_LOG_FILE};
+        let dir = temp_dir("laya-serve");
+        for day in 1..=10 {
+            fs::write(dir.join(format!("quay.2020-01-{:02}.log", day)), "old").unwrap();
+        }
+        fs::write(dir.join(LOG_FILE), "laya-serve output").unwrap();
+        fs::write(dir.join(OLD_LOG_FILE), "older laya-serve output").unwrap();
+
+        let guard = file_dispatch(&dir).map(|(guard, _)| guard);
+
+        drop(guard);
+        assert!(log_files(&dir).len() <= LOG_FILES_KEPT, "the cleanup ran: {:?}", log_files(&dir));
+        assert_eq!(fs::read_to_string(dir.join("laya-serve.log")).unwrap(), "laya-serve output");
+        assert_eq!(fs::read_to_string(dir.join("laya-serve.1.log")).unwrap(), "older laya-serve output");
+    }
+
+    #[test]
     fn a_logged_line_reaches_the_daily_file_once_the_guard_drops() {
         let dir = temp_dir("line");
         let (guard, dispatch) = file_dispatch(&dir).expect("file logging starts");
