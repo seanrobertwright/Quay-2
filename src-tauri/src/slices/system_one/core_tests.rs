@@ -350,7 +350,7 @@ fn an_exit_before_ready_shows_stopped_after_the_tree_is_killed() {
     let (core, effects) = run(&events);
     assert!(effects.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }));
     assert!(matches!(core.local(), Local::Stopping { .. }));
-    events.push(Event::Killed { run: run_id });
+    events.push(Event::Killed { run: run_id, last_errors: vec![] });
     let (core, effects) = run(&events);
     assert_eq!(core.local(), Local::Stopped);
     assert_eq!(core.snapshot().local, LocalSnapshot::Stopped);
@@ -361,7 +361,7 @@ fn an_exit_before_ready_shows_stopped_after_the_tree_is_killed() {
 fn a_ready_server_that_exits_or_stops_responding_is_killed_and_shows_stopped() {
     let (mut events, _, run_id) = ready();
     events.push(Event::Exited { run: run_id });
-    events.push(Event::Killed { run: run_id });
+    events.push(Event::Killed { run: run_id, last_errors: vec![] });
     assert_eq!(run(&events).0.local(), Local::Stopped);
 
     let (mut events, epoch, run_id) = ready();
@@ -370,8 +370,37 @@ fn a_ready_server_that_exits_or_stops_responding_is_killed_and_shows_stopped() {
     }
     let (_, effects) = run(&events);
     assert!(effects.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }));
-    events.push(Event::Killed { run: run_id });
+    events.push(Event::Killed { run: run_id, last_errors: vec![] });
     assert_eq!(run(&events).0.local(), Local::Stopped);
+}
+
+#[test]
+fn a_failure_shows_the_last_error_lines_until_the_next_start() {
+    let lines = vec!["Traceback (most recent call last):".to_string(), "OSError: [Errno 10048] address in use".to_string()];
+    let (mut events, _) = free_port(config(true, PORT));
+    let run_id = spawn_of(&run(&events).1).0;
+    assert!(run(&events).0.snapshot().last_errors.is_empty());
+    events.push(Event::Exited { run: run_id });
+    events.push(Event::Killed { run: run_id, last_errors: lines.clone() });
+    let (core, effects) = run(&events);
+    assert_eq!(core.snapshot().local, LocalSnapshot::Stopped);
+    assert_eq!(core.snapshot().last_errors, lines);
+    assert!(effects.contains(&Effect::EmitSnapshot));
+
+    // A save that starts it again clears them.
+    events.push(Event::SettingsSaved(Config { models: "english".into(), ..config(true, PORT) }));
+    let (core, _) = run(&events);
+    assert!(core.snapshot().last_errors.is_empty(), "{:?}", core.snapshot().last_errors);
+}
+
+#[test]
+fn a_stop_quay_asked_for_shows_no_error_lines() {
+    let (mut events, _, run_id) = ready();
+    events.push(Event::SettingsSaved(config(false, PORT)));
+    events.push(Event::Killed { run: run_id, last_errors: vec!["INFO:     Shutting down".to_string()] });
+    let (core, _) = run(&events);
+    assert_eq!(core.local(), Local::Off);
+    assert!(core.snapshot().last_errors.is_empty());
 }
 
 #[test]
@@ -393,7 +422,7 @@ fn turning_the_checkbox_off_kills_the_server_and_waits_for_it_before_any_start()
     assert!(!effects.iter().any(|e| matches!(e, Effect::Spawn { .. } | Effect::CheckPort { .. })), "{effects:?}");
 
     // Once it is gone, Quay looks at the port again before it spawns.
-    events.push(Event::Killed { run: run_id });
+    events.push(Event::Killed { run: run_id, last_errors: vec![] });
     let (core, effects) = run(&events);
     assert_eq!(core.local(), Local::CheckingPort);
     assert!(effects.iter().any(|e| matches!(e, Effect::CheckPort { port: PORT, .. })));
@@ -405,7 +434,7 @@ fn turning_it_off_while_starting_kills_and_ends_off() {
     let run_id = spawn_of(&run(&events).1).0;
     events.push(Event::SettingsSaved(config(false, PORT)));
     assert!(run(&events).1.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }));
-    events.push(Event::Killed { run: run_id });
+    events.push(Event::Killed { run: run_id, last_errors: vec![] });
     let (core, effects) = run(&events);
     assert_eq!(core.local(), Local::Off);
     assert!(effects.contains(&Effect::EmitSnapshot));
@@ -416,7 +445,7 @@ fn a_save_that_changes_a_server_field_restarts_it_with_the_new_values() {
     let (mut events, _, run_id) = ready();
     events.push(Event::SettingsSaved(Config { models: "english".into(), ..config(true, PORT) }));
     assert!(run(&events).1.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }));
-    events.push(Event::Killed { run: run_id });
+    events.push(Event::Killed { run: run_id, last_errors: vec![] });
     let (_, effects) = run(&events);
     let epoch = epoch_of(&effects);
     events.push(Event::PortChecked { epoch, listening: false });
@@ -447,7 +476,7 @@ fn what_an_old_server_reports_is_ignored() {
     let (mut events, _, run_id) = ready();
     events.push(Event::SpawnFailed { run: run_id + 7 });
     events.push(Event::Exited { run: run_id + 7 });
-    events.push(Event::Killed { run: run_id + 7 });
+    events.push(Event::Killed { run: run_id + 7, last_errors: vec![] });
     assert!(matches!(run(&events).0.local(), Local::Supervised { .. }));
 }
 

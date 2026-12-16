@@ -203,8 +203,9 @@ pub enum Event {
     SpawnFailed { run: u64 },
     /// The server of `run` exited on its own.
     Exited { run: u64 },
-    /// The kill of `run` finished: its tree is gone, or `KILL_WAIT` passed.
-    Killed { run: u64 },
+    /// The kill of `run` finished: its tree is gone, or `KILL_WAIT` passed. `last_errors` are the
+    /// last lines it wrote to stderr, oldest first, at most `server_log::LAST_ERRORS_KEPT`.
+    Killed { run: u64, last_errors: Vec<String> },
     /// A well-formed Jev key was stored.
     KeySaved,
     /// The stored Jev key was deleted.
@@ -262,6 +263,8 @@ pub struct Core {
     jev_key: JevKey,
     /// Bumped whenever the key or the choice changes, so a check of what was there before is ignored.
     key_epoch: u64,
+    /// The last error lines of a server Quay started that failed; empty otherwise.
+    last_errors: Vec<String>,
 }
 
 /// The local Laya's state as the webview sees it.
@@ -293,12 +296,23 @@ pub struct Snapshot {
     pub choice: Choice,
     pub local: LocalSnapshot,
     pub jev_key: JevKey,
+    /// After a server Quay started failed, the last lines it wrote to stderr, oldest first.
+    /// Empty otherwise.
+    pub last_errors: Vec<String>,
 }
 
 impl Core {
     /// The state before any settings are read: off, on the default port.
     pub fn new() -> Core {
-        Core { config: Config::default(), local: Local::Off, epoch: 0, next_run: 1, jev_key: JevKey::NotRead, key_epoch: 0 }
+        Core {
+            config: Config::default(),
+            local: Local::Off,
+            epoch: 0,
+            next_run: 1,
+            jev_key: JevKey::NotRead,
+            key_epoch: 0,
+            last_errors: Vec::new(),
+        }
     }
 
     pub fn local(&self) -> Local {
@@ -331,6 +345,7 @@ impl Core {
             choice: self.config.choice,
             local,
             jev_key: self.jev_key,
+            last_errors: self.last_errors.clone(),
         }
     }
 }
@@ -378,9 +393,10 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
             Local::Starting { run: live, .. } | Local::Supervised { run: live, .. } if live == run => core.stop(run, AfterStop::Stopped),
             _ => (core, Vec::new()),
         },
-        Event::Killed { run } => match core.local {
+        // A failure shows the server's last error lines; a stop Quay asked for doesn't.
+        Event::Killed { run, last_errors } => match core.local {
             Local::Stopping { run: stopping, then: AfterStop::Stopped } if stopping == run => {
-                (Core { local: Local::Stopped, ..core }, Vec::new())
+                (Core { local: Local::Stopped, last_errors, ..core }, Vec::new())
             }
             Local::Stopping { run: stopping, then: AfterStop::FollowSettings } if stopping == run => core.follow_settings(),
             _ => (core, Vec::new()),
@@ -552,13 +568,13 @@ impl Core {
         self
     }
 
-    /// Off when running is off; otherwise look at the port.
+    /// Off when running is off; otherwise look at the port. Error lines of an earlier failure go.
     fn follow_settings(self) -> (Core, Vec<Effect>) {
         if !self.config.run_local_laya {
-            return (Core { local: Local::Off, ..self }, Vec::new());
+            return (Core { local: Local::Off, last_errors: Vec::new(), ..self }, Vec::new());
         }
         let effects = vec![Effect::CheckPort { epoch: self.epoch, port: self.config.port }];
-        (Core { local: Local::CheckingPort, ..self }, effects)
+        (Core { local: Local::CheckingPort, last_errors: Vec::new(), ..self }, effects)
     }
 
     /// Hard-kills server `run` and its tree, then does `then` once it is gone.

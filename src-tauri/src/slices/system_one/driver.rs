@@ -3,7 +3,12 @@
 //! the local Laya, timers, the `laya-serve` process Quay starts and kills, the Jev key store and
 //! the hosted Jev), feeding each result back in. It decides nothing itself, and only reads the
 //! Jev key when the core asks for a key check.
+//!
+//! The output of the server Quay starts goes to `laya-serve.log` (see `server_log`), and the
+//! last lines it wrote to stderr go back to the core with the kill that follows any end of it.
 
+use std::io::{BufRead, BufReader, Read};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,6 +24,7 @@ use super::hosted::HostedClient;
 use crate::spawn::ProcessTree;
 use super::identity::is_laya_serve;
 use super::key::{parse_jev_key, CredentialManager, KeyStore};
+use super::server_log::{LastLines, ServerLog};
 
 /// How long connecting to the local Laya's port may take once it is known to listen.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -32,12 +38,23 @@ const MAX_OPENAPI_BYTES: usize = 1024 * 1024;
 
 /// How often Quay looks at whether a server it started has exited.
 const EXIT_POLL_EVERY: Duration = Duration::from_millis(250);
+/// How long, after a kill, Quay waits for the last of the server's output to reach the log.
+const DRAIN_WAIT: Duration = Duration::from_secs(1);
+/// The longest line of the server's output Quay keeps whole; a longer one is split.
+const MAX_LINE_BYTES: u64 = 4096;
 
 /// The `laya-serve` Quay started, and the `run` the core knows it by.
 struct Server {
     run: u64,
     tree: ProcessTree,
+    /// The last lines it wrote to stderr.
+    tail: Arc<Mutex<LastLines>>,
+    /// The threads copying its stdout and stderr to the log; they end when the pipes close.
+    readers: Vec<std::thread::JoinHandle<()>>,
 }
+
+/// `laya-serve.log`, shared by the readers of the server's output and the stops that write to it.
+type Log = Arc<Mutex<ServerLog>>;
 
 /// Where the server Quay started is kept, if one runs.
 type ServerSlot = Arc<Mutex<Option<Server>>>;
@@ -52,32 +69,36 @@ pub struct SystemOne {
     /// Held while settings are written, so two saves never interleave their read and write.
     saving: Arc<Mutex<()>>,
     server: ServerSlot,
+    log: Log,
 }
 
 impl SystemOne {
     /// Starts the connection on `config` on Quay's async runtime, calling `on_change` with each
-    /// new snapshot.
+    /// new snapshot. The server Quay starts logs to `laya-serve.log` in Quay's logs folder.
     pub fn start(config: Config, on_change: impl Fn(Snapshot) + Send + Sync + 'static) -> SystemOne {
-        SystemOne::start_with(config, Arc::new(CredentialManager), HostedClient::jev(), on_change)
+        SystemOne::start_with(config, Arc::new(CredentialManager), HostedClient::jev(), crate::slices::logging::logs_dir(), on_change)
     }
 
-    /// Starts the connection on `config`, keeping the Jev key in `key_store` and checking it with
-    /// `hosted`.
+    /// Starts the connection on `config`, keeping the Jev key in `key_store`, checking it with
+    /// `hosted`, and writing the output of the server Quay starts to `laya-serve.log` in `log_dir`.
     pub fn start_with(
         config: Config,
         key_store: Arc<dyn KeyStore>,
         hosted: HostedClient,
+        log_dir: PathBuf,
         on_change: impl Fn(Snapshot) + Send + Sync + 'static,
     ) -> SystemOne {
         let (events, mut inbox) = unbounded_channel();
         let snapshot = Arc::new(Mutex::new(Core::new().snapshot()));
         let server = ServerSlot::default();
+        let log: Log = Arc::new(Mutex::new(ServerLog::open(&log_dir)));
         let connection = SystemOne {
             snapshot: snapshot.clone(),
             events: events.clone(),
             key_store: key_store.clone(),
             saving: Arc::default(),
             server: server.clone(),
+            log: log.clone(),
         };
         let world = World { events: events.clone(), key_store, hosted };
         tauri::async_runtime::spawn(async move {
@@ -94,8 +115,8 @@ impl SystemOne {
                         }
                         // The server slot changes here, in event order, so a kill always finds
                         // the server a spawn before it stored.
-                        Effect::Spawn { run, launch } => spawn(run, &launch, &server, &events),
-                        Effect::Kill { run, wait } => kill(run, wait, &server, &events),
+                        Effect::Spawn { run, launch } => spawn(run, &launch, &server, &log, &events),
+                        Effect::Kill { run, wait } => kill(run, wait, &server, &log, &events),
                         effect => world.run(effect),
                     }
                 }
@@ -119,12 +140,12 @@ impl SystemOne {
         Ok(())
     }
 
-    /// Hard-kills the server Quay started, and everything it started, and waits for it to be
-    /// gone. For Quay's exit; the job object it runs in ends it too if Quay crashes.
+    /// Hard-kills the server Quay started, and everything it started, waits for it to be gone,
+    /// and logs the stop. For Quay's exit; the job object it runs in ends it too if Quay crashes.
     pub fn stop_server(&self) {
         let taken = self.server.lock().take();
-        if let Some(mut server) = taken {
-            server.tree.kill();
+        if let Some(server) = taken {
+            end(server, &self.log);
         }
     }
 
@@ -218,14 +239,17 @@ async fn check_key(key_store: Arc<dyn KeyStore>, hosted: &HostedClient) -> KeyCh
     hosted.check_key(&key).await
 }
 
-/// Starts `launch` as server `run`, tied to Quay and with no console window, and watches it for
-/// an exit. A program that can't be started is reported as `SpawnFailed`.
-fn spawn(run: u64, launch: &Launch, server: &ServerSlot, events: &UnboundedSender<Event>) {
+/// Starts `launch` as server `run`, tied to Quay and with no console window, logging the start
+/// and copying its output to the log, and watches it for an exit. A program that can't be
+/// started is reported as `SpawnFailed`.
+fn spawn(run: u64, launch: &Launch, server: &ServerSlot, log: &Log, events: &UnboundedSender<Event>) {
+    let port = launch.set_env.iter().find(|(name, _)| name == "LAYA_PORT").and_then(|(_, port)| port.parse().ok()).unwrap_or(0);
+    log.lock().started(crate::dates::now_ms(), launch, port);
     let mut cmd = crate::spawn::hidden_command(&launch.program);
     cmd.args(&launch.args)
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
     for (name, value) in &launch.set_env {
         cmd.env(name, value);
     }
@@ -233,8 +257,16 @@ fn spawn(run: u64, launch: &Launch, server: &ServerSlot, events: &UnboundedSende
         cmd.env_remove(name);
     }
     match crate::spawn::spawn_tree_tied(&mut cmd) {
-        Ok(tree) => {
-            *server.lock() = Some(Server { run, tree });
+        Ok(mut tree) => {
+            let tail = Arc::new(Mutex::new(LastLines::default()));
+            let mut readers = Vec::new();
+            if let Some(stdout) = tree.child().stdout.take() {
+                readers.push(copy_to_log(stdout, log.clone(), None));
+            }
+            if let Some(stderr) = tree.child().stderr.take() {
+                readers.push(copy_to_log(stderr, log.clone(), Some(tail.clone())));
+            }
+            *server.lock() = Some(Server { run, tree, tail, readers });
             watch_for_exit(run, server.clone(), events.clone());
         }
         Err(e) => {
@@ -262,18 +294,61 @@ fn watch_for_exit(run: u64, server: ServerSlot, events: UnboundedSender<Event>) 
     });
 }
 
-/// Hard-kills server `run` and its whole tree, and reports `Killed` once it is gone or after
-/// `wait`, whichever is first.
-fn kill(run: u64, wait: Duration, server: &ServerSlot, events: &UnboundedSender<Event>) {
+/// Hard-kills server `run` and its whole tree, and reports `Killed`, with the last lines it wrote
+/// to stderr, once it is gone or after `wait`, whichever is first.
+fn kill(run: u64, wait: Duration, server: &ServerSlot, log: &Log, events: &UnboundedSender<Event>) {
     let taken = server.lock().take_if(|live| live.run == run);
     let events = events.clone();
+    let log = log.clone();
     tauri::async_runtime::spawn(async move {
-        if let Some(mut server) = taken {
-            let killing = tokio::task::spawn_blocking(move || server.tree.kill());
+        let mut last_errors = Vec::new();
+        if let Some(server) = taken {
+            let tail = server.tail.clone();
+            let killing = tokio::task::spawn_blocking(move || end(server, &log));
             let _ = tokio::time::timeout(wait, killing).await;
+            last_errors = tail.lock().lines();
         }
-        let _ = events.send(Event::Killed { run });
+        let _ = events.send(Event::Killed { run, last_errors });
     });
+}
+
+/// Hard-kills `server` and its whole tree, waits up to `DRAIN_WAIT` for the rest of its output to
+/// reach the log, then logs how it ended: an exit of its own with its code, or a stop by Quay.
+fn end(mut server: Server, log: &Log) {
+    let exited = server.tree.child().try_wait().ok().flatten();
+    server.tree.kill();
+    let deadline = std::time::Instant::now() + DRAIN_WAIT;
+    while server.readers.iter().any(|reader| !reader.is_finished()) && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let now = crate::dates::now_ms();
+    match exited {
+        Some(status) => log.lock().exited(now, status.code()),
+        None => log.lock().stopped_by_quay(now),
+    }
+}
+
+/// Copies `pipe`, a stream of the server's output, to the log line by line on a thread of its
+/// own, until the pipe closes. Lines the log keeps go to `tail` too, when given. A line longer
+/// than `MAX_LINE_BYTES` is split, and bytes that aren't UTF-8 are replaced.
+fn copy_to_log(pipe: impl Read + Send + 'static, log: Log, tail: Option<Arc<Mutex<LastLines>>>) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(pipe);
+        let mut bytes = Vec::new();
+        loop {
+            bytes.clear();
+            match (&mut reader).take(MAX_LINE_BYTES).read_until(b'\n', &mut bytes) {
+                Ok(0) | Err(_) => return,
+                Ok(_) => {}
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            let line = text.trim_end_matches(['\r', '\n']);
+            let kept = log.lock().output(line);
+            if let (true, Some(tail)) = (kept, &tail) {
+                tail.lock().push(line);
+            }
+        }
+    })
 }
 
 /// Whether anything accepts a connection on loopback `port`. A connect that hangs counts as a
@@ -451,6 +526,87 @@ mod tests {
         wait_for(&snapshots, LocalSnapshot::Stopped);
     }
 
+    // laya-serve.log, written to a folder of the test's own.
+
+    use super::super::server_log::LOG_FILE;
+
+    /// A connection started with running on, on `port`, running `command`, logging to `dir`.
+    fn start_logging(port: u16, command: String, dir: &std::path::Path) -> (SystemOne, mpsc::Receiver<Snapshot>) {
+        let (sender, snapshots) = mpsc::channel();
+        let config = Config { run_local_laya: true, port, command, ..Config::default() };
+        let hosted = HostedClient::loopback(closed_port(), Duration::from_secs(5), Duration::from_secs(5));
+        let connection =
+            SystemOne::start_with(config, Arc::new(FakeKeyStore::default()), hosted, dir.to_path_buf(), move |snapshot| {
+                let _ = sender.send(snapshot);
+            });
+        (connection, snapshots)
+    }
+
+    /// `GET path` on loopback `port` from the test, as Quay's probe does for `/health`, and the
+    /// reply's status line.
+    fn get_from_test(port: u16, path: &str) -> String {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        reply.lines().next().unwrap_or_default().to_string()
+    }
+
+    /// The text of `laya-serve.log` in `dir` once it holds `wanted`, or a panic naming what it held.
+    fn log_once_it_holds(dir: &std::path::Path, wanted: &str) -> String {
+        let deadline = std::time::Instant::now() + WAIT;
+        loop {
+            let text = std::fs::read_to_string(dir.join(LOG_FILE)).unwrap_or_default();
+            if text.contains(wanted) {
+                return text;
+            }
+            assert!(std::time::Instant::now() < deadline, "{wanted:?} never reached the log: {text}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn a_failed_start_shows_the_last_20_error_lines_and_logs_them() {
+        let dir = crate::test_support::TempDir::new("system-one-failed-start");
+        let port = free_port();
+        let (_connection, snapshots) = start_logging(port, fake_command("--slow-ms 60000 --stderr-lines 25 --exit-ms 300"), &dir);
+
+        let stopped = wait_for(&snapshots, LocalSnapshot::Stopped);
+        let want: Vec<String> = (6..=25).map(|i| format!("fake laya-serve error {i}")).collect();
+        assert_eq!(stopped.last_errors, want);
+
+        let text = log_once_it_holds(&dir, "exited with code 3");
+        let header = text.lines().next().unwrap();
+        assert!(header.contains("started on port") && header.contains(&port.to_string()) && header.contains("fake_laya_serve.mjs"), "{text}");
+        assert!(text.contains("fake laya-serve error 1\n") && text.contains("fake laya-serve error 25\n"), "{text}");
+        assert!(!text.contains("stopped by Quay"), "an exit of its own is no stop by Quay: {text}");
+    }
+
+    #[test]
+    fn a_stop_by_quay_is_logged_after_the_header_and_probe_lines_are_left_out() {
+        let dir = crate::test_support::TempDir::new("system-one-stop-log");
+        let port = free_port();
+        let (connection, snapshots) = start_logging(port, fake_command(""), &dir);
+        wait_for(&snapshots, LocalSnapshot::Supervised);
+        let ready = log_once_it_holds(&dir, "GET /openapi.json");
+        assert_eq!(get_from_test(port, "/health"), "HTTP/1.1 200 OK");
+        // The server writes its access lines in order, so once the next request's line is in the
+        // log, the probe's would be too had it been kept.
+        assert_eq!(get_from_test(port, "/no-such-route"), "HTTP/1.1 404 Not Found");
+        log_once_it_holds(&dir, "GET /no-such-route");
+
+        connection.settings_saved(Config { run_local_laya: false, port, ..Config::default() });
+        let off = wait_for(&snapshots, LocalSnapshot::Off);
+        assert!(off.last_errors.is_empty());
+
+        let text = log_once_it_holds(&dir, "stopped by Quay");
+        assert!(text.lines().next().unwrap().contains("started on port"), "{text}");
+        assert!(text.lines().last().unwrap().contains("stopped by Quay"), "{text}");
+        assert!(text.starts_with(&ready), "{text}");
+        assert!(!text.contains("/health"), "a probe line reached the log: {text}");
+    }
+
     /// Waits for a snapshot whose local state's `kind`, as the webview reads it, is `kind`.
     fn wait_for_kind(snapshots: &mpsc::Receiver<Snapshot>, kind: &str) -> Snapshot {
         let deadline = std::time::Instant::now() + WAIT;
@@ -518,8 +674,9 @@ mod tests {
     fn start_with_key(choice: Choice, store: Arc<FakeKeyStore>, jev_port: u16) -> (SystemOne, mpsc::Receiver<Snapshot>) {
         let (sender, snapshots) = mpsc::channel();
         let hosted = HostedClient::loopback(jev_port, Duration::from_secs(5), Duration::from_secs(5));
+        let log_dir = crate::slices::logging::logs_dir();
         let connection =
-            SystemOne::start_with(Config { run_local_laya: false, port: 8000, choice, ..Config::default() }, store, hosted, move |snapshot| {
+            SystemOne::start_with(Config { run_local_laya: false, port: 8000, choice, ..Config::default() }, store, hosted, log_dir, move |snapshot| {
                 let _ = sender.send(snapshot);
             });
         (connection, snapshots)
