@@ -9,12 +9,32 @@ export type SystemOneLocal =
   | { kind: "port-taken" }
   | { kind: "adopted" };
 
+/** The System One choice: which backend answers. Local only never lets text or the key leave the machine. */
+export type SystemOneChoice = "local-only" | "local-first" | "hosted-first";
+
+/** What Quay knows of the Jev key. The key itself never reaches the webview. */
+export type JevKeyState =
+  /** Not read, because the choice is local only. */
+  | { kind: "not-read" }
+  /** Stored while the choice is local only, so not checked. */
+  | { kind: "saved" }
+  | { kind: "checking" }
+  | { kind: "not-set" }
+  /** Jev accepted it at `checkedAt` (epoch milliseconds). */
+  | { kind: "valid"; checkedAt: number }
+  /** Jev refused it (401). The key is kept. */
+  | { kind: "rejected" }
+  /** Quay couldn't reach Jev to check it; the next check tries again. */
+  | { kind: "not-checked" };
+
 export interface SystemOneSnapshot {
   /** "Run laya-serve when Quay starts". */
   runLocalLaya: boolean;
   /** The loopback port the local Laya answers on. */
   port: number;
+  choice: SystemOneChoice;
   local: SystemOneLocal;
+  jevKey: JevKeyState;
 }
 
 /** The event the backend sends each time the snapshot changes. */

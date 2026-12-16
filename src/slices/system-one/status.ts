@@ -1,6 +1,7 @@
-// How each local Laya state reads: one table that the status bar item and the Settings status
-// line both use, so their words and colours agree.
-import type { SystemOneLocal } from "./types.ts";
+// How each local Laya state and each Jev key state reads: tables that the status bar item and the
+// Settings status lines both use, so their words and colours agree.
+import { formatDateTime } from "../../lib/dates.ts";
+import type { JevKeyState, SystemOneLocal } from "./types.ts";
 
 /** A state's colour: the status bar item's dot and the Settings status line's text. */
 export type SystemOneTone = "green" | "amber" | "red" | "grey";
@@ -47,6 +48,66 @@ const STATES: Record<SystemOneLocal["kind"], (port: number) => SystemOneStateVie
 /** How `local` reads on `port`. */
 export function systemOneStateView(local: SystemOneLocal, port: number): SystemOneStateView {
   return STATES[local.kind](port);
+}
+
+/** One Jev key state: the status bar item while the choice allows hosted, and the Hosted Jev status line. */
+export interface JevKeyView {
+  tone: SystemOneTone;
+  /** The status bar item's label, or null when the key is fine and the answering backend shows instead. */
+  barLabel: string | null;
+  tooltip: string;
+  /** The Settings › Connections › System One › Hosted Jev status line. */
+  settingsLine: string;
+}
+
+const KEY_STATES: { [K in JevKeyState["kind"]]: (key: Extract<JevKeyState, { kind: K }>) => JevKeyView } = {
+  "not-read": () => ({
+    tone: "grey",
+    barLabel: null,
+    tooltip: "",
+    settingsLine: "System One is local only, so Quay doesn't read or check the key.",
+  }),
+  saved: () => ({
+    tone: "grey",
+    barLabel: null,
+    tooltip: "",
+    settingsLine: "Key saved. System One is local only, so Quay doesn't check it.",
+  }),
+  checking: () => ({
+    tone: "amber",
+    barLabel: "System One · checking Jev key",
+    tooltip: "Checking the Jev key with api.typesafe.ai.",
+    settingsLine: "Checking the key…",
+  }),
+  "not-set": () => ({
+    tone: "red",
+    barLabel: "System One · no Jev key",
+    tooltip: "The System One choice lets Jev answer, but no Jev key is stored. Add one in Settings.",
+    settingsLine: "No key set.",
+  }),
+  valid: (key) => ({
+    tone: "green",
+    barLabel: null,
+    tooltip: "",
+    settingsLine: `Valid, checked ${formatDateTime(key.checkedAt)}.`,
+  }),
+  rejected: () => ({
+    tone: "red",
+    barLabel: "System One · Jev key rejected",
+    tooltip: "Jev refused the stored key (401). Replace it in Settings.",
+    settingsLine: "Rejected: Jev refused this key. Type a new one to replace it.",
+  }),
+  "not-checked": () => ({
+    tone: "amber",
+    barLabel: "System One · Jev key not checked",
+    tooltip: "Quay couldn't reach Jev to check the key. Check now in Settings tries again.",
+    settingsLine: "Not checked: Quay couldn't reach Jev. Check now tries again.",
+  }),
+};
+
+/** How `key` reads. */
+export function jevKeyView(key: JevKeyState): JevKeyView {
+  return (KEY_STATES[key.kind] as (key: JevKeyState) => JevKeyView)(key);
 }
 
 /** The classes for each tone: `dot` for the status bar dot, `text` for the Settings line. */

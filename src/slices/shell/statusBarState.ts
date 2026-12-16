@@ -3,7 +3,7 @@
 // and today's spend formatting against the daily spend limit (P5).
 import { isSamePath } from "../../utils/paths.ts";
 import type { ArchonHealth } from "../archon/types.ts";
-import { systemOneStateView, type SystemOneTone } from "../system-one/status.ts";
+import { jevKeyView, systemOneStateView, type SystemOneTone } from "../system-one/status.ts";
 import type { SystemOneSnapshot } from "../system-one/types.ts";
 import type { GitWorktree } from "../git/types.ts";
 import type { Project } from "../workspace/types.ts";
@@ -54,9 +54,31 @@ export interface SystemOneStatus {
   tooltip: string;
 }
 
-/** The System One item for `snapshot`, or null while it is hidden. */
+/**
+ * The System One item for `snapshot`, or null while it is hidden: hidden only while the choice is
+ * local only and running the local Laya is off. While the choice allows hosted, a key that needs
+ * the operator shows first; with a valid key, the backend that answers shows.
+ */
 export function systemOneStatusFrom(snapshot: SystemOneSnapshot | null): SystemOneStatus | null {
-  if (!snapshot || !snapshot.runLocalLaya) return null;
+  if (!snapshot) return null;
+  if (snapshot.choice === "local-only") {
+    return snapshot.runLocalLaya ? localStatus(snapshot) : null;
+  }
+  const key = jevKeyView(snapshot.jevKey);
+  if (key.barLabel !== null) return { label: key.barLabel, dot: key.tone, tooltip: key.tooltip };
+  if (snapshot.choice === "hosted-first") {
+    return { label: "System One · Jev", dot: "green", tooltip: "Jev at api.typesafe.ai answers System One." };
+  }
+  if (snapshot.local.kind === "adopted") return localStatus(snapshot);
+  return {
+    label: "System One · Jev (Laya down)",
+    dot: "amber",
+    tooltip: "The local Laya isn't answering, so Jev at api.typesafe.ai answers until it is back.",
+  };
+}
+
+/** The System One item for the local Laya's state alone. */
+function localStatus(snapshot: SystemOneSnapshot): SystemOneStatus | null {
   const view = systemOneStateView(snapshot.local, snapshot.port);
   return view.barLabel === null ? null : { label: view.barLabel, dot: view.tone, tooltip: view.tooltip };
 }
