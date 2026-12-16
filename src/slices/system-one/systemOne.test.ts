@@ -73,8 +73,10 @@ test("the status line follows the snapshot", async () => {
 test("the status line takes the status bar dot's colour for each state", async () => {
   fakeSave();
   const tone = () => document.querySelector('[role="status"]')?.className ?? "";
-  const cases: [Exclude<SystemOneSnapshot["local"]["kind"], "starting">, string][] = [
+  const cases: [Exclude<SystemOneSnapshot["local"]["kind"], "starting" | "restarting">, string][] = [
     ["adopted", "text-[#3fb950]"],
+    ["adopted-needs-key", "text-[#f85149]"],
+    ["gave-up", "text-[#f85149]"],
     ["checking-port", "text-[#d29922]"],
     ["port-taken", "text-[#f85149]"],
     ["not-found", "text-[#f85149]"],
@@ -167,6 +169,38 @@ test("the status line shows a start's time and, from 60 s, the first-run hint", 
   assert.equal(line(), "Starting on port 8765, 61 s so far. Still starting. A first run downloads models.");
   await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind: "supervised" } } }));
   assert.equal(line(), "Ready on port 8765, started by Quay.");
+});
+
+test("after Quay gives up, the status line says Laya stopped and a Restart button asks for a fresh start", async () => {
+  const calls: string[] = [];
+  fakeInvoke(async (cmd) => {
+    calls.push(cmd);
+    return null;
+  });
+  const restartButton = () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Restart");
+  await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind: "supervised" } } }));
+  assert.equal(restartButton(), undefined, "no Restart while the server runs");
+
+  await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind: "gave-up" } } }));
+  const status = document.querySelector('[role="status"]');
+  assert.match(status?.textContent ?? "", /^Laya stopped/);
+  assert.ok(status?.className.includes("text-[#f85149]"), "red");
+  const restart = restartButton();
+  assert.ok(restart, "a Restart button");
+  await act(async () => restart.click());
+  assert.deepEqual(calls, ["system_one_restart"]);
+});
+
+test("an adopted laya-serve that wants a key says so on the status line", async () => {
+  fakeSave();
+  await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind: "adopted-needs-key" } } }));
+  assert.match(document.querySelector('[role="status"]')?.textContent ?? "", /this laya-serve needs a key/);
+});
+
+test("a restart wait shows the attempt and the wait on the status line", async () => {
+  fakeSave();
+  await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind: "restarting", attempt: 1, waitSecs: 2 } } }));
+  assert.equal(document.querySelector('[role="status"]')?.textContent, "Restarting laya-serve on port 8765 in 2 s, attempt 1 of 3.");
 });
 
 /** Fakes every System One command, answering `system_one_save_key` with `keyRefusal` when given, and returns the calls. */

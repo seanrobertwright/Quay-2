@@ -7,12 +7,17 @@ export type SystemOneLocal =
   | { kind: "checking-port" }
   | { kind: "port-taken" }
   | { kind: "adopted" }
+  /** An adopted laya-serve that answers 401: it wants a key Quay doesn't send, so it is unavailable. */
+  | { kind: "adopted-needs-key" }
   /** Quay started laya-serve and waits for it to pass the identity check; there is no deadline. */
   | { kind: "starting"; elapsedSecs: number; stillStarting: boolean }
   /** Ready, started by Quay. */
   | { kind: "supervised" }
   | { kind: "stopping" }
-  | { kind: "stopped" }
+  /** A server Quay started failed; restart `attempt` (of 3) follows a wait of `waitSecs`. */
+  | { kind: "restarting"; attempt: number; waitSecs: number }
+  /** The third restart failed too. Quay only adopts a laya-serve started by hand until Restart. */
+  | { kind: "gave-up" }
   | { kind: "not-found" };
 
 /** The System One choice: which backend answers. Local only never lets text or the key leave the machine. */
