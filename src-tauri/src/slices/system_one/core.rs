@@ -95,6 +95,12 @@ impl Config {
     fn local_laya_differs(&self, other: &Config) -> bool {
         (self.run_local_laya, self.port, &self.command, &self.models) != (other.run_local_laya, other.port, &other.command, &other.models)
     }
+
+    /// Whether `other` differs from these settings in a field that says where Quay looks for a
+    /// server: the run checkbox or the port. Command and Models only shape a server Quay starts.
+    fn where_to_look_differs(&self, other: &Config) -> bool {
+        (self.run_local_laya, self.port) != (other.run_local_laya, other.port)
+    }
 }
 
 impl Default for Config {
@@ -585,8 +591,11 @@ impl Core {
 
     /// New settings. A save that changes nothing does nothing. A change to the System One
     /// choice alone leaves the local Laya alone, and starts or stops knowing the key when it
-    /// crosses local only. A change to a Local Laya field resets the restart count and kills a
-    /// server Quay started first, and the new settings are followed only once it is gone.
+    /// crosses local only. An adopted server is never touched: a Command or Models change leaves
+    /// it and the restart count alone and only shapes the server Quay starts if it goes away, and
+    /// a port change only makes Quay look at the new port. Any other change to a Local Laya field
+    /// resets the restart count and kills a server Quay started first, and the new settings are
+    /// followed only once it is gone.
     fn settings_saved(self, config: Config) -> (Core, Vec<Effect>) {
         let before = self.config.clone();
         let mut next = Core { config, ..self };
@@ -599,6 +608,9 @@ impl Core {
             }
         }
         if !next.config.local_laya_differs(&before) {
+            return (next, key_effects);
+        }
+        if matches!(next.local, Local::Adopted { .. }) && !next.config.where_to_look_differs(&before) {
             return (next, key_effects);
         }
         next.epoch += 1;
