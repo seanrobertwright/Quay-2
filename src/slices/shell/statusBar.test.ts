@@ -1,13 +1,15 @@
 /// <reference types="node" />
 // Unit and component tests for the status bar (P12): pure branch, Archon health, waiting, and
 // spend helpers, plus rendered controls, neon glow on live dots, right-click Hide status bar menu,
-// the chime mute button (P22), the GitHub polling item (#1238), and background Archon health polling.
+// the chime mute button (P22), the GitHub polling item (#1238), background Archon health polling, and
+// the System One item's states, including the Jev key states (#1349).
 import { fakeInvoke } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { GitWorktree } from "../git/types.ts";
+import type { JevKeyState, SystemOneChoice, SystemOneLocal, SystemOneSnapshot } from "../system-one/types.ts";
 import type { Project } from "../workspace/types.ts";
 import { memoryStorage } from "../companion/fixtures/companionFixtures.ts";
 import { readShellPrefs } from "./shellPrefs.ts";
@@ -142,11 +144,11 @@ test("mergeArchonHealth reflects immediate online/offline transitions from the W
 
 test("systemOneStatusFrom hides the item while System One is off or not yet read", () => {
   assert.equal(systemOneStatusFrom(null), null);
-  assert.equal(systemOneStatusFrom({ runLocalLaya: false, port: 8000, command: "", models: "", local: { kind: "off" } }), null);
+  assert.equal(systemOneStatusFrom({ runLocalLaya: false, port: 8000, command: "", models: "", local: { kind: "off" }, choice: "local-only", jevKey: { kind: "not-read" } }), null);
 });
 
 test("systemOneStatusFrom shows an adopted laya-serve as Laya, green, owned by someone else", () => {
-  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "adopted" } });
+  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "adopted" }, choice: "local-only", jevKey: { kind: "not-read" } });
   assert.ok(status);
   assert.equal(status.label, "System One · Laya");
   assert.equal(status.dot, "green");
@@ -155,7 +157,7 @@ test("systemOneStatusFrom shows an adopted laya-serve as Laya, green, owned by s
 });
 
 test("systemOneStatusFrom shows a port held by another program as port N taken, red", () => {
-  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "port-taken" } });
+  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "port-taken" }, choice: "local-only", jevKey: { kind: "not-read" } });
   assert.ok(status);
   assert.equal(status.label, "System One · port 8765 taken");
   assert.equal(status.dot, "red");
@@ -167,7 +169,7 @@ test("systemOneStatusFrom shows a laya-serve Quay is starting as starting, amber
     port: 8765,
     command: "",
     models: "",
-    local: { kind: "starting", elapsedSecs: 12, stillStarting: false },
+    local: { kind: "starting", elapsedSecs: 12, stillStarting: false }, choice: "local-only", jevKey: { kind: "not-read" },
   });
   assert.ok(status);
   assert.deepEqual([status.label, status.dot], ["System One · starting", "amber"]);
@@ -178,14 +180,14 @@ test("systemOneStatusFrom shows a laya-serve Quay is starting as starting, amber
     port: 8765,
     command: "",
     models: "",
-    local: { kind: "starting", elapsedSecs: 75, stillStarting: true },
+    local: { kind: "starting", elapsedSecs: 75, stillStarting: true }, choice: "local-only", jevKey: { kind: "not-read" },
   });
   assert.deepEqual([slow?.label, slow?.dot], ["System One · starting", "amber"]);
   assert.match(slow?.tooltip ?? "", /Still starting\. A first run downloads models\./);
 });
 
 test("systemOneStatusFrom shows a laya-serve Quay started as Laya, green, started by Quay", () => {
-  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "supervised" } });
+  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "supervised" }, choice: "local-only", jevKey: { kind: "not-read" } });
   assert.ok(status);
   assert.deepEqual([status.label, status.dot], ["System One · Laya", "green"]);
   assert.match(status.tooltip, /started by Quay/);
@@ -193,22 +195,80 @@ test("systemOneStatusFrom shows a laya-serve Quay started as Laya, green, starte
 });
 
 test("systemOneStatusFrom shows a command that can't be started as Laya not found, red", () => {
-  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "not-found" } });
+  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "not-found" }, choice: "local-only", jevKey: { kind: "not-read" } });
   assert.ok(status);
   assert.deepEqual([status.label, status.dot], ["System One · Laya not found", "red"]);
   assert.match(status.tooltip, /Command/);
 });
 
 test("systemOneStatusFrom shows a server that stopped as Laya stopped, red, and one being stopped as stopping, amber", () => {
-  const stopped = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "stopped" } });
+  const stopped = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "stopped" }, choice: "local-only", jevKey: { kind: "not-read" } });
   assert.deepEqual([stopped?.label, stopped?.dot], ["System One · Laya stopped", "red"]);
-  const stopping = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "stopping" } });
+  const stopping = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "stopping" }, choice: "local-only", jevKey: { kind: "not-read" } });
   assert.deepEqual([stopping?.label, stopping?.dot], ["System One · stopping", "amber"]);
 });
 
 test("systemOneStatusFrom shows a port check as checking, amber", () => {
-  const checking = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "checking-port" } });
+  const checking = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "checking-port" }, choice: "local-only", jevKey: { kind: "not-read" } });
   assert.deepEqual([checking?.label, checking?.dot], ["System One · checking", "amber"]);
+});
+
+/** A System One snapshot with running the local Laya off, on `choice`, with the key in `jevKey`. */
+function hostedSnapshot(choice: SystemOneChoice, jevKey: JevKeyState, local: SystemOneLocal = { kind: "off" }): SystemOneSnapshot {
+  return { runLocalLaya: local.kind !== "off", port: 8765, command: "", models: "", choice, local, jevKey };
+}
+
+test("systemOneStatusFrom shows the item whenever the choice allows hosted, even with the run checkbox off", () => {
+  for (const choice of ["local-first", "hosted-first"] as const) {
+    assert.ok(systemOneStatusFrom(hostedSnapshot(choice, { kind: "valid", checkedAt: 1 })), choice);
+  }
+  assert.equal(systemOneStatusFrom(hostedSnapshot("local-only", { kind: "not-read" })), null);
+});
+
+test("systemOneStatusFrom shows no stored Jev key as no Jev key, red, while the choice allows hosted", () => {
+  for (const choice of ["local-first", "hosted-first"] as const) {
+    const status = systemOneStatusFrom(hostedSnapshot(choice, { kind: "not-set" }));
+    assert.deepEqual([status?.label, status?.dot], ["System One · no Jev key", "red"], choice);
+    assert.match(status?.tooltip ?? "", /no Jev key is stored/i);
+  }
+});
+
+test("systemOneStatusFrom shows a key Jev refused as Jev key rejected, red", () => {
+  const status = systemOneStatusFrom(hostedSnapshot("hosted-first", { kind: "rejected" }));
+  assert.deepEqual([status?.label, status?.dot], ["System One · Jev key rejected", "red"]);
+  assert.match(status?.tooltip ?? "", /refused/);
+});
+
+test("systemOneStatusFrom shows a key Quay couldn't check as Jev key not checked, amber", () => {
+  const status = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "not-checked" }));
+  assert.deepEqual([status?.label, status?.dot], ["System One · Jev key not checked", "amber"]);
+  assert.match(status?.tooltip ?? "", /Check now/);
+});
+
+test("systemOneStatusFrom shows a valid key under hosted first as Jev, green", () => {
+  const status = systemOneStatusFrom(hostedSnapshot("hosted-first", { kind: "valid", checkedAt: 1 }));
+  assert.deepEqual([status?.label, status?.dot], ["System One · Jev", "green"]);
+});
+
+test("systemOneStatusFrom under local first shows Laya while it is up and Jev (Laya unavailable) while it isn't", () => {
+  const up = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }, { kind: "adopted" }));
+  assert.deepEqual([up?.label, up?.dot], ["System One · Laya", "green"]);
+  const started = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }, { kind: "supervised" }));
+  assert.deepEqual([started?.label, started?.dot], ["System One · Laya", "green"]);
+  assert.match(started?.tooltip ?? "", /started by Quay/);
+  for (const local of [{ kind: "stopped" }, { kind: "starting", elapsedSecs: 3, stillStarting: false }] as const) {
+    const down = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }, local));
+    assert.deepEqual([down?.label, down?.dot], ["System One · Jev (Laya unavailable)", "amber"], local.kind);
+  }
+  const down = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }, { kind: "not-found" }));
+  assert.deepEqual([down?.label, down?.dot], ["System One · Jev (Laya unavailable)", "amber"]);
+  const off = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }));
+  assert.deepEqual([off?.label, off?.dot], ["System One · Jev (Laya unavailable)", "amber"]);
+});
+
+test("systemOneStatusFrom shows a key check in progress as Jev key not checked (yet), amber", () => {
+  const status = systemOneStatusFrom(hostedSnapshot("hosted-first", { kind: "checking" }));
+  assert.deepEqual([status?.label, status?.dot], ["System One · Jev key not checked", "amber"]);
 });
 
 test("spendDisplay formats unknown, normal, warning (80%+), and over-limit (100%+) spend", () => {
@@ -363,7 +423,7 @@ test("the System One item sits beside Archon, is labelled with its state and ope
   mounted?.container.remove();
   mounted = null;
 
-  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "adopted" } });
+  const status = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "adopted" }, choice: "local-only", jevKey: { kind: "not-read" } });
   const { footer, buttonNamed, calls } = renderBar({ systemOne: status });
   const item = buttonNamed("System One · Laya");
   assert.match(item.title, /Quay won't restart or stop it/);
@@ -375,7 +435,7 @@ test("the System One item sits beside Archon, is labelled with its state and ope
 });
 
 test("the System One item's dot is coloured by its state", () => {
-  const taken = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "port-taken" } });
+  const taken = systemOneStatusFrom({ runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "port-taken" }, choice: "local-only", jevKey: { kind: "not-read" } });
   const { buttonNamed } = renderBar({ systemOne: taken });
   const dot = buttonNamed("System One · port 8765 taken").querySelector("[data-dot]");
   assert.equal(dot?.getAttribute("data-dot"), "red");

@@ -349,7 +349,8 @@ export const SettingsDialog = ({
     } else if (focusTarget === "system-one") {
       const section = connectionsRef.current?.querySelector<HTMLElement>(`[data-settings-anchor="${SYSTEM_ONE_ANCHOR}"]`);
       section?.scrollIntoView?.({ block: "start" });
-      section?.querySelector<HTMLElement>("input, button")?.focus();
+      // The choice's checked position is where a radio group takes focus.
+      (section?.querySelector<HTMLElement>('input[type="radio"]:checked') ?? section?.querySelector<HTMLElement>("input, button"))?.focus();
     }
   }, [isOpen, focusSeq, focusTarget]);
 

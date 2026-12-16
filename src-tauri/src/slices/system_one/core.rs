@@ -9,6 +9,9 @@
 //! pass the identity check, watches it, and stops it with a hard kill of its whole tree when the
 //! run checkbox goes off or a server setting changes. Restarting a supervised server that failed
 //! is not done here: a failure shows as stopped.
+//!
+//! It also holds the System One choice and what Quay knows of the Jev key: while the choice is
+//! local only, no effect reads or checks the key.
 
 use std::time::Duration;
 
@@ -29,6 +32,38 @@ pub const STILL_STARTING_AFTER_SECS: u32 = 60;
 /// How long Quay waits, after a kill, for the server to be gone before it starts another.
 pub const KILL_WAIT: Duration = Duration::from_secs(5);
 
+/// The System One choice: which backend answers. Local only, the default, never lets text or
+/// the Jev key leave the machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Choice {
+    /// Only the local Laya answers. Quay never reads or checks the Jev key.
+    #[default]
+    LocalOnly,
+    /// The local Laya answers, and Jev only while the local Laya is unavailable.
+    LocalFirst,
+    /// Jev answers, and the local Laya only while Jev is unavailable.
+    HostedFirst,
+}
+
+impl Choice {
+    /// The position named `name` (`local-only`, `local-first` or `hosted-first`), or `None` for
+    /// any other text.
+    pub fn from_name(name: &str) -> Option<Choice> {
+        match name {
+            "local-only" => Some(Choice::LocalOnly),
+            "local-first" => Some(Choice::LocalFirst),
+            "hosted-first" => Some(Choice::HostedFirst),
+            _ => None,
+        }
+    }
+
+    /// Whether this position lets the hosted Jev answer, so the Jev key is read and checked.
+    pub fn allows_hosted(self) -> bool {
+        self != Choice::LocalOnly
+    }
+}
+
 /// The System One settings the connection acts on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -42,12 +77,29 @@ pub struct Config {
     /// The Models field, as `settings::parse_laya_models` accepted it: names joined by commas,
     /// or empty for laya-serve's default set.
     pub models: String,
+    /// Which backend answers.
+    pub choice: Choice,
+}
+
+impl Config {
+    /// Whether `other` differs from these settings in a field the local Laya acts on, as
+    /// opposed to the System One choice alone.
+    fn local_laya_differs(&self, other: &Config) -> bool {
+        (self.run_local_laya, self.port, &self.command, &self.models) != (other.run_local_laya, other.port, &other.command, &other.models)
+    }
 }
 
 impl Default for Config {
-    /// Off, on laya-serve's default port, with `laya-serve` from PATH and its default models.
+    /// Off, on laya-serve's default port, with `laya-serve` from PATH and its default models,
+    /// and local only.
     fn default() -> Self {
-        Config { run_local_laya: false, port: super::settings::DEFAULT_LAYA_PORT, command: String::new(), models: String::new() }
+        Config {
+            run_local_laya: false,
+            port: super::settings::DEFAULT_LAYA_PORT,
+            command: String::new(),
+            models: String::new(),
+            choice: Choice::LocalOnly,
+        }
     }
 }
 
@@ -85,6 +137,42 @@ pub enum Local {
     NotFound,
 }
 
+/// What Quay knows of the Jev key. The key itself never leaves Rust; only this does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum JevKey {
+    /// Not read, because the choice is local only.
+    NotRead,
+    /// A key was stored while the choice is local only, so it isn't checked.
+    Saved,
+    /// Being read and checked.
+    Checking,
+    /// No key is stored.
+    NotSet,
+    /// Jev accepted the key at `checked_at` (epoch milliseconds).
+    Valid {
+        #[serde(rename = "checkedAt")]
+        checked_at: i64,
+    },
+    /// Jev refused the key (`401`). The key is kept.
+    Rejected,
+    /// The check didn't settle it (a network error); the next check tries again.
+    NotChecked,
+}
+
+/// What reading and checking the key found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyCheck {
+    /// No key is stored, so nothing was sent.
+    NotSet,
+    /// `200` at `checked_at` (epoch milliseconds).
+    Valid { checked_at: i64 },
+    /// `401`.
+    Rejected,
+    /// A network error, or anything else that didn't settle it.
+    NotChecked,
+}
+
 /// The timers the core asks the driver to set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Timer {
@@ -117,6 +205,14 @@ pub enum Event {
     Exited { run: u64 },
     /// The kill of `run` finished: its tree is gone, or `KILL_WAIT` passed.
     Killed { run: u64 },
+    /// A well-formed Jev key was stored.
+    KeySaved,
+    /// The stored Jev key was deleted.
+    KeyRemoved,
+    /// The operator asked for the key to be checked again ("Check now").
+    CheckKeyAsked,
+    /// Reading and checking the key found `found`.
+    KeyChecked { epoch: u64, found: KeyCheck },
 }
 
 /// How the driver starts a server: the program, its arguments, and the changes to the
@@ -148,6 +244,8 @@ pub enum Effect {
     /// Kill server `run` and its whole tree, then feed `Killed` back in once it is gone or after
     /// `wait`, whichever is first.
     Kill { run: u64, wait: Duration },
+    /// Read the stored Jev key and, if there is one, check it with `GET /v1/models`.
+    CheckKey { epoch: u64 },
     /// Tell the webview the snapshot changed.
     EmitSnapshot,
 }
@@ -161,6 +259,9 @@ pub struct Core {
     epoch: u64,
     /// The `run` the next spawned server gets.
     next_run: u64,
+    jev_key: JevKey,
+    /// Bumped whenever the key or the choice changes, so a check of what was there before is ignored.
+    key_epoch: u64,
 }
 
 /// The local Laya's state as the webview sees it.
@@ -180,7 +281,8 @@ pub enum LocalSnapshot {
     NotFound,
 }
 
-/// What the webview is told: the settings in force and the local Laya's state.
+/// What the webview is told: the settings in force, the local Laya's state and what Quay knows
+/// of the Jev key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -188,17 +290,23 @@ pub struct Snapshot {
     pub port: u16,
     pub command: String,
     pub models: String,
+    pub choice: Choice,
     pub local: LocalSnapshot,
+    pub jev_key: JevKey,
 }
 
 impl Core {
     /// The state before any settings are read: off, on the default port.
     pub fn new() -> Core {
-        Core { config: Config::default(), local: Local::Off, epoch: 0, next_run: 1 }
+        Core { config: Config::default(), local: Local::Off, epoch: 0, next_run: 1, jev_key: JevKey::NotRead, key_epoch: 0 }
     }
 
     pub fn local(&self) -> Local {
         self.local
+    }
+
+    pub fn jev_key(&self) -> JevKey {
+        self.jev_key
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -220,7 +328,9 @@ impl Core {
             port: self.config.port,
             command: self.config.command.clone(),
             models: self.config.models.clone(),
+            choice: self.config.choice,
             local,
+            jev_key: self.jev_key,
         }
     }
 }
@@ -245,6 +355,19 @@ pub fn transition(core: Core, event: Event) -> (Core, Vec<Effect>) {
 fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
     match event {
         Event::SettingsSaved(config) => core.settings_saved(config),
+        Event::KeySaved if core.config.choice.allows_hosted() => {
+            let mut next = core;
+            let check = next.start_key_check();
+            (next, vec![check])
+        }
+        Event::KeySaved => (core.with_key(JevKey::Saved), Vec::new()),
+        Event::KeyRemoved => (core.with_key(JevKey::NotSet), Vec::new()),
+        Event::CheckKeyAsked if core.config.choice.allows_hosted() && core.jev_key != JevKey::Checking => {
+            let mut next = core;
+            let check = next.start_key_check();
+            (next, vec![check])
+        }
+        Event::CheckKeyAsked => (core, Vec::new()),
         Event::SpawnFailed { run } => match core.local {
             Local::Starting { run: starting, .. } if starting == run => (Core { local: Local::NotFound, ..core }, Vec::new()),
             _ => (core, Vec::new()),
@@ -263,6 +386,16 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
             _ => (core, Vec::new()),
         },
         ref e if !core.is_current(e) => (core, Vec::new()),
+        Event::KeyChecked { found, .. } if core.jev_key == JevKey::Checking => {
+            let jev_key = match found {
+                KeyCheck::NotSet => JevKey::NotSet,
+                KeyCheck::Valid { checked_at } => JevKey::Valid { checked_at },
+                KeyCheck::Rejected => JevKey::Rejected,
+                KeyCheck::NotChecked => JevKey::NotChecked,
+            };
+            (Core { jev_key, ..core }, Vec::new())
+        }
+        Event::KeyChecked { .. } => (core, Vec::new()),
         Event::PortChecked { listening, .. } => match core.local {
             Local::CheckingPort | Local::PortTaken if listening => {
                 let effects = vec![Effect::CheckIdentity { epoch: core.epoch, port: core.config.port }];
@@ -361,22 +494,62 @@ impl Core {
             | Event::IdentityChecked { epoch, .. }
             | Event::Probed { epoch, .. }
             | Event::TimerFired { epoch, .. } => epoch == self.epoch,
-            Event::SettingsSaved(_) | Event::SpawnFailed { .. } | Event::Exited { .. } | Event::Killed { .. } => true,
+            Event::KeyChecked { epoch, .. } => epoch == self.key_epoch,
+            Event::SettingsSaved(_)
+            | Event::SpawnFailed { .. }
+            | Event::Exited { .. }
+            | Event::Killed { .. }
+            | Event::KeySaved
+            | Event::KeyRemoved
+            | Event::CheckKeyAsked => true,
         }
     }
 
-    /// New settings. A save that changes nothing does nothing. Otherwise a server Quay started
-    /// is killed first, and the new settings are followed only once it is gone.
+    /// New settings. A save that changes nothing does nothing. A change to the System One
+    /// choice alone leaves the local Laya alone, and starts or stops knowing the key when it
+    /// crosses local only. A change to a Local Laya field kills a server Quay started first, and
+    /// the new settings are followed only once it is gone.
     fn settings_saved(self, config: Config) -> (Core, Vec<Effect>) {
-        if config == self.config {
-            return (self, Vec::new());
+        let before = self.config.clone();
+        let mut next = Core { config, ..self };
+        let mut key_effects = Vec::new();
+        if next.config.choice.allows_hosted() != before.choice.allows_hosted() {
+            if next.config.choice.allows_hosted() {
+                key_effects.push(next.start_key_check());
+            } else {
+                next.forget_key(JevKey::NotRead);
+            }
         }
-        let next = Core { config, epoch: self.epoch + 1, ..self };
-        match next.local {
+        if !next.config.local_laya_differs(&before) {
+            return (next, key_effects);
+        }
+        next.epoch += 1;
+        let (next, mut effects) = match next.local {
             Local::Starting { run, .. } | Local::Supervised { run, .. } => next.stop(run, AfterStop::FollowSettings),
             Local::Stopping { run, .. } => (Core { local: Local::Stopping { run, then: AfterStop::FollowSettings }, ..next }, Vec::new()),
             _ => next.follow_settings(),
-        }
+        };
+        effects.extend(key_effects);
+        (next, effects)
+    }
+
+    /// Starts reading and checking the key, dropping any check still running.
+    fn start_key_check(&mut self) -> Effect {
+        self.key_epoch += 1;
+        self.jev_key = JevKey::Checking;
+        Effect::CheckKey { epoch: self.key_epoch }
+    }
+
+    /// Moves to `jev_key` without reading the key, dropping any check still running.
+    fn forget_key(&mut self, jev_key: JevKey) {
+        self.key_epoch += 1;
+        self.jev_key = jev_key;
+    }
+
+    /// This state with `jev_key`, reached without reading the key.
+    fn with_key(mut self, jev_key: JevKey) -> Core {
+        self.forget_key(jev_key);
+        self
     }
 
     /// Off when running is off; otherwise look at the port.

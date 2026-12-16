@@ -1,11 +1,24 @@
-// The System One section of Settings › Connections. This first part holds the Local Laya group:
-// "Run laya-serve when Quay starts", Command, Port, Models, and a status line read out as it changes.
+// The System One section of Settings › Connections, from top to bottom: the System One choice, the
+// Local Laya group ("Run laya-serve when Quay starts", Command, Port, Models, and a status line read
+// out as it changes), and the Hosted Jev group (a write-only key field, a status line, Check now,
+// Remove key). The Jev key only ever travels from here to the backend; no reply brings it back.
 import { useId, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Cpu } from "lucide-react";
 
-import { SYSTEM_ONE_TONE_CLASS, systemOneStateView } from "./status.ts";
-import type { SystemOneSnapshot } from "./types.ts";
+import { SYSTEM_ONE_TONE_CLASS, jevKeyView, systemOneStateView } from "./status.ts";
+import type { SystemOneChoice, SystemOneSnapshot } from "./types.ts";
+
+/** The System One choice's positions, in the order the radio group shows them. */
+const CHOICES: { value: SystemOneChoice; label: string; detail: string }[] = [
+  { value: "local-only", label: "Local only", detail: "Only the local Laya answers. No text and no key leave this machine." },
+  { value: "local-first", label: "Local first", detail: "The local Laya answers; Jev answers only while it is unavailable." },
+  { value: "hosted-first", label: "Hosted first", detail: "Jev answers; the local Laya answers only while Jev is unavailable." },
+];
+
+/** The Hosted Jev group's buttons. */
+const BUTTON_CLASS =
+  "px-2 py-1 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] disabled:opacity-50 disabled:cursor-not-allowed";
 
 /** The `data-settings-anchor` `SettingsDialog` scrolls to for a request to open Settings at System One. */
 export const SYSTEM_ONE_ANCHOR = "system-one";
@@ -20,23 +33,25 @@ function statusClass(snapshot: SystemOneSnapshot | null): string {
   return SYSTEM_ONE_TONE_CLASS[snapshot ? systemOneStateView(snapshot.local, snapshot.port).tone : "grey"].text;
 }
 
-/** The Local Laya settings as `system_one_save_settings` takes them: the text fields as typed. */
-interface LocalLayaFields {
+/** The System One settings as `system_one_save_settings` takes them: the text fields as typed. */
+interface SystemOneFields {
   runLocalLaya: boolean;
   command: string;
   port: string;
   models: string;
+  choice: SystemOneChoice;
 }
 
 type TextFieldName = "command" | "port" | "models";
 
 /** The saved settings, as the fields show them. */
-function savedFields(snapshot: SystemOneSnapshot | null): LocalLayaFields {
+function savedFields(snapshot: SystemOneSnapshot | null): SystemOneFields {
   return {
     runLocalLaya: snapshot?.runLocalLaya ?? false,
     command: snapshot?.command ?? "",
     port: snapshot ? String(snapshot.port) : "",
     models: snapshot?.models ?? "",
+    choice: snapshot?.choice ?? "local-only",
   };
 }
 
@@ -126,16 +141,29 @@ export const SystemOneSettings = ({ snapshot }: { snapshot: SystemOneSnapshot | 
   const [error, setError] = useState<{ field: TextFieldName; message: string } | null>(null);
   const notFound = snapshot?.local.kind === "not-found";
 
-  const save = async (fields: LocalLayaFields, from: TextFieldName | null) => {
+  const choice = saved.choice;
+  const choiceGroupId = useId();
+  const choiceName = useId();
+  const choiceErrorId = useId();
+  const [choiceError, setChoiceError] = useState<string | null>(null);
+
+  /** Saves the settings, showing a refusal beside the control that made the change. */
+  const save = async (fields: SystemOneFields, from: TextFieldName | "choice" | null) => {
     try {
       await invoke("system_one_save_settings", { ...fields });
       setError(null);
+      setChoiceError(null);
     } catch (e) {
-      setError(from ? { field: from, message: String(e) } : null);
+      if (from === "choice") setChoiceError(String(e));
+      else setError(from ? { field: from, message: String(e) } : null);
     }
   };
   const errorFor = (field: TextFieldName) => (error?.field === field ? error.message : null);
   const commit = (field: TextFieldName) => (value: string) => void save({ ...saved, [field]: value }, field);
+  const pickChoice = async (picked: SystemOneChoice) => {
+    if (!snapshot) return;
+    await save({ ...saved, choice: picked }, "choice");
+  };
 
   return (
     <section data-settings-anchor={SYSTEM_ONE_ANCHOR} aria-labelledby={headingId} className="pt-4 border-t border-[#30363d] space-y-3">
@@ -143,6 +171,32 @@ export const SystemOneSettings = ({ snapshot }: { snapshot: SystemOneSnapshot | 
         <Cpu className="w-3.5 h-3.5 text-[#58a6ff]" aria-hidden="true" />
         <span>System One</span>
       </h3>
+      <div
+        role="radiogroup"
+        aria-labelledby={choiceGroupId}
+        aria-invalid={choiceError !== null}
+        aria-errormessage={choiceError !== null ? choiceErrorId : undefined}
+        className="space-y-1.5"
+      >
+        <div id={choiceGroupId} className="text-xs font-medium text-[#c9d1d9]">
+          System One choice
+        </div>
+        {CHOICES.map((option) => (
+          <ChoiceOption
+            key={option.value}
+            option={option}
+            name={choiceName}
+            checked={choice === option.value}
+            disabled={!snapshot}
+            onPick={pickChoice}
+          />
+        ))}
+        {choiceError !== null && (
+          <p id={choiceErrorId} className="text-[11px] text-[#f85149]">
+            {choiceError}
+          </p>
+        )}
+      </div>
       <div role="group" aria-labelledby={groupId} className="p-3 rounded-md bg-[#0d1117] border border-[#30363d] space-y-3">
         <div id={groupId} className="text-xs font-medium text-[#c9d1d9]">
           Local Laya
@@ -200,6 +254,151 @@ export const SystemOneSettings = ({ snapshot }: { snapshot: SystemOneSnapshot | 
           {localLayaStatusLine(snapshot)}
         </p>
       </div>
+      <HostedJev snapshot={snapshot} />
     </section>
+  );
+};
+
+/** One position of the System One choice: a radio with its label and a line on what it means. */
+const ChoiceOption = ({
+  option,
+  name,
+  checked,
+  disabled,
+  onPick,
+}: {
+  option: (typeof CHOICES)[number];
+  name: string;
+  checked: boolean;
+  disabled: boolean;
+  onPick: (choice: SystemOneChoice) => Promise<void>;
+}) => {
+  const id = useId();
+  const detailId = useId();
+  return (
+    <div className="flex items-start gap-2">
+      <input
+        id={id}
+        type="radio"
+        name={name}
+        value={option.value}
+        checked={checked}
+        disabled={disabled}
+        onChange={() => void onPick(option.value)}
+        aria-describedby={detailId}
+        className="mt-0.5 accent-[#58a6ff] cursor-pointer"
+      />
+      <div className="flex flex-col">
+        <label htmlFor={id} className="text-xs text-[#c9d1d9] cursor-pointer">
+          {option.label}
+        </label>
+        <span id={detailId} className="text-[11px] text-[#8b949e]">
+          {option.detail}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+/** The Hosted Jev group: the write-only key field, the key's status line, Check now and Remove key. */
+const HostedJev = ({ snapshot }: { snapshot: SystemOneSnapshot | null }) => {
+  const groupId = useId();
+  const fieldId = useId();
+  const detailId = useId();
+  const errorId = useId();
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const key = snapshot?.jevKey ?? { kind: "not-read" };
+  const view = jevKeyView(key);
+  const allowsHosted = snapshot !== null && snapshot.choice !== "local-only";
+
+  const run = async (command: string, args?: Record<string, unknown>) => {
+    try {
+      await invoke(command, args);
+      setError(null);
+      return true;
+    } catch (e) {
+      setError(String(e));
+      return false;
+    }
+  };
+  const saveKey = async () => {
+    if (!snapshot) return;
+    // The typed key goes to the backend and is dropped from the field whatever the answer, so it
+    // never lingers in the page.
+    const typed = draft;
+    setDraft("");
+    await run("system_one_save_key", { key: typed });
+  };
+
+  return (
+    <div role="group" aria-labelledby={groupId} className="p-3 rounded-md bg-[#0d1117] border border-[#30363d] space-y-3">
+      <div id={groupId} className="text-xs font-medium text-[#c9d1d9]">
+        Hosted Jev
+      </div>
+      <div className="space-y-1">
+        <div className="flex items-center gap-2">
+          <label htmlFor={fieldId} className="text-xs text-[#c9d1d9]">
+            Jev key
+          </label>
+          <input
+            id={fieldId}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={draft}
+            disabled={!snapshot}
+            placeholder={view.stored ? "Key set · type to replace" : "Paste a Jev key"}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void saveKey();
+            }}
+            aria-describedby={detailId}
+            aria-invalid={error !== null}
+            aria-errormessage={error !== null ? errorId : undefined}
+            className={`flex-1 min-w-0 px-2 py-1 rounded-md bg-[#161b22] border text-xs font-mono text-[#c9d1d9] focus:outline-hidden focus:border-[#58a6ff] ${
+              error !== null ? "border-[#f85149]" : "border-[#30363d]"
+            }`}
+          />
+          <button
+            type="button"
+            disabled={!snapshot || draft === ""}
+            onClick={() => void saveKey()}
+            className={BUTTON_CLASS}
+          >
+            Save key
+          </button>
+        </div>
+        <span id={detailId} className="block text-[11px] text-[#8b949e]">
+          Kept in Windows Credential Manager. Quay never shows it again and sends it only to api.typesafe.ai.
+        </span>
+        {error !== null && (
+          <p id={errorId} className="text-[11px] text-[#f85149]">
+            {error}
+          </p>
+        )}
+      </div>
+      <p role="status" className={`text-[11px] ${SYSTEM_ONE_TONE_CLASS[view.tone].text}`}>
+        {view.settingsLine}
+      </p>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          disabled={!allowsHosted || key.kind === "checking"}
+          onClick={() => void run("system_one_check_key")}
+          className={BUTTON_CLASS}
+        >
+          Check now
+        </button>
+        <button
+          type="button"
+          disabled={!snapshot}
+          onClick={() => void run("system_one_remove_key")}
+          className={BUTTON_CLASS}
+        >
+          Remove key
+        </button>
+      </div>
+    </div>
   );
 };

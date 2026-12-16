@@ -1,5 +1,5 @@
-//! The connection core's rules, fed event by event: adopting, port taken, and the server Quay
-//! starts, watches and stops.
+//! The connection core's rules, fed event by event: adopting, port taken, the server Quay
+//! starts, watches and stops, and the System One choice and the Jev key.
 
 use super::*;
 
@@ -240,6 +240,7 @@ fn the_spawn_runs_the_command_and_sets_the_models_when_given() {
         port: 9100,
         command: r#""C:\Program Files\laya\laya-serve.exe" --verbose"#.into(),
         models: "english,code".into(),
+        choice: Choice::LocalOnly,
     };
     let (events, _) = free_port(settings);
     let (_, launch) = spawn_of(&run(&events).1);
@@ -448,4 +449,182 @@ fn what_an_old_server_reports_is_ignored() {
     events.push(Event::Exited { run: run_id + 7 });
     events.push(Event::Killed { run: run_id + 7 });
     assert!(matches!(run(&events).0.local(), Local::Supervised { .. }));
+}
+
+#[test]
+fn a_choice_change_leaves_a_server_quay_started_running() {
+    let (mut events, _, run_id) = ready();
+    events.push(Event::SettingsSaved(Config { choice: Choice::LocalFirst, ..config(true, PORT) }));
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Supervised { run: run_id, misses: 0 });
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Kill { .. } | Effect::CheckPort { .. })), "{effects:?}");
+    assert!(key_check_of(&effects).is_some());
+}
+
+// The System One choice and the Jev key.
+
+fn settings(choice: Choice) -> Event {
+    Event::SettingsSaved(Config { choice, ..config(false, PORT) })
+}
+
+/// The epoch of the key check the core asked for.
+fn key_check_of(effects: &[Effect]) -> Option<u64> {
+    effects.iter().find_map(|e| match e {
+        Effect::CheckKey { epoch } => Some(*epoch),
+        _ => None,
+    })
+}
+
+/// Every effect asked for while `events` are fed in from a fresh core.
+fn all_effects(events: &[Event]) -> Vec<Effect> {
+    let mut core = Core::new();
+    let mut all = Vec::new();
+    for event in events {
+        let effects;
+        (core, effects) = transition(core, event.clone());
+        all.extend(effects);
+    }
+    all
+}
+
+/// The epoch of the key check a fresh core asks for when `choice` is saved.
+fn first_check(choice: Choice) -> u64 {
+    key_check_of(&run(&[settings(choice)]).1).unwrap()
+}
+
+#[test]
+fn a_choice_that_allows_hosted_reads_and_checks_the_key_once() {
+    for choice in [Choice::LocalFirst, Choice::HostedFirst] {
+        let (core, effects) = run(&[settings(choice)]);
+        assert_eq!(core.jev_key(), JevKey::Checking, "{choice:?}");
+        assert!(key_check_of(&effects).is_some(), "{choice:?}");
+        assert_eq!(core.snapshot().choice, choice);
+        assert!(effects.contains(&Effect::EmitSnapshot));
+        assert_eq!(effects.iter().filter(|e| matches!(e, Effect::CheckKey { .. })).count(), 1);
+    }
+}
+
+#[test]
+fn each_check_result_becomes_its_key_state() {
+    let cases = [
+        (KeyCheck::Valid { checked_at: 1_766_000_000_000 }, JevKey::Valid { checked_at: 1_766_000_000_000 }),
+        (KeyCheck::Rejected, JevKey::Rejected),
+        (KeyCheck::NotChecked, JevKey::NotChecked),
+        (KeyCheck::NotSet, JevKey::NotSet),
+    ];
+    for (found, want) in cases {
+        let epoch = first_check(Choice::HostedFirst);
+        let (core, effects) = run(&[settings(Choice::HostedFirst), Event::KeyChecked { epoch, found }]);
+        assert_eq!(core.jev_key(), want, "{found:?}");
+        assert_eq!(core.snapshot().jev_key, want);
+        assert_eq!(effects, vec![Effect::EmitSnapshot], "{found:?}");
+    }
+}
+
+#[test]
+fn local_only_never_reads_or_checks_the_key() {
+    let events = [
+        settings(Choice::LocalOnly),
+        on(PORT),
+        Event::KeySaved,
+        Event::CheckKeyAsked,
+        Event::KeyRemoved,
+        Event::KeySaved,
+        Event::CheckKeyAsked,
+    ];
+    let effects = all_effects(&events);
+    assert!(key_check_of(&effects).is_none(), "{effects:?}");
+    assert_eq!(run(&events).0.jev_key(), JevKey::Saved);
+    assert_eq!(run(&events[..5]).0.jev_key(), JevKey::NotSet);
+    assert_eq!(run(&events[..1]).0.jev_key(), JevKey::NotRead);
+}
+
+#[test]
+fn a_saved_key_is_checked_once_while_the_choice_allows_hosted() {
+    let first = first_check(Choice::LocalFirst);
+    let mut events = vec![settings(Choice::LocalFirst), Event::KeyChecked { epoch: first, found: KeyCheck::NotSet }, Event::KeySaved];
+    let (core, effects) = run(&events);
+    assert_eq!(core.jev_key(), JevKey::Checking);
+    let second = key_check_of(&effects).expect("a check of the saved key");
+    assert_eq!(effects.iter().filter(|e| matches!(e, Effect::CheckKey { .. })).count(), 1);
+
+    events.push(Event::KeyChecked { epoch: second, found: KeyCheck::Rejected });
+    assert_eq!(run(&events).0.jev_key(), JevKey::Rejected, "a rejected key is kept and shown rejected");
+}
+
+#[test]
+fn not_checked_is_retried_at_the_next_check() {
+    let epoch = first_check(Choice::HostedFirst);
+    let mut events = vec![settings(Choice::HostedFirst), Event::KeyChecked { epoch, found: KeyCheck::NotChecked }, Event::CheckKeyAsked];
+    let (core, effects) = run(&events);
+    assert_eq!(core.jev_key(), JevKey::Checking);
+    let again = key_check_of(&effects).expect("Check now checks again");
+    events.push(Event::KeyChecked { epoch: again, found: KeyCheck::Valid { checked_at: 5 } });
+    assert_eq!(run(&events).0.jev_key(), JevKey::Valid { checked_at: 5 });
+}
+
+#[test]
+fn check_now_while_a_check_runs_asks_for_no_second_one() {
+    let (_, effects) = run(&[settings(Choice::HostedFirst), Event::CheckKeyAsked]);
+    assert!(key_check_of(&effects).is_none());
+}
+
+#[test]
+fn removing_the_key_shows_no_key_without_reading_it() {
+    let epoch = first_check(Choice::HostedFirst);
+    let events = [
+        settings(Choice::HostedFirst),
+        Event::KeyChecked { epoch, found: KeyCheck::Valid { checked_at: 5 } },
+        Event::KeyRemoved,
+    ];
+    let (core, effects) = run(&events);
+    assert_eq!(core.jev_key(), JevKey::NotSet);
+    assert_eq!(effects, vec![Effect::EmitSnapshot]);
+}
+
+#[test]
+fn a_check_that_lands_after_the_key_or_the_choice_changed_is_ignored() {
+    let old = first_check(Choice::HostedFirst);
+    let (core, _) = run(&[settings(Choice::HostedFirst), Event::KeySaved, Event::KeyChecked { epoch: old, found: KeyCheck::Rejected }]);
+    assert_eq!(core.jev_key(), JevKey::Checking, "the result for the old key is dropped");
+
+    let (core, effects) = run(&[
+        settings(Choice::HostedFirst),
+        settings(Choice::LocalOnly),
+        Event::KeyChecked { epoch: old, found: KeyCheck::Valid { checked_at: 5 } },
+    ]);
+    assert_eq!(core.jev_key(), JevKey::NotRead);
+    assert!(effects.is_empty());
+}
+
+#[test]
+fn switching_to_local_only_stops_knowing_the_key() {
+    let epoch = first_check(Choice::HostedFirst);
+    let (core, effects) = run(&[
+        settings(Choice::HostedFirst),
+        Event::KeyChecked { epoch, found: KeyCheck::Valid { checked_at: 5 } },
+        settings(Choice::LocalOnly),
+    ]);
+    assert_eq!(core.jev_key(), JevKey::NotRead);
+    assert_eq!(core.snapshot().choice, Choice::LocalOnly);
+    assert_eq!(effects, vec![Effect::EmitSnapshot]);
+}
+
+#[test]
+fn moving_between_the_two_hosted_positions_keeps_the_key_state() {
+    let epoch = first_check(Choice::HostedFirst);
+    let (core, effects) =
+        run(&[settings(Choice::HostedFirst), Event::KeyChecked { epoch, found: KeyCheck::Rejected }, settings(Choice::LocalFirst)]);
+    assert_eq!(core.jev_key(), JevKey::Rejected);
+    assert_eq!(effects, vec![Effect::EmitSnapshot]);
+}
+
+#[test]
+fn a_choice_change_leaves_an_adopted_laya_alone() {
+    let (mut events, _) = found_listener(true);
+    events.push(Event::SettingsSaved(Config { choice: Choice::HostedFirst, ..config(true, PORT) }));
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Adopted { misses: 0 });
+    assert!(!effects.iter().any(|e| matches!(e, Effect::CheckPort { .. } | Effect::CheckIdentity { .. })), "{effects:?}");
+    assert!(key_check_of(&effects).is_some());
 }

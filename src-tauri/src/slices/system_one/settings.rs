@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use super::core::Config;
+use super::core::{Choice, Config};
 use crate::slices::workspace::settings as app_settings;
 
 /// The port the local Laya answers on until the operator picks another: `laya-serve`'s own default.
@@ -27,19 +27,28 @@ struct Stored {
     /// A stored value the Models field would refuse reads as empty: laya-serve's default set.
     #[serde(deserialize_with = "stored_laya_models")]
     laya_models: String,
+    /// A stored value that isn't one of the three positions reads as local only.
+    #[serde(deserialize_with = "stored_choice")]
+    system_one_choice: Choice,
 }
 
 impl Default for Stored {
     /// `Config::default()`, so each default is stated once.
     fn default() -> Self {
-        let Config { run_local_laya, port, command, models } = Config::default();
-        Stored { run_local_laya, laya_port: port, laya_command: command, laya_models: models }
+        let Config { run_local_laya, port, command, models, choice } = Config::default();
+        Stored { run_local_laya, laya_port: port, laya_command: command, laya_models: models, system_one_choice: choice }
     }
 }
 
 impl From<Stored> for Config {
     fn from(stored: Stored) -> Config {
-        Config { run_local_laya: stored.run_local_laya, port: stored.laya_port, command: stored.laya_command, models: stored.laya_models }
+        Config {
+            run_local_laya: stored.run_local_laya,
+            port: stored.laya_port,
+            command: stored.laya_command,
+            models: stored.laya_models,
+            choice: stored.system_one_choice,
+        }
     }
 }
 
@@ -121,6 +130,21 @@ pub fn parse_laya_port(text: &str) -> Result<u16, String> {
     }
 }
 
+/// The System One choice as the Settings radio group sends it: one of the three position names.
+pub fn parse_choice(name: &str) -> Result<Choice, String> {
+    Choice::from_name(name).ok_or_else(|| "System One choice must be local only, local first or hosted first.".to_string())
+}
+
+/// A stored `systemOneChoice`: anything but one of the three position names reads as local only,
+/// so a corrupt setting fails safe without resetting the others.
+fn stored_choice<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Choice, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_str().and_then(Choice::from_name).unwrap_or_else(|| {
+        tracing::error!("The stored System One choice {} is not a known position; reading it as local only", value);
+        Choice::LocalOnly
+    }))
+}
+
 /// A stored `layaPort`: anything but a whole number from 1 to 65535 reads as the default, so one
 /// bad value doesn't reset every other setting with it.
 fn stored_laya_port<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u16, D::Error> {
@@ -171,6 +195,7 @@ fn save_to(path: &Path, config: &Config) -> std::io::Result<()> {
     entries.insert("layaPort".into(), config.port.into());
     entries.insert("layaCommand".into(), config.command.clone().into());
     entries.insert("layaModels".into(), config.models.clone().into());
+    entries.insert("systemOneChoice".into(), serde_json::to_value(config.choice).map_err(std::io::Error::other)?);
     app_settings::merge_into(path, entries)
 }
 
@@ -206,6 +231,41 @@ mod tests {
         let (_dir, path) = settings_file(Some(r#"{"agentCommitStamping": false, "runLocalLaya": true, "layaPort": 70000}"#));
         assert_eq!(read_from(&path), Config { run_local_laya: true, port: 8000, ..Config::default() });
         assert!(!app_settings::read_from::<app_settings::AppSettings>(&path).agent_commit_stamping);
+    }
+
+    #[test]
+    fn the_system_one_choice_reads_its_three_positions() {
+        assert_eq!(Choice::from_name("local-only"), Some(Choice::LocalOnly));
+        assert_eq!(Choice::from_name("local-first"), Some(Choice::LocalFirst));
+        assert_eq!(Choice::from_name("hosted-first"), Some(Choice::HostedFirst));
+    }
+
+    #[test]
+    fn an_unknown_system_one_choice_is_no_position() {
+        for name in ["", "hosted", "Local-First", "local_first", " local-first", "jev"] {
+            assert_eq!(Choice::from_name(name), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_stored_choice_is_read_back_and_an_unknown_one_reads_as_local_only() {
+        let (_dir, path) = settings_file(Some(r#"{"systemOneChoice": "hosted-first"}"#));
+        assert_eq!(read_from(&path).choice, Choice::HostedFirst);
+        let (_dir, path) = settings_file(Some(r#"{"systemOneChoice": "local-first"}"#));
+        assert_eq!(read_from(&path).choice, Choice::LocalFirst);
+        for stored in [r#""cloud""#, "7", "null", "true", r#"["hosted-first"]"#] {
+            let (_dir, path) = settings_file(Some(&format!(r#"{{"systemOneChoice": {stored}, "runLocalLaya": true}}"#)));
+            let config = read_from(&path);
+            assert_eq!(config.choice, Choice::LocalOnly, "{stored}");
+            assert!(config.run_local_laya, "the other settings are kept for {stored}");
+        }
+        assert_eq!(read_from(&settings_file(None).1).choice, Choice::LocalOnly, "missing reads as local only");
+    }
+
+    #[test]
+    fn the_choice_field_refuses_an_unknown_position_with_a_message() {
+        assert_eq!(parse_choice("hosted-first"), Ok(Choice::HostedFirst));
+        assert_eq!(parse_choice("cloud"), Err("System One choice must be local only, local first or hosted first.".to_string()));
     }
 
     #[test]
@@ -279,7 +339,7 @@ mod tests {
     #[test]
     fn saving_system_one_settings_keeps_the_other_settings() {
         let (_dir, path) = settings_file(Some(r#"{"agentCommitStamping": false, "somethingElse": 1}"#));
-        let config = Config { run_local_laya: true, port: 8765, command: "uvx laya-serve".into(), models: "english".into() };
+        let config = Config { run_local_laya: true, port: 8765, command: "uvx laya-serve".into(), models: "english".into(), choice: Choice::LocalFirst };
         save_to(&path, &config).unwrap();
         assert_eq!(read_from(&path), config);
         assert!(!app_settings::read_from::<app_settings::AppSettings>(&path).agent_commit_stamping);
