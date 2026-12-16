@@ -315,32 +315,41 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
             _ => (core, Vec::new()),
         },
         Event::Probed { healthy, .. } => match core.local {
-            Local::Adopted { .. } if healthy => {
-                let effects = vec![core.next_probe()];
-                (Core { local: Local::Adopted { misses: 0 }, ..core }, effects)
-            }
-            Local::Adopted { misses } if misses + 1 < MISSES_ALLOWED => {
-                let effects = vec![core.next_probe()];
-                (Core { local: Local::Adopted { misses: misses + 1 }, ..core }, effects)
-            }
-            // Not responding: Quay drops the server it adopted, never stopping it, and looks
-            // at the port again.
-            Local::Adopted { .. } => {
-                let effects = vec![Effect::CheckPort { epoch: core.epoch, port: core.config.port }];
-                (Core { local: Local::CheckingPort, ..core }, effects)
-            }
-            Local::Supervised { run, .. } if healthy => {
-                let effects = vec![core.next_probe()];
-                (Core { local: Local::Supervised { run, misses: 0 }, ..core }, effects)
-            }
-            Local::Supervised { run, misses } if misses + 1 < MISSES_ALLOWED => {
-                let effects = vec![core.next_probe()];
-                (Core { local: Local::Supervised { run, misses: misses + 1 }, ..core }, effects)
-            }
-            // Not responding: a server Quay started is killed, and shows as stopped.
-            Local::Supervised { run, .. } => core.stop(run, AfterStop::Stopped),
+            Local::Adopted { misses } => match misses_after(misses, healthy) {
+                Some(misses) => {
+                    let effects = vec![core.next_probe()];
+                    (Core { local: Local::Adopted { misses }, ..core }, effects)
+                }
+                // Not responding: Quay drops the server it adopted, never stopping it, and looks
+                // at the port again.
+                None => {
+                    let effects = vec![Effect::CheckPort { epoch: core.epoch, port: core.config.port }];
+                    (Core { local: Local::CheckingPort, ..core }, effects)
+                }
+            },
+            Local::Supervised { run, misses } => match misses_after(misses, healthy) {
+                Some(misses) => {
+                    let effects = vec![core.next_probe()];
+                    (Core { local: Local::Supervised { run, misses }, ..core }, effects)
+                }
+                // Not responding: a server Quay started is killed, and shows as stopped.
+                None => core.stop(run, AfterStop::Stopped),
+            },
             _ => (core, Vec::new()),
         },
+    }
+}
+
+/// The misses in a row after one more `/health` probe of a ready server: none after a healthy
+/// answer, one more after a miss, or `None` once the miss makes `MISSES_ALLOWED` and the server
+/// counts as not responding.
+fn misses_after(misses: u8, healthy: bool) -> Option<u8> {
+    if healthy {
+        Some(0)
+    } else if misses + 1 < MISSES_ALLOWED {
+        Some(misses + 1)
+    } else {
+        None
     }
 }
 

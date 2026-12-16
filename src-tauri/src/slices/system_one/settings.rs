@@ -30,8 +30,10 @@ struct Stored {
 }
 
 impl Default for Stored {
+    /// `Config::default()`, so each default is stated once.
     fn default() -> Self {
-        Stored { run_local_laya: false, laya_port: DEFAULT_LAYA_PORT, laya_command: String::new(), laya_models: String::new() }
+        let Config { run_local_laya, port, command, models } = Config::default();
+        Stored { run_local_laya, laya_port: port, laya_command: command, laya_models: models }
     }
 }
 
