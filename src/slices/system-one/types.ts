@@ -45,7 +45,7 @@ export interface SystemOneSnapshot {
   choice: SystemOneChoice;
   local: SystemOneLocal;
   jevKey: JevKeyState;
-  /** After a server Quay started failed, the last lines (at most 20) it wrote to stderr, oldest first. Empty otherwise. */
+  /** After a server Quay started failed, the last lines it wrote to stderr (at most the backend's `LAST_ERRORS_KEPT`), oldest first. Empty otherwise. */
   lastErrors: string[];
 }
 
