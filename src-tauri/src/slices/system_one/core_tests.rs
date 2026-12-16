@@ -788,12 +788,12 @@ fn an_adopted_server_under_a_command_or_models_change_is_left_alone() {
     let (mut events, epoch) = found_listener(true);
     events.push(Event::SettingsSaved(Config { command: "uvx laya-serve".into(), models: "english".into(), ..config(true, PORT) }));
     let (core, effects) = run(&events);
-    assert_eq!(core.local(), Local::Adopted { misses: 0 });
+    assert_eq!(core.local(), Local::Adopted { misses: 0, needs_key: false });
     assert_eq!(effects, vec![Effect::EmitSnapshot]);
 
     // Its probes still count, and if it goes away the server Quay starts has the new values.
     for _ in 0..3 {
-        events.push(Event::Probed { epoch, healthy: false });
+        events.push(Event::Probed { epoch, health: Health::Missed });
     }
     events.push(Event::PortChecked { epoch, listening: false });
     let launch = spawn_of(&run(&events).1).1;
