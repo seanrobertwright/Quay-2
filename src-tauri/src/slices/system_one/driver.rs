@@ -14,7 +14,7 @@ use parking_lot::Mutex;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 use super::core::{transition, Config, Core, Effect, Event, KeyCheck, Snapshot};
-use super::hosted::{HostedClient, KeyCheckReply};
+use super::hosted::HostedClient;
 use super::identity::is_laya_serve;
 use super::key::{parse_jev_key, CredentialManager, KeyStore};
 
@@ -185,11 +185,7 @@ async fn check_key(key_store: Arc<dyn KeyStore>, hosted: &HostedClient) -> KeyCh
             return KeyCheck::NotChecked;
         }
     };
-    match hosted.check_key(&key).await {
-        KeyCheckReply::Valid => KeyCheck::Valid { checked_at: crate::dates::now_ms() },
-        KeyCheckReply::Rejected => KeyCheck::Rejected,
-        KeyCheckReply::NotChecked => KeyCheck::NotChecked,
-    }
+    hosted.check_key(&key).await
 }
 
 /// Whether anything accepts a connection on loopback `port`. A connect that hangs counts as a
