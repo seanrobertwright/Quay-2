@@ -15,12 +15,25 @@ const flag = (name) => {
   const at = args.indexOf(name);
   return at === -1 ? undefined : args[at + 1];
 };
-const slowMs = Number(flag('--slow-ms') ?? 0);
-const exitMs = flag('--exit-ms');
+// Exits with code 2 on a value that is not a whole number from min to max, naming where it came from.
+const whole = (name, value, min, max) => {
+  const n = /^\d+$/.test(value ?? '') ? Number(value) : NaN;
+  if (!Number.isSafeInteger(n) || n < min || n > max) {
+    console.error(`fake_laya_serve: ${name} must be a whole number from ${min} to ${max}, got ${JSON.stringify(value)}`);
+    process.exit(2);
+  }
+  return n;
+};
+const optionalMs = (name) => (args.includes(name) ? whole(name, flag(name), 0, 2 ** 31 - 1) : undefined);
+const slowMs = optionalMs('--slow-ms') ?? 0;
+const exitMs = optionalMs('--exit-ms');
 const hang = args.includes('--hang');
 const envOut = flag('--env-out');
+const port = whole('LAYA_PORT', process.env.LAYA_PORT, 1, 65535);
+// Loopback unless the driver names a host, as CONTRIBUTING.md's "Loopback Only" rule asks.
+const host = process.env.LAYA_HOST || '127.0.0.1';
 
-if (exitMs !== undefined) setTimeout(() => process.exit(3), Number(exitMs));
+if (exitMs !== undefined) setTimeout(() => process.exit(3), exitMs);
 
 if (envOut) {
   const laya = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase().startsWith('LAYA_')));
@@ -45,4 +58,4 @@ const server = createServer((req, res) => {
   json(404, '{"detail":"Not Found"}');
 });
 
-setTimeout(() => server.listen(Number(process.env.LAYA_PORT), process.env.LAYA_HOST ?? '0.0.0.0'), slowMs);
+setTimeout(() => server.listen(port, host), slowMs);
