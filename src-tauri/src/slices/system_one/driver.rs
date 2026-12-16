@@ -19,7 +19,7 @@ use hyper_util::rt::TokioIo;
 use parking_lot::Mutex;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
-use super::core::{transition, Config, Core, Effect, Event, KeyCheck, Launch, Snapshot};
+use super::core::{transition, Config, Core, Effect, Event, Health, KeyCheck, Launch, Snapshot};
 use super::hosted::HostedClient;
 use crate::spawn::ProcessTree;
 use super::identity::is_laya_serve;
@@ -149,6 +149,12 @@ impl SystemOne {
         }
     }
 
+    /// Restart: a fresh start with the restart count reset. A server Quay started is killed
+    /// first; an adopted one is only looked at again.
+    pub fn restart(&self) {
+        let _ = self.events.send(Event::RestartAsked);
+    }
+
     /// Saves the Jev key as typed. A malformed key is refused with a message and never stored or
     /// sent; a well-formed one is stored, then checked once if the choice allows hosted.
     pub fn save_key(&self, typed: &str) -> Result<(), String> {
@@ -202,11 +208,12 @@ impl World {
                     Event::IdentityChecked { epoch, is_laya }
                 }
                 Effect::Probe { epoch, port, timeout } => {
-                    let healthy = matches!(
-                        tokio::time::timeout(timeout, get(port, "/health")).await,
-                        Ok(Ok((status, _))) if (200..300).contains(&status)
-                    );
-                    Event::Probed { epoch, healthy }
+                    let health = match tokio::time::timeout(timeout, get(port, "/health")).await {
+                        Ok(Ok((status, _))) if (200..300).contains(&status) => Health::Healthy,
+                        Ok(Ok((401, _))) => Health::NeedsKey,
+                        _ => Health::Missed,
+                    };
+                    Event::Probed { epoch, health }
                 }
                 Effect::ScheduleTimer { epoch, after, timer } => {
                     tokio::time::sleep(after).await;
@@ -520,9 +527,36 @@ mod tests {
     }
 
     #[test]
-    fn a_server_that_exits_before_it_is_ready_shows_stopped() {
+    fn a_server_that_exits_before_it_is_ready_is_restarted_after_2_s() {
         let (_connection, snapshots) = start_with(free_port(), fake_command("--slow-ms 60000 --exit-ms 300"), "");
-        wait_for(&snapshots, LocalSnapshot::Stopped);
+        wait_for(&snapshots, LocalSnapshot::Restarting { attempt: 1, wait_secs: 2 });
+        wait_for_kind(&snapshots, "starting");
+    }
+
+    /// Tells the fake `laya-serve` on `port` to exit, as a crash would.
+    fn tell_to_exit(port: u16) {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.write_all(b"POST /exit HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-length: 0\r\n\r\n").unwrap();
+        let _ = stream.read(&mut [0; 64]);
+    }
+
+    #[test]
+    fn a_server_told_to_exit_is_restarted() {
+        let port = free_port();
+        let (connection, snapshots) = start_with(port, fake_command(""), "");
+        wait_for(&snapshots, LocalSnapshot::Supervised);
+
+        tell_to_exit(port);
+        wait_for(&snapshots, LocalSnapshot::Restarting { attempt: 1, wait_secs: 2 });
+        wait_for_kind(&snapshots, "starting");
+        wait_for(&snapshots, LocalSnapshot::Supervised);
+        assert!(accepts_connections(port), "the restarted server answers on the port");
+
+        connection.restart();
+        wait_for(&snapshots, LocalSnapshot::Stopping);
+        wait_for(&snapshots, LocalSnapshot::Supervised);
+        connection.stop_server();
     }
 
     // laya-serve.log, written to a folder of the test's own.
@@ -571,9 +605,10 @@ mod tests {
         let port = free_port();
         let (_connection, snapshots) = start_logging(port, fake_command("--slow-ms 60000 --stderr-lines 25 --exit-ms 300"), &dir);
 
-        let stopped = wait_for(&snapshots, LocalSnapshot::Stopped);
+        // The failed start is killed, and Quay waits to restart it with its error lines on show
+        let failed = wait_for(&snapshots, LocalSnapshot::Restarting { attempt: 1, wait_secs: 2 });
         let want: Vec<String> = (6..=25).map(|i| format!("fake laya-serve error {i}")).collect();
-        assert_eq!(stopped.last_errors, want);
+        assert_eq!(failed.last_errors, want);
 
         let text = log_once_it_holds(&dir, "exited with code 3");
         let header = text.lines().next().unwrap();

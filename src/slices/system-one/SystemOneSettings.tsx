@@ -141,6 +141,16 @@ export const SystemOneSettings = ({ snapshot }: { snapshot: SystemOneSnapshot | 
   const saved = savedFields(snapshot);
   const [error, setError] = useState<{ field: TextFieldName; message: string } | null>(null);
   const notFound = snapshot?.local.kind === "not-found";
+  const gaveUp = snapshot?.local.kind === "gave-up";
+  const [restartError, setRestartError] = useState<string | null>(null);
+  const restart = async () => {
+    try {
+      await invoke("system_one_restart");
+      setRestartError(null);
+    } catch (e) {
+      setRestartError(String(e));
+    }
+  };
 
   const choice = saved.choice;
   const choiceGroupId = useId();
@@ -217,7 +227,8 @@ export const SystemOneSettings = ({ snapshot }: { snapshot: SystemOneSnapshot | 
               Run laya-serve when Quay starts
             </label>
             <span id={runDetailId} className="text-[11px] text-[#8b949e]">
-              With the port free, Quay starts its own and stops it when Quay exits or this is turned off. Quay uses a
+              With the port free, Quay starts its own, restarts it a few times if it fails, and stops it when
+              Quay exits or this is turned off. Quay uses a
               laya-serve already on the port and never restarts or stops one it didn't start.
             </span>
           </div>
@@ -257,6 +268,14 @@ export const SystemOneSettings = ({ snapshot }: { snapshot: SystemOneSnapshot | 
           </p>
           <LogLink />
         </div>
+        {gaveUp && (
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => void restart()} className={BUTTON_CLASS}>
+              Restart
+            </button>
+            {restartError !== null && <span className="text-[11px] text-[#f85149]">{restartError}</span>}
+          </div>
+        )}
         {snapshot && snapshot.lastErrors.length > 0 && <LastErrorLines lines={snapshot.lastErrors} />}
       </div>
       <HostedJev snapshot={snapshot} />

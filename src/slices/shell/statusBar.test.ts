@@ -189,9 +189,29 @@ test("systemOneStatusFrom shows a command that can't be started as Laya not foun
   assert.match(status.tooltip, /Command/);
 });
 
-test("systemOneStatusFrom shows a server that stopped as Laya stopped, red, and one being stopped as stopping, amber", () => {
-  const stopped = systemOneStatusFrom(snapshot({ local: { kind: "stopped" } }));
-  assert.deepEqual([stopped?.label, stopped?.dot], ["System One · Laya stopped", "red"]);
+test("systemOneStatusFrom shows Quay giving up on restarts as Laya stopped, red, pointing at Restart", () => {
+  const gaveUp = systemOneStatusFrom(snapshot({ local: { kind: "gave-up" } }));
+  assert.ok(gaveUp);
+  assert.deepEqual([gaveUp.label, gaveUp.dot], ["System One · Laya stopped", "red"]);
+  assert.match(gaveUp.tooltip, /Restart/);
+});
+
+test("systemOneStatusFrom shows a restart wait as restarting, amber, with the attempt and the wait", () => {
+  const restarting = systemOneStatusFrom(snapshot({ local: { kind: "restarting", attempt: 2, waitSecs: 10 } }));
+  assert.ok(restarting);
+  assert.deepEqual([restarting.label, restarting.dot], ["System One · restarting", "amber"]);
+  assert.match(restarting.tooltip, /attempt 2 of 3/);
+  assert.match(restarting.tooltip, /10 s/);
+});
+
+test("systemOneStatusFrom shows an adopted laya-serve that wants a key as unavailable, red", () => {
+  const status = systemOneStatusFrom(snapshot({ local: { kind: "adopted-needs-key" } }));
+  assert.ok(status);
+  assert.deepEqual([status.label, status.dot], ["System One · unavailable", "red"]);
+  assert.match(status.tooltip, /this laya-serve needs a key/);
+});
+
+test("systemOneStatusFrom shows a server being stopped as stopping, amber", () => {
   const stopping = systemOneStatusFrom(snapshot({ local: { kind: "stopping" } }));
   assert.deepEqual([stopping?.label, stopping?.dot], ["System One · stopping", "amber"]);
 });
@@ -249,7 +269,12 @@ test("systemOneStatusFrom under local first shows Laya while it is up and Jev (L
   const started = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }, { kind: "supervised" }));
   assert.deepEqual([started?.label, started?.dot], ["System One · Laya", "green"]);
   assert.match(started?.tooltip ?? "", /started by Quay/);
-  for (const local of [{ kind: "stopped" }, { kind: "starting", elapsedSecs: 3, stillStarting: false }] as const) {
+  for (const local of [
+    { kind: "gave-up" },
+    { kind: "adopted-needs-key" },
+    { kind: "restarting", attempt: 1, waitSecs: 2 },
+    { kind: "starting", elapsedSecs: 3, stillStarting: false },
+  ] as const) {
     const down = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }, local));
     assert.deepEqual([down?.label, down?.dot], ["System One · Jev (Laya unavailable)", "amber"], local.kind);
   }
