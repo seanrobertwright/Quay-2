@@ -248,6 +248,7 @@ fn the_spawn_runs_the_command_and_sets_the_models_when_given() {
     assert_eq!(launch.args, vec!["--verbose".to_string()]);
     assert_eq!(env_value(&launch, "LAYA_MODELS"), Some("english,code"));
     assert_eq!(env_value(&launch, "LAYA_PORT"), Some("9100"));
+    assert_eq!(launch.port, 9100);
     assert_eq!(launch.remove_env, vec!["LAYA_API_KEY".to_string()]);
     assert!(!launch.set_env.iter().any(|(k, _)| k == "LAYA_API_KEY"));
 }

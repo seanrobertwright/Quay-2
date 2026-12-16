@@ -243,8 +243,7 @@ async fn check_key(key_store: Arc<dyn KeyStore>, hosted: &HostedClient) -> KeyCh
 /// and copying its output to the log, and watches it for an exit. A program that can't be
 /// started is reported as `SpawnFailed`.
 fn spawn(run: u64, launch: &Launch, server: &ServerSlot, log: &Log, events: &UnboundedSender<Event>) {
-    let port = launch.set_env.iter().find(|(name, _)| name == "LAYA_PORT").and_then(|(_, port)| port.parse().ok()).unwrap_or(0);
-    log.lock().started(crate::dates::now_ms(), launch, port);
+    log.lock().started(crate::dates::now_ms(), launch);
     let mut cmd = crate::spawn::hidden_command(&launch.program);
     cmd.args(&launch.args)
         .stdin(std::process::Stdio::null())

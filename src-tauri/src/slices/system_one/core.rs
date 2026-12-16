@@ -222,6 +222,8 @@ pub enum Event {
 pub struct Launch {
     pub program: String,
     pub args: Vec<String>,
+    /// The loopback port the server is told to answer on (also passed as `LAYA_PORT`).
+    pub port: u16,
     /// Variables set, overriding any inherited value.
     pub set_env: Vec<(String, String)>,
     /// Variables removed from the inherited environment.
@@ -600,7 +602,7 @@ impl Core {
         if !self.config.models.is_empty() {
             set_env.push(("LAYA_MODELS".to_string(), self.config.models.clone()));
         }
-        Launch { program, args: argv.collect(), set_env, remove_env: vec!["LAYA_API_KEY".to_string()] }
+        Launch { program, args: argv.collect(), port: self.config.port, set_env, remove_env: vec!["LAYA_API_KEY".to_string()] }
     }
 
     /// The timer for the next second of a start.

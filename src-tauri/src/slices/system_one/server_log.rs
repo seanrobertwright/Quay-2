@@ -44,10 +44,10 @@ impl ServerLog {
         ServerLog { dir: dir.to_path_buf(), file: None, size, failing: false }
     }
 
-    /// Writes the header of a start at `at_ms` (epoch milliseconds) of `launch` on `port`.
-    pub fn started(&mut self, at_ms: i64, launch: &Launch, port: u16) {
+    /// Writes the header of a start at `at_ms` (epoch milliseconds) of `launch`, with its port.
+    pub fn started(&mut self, at_ms: i64, launch: &Launch) {
         let command = std::iter::once(&launch.program).chain(&launch.args).map(String::as_str).map(quoted).collect::<Vec<_>>().join(" ");
-        self.write_line(&format!("=== {} laya-serve started on port {}: {} ===", crate::dates::format_timestamp(at_ms), port, command));
+        self.write_line(&format!("=== {} laya-serve started on port {}: {} ===", crate::dates::format_timestamp(at_ms), launch.port, command));
     }
 
     /// Writes that Quay stopped the server at `at_ms`.

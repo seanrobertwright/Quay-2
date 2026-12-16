@@ -10,6 +10,7 @@ fn launch() -> Launch {
     Launch {
         program: r"C:\Tools\laya serve\laya-serve.exe".to_string(),
         args: vec!["--quiet".to_string()],
+        port: 8765,
         set_env: vec![("LAYA_PORT".to_string(), "8765".to_string())],
         remove_env: vec![],
     }
@@ -22,7 +23,7 @@ const NOON: i64 = 1_797_422_400_000;
 fn a_start_writes_a_header_with_the_time_the_command_and_the_port() {
     let dir = TempDir::new("laya-log-header");
     let mut log = ServerLog::open(&dir);
-    log.started(NOON, &launch(), 8765);
+    log.started(NOON, &launch());
     let text = read(&dir, LOG_FILE);
     assert_eq!(text.lines().count(), 1, "{text}");
     assert!(text.contains("2026-12-16T12:00:00.000Z"), "{text}");
@@ -34,7 +35,7 @@ fn a_start_writes_a_header_with_the_time_the_command_and_the_port() {
 fn a_stop_by_quay_writes_stopped_by_quay_with_the_time() {
     let dir = TempDir::new("laya-log-stop");
     let mut log = ServerLog::open(&dir);
-    log.started(NOON, &launch(), 8765);
+    log.started(NOON, &launch());
     log.output("INFO:     Application startup complete.");
     log.stopped_by_quay(NOON + 1000);
     let text = read(&dir, LOG_FILE);
