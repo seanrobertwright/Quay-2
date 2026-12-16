@@ -17,37 +17,67 @@ export interface SystemOneStateView {
   settingsLine: string;
 }
 
-const STATES: Record<SystemOneLocal["kind"], (port: number) => SystemOneStateView> = {
+/** The hint a start shows from 60 s on. */
+export const STILL_STARTING_HINT = "Still starting. A first run downloads models.";
+
+type StateViews = {
+  [K in SystemOneLocal["kind"]]: (local: Extract<SystemOneLocal, { kind: K }>, port: number) => SystemOneStateView;
+};
+
+const STATES: StateViews = {
   off: () => ({ tone: "grey", barLabel: null, tooltip: "", settingsLine: "Off." }),
-  "checking-port": (port) => ({
+  "checking-port": (_, port) => ({
     tone: "amber",
     barLabel: "System One · checking",
     tooltip: `Looking at port ${port} for laya-serve`,
     settingsLine: `Checking port ${port}…`,
   }),
-  adopted: (port) => ({
+  adopted: (_, port) => ({
     tone: "green",
     barLabel: "System One · Laya",
     tooltip: `laya-serve on port ${port}, started outside Quay. Quay won't restart or stop it.`,
     settingsLine: `Ready on port ${port}, started outside Quay. Quay won't restart or stop it.`,
   }),
-  "port-taken": (port) => ({
+  "port-taken": (_, port) => ({
     tone: "red",
     barLabel: `System One · port ${port} taken`,
     tooltip: `A program that isn't laya-serve holds port ${port}. Quay won't stop it; pick another port in Settings.`,
     settingsLine: `Port ${port} taken by a program that isn't laya-serve. Quay won't stop it.`,
   }),
-  "not-running": (port) => ({
+  starting: ({ elapsedSecs, stillStarting }, port) => {
+    const line = `Starting on port ${port}, ${elapsedSecs} s so far.${stillStarting ? ` ${STILL_STARTING_HINT}` : ""}`;
+    return { tone: "amber", barLabel: "System One · starting", tooltip: `laya-serve: ${line}`, settingsLine: line };
+  },
+  supervised: (_, port) => ({
+    tone: "green",
+    barLabel: "System One · Laya",
+    tooltip: `laya-serve on port ${port}, started by Quay.`,
+    settingsLine: `Ready on port ${port}, started by Quay.`,
+  }),
+  stopping: (_, port) => ({
+    tone: "amber",
+    barLabel: "System One · stopping",
+    tooltip: `Stopping the laya-serve Quay started on port ${port}.`,
+    settingsLine: `Stopping the laya-serve Quay started on port ${port}…`,
+  }),
+  stopped: (_, port) => ({
     tone: "red",
-    barLabel: "System One · unavailable",
-    tooltip: `Nothing is listening on port ${port}. Start laya-serve on that port and Quay will use it.`,
-    settingsLine: `Not running on port ${port}. Start laya-serve on that port and Quay will use it.`,
+    barLabel: "System One · Laya stopped",
+    tooltip: `The laya-serve Quay started on port ${port} stopped.`,
+    settingsLine: `Stopped: the laya-serve Quay started on port ${port} exited or stopped answering.`,
+  }),
+  "not-found": () => ({
+    tone: "red",
+    barLabel: "System One · Laya not found",
+    tooltip: "Quay could not start laya-serve. Check the Command field in Settings.",
+    settingsLine: "Laya not found: Quay could not start the command. Check the Command field.",
   }),
 };
 
 /** How `local` reads on `port`. */
 export function systemOneStateView(local: SystemOneLocal, port: number): SystemOneStateView {
-  return STATES[local.kind](port);
+  const view = STATES[local.kind] as (local: SystemOneLocal, port: number) => SystemOneStateView;
+  return view(local, port);
 }
 
 /** One Jev key state: the status bar item while the choice allows hosted, and the Hosted Jev status line. */

@@ -276,6 +276,8 @@ test("a request for System One opens Connections at the System One section and f
       snapshot: {
         runLocalLaya: true,
         port: 8765,
+        command: "",
+        models: "",
         choice: "local-first",
         local: { kind: "adopted" },
         jevKey: { kind: "not-set" },

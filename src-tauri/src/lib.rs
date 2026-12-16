@@ -307,7 +307,8 @@ pub fn run() {
                 let _ = praxis_events.emit("praxis-host-condition", change);
             });
 
-            // The System One connection looks at the local Laya's port when running it is on (#1344).
+            // The System One connection adopts a laya-serve on the local Laya's port, or starts its
+            // own when the port is free, while running it is on (#1344, #1345).
             let system_one_events = app_handle.clone();
             app.manage(slices::system_one::SystemOne::start(
                 slices::system_one::settings::load(),
@@ -661,6 +662,10 @@ pub fn run() {
                 exiting_terminals.end_sidecars();
                 exiting_surfaces.finish_record();
                 exiting_card_record.finish(slices::card_record::EXIT_LIMIT);
+                // A laya-serve Quay started goes with it; one it adopted keeps running (#1345).
+                if let Some(system_one) = app.try_state::<slices::system_one::SystemOne>() {
+                    system_one.stop_server();
+                }
                 // A pref changed in the last 500 ms is written now rather than lost.
                 if let Err(e) = topos_settings.flush() {
                     tracing::warn!("{}", e);

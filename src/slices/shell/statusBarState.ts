@@ -69,7 +69,8 @@ export function systemOneStatusFrom(snapshot: SystemOneSnapshot | null): SystemO
   if (snapshot.choice === "hosted-first") {
     return { label: "System One · Jev", dot: "green", tooltip: "Jev at api.typesafe.ai answers System One." };
   }
-  if (snapshot.local.kind === "adopted") return localStatus(snapshot);
+  // The local Laya is up whether someone else started it or Quay did.
+  if (snapshot.local.kind === "adopted" || snapshot.local.kind === "supervised") return localStatus(snapshot);
   return {
     label: "System One · Jev (Laya unavailable)",
     dot: "amber",

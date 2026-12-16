@@ -16,20 +16,23 @@ pub fn system_one_snapshot(system_one: State<'_, SystemOne>) -> Snapshot {
     system_one.snapshot()
 }
 
-/// Saves the System One settings, with `port` as typed in the Port field and `choice` as the
-/// radio group's position name, and hands them to the connection. A port that isn't a whole
-/// number from 1 to 65535, or a choice that isn't one of the three positions, is refused with a
-/// message and never stored.
+/// Saves the System One settings, with `command`, `port` and `models` as typed in their fields
+/// and `choice` as the radio group's position name, and hands them to the connection. A value its
+/// field's parser refuses is refused with that parser's message, and nothing is stored.
 #[tauri::command]
 pub fn system_one_save_settings(
     system_one: State<'_, SystemOne>,
     run_local_laya: bool,
+    command: String,
     port: String,
+    models: String,
     choice: String,
 ) -> Result<(), String> {
+    let command = settings::parse_laya_command(&command)?;
     let port = settings::parse_laya_port(&port)?;
+    let models = settings::parse_laya_models(&models)?;
     let choice = settings::parse_choice(&choice)?;
-    system_one.save(Config { run_local_laya, port, choice })
+    system_one.save(Config { run_local_laya, port, command, models, choice })
 }
 
 /// Saves the Jev key typed in the write-only key field. A malformed key is refused with a
