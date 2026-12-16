@@ -1,5 +1,5 @@
-//! The System One commands the webview calls: read the snapshot, save the settings, and save,
-//! check or remove the Jev key. No reply ever carries the key.
+//! The System One commands the webview calls: read the snapshot, save the settings, Restart,
+//! and save, check or remove the Jev key. No reply ever carries the key.
 
 use tauri::State;
 
@@ -33,6 +33,13 @@ pub fn system_one_save_settings(
     let models = settings::parse_laya_models(&models)?;
     let choice = settings::parse_choice(&choice)?;
     system_one.save(Config { run_local_laya, port, command, models, choice })
+}
+
+/// Restart: starts the local Laya fresh with the restart count reset, after Quay gave up or at
+/// any time. A server Quay started is killed first; an adopted one is never stopped.
+#[tauri::command]
+pub fn system_one_restart(system_one: State<'_, SystemOne>) {
+    system_one.restart()
 }
 
 /// Saves the Jev key typed in the write-only key field. A malformed key is refused with a

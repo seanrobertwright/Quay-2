@@ -1,7 +1,8 @@
 // A stand-in for `laya-serve` in Quay's tests (#1345), run as `node fake_laya_serve.mjs [flags]`.
 // Like the real one it takes its address from LAYA_HOST and LAYA_PORT and binds only once it has
 // "loaded". It answers GET /openapi.json with laya-serve's title and paths, GET /health, and
-// POST /v1/systemone. Flags tell it how to misbehave:
+// POST /v1/systemone. POST /exit tells it to exit with code 3, as a crash would. Flags tell it how
+// to misbehave:
 //
 //   --slow-ms N     wait N ms before binding the port, as a model load does
 //   --exit-ms N     exit with code 3 N ms after starting
@@ -55,6 +56,10 @@ const server = createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/openapi.json') return json(200, OPENAPI);
   if (req.method === 'GET' && req.url === '/health') return json(200, '{"status":"ok"}');
   if (req.method === 'POST' && req.url === '/v1/systemone') return json(200, '{"answers":{},"usage":{}}');
+  if (req.method === 'POST' && req.url === '/exit') {
+    res.writeHead(200);
+    return res.end(() => process.exit(3));
+  }
   json(404, '{"detail":"Not Found"}');
 });
 

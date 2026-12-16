@@ -17,6 +17,9 @@ export interface SystemOneStateView {
   settingsLine: string;
 }
 
+/** How many restarts Quay tries before it gives up, as the Rust core's `RESTART_WAITS` holds them. */
+export const RESTARTS_BEFORE_GIVING_UP = 3;
+
 /** The hint a start shows from 60 s on. */
 export const STILL_STARTING_HINT = "Still starting. A first run downloads models.";
 
@@ -37,6 +40,12 @@ const STATES: StateViews = {
     barLabel: "System One · Laya",
     tooltip: `laya-serve on port ${port}, started outside Quay. Quay won't restart or stop it.`,
     settingsLine: `Ready on port ${port}, started outside Quay. Quay won't restart or stop it.`,
+  }),
+  "adopted-needs-key": (_, port) => ({
+    tone: "red",
+    barLabel: "System One · unavailable",
+    tooltip: `The laya-serve on port ${port} answers 401: this laya-serve needs a key, and Quay doesn't send one.`,
+    settingsLine: `Unavailable: this laya-serve needs a key. It runs on port ${port}, started outside Quay, so Quay won't restart or stop it.`,
   }),
   "port-taken": (_, port) => ({
     tone: "red",
@@ -60,11 +69,15 @@ const STATES: StateViews = {
     tooltip: `Stopping the laya-serve Quay started on port ${port}.`,
     settingsLine: `Stopping the laya-serve Quay started on port ${port}…`,
   }),
-  stopped: (_, port) => ({
+  restarting: ({ attempt, waitSecs }, port) => {
+    const line = `Restarting laya-serve on port ${port} in ${waitSecs} s, attempt ${attempt} of ${RESTARTS_BEFORE_GIVING_UP}.`;
+    return { tone: "amber", barLabel: "System One · restarting", tooltip: `laya-serve exited or stopped answering. ${line}`, settingsLine: line };
+  },
+  "gave-up": (_, port) => ({
     tone: "red",
     barLabel: "System One · Laya stopped",
-    tooltip: `The laya-serve Quay started on port ${port} stopped.`,
-    settingsLine: `Stopped: the laya-serve Quay started on port ${port} exited or stopped answering.`,
+    tooltip: `The laya-serve Quay started on port ${port} kept failing, so Quay stopped restarting it. Restart in Settings tries again.`,
+    settingsLine: `Laya stopped: it failed after ${RESTARTS_BEFORE_GIVING_UP} restarts. Quay will use a laya-serve you start on port ${port}, or press Restart.`,
   }),
   "not-found": () => ({
     tone: "red",
