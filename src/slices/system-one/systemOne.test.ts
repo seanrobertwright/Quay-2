@@ -352,7 +352,7 @@ test("after a failure the Local Laya group shows the server's last error lines u
 test("with no error lines there is no error region", async () => {
   fakeSave();
   await mount(createElement(SystemOneSettings, { snapshot: { ...FAILED, lastErrors: [] } }));
-  assert.equal(groupNamed("Local Laya").querySelector("pre"), null);
+  assert.equal(groupNamed("Local Laya").querySelector("pre") === null, true, "no error lines shown");
 });
 
 test("the Local Laya group's Log link opens the logs folder", async () => {

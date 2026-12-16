@@ -215,7 +215,7 @@ test("systemOneStatusFrom shows a port check as checking, amber", () => {
 
 /** A System One snapshot with running the local Laya off, on `choice`, with the key in `jevKey`. */
 function hostedSnapshot(choice: SystemOneChoice, jevKey: JevKeyState, local: SystemOneLocal = { kind: "off" }): SystemOneSnapshot {
-  return { runLocalLaya: local.kind !== "off", port: 8765, command: "", models: "", choice, local, jevKey };
+  return { runLocalLaya: local.kind !== "off", port: 8765, command: "", models: "", choice, local, jevKey, lastErrors: [] };
 }
 
 test("systemOneStatusFrom shows the item whenever the choice allows hosted, even with the run checkbox off", () => {
