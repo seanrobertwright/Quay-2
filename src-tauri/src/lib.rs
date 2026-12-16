@@ -632,6 +632,7 @@ pub fn run() {
             praxis_host_workflows_list,
             slices::system_one::commands::system_one_snapshot,
             slices::system_one::commands::system_one_save_settings,
+            slices::system_one::commands::system_one_restart,
             slices::system_one::commands::system_one_save_key,
             slices::system_one::commands::system_one_check_key,
             slices::system_one::commands::system_one_remove_key,
