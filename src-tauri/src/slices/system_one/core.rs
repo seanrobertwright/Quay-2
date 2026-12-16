@@ -130,11 +130,10 @@ pub enum Local {
     /// A program that isn't `laya-serve` holds the port.
     PortTaken,
     /// A `laya-serve` someone else started answers on the port; Quay uses it but never
-    /// restarts or stops it. `misses` counts the `/health` probes missed in a row.
-    Adopted { misses: u8 },
-    /// An adopted server answers `401`: it wants a key Quay doesn't send, so it is unavailable.
-    /// Quay keeps probing it, and drops it like any adopted server after `MISSES_ALLOWED` misses.
-    AdoptedNeedsKey { misses: u8 },
+    /// restarts or stops it. `misses` counts the `/health` probes missed in a row. `needs_key`
+    /// says it last answered `401`: it wants a key Quay doesn't send, so it is unavailable.
+    /// Quay keeps probing it either way, and drops it after `MISSES_ALLOWED` misses.
+    Adopted { misses: u8, needs_key: bool },
     /// Quay spawned a server that hasn't passed the identity check yet. `elapsed_secs` counts
     /// the once-a-second readiness checks; `checking` says one is in flight.
     Starting { run: u64, elapsed_secs: u32, checking: bool },
@@ -354,8 +353,8 @@ impl Core {
             Local::Off => LocalSnapshot::Off,
             Local::CheckingPort => LocalSnapshot::CheckingPort,
             Local::PortTaken => LocalSnapshot::PortTaken,
-            Local::Adopted { .. } => LocalSnapshot::Adopted,
-            Local::AdoptedNeedsKey { .. } => LocalSnapshot::AdoptedNeedsKey,
+            Local::Adopted { needs_key: false, .. } => LocalSnapshot::Adopted,
+            Local::Adopted { needs_key: true, .. } => LocalSnapshot::AdoptedNeedsKey,
             Local::Starting { elapsed_secs, .. } => {
                 LocalSnapshot::Starting { elapsed_secs, still_starting: elapsed_secs >= STILL_STARTING_AFTER_SECS }
             }
@@ -417,8 +416,8 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
             Local::Starting { run: starting, .. } if starting == run => (Core { local: Local::NotFound, ..core }, Vec::new()),
             _ => (core, Vec::new()),
         },
-        // A server Quay started exited on its own: what it left running is killed too, and it
-        // shows as stopped. Restarting it is not done here.
+        // A server Quay started exited on its own: it failed. What it left running is killed
+        // too, and then it is restarted or Quay gives up (`after_failure`).
         Event::Exited { run } => match core.local {
             Local::Starting { run: live, .. } | Local::Supervised { run: live, .. } if live == run => core.stop(run, AfterStop::Failed),
             _ => (core, Vec::new()),
@@ -452,7 +451,7 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
         Event::IdentityChecked { is_laya, .. } => match core.local {
             Local::CheckingPort | Local::PortTaken | Local::GaveUp if is_laya => {
                 let effects = vec![core.next_probe()];
-                (Core { local: Local::Adopted { misses: 0 }, ..core }, effects)
+                (Core { local: Local::Adopted { misses: 0, needs_key: false }, ..core }, effects)
             }
             Local::CheckingPort | Local::PortTaken => core.wait_and_recheck(Local::PortTaken),
             Local::GaveUp => core.wait_and_recheck(Local::GaveUp),
@@ -478,7 +477,7 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
             _ => (core, Vec::new()),
         },
         Event::TimerFired { timer: Timer::Probe, .. } => match core.local {
-            Local::Adopted { .. } | Local::AdoptedNeedsKey { .. } | Local::Supervised { .. } => {
+            Local::Adopted { .. } | Local::Supervised { .. } => {
                 let effects = vec![Effect::Probe { epoch: core.epoch, port: core.config.port, timeout: PROBE_TIMEOUT }];
                 (core, effects)
             }
@@ -514,16 +513,14 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
         Event::Probed { health, .. } => match core.local {
             // An adopted server that answers `401` answered, so it is no miss, but it is
             // unavailable until it stops wanting a key.
-            Local::Adopted { .. } | Local::AdoptedNeedsKey { .. } if health == Health::NeedsKey => {
+            Local::Adopted { .. } if health == Health::NeedsKey => {
                 let effects = vec![core.next_probe()];
-                (Core { local: Local::AdoptedNeedsKey { misses: 0 }, ..core }, effects)
+                (Core { local: Local::Adopted { misses: 0, needs_key: true }, ..core }, effects)
             }
-            Local::Adopted { misses } | Local::AdoptedNeedsKey { misses } => match misses_after(misses, health) {
+            // A miss leaves `needs_key` as it was; a healthy answer clears it.
+            Local::Adopted { misses, needs_key } => match misses_after(misses, health) {
                 Some(misses) => {
-                    let local = match (core.local, health) {
-                        (Local::AdoptedNeedsKey { .. }, Health::Missed) => Local::AdoptedNeedsKey { misses },
-                        _ => Local::Adopted { misses },
-                    };
+                    let local = Local::Adopted { misses, needs_key: needs_key && health == Health::Missed };
                     let effects = vec![core.next_probe()];
                     (Core { local, ..core }, effects)
                 }
@@ -606,11 +603,7 @@ impl Core {
         }
         next.epoch += 1;
         next.restarts = 0;
-        let (next, mut effects) = match next.local {
-            Local::Starting { run, .. } | Local::Supervised { run, .. } => next.stop(run, AfterStop::FollowSettings),
-            Local::Stopping { run, .. } => (Core { local: Local::Stopping { run, then: AfterStop::FollowSettings }, ..next }, Vec::new()),
-            _ => next.follow_settings(),
-        };
+        let (next, mut effects) = next.stop_then_follow_settings();
         effects.extend(key_effects);
         (next, effects)
     }
@@ -622,10 +615,16 @@ impl Core {
             return (self, Vec::new());
         }
         let next = Core { restarts: 0, epoch: self.epoch + 1, ..self };
-        match next.local {
-            Local::Starting { run, .. } | Local::Supervised { run, .. } => next.stop(run, AfterStop::FollowSettings),
-            Local::Stopping { run, .. } => (Core { local: Local::Stopping { run, then: AfterStop::FollowSettings }, ..next }, Vec::new()),
-            _ => next.follow_settings(),
+        next.stop_then_follow_settings()
+    }
+
+    /// Follows the settings, killing a server Quay started first: they are followed only once
+    /// it is gone.
+    fn stop_then_follow_settings(self) -> (Core, Vec<Effect>) {
+        match self.local {
+            Local::Starting { run, .. } | Local::Supervised { run, .. } => self.stop(run, AfterStop::FollowSettings),
+            Local::Stopping { run, .. } => (Core { local: Local::Stopping { run, then: AfterStop::FollowSettings }, ..self }, Vec::new()),
+            _ => self.follow_settings(),
         }
     }
 

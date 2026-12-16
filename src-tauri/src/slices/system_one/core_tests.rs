@@ -62,7 +62,7 @@ fn a_listener_on_the_port_gets_the_identity_check() {
 fn a_laya_serve_on_the_port_is_adopted_and_probed_every_30_s_with_a_5_s_timeout() {
     let (events, epoch) = found_listener(true);
     let (core, effects) = run(&events);
-    assert_eq!(core.local(), Local::Adopted { misses: 0 });
+    assert_eq!(core.local(), Local::Adopted { misses: 0, needs_key: false });
     assert_eq!(core.snapshot().local, LocalSnapshot::Adopted);
     assert!(effects.contains(&Effect::ScheduleTimer { epoch, after: Duration::from_secs(30), timer: Timer::Probe }));
     assert!(effects.contains(&Effect::EmitSnapshot));
@@ -74,7 +74,7 @@ fn a_laya_serve_on_the_port_is_adopted_and_probed_every_30_s_with_a_5_s_timeout(
 
     events.push(Event::Probed { epoch, health: Health::Healthy });
     let (core, effects) = run(&events);
-    assert_eq!(core.local(), Local::Adopted { misses: 0 });
+    assert_eq!(core.local(), Local::Adopted { misses: 0, needs_key: false });
     assert_eq!(effects, vec![Effect::ScheduleTimer { epoch, after: Duration::from_secs(30), timer: Timer::Probe }]);
 }
 
@@ -99,7 +99,7 @@ fn the_recheck_looks_at_the_port_again_and_adopts_a_laya_serve_that_appeared() {
 
     events.push(Event::PortChecked { epoch, listening: true });
     events.push(Event::IdentityChecked { epoch, is_laya: true });
-    assert_eq!(run(&events).0.local(), Local::Adopted { misses: 0 });
+    assert_eq!(run(&events).0.local(), Local::Adopted { misses: 0, needs_key: false });
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn an_adopted_server_is_never_killed_and_three_missed_probes_drop_it() {
         events.push(Event::Probed { epoch, health: Health::Missed });
     }
     let (core, effects) = run(&events);
-    assert_eq!(core.local(), Local::Adopted { misses: 2 });
+    assert_eq!(core.local(), Local::Adopted { misses: 2, needs_key: false });
     assert_eq!(effects, vec![Effect::ScheduleTimer { epoch, after: PROBE_EVERY, timer: Timer::Probe }]);
 
     events.push(Event::TimerFired { epoch, timer: Timer::Probe });
@@ -133,7 +133,7 @@ fn a_healthy_probe_clears_the_misses() {
     events.push(Event::Probed { epoch, health: Health::Missed });
     events.push(Event::Probed { epoch, health: Health::Healthy });
     events.push(Event::Probed { epoch, health: Health::Missed });
-    assert_eq!(run(&events).0.local(), Local::Adopted { misses: 1 });
+    assert_eq!(run(&events).0.local(), Local::Adopted { misses: 1, needs_key: false });
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn a_save_that_changes_nothing_leaves_it_alone() {
     let (mut events, _) = found_listener(true);
     events.push(on(PORT));
     let (core, effects) = run(&events);
-    assert_eq!(core.local(), Local::Adopted { misses: 0 });
+    assert_eq!(core.local(), Local::Adopted { misses: 0, needs_key: false });
     assert!(effects.is_empty());
 }
 
@@ -477,7 +477,7 @@ fn gave_up_adopts_a_laya_serve_started_by_hand() {
     assert_eq!(effects, vec![Effect::CheckIdentity { epoch, port: PORT }]);
     events.push(Event::IdentityChecked { epoch, is_laya: true });
     let (core, effects) = run(&events);
-    assert_eq!(core.local(), Local::Adopted { misses: 0 });
+    assert_eq!(core.local(), Local::Adopted { misses: 0, needs_key: false });
     assert!(effects.contains(&Effect::ScheduleTimer { epoch, after: PROBE_EVERY, timer: Timer::Probe }));
 }
 
@@ -680,7 +680,7 @@ fn an_adopted_server_that_answers_401_is_unavailable_because_it_needs_a_key() {
     assert_eq!(run(&events).0.snapshot().local, LocalSnapshot::AdoptedNeedsKey);
     let mut healthy = events.clone();
     healthy.push(Event::Probed { epoch, health: Health::Healthy });
-    assert_eq!(run(&healthy).0.local(), Local::Adopted { misses: 0 });
+    assert_eq!(run(&healthy).0.local(), Local::Adopted { misses: 0, needs_key: false });
 
     // Lost like any adopted server: three misses drop it, and Quay looks at the port again.
     for _ in 0..MISSES_ALLOWED {
@@ -941,7 +941,7 @@ fn a_choice_change_leaves_an_adopted_laya_alone() {
     let (mut events, _) = found_listener(true);
     events.push(Event::SettingsSaved(Config { choice: Choice::HostedFirst, ..config(true, PORT) }));
     let (core, effects) = run(&events);
-    assert_eq!(core.local(), Local::Adopted { misses: 0 });
+    assert_eq!(core.local(), Local::Adopted { misses: 0, needs_key: false });
     assert!(!effects.iter().any(|e| matches!(e, Effect::CheckPort { .. } | Effect::CheckIdentity { .. })), "{effects:?}");
     assert!(key_check_of(&effects).is_some());
 }
