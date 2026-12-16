@@ -268,12 +268,18 @@ test("Quay holds Token spend, Logs folder, and Check for updates; modal hand-off
   assert.equal(isFocused(updates), true);
 });
 
-test("a request for System One opens Connections at the System One section and focuses its first control", async () => {
+test("a request for System One opens Connections at the System One section and focuses the chosen position", async () => {
   const { SystemOneSettings } = await import("../system-one/SystemOneSettings.tsx");
   const { container } = await render({
     focusRequest: { target: "system-one", seq: 1 },
     systemOneSection: createElement(SystemOneSettings, {
-      snapshot: { runLocalLaya: true, port: 8765, local: { kind: "adopted" } },
+      snapshot: {
+        runLocalLaya: true,
+        port: 8765,
+        choice: "local-first",
+        local: { kind: "adopted" },
+        jevKey: { kind: "not-set" },
+      },
     }),
   });
   const dlg = dialog(container);
@@ -281,9 +287,10 @@ test("a request for System One opens Connections at the System One section and f
   const section = dlg.querySelector<HTMLElement>('[data-settings-anchor="system-one"]');
   assert.ok(section, "System One section");
   assert.equal(section.closest("[hidden]") === null, true, "shown");
-  const run = section.querySelector<HTMLInputElement>('input[type="checkbox"]');
-  assert.ok(run);
-  assert.equal(isFocused(run), true);
+  const chosen = section.querySelector<HTMLInputElement>('input[type="radio"][value="local-first"]');
+  assert.ok(chosen);
+  assert.equal(chosen.checked, true);
+  assert.equal(isFocused(chosen), true);
 });
 
 test("Escape closes the Settings dialog via the overlay stack", async () => {

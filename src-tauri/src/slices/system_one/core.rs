@@ -3,8 +3,10 @@
 //! check, an HTTP call, a timer) and feeds their results back in as events. Nothing here
 //! touches a socket, a process or a clock, so every rule is tested by feeding events in.
 //!
-//! This first slice adopts a `laya-serve` someone else started and watches it. Quay never
-//! stops or restarts a server it adopted, so no effect here kills anything.
+//! It adopts a `laya-serve` someone else started and watches it; Quay never stops or restarts
+//! a server it adopted, so no effect here kills anything. It also holds the System One choice
+//! and what Quay knows of the Jev key: while the choice is local only, no effect reads or checks
+//! the key.
 
 use std::time::Duration;
 
@@ -19,6 +21,38 @@ pub const MISSES_ALLOWED: u8 = 3;
 /// How long Quay waits before it looks at the port again while nothing usable is on it.
 pub const RECHECK_EVERY: Duration = Duration::from_secs(30);
 
+/// The System One choice: which backend answers. Local only, the default, never lets text or
+/// the Jev key leave the machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Choice {
+    /// Only the local Laya answers. Quay never reads or checks the Jev key.
+    #[default]
+    LocalOnly,
+    /// The local Laya answers, and Jev only while the local Laya is unavailable.
+    LocalFirst,
+    /// Jev answers, and the local Laya only while Jev is unavailable.
+    HostedFirst,
+}
+
+impl Choice {
+    /// The position named `name` (`local-only`, `local-first` or `hosted-first`), or `None` for
+    /// any other text.
+    pub fn from_name(name: &str) -> Option<Choice> {
+        match name {
+            "local-only" => Some(Choice::LocalOnly),
+            "local-first" => Some(Choice::LocalFirst),
+            "hosted-first" => Some(Choice::HostedFirst),
+            _ => None,
+        }
+    }
+
+    /// Whether this position lets the hosted Jev answer, so the Jev key is read and checked.
+    pub fn allows_hosted(self) -> bool {
+        self != Choice::LocalOnly
+    }
+}
+
 /// The System One settings the connection acts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
@@ -26,6 +60,8 @@ pub struct Config {
     pub run_local_laya: bool,
     /// The loopback port the local Laya answers on.
     pub port: u16,
+    /// Which backend answers.
+    pub choice: Choice,
 }
 
 /// What the local Laya is doing, as far as Quay knows.
@@ -42,6 +78,42 @@ pub enum Local {
     /// A `laya-serve` someone else started answers on the port; Quay uses it but never
     /// restarts or stops it. `misses` counts the `/health` probes missed in a row.
     Adopted { misses: u8 },
+}
+
+/// What Quay knows of the Jev key. The key itself never leaves Rust; only this does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum JevKey {
+    /// Not read, because the choice is local only.
+    NotRead,
+    /// A key was stored while the choice is local only, so it isn't checked.
+    Saved,
+    /// Being read and checked.
+    Checking,
+    /// No key is stored.
+    NotSet,
+    /// Jev accepted the key at `checked_at` (epoch milliseconds).
+    Valid {
+        #[serde(rename = "checkedAt")]
+        checked_at: i64,
+    },
+    /// Jev refused the key (`401`). The key is kept.
+    Rejected,
+    /// The check didn't settle it (a network error); the next check tries again.
+    NotChecked,
+}
+
+/// What reading and checking the key found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyCheck {
+    /// No key is stored, so nothing was sent.
+    NotSet,
+    /// `200` at `checked_at` (epoch milliseconds).
+    Valid { checked_at: i64 },
+    /// `401`.
+    Rejected,
+    /// A network error, or anything else that didn't settle it.
+    NotChecked,
 }
 
 /// The timers the core asks the driver to set.
@@ -67,6 +139,14 @@ pub enum Event {
     Probed { epoch: u64, healthy: bool },
     /// A timer the core set went off.
     TimerFired { epoch: u64, timer: Timer },
+    /// A well-formed Jev key was stored.
+    KeySaved,
+    /// The stored Jev key was deleted.
+    KeyRemoved,
+    /// The operator asked for the key to be checked again ("Check now").
+    CheckKeyAsked,
+    /// Reading and checking the key found `found`.
+    KeyChecked { epoch: u64, found: KeyCheck },
 }
 
 /// Work the core asks the driver to do.
@@ -80,6 +160,8 @@ pub enum Effect {
     Probe { epoch: u64, port: u16, timeout: Duration },
     /// Feed `TimerFired { timer }` back in after `after`.
     ScheduleTimer { epoch: u64, after: Duration, timer: Timer },
+    /// Read the stored Jev key and, if there is one, check it with `GET /v1/models`.
+    CheckKey { epoch: u64 },
     /// Tell the webview the snapshot changed.
     EmitSnapshot,
 }
@@ -91,6 +173,9 @@ pub struct Core {
     local: Local,
     /// Bumped whenever the settings change, so results and timers from before are ignored.
     epoch: u64,
+    jev_key: JevKey,
+    /// Bumped whenever the key or the choice changes, so a check of what was there before is ignored.
+    key_epoch: u64,
 }
 
 /// The local Laya's state as the webview sees it.
@@ -110,17 +195,29 @@ pub enum LocalSnapshot {
 pub struct Snapshot {
     pub run_local_laya: bool,
     pub port: u16,
+    pub choice: Choice,
     pub local: LocalSnapshot,
+    pub jev_key: JevKey,
 }
 
 impl Core {
     /// The state before any settings are read: off, on the default port.
     pub fn new() -> Core {
-        Core { config: Config { run_local_laya: false, port: super::settings::DEFAULT_LAYA_PORT }, local: Local::Off, epoch: 0 }
+        Core {
+            config: Config { run_local_laya: false, port: super::settings::DEFAULT_LAYA_PORT, choice: Choice::LocalOnly },
+            local: Local::Off,
+            epoch: 0,
+            jev_key: JevKey::NotRead,
+            key_epoch: 0,
+        }
     }
 
     pub fn local(&self) -> Local {
         self.local
+    }
+
+    pub fn jev_key(&self) -> JevKey {
+        self.jev_key
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -131,7 +228,13 @@ impl Core {
             Local::PortTaken => LocalSnapshot::PortTaken,
             Local::Adopted { .. } => LocalSnapshot::Adopted,
         };
-        Snapshot { run_local_laya: self.config.run_local_laya, port: self.config.port, local }
+        Snapshot {
+            run_local_laya: self.config.run_local_laya,
+            port: self.config.port,
+            choice: self.config.choice,
+            local,
+            jev_key: self.jev_key,
+        }
     }
 }
 
@@ -155,17 +258,52 @@ pub fn transition(core: Core, event: Event) -> (Core, Vec<Effect>) {
 fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
     match event {
         Event::SettingsSaved(config) => {
-            if config == core.config {
-                return (core, Vec::new());
+            let before = core.config;
+            let mut next = Core { config, ..core };
+            let mut effects = Vec::new();
+            // Only a change to the Local Laya's own fields touches the local Laya.
+            if (config.run_local_laya, config.port) != (before.run_local_laya, before.port) {
+                next.epoch += 1;
+                if config.run_local_laya {
+                    next.local = Local::CheckingPort;
+                    effects.push(Effect::CheckPort { epoch: next.epoch, port: config.port });
+                } else {
+                    next.local = Local::Off;
+                }
             }
-            let epoch = core.epoch + 1;
-            if !config.run_local_laya {
-                return (Core { config, local: Local::Off, epoch }, Vec::new());
+            if config.choice.allows_hosted() != before.choice.allows_hosted() {
+                if config.choice.allows_hosted() {
+                    effects.push(next.start_key_check());
+                } else {
+                    next.forget_key(JevKey::NotRead);
+                }
             }
-            let next = Core { config, local: Local::CheckingPort, epoch };
-            (next, vec![Effect::CheckPort { epoch, port: config.port }])
+            (next, effects)
         }
+        Event::KeySaved if core.config.choice.allows_hosted() => {
+            let mut next = core;
+            let check = next.start_key_check();
+            (next, vec![check])
+        }
+        Event::KeySaved => (core.with_key(JevKey::Saved), Vec::new()),
+        Event::KeyRemoved => (core.with_key(JevKey::NotSet), Vec::new()),
+        Event::CheckKeyAsked if core.config.choice.allows_hosted() && core.jev_key != JevKey::Checking => {
+            let mut next = core;
+            let check = next.start_key_check();
+            (next, vec![check])
+        }
+        Event::CheckKeyAsked => (core, Vec::new()),
         _ if !core.is_current(event) => (core, Vec::new()),
+        Event::KeyChecked { found, .. } if core.jev_key == JevKey::Checking => {
+            let jev_key = match found {
+                KeyCheck::NotSet => JevKey::NotSet,
+                KeyCheck::Valid { checked_at } => JevKey::Valid { checked_at },
+                KeyCheck::Rejected => JevKey::Rejected,
+                KeyCheck::NotChecked => JevKey::NotChecked,
+            };
+            (Core { jev_key, ..core }, Vec::new())
+        }
+        Event::KeyChecked { .. } => (core, Vec::new()),
         Event::PortChecked { listening, .. } => match core.local {
             Local::CheckingPort | Local::NotRunning | Local::PortTaken if listening => {
                 (core, vec![Effect::CheckIdentity { epoch: core.epoch, port: core.config.port }])
@@ -218,7 +356,28 @@ impl Core {
             | Event::IdentityChecked { epoch, .. }
             | Event::Probed { epoch, .. }
             | Event::TimerFired { epoch, .. } => epoch == self.epoch,
+            Event::KeySaved | Event::KeyRemoved | Event::CheckKeyAsked => true,
+            Event::KeyChecked { epoch, .. } => epoch == self.key_epoch,
         }
+    }
+
+    /// Starts reading and checking the key, dropping any check still running.
+    fn start_key_check(&mut self) -> Effect {
+        self.key_epoch += 1;
+        self.jev_key = JevKey::Checking;
+        Effect::CheckKey { epoch: self.key_epoch }
+    }
+
+    /// Moves to `jev_key` without reading the key, dropping any check still running.
+    fn forget_key(&mut self, jev_key: JevKey) {
+        self.key_epoch += 1;
+        self.jev_key = jev_key;
+    }
+
+    /// This state with `jev_key`, reached without reading the key.
+    fn with_key(mut self, jev_key: JevKey) -> Core {
+        self.forget_key(jev_key);
+        self
     }
 
     /// The timer for the next `/health` probe of a ready server.
@@ -240,7 +399,7 @@ mod tests {
     const PORT: u16 = 8765;
 
     fn on(port: u16) -> Event {
-        Event::SettingsSaved(Config { run_local_laya: true, port })
+        Event::SettingsSaved(Config { run_local_laya: true, port, choice: Choice::LocalOnly })
     }
 
     /// Feeds `events` in order from a fresh core, returning the last state and the effects of
@@ -376,7 +535,7 @@ mod tests {
     #[test]
     fn turning_it_off_stops_looking_and_ignores_what_was_still_coming() {
         let (mut events, epoch) = found_listener(true);
-        events.push(Event::SettingsSaved(Config { run_local_laya: false, port: PORT }));
+        events.push(Event::SettingsSaved(Config { run_local_laya: false, port: PORT, choice: Choice::LocalOnly }));
         let (core, effects) = run(&events);
         assert_eq!(core.local(), Local::Off);
         assert_eq!(effects, vec![Effect::EmitSnapshot]);
@@ -414,8 +573,170 @@ mod tests {
 
     #[test]
     fn settings_read_as_off_at_start_do_nothing() {
-        let (core, effects) = run(&[Event::SettingsSaved(Config { run_local_laya: false, port: 8000 })]);
+        let (core, effects) = run(&[Event::SettingsSaved(Config { run_local_laya: false, port: 8000, choice: Choice::LocalOnly })]);
         assert_eq!(core.local(), Local::Off);
         assert!(effects.is_empty());
+    }
+
+    // The System One choice and the Jev key.
+
+    fn settings(choice: Choice) -> Event {
+        Event::SettingsSaved(Config { run_local_laya: false, port: PORT, choice })
+    }
+
+    /// The epoch of the key check the core asked for.
+    fn key_check_of(effects: &[Effect]) -> Option<u64> {
+        effects.iter().find_map(|e| match e {
+            Effect::CheckKey { epoch } => Some(*epoch),
+            _ => None,
+        })
+    }
+
+    /// Every effect asked for while `events` are fed in from a fresh core.
+    fn all_effects(events: &[Event]) -> Vec<Effect> {
+        let mut core = Core::new();
+        let mut all = Vec::new();
+        for event in events {
+            let effects;
+            (core, effects) = transition(core, *event);
+            all.extend(effects);
+        }
+        all
+    }
+
+    #[test]
+    fn a_choice_that_allows_hosted_reads_and_checks_the_key_once() {
+        for choice in [Choice::LocalFirst, Choice::HostedFirst] {
+            let (core, effects) = run(&[settings(choice)]);
+            assert_eq!(core.jev_key(), JevKey::Checking, "{choice:?}");
+            assert!(key_check_of(&effects).is_some(), "{choice:?}");
+            assert_eq!(core.snapshot().choice, choice);
+            assert!(effects.contains(&Effect::EmitSnapshot));
+            assert_eq!(effects.iter().filter(|e| matches!(e, Effect::CheckKey { .. })).count(), 1);
+        }
+    }
+
+    #[test]
+    fn each_check_result_becomes_its_key_state() {
+        let cases = [
+            (KeyCheck::Valid { checked_at: 1_766_000_000_000 }, JevKey::Valid { checked_at: 1_766_000_000_000 }),
+            (KeyCheck::Rejected, JevKey::Rejected),
+            (KeyCheck::NotChecked, JevKey::NotChecked),
+            (KeyCheck::NotSet, JevKey::NotSet),
+        ];
+        for (found, want) in cases {
+            let epoch = key_check_of(&run(&[settings(Choice::HostedFirst)]).1).unwrap();
+            let (core, effects) = run(&[settings(Choice::HostedFirst), Event::KeyChecked { epoch, found }]);
+            assert_eq!(core.jev_key(), want, "{found:?}");
+            assert_eq!(core.snapshot().jev_key, want);
+            assert_eq!(effects, vec![Effect::EmitSnapshot], "{found:?}");
+        }
+    }
+
+    #[test]
+    fn local_only_never_reads_or_checks_the_key() {
+        let events = [
+            settings(Choice::LocalOnly),
+            on(PORT),
+            Event::KeySaved,
+            Event::CheckKeyAsked,
+            Event::KeyRemoved,
+            Event::KeySaved,
+            Event::CheckKeyAsked,
+        ];
+        let effects = all_effects(&events);
+        assert!(key_check_of(&effects).is_none(), "{effects:?}");
+        assert_eq!(run(&events).0.jev_key(), JevKey::Saved);
+        assert_eq!(run(&events[..5]).0.jev_key(), JevKey::NotSet);
+        assert_eq!(run(&events[..1]).0.jev_key(), JevKey::NotRead);
+    }
+
+    #[test]
+    fn a_saved_key_is_checked_once_while_the_choice_allows_hosted() {
+        let start = settings(Choice::LocalFirst);
+        let first = key_check_of(&run(&[start]).1).unwrap();
+        let checked = [start, Event::KeyChecked { epoch: first, found: KeyCheck::NotSet }];
+        let mut events = checked.to_vec();
+        events.push(Event::KeySaved);
+        let (core, effects) = run(&events);
+        assert_eq!(core.jev_key(), JevKey::Checking);
+        let second = key_check_of(&effects).expect("a check of the saved key");
+        assert_eq!(effects.iter().filter(|e| matches!(e, Effect::CheckKey { .. })).count(), 1);
+
+        events.push(Event::KeyChecked { epoch: second, found: KeyCheck::Rejected });
+        assert_eq!(run(&events).0.jev_key(), JevKey::Rejected, "a rejected key is kept and shown rejected");
+    }
+
+    #[test]
+    fn not_checked_is_retried_at_the_next_check() {
+        let start = settings(Choice::HostedFirst);
+        let epoch = key_check_of(&run(&[start]).1).unwrap();
+        let mut events = vec![start, Event::KeyChecked { epoch, found: KeyCheck::NotChecked }];
+        events.push(Event::CheckKeyAsked);
+        let (core, effects) = run(&events);
+        assert_eq!(core.jev_key(), JevKey::Checking);
+        let again = key_check_of(&effects).expect("Check now checks again");
+        events.push(Event::KeyChecked { epoch: again, found: KeyCheck::Valid { checked_at: 5 } });
+        assert_eq!(run(&events).0.jev_key(), JevKey::Valid { checked_at: 5 });
+    }
+
+    #[test]
+    fn check_now_while_a_check_runs_asks_for_no_second_one() {
+        let (_, effects) = run(&[settings(Choice::HostedFirst), Event::CheckKeyAsked]);
+        assert!(key_check_of(&effects).is_none());
+    }
+
+    #[test]
+    fn removing_the_key_shows_no_key_without_reading_it() {
+        let start = settings(Choice::HostedFirst);
+        let epoch = key_check_of(&run(&[start]).1).unwrap();
+        let events = [start, Event::KeyChecked { epoch, found: KeyCheck::Valid { checked_at: 5 } }, Event::KeyRemoved];
+        let (core, effects) = run(&events);
+        assert_eq!(core.jev_key(), JevKey::NotSet);
+        assert_eq!(effects, vec![Effect::EmitSnapshot]);
+    }
+
+    #[test]
+    fn a_check_that_lands_after_the_key_or_the_choice_changed_is_ignored() {
+        let start = settings(Choice::HostedFirst);
+        let old = key_check_of(&run(&[start]).1).unwrap();
+        let (core, _) = run(&[start, Event::KeySaved, Event::KeyChecked { epoch: old, found: KeyCheck::Rejected }]);
+        assert_eq!(core.jev_key(), JevKey::Checking, "the result for the old key is dropped");
+
+        let (core, effects) =
+            run(&[start, settings(Choice::LocalOnly), Event::KeyChecked { epoch: old, found: KeyCheck::Valid { checked_at: 5 } }]);
+        assert_eq!(core.jev_key(), JevKey::NotRead);
+        assert!(effects.is_empty());
+    }
+
+    #[test]
+    fn switching_to_local_only_stops_knowing_the_key() {
+        let start = settings(Choice::HostedFirst);
+        let epoch = key_check_of(&run(&[start]).1).unwrap();
+        let (core, effects) =
+            run(&[start, Event::KeyChecked { epoch, found: KeyCheck::Valid { checked_at: 5 } }, settings(Choice::LocalOnly)]);
+        assert_eq!(core.jev_key(), JevKey::NotRead);
+        assert_eq!(core.snapshot().choice, Choice::LocalOnly);
+        assert_eq!(effects, vec![Effect::EmitSnapshot]);
+    }
+
+    #[test]
+    fn moving_between_the_two_hosted_positions_keeps_the_key_state() {
+        let start = settings(Choice::HostedFirst);
+        let epoch = key_check_of(&run(&[start]).1).unwrap();
+        let (core, effects) =
+            run(&[start, Event::KeyChecked { epoch, found: KeyCheck::Rejected }, settings(Choice::LocalFirst)]);
+        assert_eq!(core.jev_key(), JevKey::Rejected);
+        assert_eq!(effects, vec![Effect::EmitSnapshot]);
+    }
+
+    #[test]
+    fn a_choice_change_leaves_the_local_laya_alone() {
+        let (mut events, _) = found_listener(true);
+        events.push(Event::SettingsSaved(Config { run_local_laya: true, port: PORT, choice: Choice::HostedFirst }));
+        let (core, effects) = run(&events);
+        assert_eq!(core.local(), Local::Adopted { misses: 0 });
+        assert!(!effects.iter().any(|e| matches!(e, Effect::CheckPort { .. } | Effect::CheckIdentity { .. })), "{effects:?}");
+        assert!(key_check_of(&effects).is_some());
     }
 }
