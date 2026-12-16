@@ -1,6 +1,7 @@
 //! The System One connection's driver: it holds the core, feeds it events one at a time, and
 //! runs the effects the core asks for against the real world (a loopback port check, `GET`s to
-//! the local Laya, timers), feeding each result back in. It decides nothing itself.
+//! the local Laya, timers, the Jev key store and the hosted Jev), feeding each result back in.
+//! It decides nothing itself, and only reads the Jev key when the core asks for a key check.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,8 +13,10 @@ use hyper_util::rt::TokioIo;
 use parking_lot::Mutex;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
-use super::core::{transition, Config, Core, Effect, Event, Snapshot};
+use super::core::{transition, Config, Core, Effect, Event, KeyCheck, Snapshot};
+use super::hosted::{HostedClient, KeyCheckReply};
 use super::identity::is_laya_serve;
+use super::key::{parse_jev_key, CredentialManager, KeyStore};
 
 /// How long connecting to the local Laya's port may take once it is known to listen.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -30,6 +33,8 @@ const MAX_OPENAPI_BYTES: usize = 1024 * 1024;
 pub struct SystemOne {
     snapshot: Arc<Mutex<Snapshot>>,
     events: UnboundedSender<Event>,
+    /// Where the Jev key lives. Only the key check and the key commands touch it.
+    key_store: Arc<dyn KeyStore>,
     /// Held while settings are written, so two saves never interleave their read and write.
     saving: Arc<Mutex<()>>,
 }
@@ -38,9 +43,26 @@ impl SystemOne {
     /// Starts the connection on `config` on Quay's async runtime, calling `on_change` with each
     /// new snapshot.
     pub fn start(config: Config, on_change: impl Fn(Snapshot) + Send + Sync + 'static) -> SystemOne {
+        SystemOne::start_with(config, Arc::new(CredentialManager), HostedClient::jev(), on_change)
+    }
+
+    /// Starts the connection on `config`, keeping the Jev key in `key_store` and checking it with
+    /// `hosted`.
+    pub fn start_with(
+        config: Config,
+        key_store: Arc<dyn KeyStore>,
+        hosted: HostedClient,
+        on_change: impl Fn(Snapshot) + Send + Sync + 'static,
+    ) -> SystemOne {
         let (events, mut inbox) = unbounded_channel();
         let snapshot = Arc::new(Mutex::new(Core::new().snapshot()));
-        let connection = SystemOne { snapshot: snapshot.clone(), events: events.clone(), saving: Arc::default() };
+        let connection = SystemOne {
+            snapshot: snapshot.clone(),
+            events: events.clone(),
+            key_store: key_store.clone(),
+            saving: Arc::default(),
+        };
+        let world = World { events: events.clone(), key_store, hosted };
         tauri::async_runtime::spawn(async move {
             let mut core = Core::new();
             while let Some(event) = inbox.recv().await {
@@ -53,7 +75,7 @@ impl SystemOne {
                             *snapshot.lock() = now;
                             on_change(now);
                         }
-                        effect => run(effect, events.clone()),
+                        effect => world.run(effect),
                     }
                 }
             }
@@ -76,39 +98,98 @@ impl SystemOne {
         Ok(())
     }
 
+    /// Saves the Jev key as typed. A malformed key is refused with a message and never stored or
+    /// sent; a well-formed one is stored, then checked once if the choice allows hosted.
+    pub fn save_key(&self, typed: &str) -> Result<(), String> {
+        let key = parse_jev_key(typed)?;
+        let _saving = self.saving.lock();
+        self.key_store.set(&key)?;
+        let _ = self.events.send(Event::KeySaved);
+        Ok(())
+    }
+
+    /// Checks the stored key again ("Check now"). Under local only, nothing happens.
+    pub fn check_key(&self) {
+        let _ = self.events.send(Event::CheckKeyAsked);
+    }
+
+    /// Deletes the stored key ("Remove key").
+    pub fn remove_key(&self) -> Result<(), String> {
+        let _saving = self.saving.lock();
+        self.key_store.delete()?;
+        let _ = self.events.send(Event::KeyRemoved);
+        Ok(())
+    }
+
     /// Hands the core settings just loaded or saved.
     pub fn settings_saved(&self, config: Config) {
         let _ = self.events.send(Event::SettingsSaved(config));
     }
 }
 
-/// Runs `effect` on a task of its own, sending its result back through `events`.
-fn run(effect: Effect, events: UnboundedSender<Event>) {
-    tauri::async_runtime::spawn(async move {
-        let event = match effect {
-            Effect::CheckPort { epoch, port } => Event::PortChecked { epoch, listening: is_listening(port).await },
-            Effect::CheckIdentity { epoch, port } => {
-                let is_laya = match tokio::time::timeout(IDENTITY_TIMEOUT, get(port, "/openapi.json")).await {
-                    Ok(Ok((200, body))) => is_laya_serve(&body),
-                    _ => false,
-                };
-                Event::IdentityChecked { epoch, is_laya }
-            }
-            Effect::Probe { epoch, port, timeout } => {
-                let healthy = matches!(
-                    tokio::time::timeout(timeout, get(port, "/health")).await,
-                    Ok(Ok((status, _))) if (200..300).contains(&status)
-                );
-                Event::Probed { epoch, healthy }
-            }
-            Effect::ScheduleTimer { epoch, after, timer } => {
-                tokio::time::sleep(after).await;
-                Event::TimerFired { epoch, timer }
-            }
-            Effect::EmitSnapshot => return,
-        };
-        let _ = events.send(event);
-    });
+/// What the driver runs effects against: the event inbox, the key store and the hosted client.
+struct World {
+    events: UnboundedSender<Event>,
+    key_store: Arc<dyn KeyStore>,
+    hosted: HostedClient,
+}
+
+impl World {
+    /// Runs `effect` on a task of its own, sending its result back as an event.
+    fn run(&self, effect: Effect) {
+        let events = self.events.clone();
+        let key_store = self.key_store.clone();
+        let hosted = self.hosted.clone();
+        tauri::async_runtime::spawn(async move {
+            let event = match effect {
+                Effect::CheckPort { epoch, port } => Event::PortChecked { epoch, listening: is_listening(port).await },
+                Effect::CheckIdentity { epoch, port } => {
+                    let is_laya = match tokio::time::timeout(IDENTITY_TIMEOUT, get(port, "/openapi.json")).await {
+                        Ok(Ok((200, body))) => is_laya_serve(&body),
+                        _ => false,
+                    };
+                    Event::IdentityChecked { epoch, is_laya }
+                }
+                Effect::Probe { epoch, port, timeout } => {
+                    let healthy = matches!(
+                        tokio::time::timeout(timeout, get(port, "/health")).await,
+                        Ok(Ok((status, _))) if (200..300).contains(&status)
+                    );
+                    Event::Probed { epoch, healthy }
+                }
+                Effect::ScheduleTimer { epoch, after, timer } => {
+                    tokio::time::sleep(after).await;
+                    Event::TimerFired { epoch, timer }
+                }
+                Effect::CheckKey { epoch } => Event::KeyChecked { epoch, found: check_key(key_store, &hosted).await },
+                Effect::EmitSnapshot => return,
+            };
+            let _ = events.send(event);
+        });
+    }
+}
+
+/// Reads the stored key and checks it with Jev. No key means nothing is sent; a key store that
+/// can't be read counts as not checked.
+async fn check_key(key_store: Arc<dyn KeyStore>, hosted: &HostedClient) -> KeyCheck {
+    let stored = tokio::task::spawn_blocking(move || key_store.get()).await;
+    let key = match stored {
+        Ok(Ok(Some(key))) => key,
+        Ok(Ok(None)) => return KeyCheck::NotSet,
+        Ok(Err(message)) => {
+            tracing::error!("{}", message);
+            return KeyCheck::NotChecked;
+        }
+        Err(e) => {
+            tracing::error!("Reading the Jev key stopped: {}", e);
+            return KeyCheck::NotChecked;
+        }
+    };
+    match hosted.check_key(&key).await {
+        KeyCheckReply::Valid => KeyCheck::Valid { checked_at: crate::dates::now_ms() },
+        KeyCheckReply::Rejected => KeyCheck::Rejected,
+        KeyCheckReply::NotChecked => KeyCheck::NotChecked,
+    }
 }
 
 /// Whether anything accepts a connection on loopback `port`. A connect that hangs counts as a
@@ -143,7 +224,7 @@ async fn get(port: u16, path: &str) -> Result<(u16, Bytes), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::core::LocalSnapshot;
+    use super::super::core::{Choice, LocalSnapshot};
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -154,7 +235,7 @@ mod tests {
     /// A connection started on `port` with running the local Laya on, and the snapshots it emits.
     fn start_on(port: u16) -> (SystemOne, mpsc::Receiver<Snapshot>) {
         let (sender, snapshots) = mpsc::channel();
-        let connection = SystemOne::start(Config { run_local_laya: true, port }, move |snapshot| {
+        let connection = SystemOne::start(Config { run_local_laya: true, port, choice: Choice::LocalOnly }, move |snapshot| {
             let _ = sender.send(snapshot);
         });
         (connection, snapshots)
@@ -228,7 +309,201 @@ mod tests {
         let port = serve(LAYA_OPENAPI);
         let (connection, snapshots) = start_on(port);
         wait_for(&snapshots, LocalSnapshot::Adopted);
-        connection.settings_saved(Config { run_local_laya: false, port });
+        connection.settings_saved(Config { run_local_laya: false, port, choice: Choice::LocalOnly });
         wait_for(&snapshots, LocalSnapshot::Off);
+    }
+
+    // The Jev key, against a fake key store and a fake Jev on loopback.
+
+    use super::super::core::JevKey;
+    use super::super::hosted::HostedClient;
+    use super::super::key::FakeKeyStore;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const KEY: &str = "ts-live-SECRET-0123456789";
+
+    /// A fake Jev on a loopback port of its own: `GET /v1/models` answers `200` for `KEY`, `401`
+    /// for any other bearer token, and counts the calls. A server that is down is a closed port.
+    fn fake_jev() -> (u16, Arc<AtomicUsize>) {
+        use axum::http::{HeaderMap, StatusCode};
+        use axum::routing::get;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = calls.clone();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            runtime.block_on(async move {
+                let app = axum::Router::new().route(
+                    "/v1/models",
+                    get(move |headers: HeaderMap| async move {
+                        counted.fetch_add(1, Ordering::SeqCst);
+                        let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
+                        if bearer == format!("Bearer {KEY}") { StatusCode::OK } else { StatusCode::UNAUTHORIZED }
+                    }),
+                );
+                axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), app).await.unwrap();
+            });
+        });
+        (port, calls)
+    }
+
+    fn closed_port() -> u16 {
+        std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    }
+
+    /// A connection with running the local Laya off, on `choice`, reading `store` and checking
+    /// keys with the fake Jev on `jev_port`.
+    fn start_with_key(choice: Choice, store: Arc<FakeKeyStore>, jev_port: u16) -> (SystemOne, mpsc::Receiver<Snapshot>) {
+        let (sender, snapshots) = mpsc::channel();
+        let hosted = HostedClient::loopback(jev_port, Duration::from_secs(5), Duration::from_secs(5));
+        let connection =
+            SystemOne::start_with(Config { run_local_laya: false, port: 8000, choice }, store, hosted, move |snapshot| {
+                let _ = sender.send(snapshot);
+            });
+        (connection, snapshots)
+    }
+
+    /// Waits for a snapshot whose key state satisfies `want`.
+    fn wait_for_key(snapshots: &mpsc::Receiver<Snapshot>, want: impl Fn(JevKey) -> bool) -> Snapshot {
+        let deadline = std::time::Instant::now() + WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            match snapshots.recv_timeout(left) {
+                Ok(snapshot) if want(snapshot.jev_key) => return snapshot,
+                Ok(_) => continue,
+                Err(_) => panic!("never reached the key state wanted"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_stored_key_jev_accepts_is_valid_with_the_check_time() {
+        let (jev, calls) = fake_jev();
+        let before = crate::dates::now_ms();
+        let (_connection, snapshots) = start_with_key(Choice::HostedFirst, Arc::new(FakeKeyStore::holding(KEY)), jev);
+        let snapshot = wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
+        let JevKey::Valid { checked_at } = snapshot.jev_key else { unreachable!() };
+        assert!(checked_at >= before && checked_at <= crate::dates::now_ms());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_key_jev_refuses_is_rejected_and_kept() {
+        let (jev, _) = fake_jev();
+        let store = Arc::new(FakeKeyStore::holding("ts-wrong-key"));
+        let (_connection, snapshots) = start_with_key(Choice::LocalFirst, store.clone(), jev);
+        wait_for_key(&snapshots, |k| k == JevKey::Rejected);
+        assert_eq!(store.held().as_deref(), Some("ts-wrong-key"));
+    }
+
+    #[test]
+    fn no_stored_key_is_no_jev_key_and_nothing_is_sent() {
+        let (jev, calls) = fake_jev();
+        let (_connection, snapshots) = start_with_key(Choice::HostedFirst, Arc::new(FakeKeyStore::default()), jev);
+        wait_for_key(&snapshots, |k| k == JevKey::NotSet);
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn jev_out_of_reach_is_not_checked_and_check_now_tries_again() {
+        let (_connection, snapshots) = start_with_key(Choice::HostedFirst, Arc::new(FakeKeyStore::holding(KEY)), closed_port());
+        wait_for_key(&snapshots, |k| k == JevKey::NotChecked);
+
+        let (jev, calls) = fake_jev();
+        let store = Arc::new(FakeKeyStore::holding(KEY));
+        let (connection, snapshots) = start_with_key(Choice::HostedFirst, store, jev);
+        wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
+        connection.check_key();
+        wait_for_key(&snapshots, |k| k == JevKey::Checking);
+        wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn saving_a_key_stores_it_trimmed_and_checks_it_once() {
+        let (jev, calls) = fake_jev();
+        let store = Arc::new(FakeKeyStore::default());
+        let (connection, snapshots) = start_with_key(Choice::HostedFirst, store.clone(), jev);
+        wait_for_key(&snapshots, |k| k == JevKey::NotSet);
+        connection.save_key(&format!("  {KEY}\n")).unwrap();
+        wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
+        assert_eq!(store.held().as_deref(), Some(KEY));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_malformed_key_is_refused_before_it_is_stored_or_sent() {
+        let (jev, calls) = fake_jev();
+        let store = Arc::new(FakeKeyStore::default());
+        let (connection, snapshots) = start_with_key(Choice::HostedFirst, store.clone(), jev);
+        wait_for_key(&snapshots, |k| k == JevKey::NotSet);
+        let writes = store.writes();
+        for typed in ["", "   ", "ts key with spaces", "ts-\u{7}bell", "ts-ключ"] {
+            assert!(connection.save_key(typed).is_err(), "{typed:?}");
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(store.writes(), writes, "nothing was stored");
+        assert_eq!(store.held(), None);
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "nothing was sent");
+    }
+
+    #[test]
+    fn local_only_never_reads_or_checks_the_key() {
+        let (jev, calls) = fake_jev();
+        let store = Arc::new(FakeKeyStore::holding(KEY));
+        let (connection, snapshots) = start_with_key(Choice::LocalOnly, store.clone(), jev);
+        connection.save_key("ts-another-key").unwrap();
+        wait_for_key(&snapshots, |k| k == JevKey::Saved);
+        connection.check_key();
+        connection.remove_key().unwrap();
+        wait_for_key(&snapshots, |k| k == JevKey::NotSet);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(store.reads(), 0, "the key was read under local only");
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "the key was checked under local only");
+    }
+
+    #[test]
+    fn remove_key_deletes_it() {
+        let (jev, _) = fake_jev();
+        let store = Arc::new(FakeKeyStore::holding(KEY));
+        let (connection, snapshots) = start_with_key(Choice::HostedFirst, store.clone(), jev);
+        wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
+        connection.remove_key().unwrap();
+        wait_for_key(&snapshots, |k| k == JevKey::NotSet);
+        assert_eq!(store.held(), None);
+    }
+
+    #[test]
+    fn no_ipc_reply_or_snapshot_carries_the_key() {
+        let (jev, _) = fake_jev();
+        let store = Arc::new(FakeKeyStore::default());
+        let (connection, snapshots) = start_with_key(Choice::HostedFirst, store, jev);
+        let mut replies: Vec<String> = Vec::new();
+        let mut reply = |value: serde_json::Value| replies.push(value.to_string());
+
+        reply(serde_json::to_value(connection.save_key(KEY)).unwrap());
+        wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
+        reply(serde_json::to_value(connection.snapshot()).unwrap());
+        connection.check_key();
+        // A refused key whose text holds the real key, and a store that fails, answer with
+        // messages that name neither.
+        reply(serde_json::to_value(connection.save_key(&format!("{KEY} {KEY}"))).unwrap());
+        let failing = Arc::new(FakeKeyStore::failing("Credential Manager is locked"));
+        let (broken, _) = start_with_key(Choice::HostedFirst, failing, jev);
+        reply(serde_json::to_value(broken.save_key(KEY)).unwrap());
+        reply(serde_json::to_value(broken.remove_key()).unwrap());
+        reply(serde_json::to_value(connection.remove_key()).unwrap());
+        wait_for_key(&snapshots, |k| k == JevKey::NotSet);
+        reply(serde_json::to_value(connection.snapshot()).unwrap());
+        while let Ok(snapshot) = snapshots.try_recv() {
+            reply(serde_json::to_value(snapshot).unwrap());
+        }
+
+        assert!(replies.len() >= 7);
+        for reply in &replies {
+            assert!(!reply.contains("SECRET"), "an IPC reply carries the key: {reply}");
+        }
     }
 }
