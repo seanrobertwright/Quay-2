@@ -14,8 +14,8 @@ const { useSystemOne } = await import("./useSystemOne.ts");
 
 afterEach(unmount);
 
-const OFF: SystemOneSnapshot = { runLocalLaya: false, port: 8000, command: "", models: "", local: { kind: "off" }, choice: "local-only", jevKey: { kind: "not-read" } };
-const ADOPTED: SystemOneSnapshot = { runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "adopted" }, choice: "local-only", jevKey: { kind: "not-read" } };
+const OFF: SystemOneSnapshot = { runLocalLaya: false, port: 8000, command: "", models: "", local: { kind: "off" }, choice: "local-only", jevKey: { kind: "not-read" }, lastErrors: [] };
+const ADOPTED: SystemOneSnapshot = { runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "adopted" }, choice: "local-only", jevKey: { kind: "not-read" }, lastErrors: [] };
 
 /** The element labelled `name` through `<label for>` or `aria-label`. */
 function labelled<T extends HTMLElement>(name: string): T {
@@ -329,4 +329,41 @@ test("useSystemOne reads the snapshot, then follows system-one-changed", async (
   assert.deepEqual(seen[seen.length - 1], OFF);
   await act(async () => emitEvent(SYSTEM_ONE_CHANGED_EVENT, ADOPTED));
   assert.deepEqual(seen[seen.length - 1], ADOPTED);
+});
+
+// laya-serve.log: the last error lines after a failure, and the Log link to the logs folder.
+
+const FAILED: SystemOneSnapshot = {
+  ...ADOPTED,
+  local: { kind: "stopped" },
+  lastErrors: ["Traceback (most recent call last):", "OSError: [WinError 10048] Only one usage of each socket address"],
+};
+
+test("after a failure the Local Laya group shows the server's last error lines under a label", async () => {
+  fakeSave();
+  await mount(createElement(SystemOneSettings, { snapshot: FAILED }));
+  const region = [...groupNamed("Local Laya").querySelectorAll<HTMLElement>("section")].find(
+    (s) => document.getElementById(s.getAttribute("aria-labelledby") ?? "")?.textContent === "Last error lines",
+  );
+  assert.ok(region, "a labelled region of the last error lines");
+  assert.equal(region.querySelector("pre")?.textContent, FAILED.lastErrors.join("\n"));
+});
+
+test("with no error lines there is no error region", async () => {
+  fakeSave();
+  await mount(createElement(SystemOneSettings, { snapshot: { ...FAILED, lastErrors: [] } }));
+  assert.equal(groupNamed("Local Laya").querySelector("pre"), null);
+});
+
+test("the Local Laya group's Log link opens the logs folder", async () => {
+  const calls: string[] = [];
+  fakeInvoke(async (cmd) => {
+    calls.push(cmd);
+    return null;
+  });
+  await mount(createElement(SystemOneSettings, { snapshot: ADOPTED }));
+  const log = [...groupNamed("Local Laya").querySelectorAll("button")].find((b) => b.textContent === "Log");
+  assert.ok(log, "a Log button in the Local Laya group");
+  await act(async () => log.click());
+  assert.deepEqual(calls, ["open_logs_folder"]);
 });

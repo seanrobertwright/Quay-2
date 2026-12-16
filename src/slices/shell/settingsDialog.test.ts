@@ -281,6 +281,7 @@ test("a request for System One opens Connections at the System One section and f
         choice: "local-first",
         local: { kind: "adopted" },
         jevKey: { kind: "not-set" },
+        lastErrors: [],
       },
     }),
   });
