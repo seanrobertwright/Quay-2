@@ -411,24 +411,77 @@ fn turning_it_off_while_starting_kills_and_ends_off() {
     assert!(effects.contains(&Effect::EmitSnapshot));
 }
 
-#[test]
-fn a_save_that_changes_a_server_field_restarts_it_with_the_new_values() {
+/// Saves `changed` over a ready server Quay started, and returns the launch of the server it
+/// starts in its place, checking on the way that the old one is killed first and that Quay looks
+/// at the port given in `changed` before it spawns.
+fn restart_with(changed: Config) -> Launch {
     let (mut events, _, run_id) = ready();
-    events.push(Event::SettingsSaved(Config { models: "english".into(), ..config(true, PORT) }));
-    assert!(run(&events).1.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }));
+    events.push(Event::SettingsSaved(changed.clone()));
+    let (_, effects) = run(&events);
+    assert!(effects.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }), "{effects:?}");
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Spawn { .. } | Effect::CheckPort { .. })), "{effects:?}");
     events.push(Event::Killed { run: run_id });
     let (_, effects) = run(&events);
     let epoch = epoch_of(&effects);
+    assert!(effects.contains(&Effect::CheckPort { epoch, port: changed.port }), "{effects:?}");
     events.push(Event::PortChecked { epoch, listening: false });
-    let (_, effects) = run(&events);
-    let (new_run, launch) = spawn_of(&effects);
+    let (new_run, launch) = spawn_of(&run(&events).1);
     assert_ne!(new_run, run_id);
-    assert_eq!(env_value(&launch, "LAYA_MODELS"), Some("english"));
+    launch
+}
 
-    // A save that changes nothing leaves the ready server alone.
+#[test]
+fn a_models_change_kills_the_server_and_starts_one_with_the_new_models() {
+    let launch = restart_with(Config { models: "english".into(), ..config(true, PORT) });
+    assert_eq!(env_value(&launch, "LAYA_MODELS"), Some("english"));
+}
+
+#[test]
+fn a_command_change_kills_the_server_and_starts_the_new_command() {
+    let launch = restart_with(Config { command: "uvx laya-serve".into(), ..config(true, PORT) });
+    assert_eq!(launch.program, "uvx");
+    assert_eq!(launch.args, vec!["laya-serve".to_string()]);
+}
+
+#[test]
+fn a_port_change_kills_the_server_and_starts_one_on_the_new_port() {
+    let launch = restart_with(config(true, 9001));
+    assert_eq!(env_value(&launch, "LAYA_PORT"), Some("9001"));
+}
+
+#[test]
+fn a_save_that_changes_none_of_the_server_fields_leaves_a_ready_server_alone() {
     let (mut events, _, _) = ready();
     events.push(on(PORT));
     assert!(run(&events).1.is_empty());
+}
+
+#[test]
+fn an_adopted_server_under_a_port_change_is_not_killed_and_only_the_new_port_is_checked() {
+    let (mut events, _) = found_listener(true);
+    events.push(on(9001));
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::CheckingPort);
+    let epoch = epoch_of(&effects);
+    assert_eq!(effects, vec![Effect::CheckPort { epoch, port: 9001 }, Effect::EmitSnapshot]);
+}
+
+#[test]
+fn an_adopted_server_under_a_command_or_models_change_is_left_alone() {
+    let (mut events, epoch) = found_listener(true);
+    events.push(Event::SettingsSaved(Config { command: "uvx laya-serve".into(), models: "english".into(), ..config(true, PORT) }));
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Adopted { misses: 0 });
+    assert_eq!(effects, vec![Effect::EmitSnapshot]);
+
+    // Its probes still count, and if it goes away the server Quay starts has the new values.
+    for _ in 0..3 {
+        events.push(Event::Probed { epoch, healthy: false });
+    }
+    events.push(Event::PortChecked { epoch, listening: false });
+    let launch = spawn_of(&run(&events).1).1;
+    assert_eq!(launch.program, "uvx");
+    assert_eq!(env_value(&launch, "LAYA_MODELS"), Some("english"));
 }
 
 #[test]
