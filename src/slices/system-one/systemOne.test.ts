@@ -195,6 +195,23 @@ test("the key status line names each key state", async () => {
   assert.equal(line(), "System One is local only, so Quay doesn't read or check the key.");
 });
 
+test("the key field offers to replace the key for each state that means a key is stored", async () => {
+  fakeCommands();
+  const cases: [SystemOneSnapshot["jevKey"], string][] = [
+    [{ kind: "valid", checkedAt: 1 }, "Key set · type to replace"],
+    [{ kind: "rejected" }, "Key set · type to replace"],
+    [{ kind: "not-checked" }, "Key set · type to replace"],
+    [{ kind: "saved" }, "Key set · type to replace"],
+    [{ kind: "not-set" }, "Paste a Jev key"],
+    [{ kind: "not-read" }, "Paste a Jev key"],
+    [{ kind: "checking" }, "Paste a Jev key"],
+  ];
+  for (const [jevKey, want] of cases) {
+    await mount(createElement(SystemOneSettings, { snapshot: { ...HOSTED, jevKey } }));
+    assert.equal(labelled<HTMLInputElement>("Jev key").placeholder, want, jevKey.kind);
+  }
+});
+
 test("with no key set the field asks for one", async () => {
   fakeCommands();
   await mount(createElement(SystemOneSettings, { snapshot: { ...HOSTED, jevKey: { kind: "not-set" } } }));

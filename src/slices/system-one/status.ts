@@ -58,6 +58,8 @@ export interface JevKeyView {
   tooltip: string;
   /** The Settings › Connections › System One › Hosted Jev status line. */
   settingsLine: string;
+  /** Whether Quay knows a key is stored, so the key field offers to replace it. */
+  stored: boolean;
 }
 
 const KEY_STATES: { [K in JevKeyState["kind"]]: (key: Extract<JevKeyState, { kind: K }>) => JevKeyView } = {
@@ -66,42 +68,51 @@ const KEY_STATES: { [K in JevKeyState["kind"]]: (key: Extract<JevKeyState, { kin
     barLabel: null,
     tooltip: "",
     settingsLine: "System One is local only, so Quay doesn't read or check the key.",
+    stored: false,
   }),
   saved: () => ({
     tone: "grey",
     barLabel: null,
     tooltip: "",
     settingsLine: "Key saved. System One is local only, so Quay doesn't check it.",
+    stored: true,
   }),
   checking: () => ({
     tone: "amber",
-    barLabel: "System One · checking Jev key",
+    // The approved status table has no checking row; until the check settles, the key reads as
+    // its "not checked yet" row.
+    barLabel: "System One · Jev key not checked",
     tooltip: "Checking the Jev key with api.typesafe.ai.",
     settingsLine: "Checking the key…",
+    stored: false,
   }),
   "not-set": () => ({
     tone: "red",
     barLabel: "System One · no Jev key",
     tooltip: "The System One choice lets Jev answer, but no Jev key is stored. Add one in Settings.",
     settingsLine: "No key set.",
+    stored: false,
   }),
   valid: (key) => ({
     tone: "green",
     barLabel: null,
     tooltip: "",
     settingsLine: `Valid, checked ${formatDateTime(key.checkedAt)}.`,
+    stored: true,
   }),
   rejected: () => ({
     tone: "red",
     barLabel: "System One · Jev key rejected",
     tooltip: "Jev refused the stored key (401). Replace it in Settings.",
     settingsLine: "Rejected: Jev refused this key. Type a new one to replace it.",
+    stored: true,
   }),
   "not-checked": () => ({
     tone: "amber",
     barLabel: "System One · Jev key not checked",
     tooltip: "Quay couldn't reach Jev to check the key. Check now in Settings tries again.",
     settingsLine: "Not checked: Quay couldn't reach Jev. Check now tries again.",
+    stored: true,
   }),
 };
 

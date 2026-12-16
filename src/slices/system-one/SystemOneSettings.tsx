@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Cpu } from "lucide-react";
 
 import { SYSTEM_ONE_TONE_CLASS, jevKeyView, systemOneStateView } from "./status.ts";
-import type { JevKeyState, SystemOneChoice, SystemOneSnapshot } from "./types.ts";
+import type { SystemOneChoice, SystemOneSnapshot } from "./types.ts";
 
 /** The System One choice's positions, in the order the radio group shows them. */
 const CHOICES: { value: SystemOneChoice; label: string; detail: string }[] = [
@@ -16,10 +16,9 @@ const CHOICES: { value: SystemOneChoice; label: string; detail: string }[] = [
   { value: "hosted-first", label: "Hosted first", detail: "Jev answers; the local Laya answers only while Jev is unavailable." },
 ];
 
-/** Whether Quay knows a Jev key is stored, so the field offers to replace it. */
-function keyIsSet(key: JevKeyState): boolean {
-  return key.kind === "valid" || key.kind === "rejected" || key.kind === "not-checked" || key.kind === "saved";
-}
+/** The Hosted Jev group's buttons. */
+const BUTTON_CLASS =
+  "px-2 py-1 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] disabled:opacity-50 disabled:cursor-not-allowed";
 
 /** The `data-settings-anchor` `SettingsDialog` scrolls to for a request to open Settings at System One. */
 export const SYSTEM_ONE_ANCHOR = "system-one";
@@ -58,26 +57,25 @@ export const SystemOneSettings = ({ snapshot }: { snapshot: SystemOneSnapshot | 
   const choiceErrorId = useId();
   const [choiceError, setChoiceError] = useState<string | null>(null);
 
-  const save = async (runLocalLaya: boolean, port: string) => {
+  /** Saves the settings, showing a refusal beside the control that made the change. */
+  const save = async (
+    settings: { runLocalLaya: boolean; port: string; choice: SystemOneChoice },
+    showError: (message: string | null) => void = setError,
+  ) => {
     try {
-      await invoke("system_one_save_settings", { runLocalLaya, port, choice });
-      setError(null);
+      await invoke("system_one_save_settings", settings);
+      showError(null);
     } catch (e) {
-      setError(String(e));
+      showError(String(e));
     }
   };
   const commitPort = () => {
     if (!snapshot || draft === savedPort) return;
-    void save(snapshot.runLocalLaya, draft);
+    void save({ runLocalLaya: snapshot.runLocalLaya, port: draft, choice });
   };
   const pickChoice = async (picked: SystemOneChoice) => {
     if (!snapshot) return;
-    try {
-      await invoke("system_one_save_settings", { runLocalLaya: snapshot.runLocalLaya, port: savedPort, choice: picked });
-      setChoiceError(null);
-    } catch (e) {
-      setChoiceError(String(e));
-    }
+    await save({ runLocalLaya: snapshot.runLocalLaya, port: savedPort, choice: picked }, setChoiceError);
   };
 
   return (
@@ -122,7 +120,7 @@ export const SystemOneSettings = ({ snapshot }: { snapshot: SystemOneSnapshot | 
             type="checkbox"
             checked={snapshot?.runLocalLaya ?? false}
             disabled={!snapshot}
-            onChange={(e) => void save(e.target.checked, savedPort)}
+            onChange={(e) => void save({ runLocalLaya: e.target.checked, port: savedPort, choice })}
             aria-describedby={runDetailId}
             className="mt-0.5 accent-[#58a6ff] cursor-pointer"
           />
@@ -263,7 +261,7 @@ const HostedJev = ({ snapshot }: { snapshot: SystemOneSnapshot | null }) => {
             spellCheck={false}
             value={draft}
             disabled={!snapshot}
-            placeholder={keyIsSet(key) ? "Key set · type to replace" : "Paste a Jev key"}
+            placeholder={view.stored ? "Key set · type to replace" : "Paste a Jev key"}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") void saveKey();
@@ -279,7 +277,7 @@ const HostedJev = ({ snapshot }: { snapshot: SystemOneSnapshot | null }) => {
             type="button"
             disabled={!snapshot || draft === ""}
             onClick={() => void saveKey()}
-            className="px-2 py-1 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] disabled:opacity-50 disabled:cursor-not-allowed"
+            className={BUTTON_CLASS}
           >
             Save key
           </button>
@@ -301,7 +299,7 @@ const HostedJev = ({ snapshot }: { snapshot: SystemOneSnapshot | null }) => {
           type="button"
           disabled={!allowsHosted || key.kind === "checking"}
           onClick={() => void run("system_one_check_key")}
-          className="px-2 py-1 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] disabled:opacity-50 disabled:cursor-not-allowed"
+          className={BUTTON_CLASS}
         >
           Check now
         </button>
@@ -309,7 +307,7 @@ const HostedJev = ({ snapshot }: { snapshot: SystemOneSnapshot | null }) => {
           type="button"
           disabled={!snapshot}
           onClick={() => void run("system_one_remove_key")}
-          className="px-2 py-1 rounded-md border border-[#30363d] text-xs text-[#c9d1d9] hover:bg-[#21262d] disabled:opacity-50 disabled:cursor-not-allowed"
+          className={BUTTON_CLASS}
         >
           Remove key
         </button>

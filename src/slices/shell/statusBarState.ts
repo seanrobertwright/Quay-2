@@ -71,7 +71,7 @@ export function systemOneStatusFrom(snapshot: SystemOneSnapshot | null): SystemO
   }
   if (snapshot.local.kind === "adopted") return localStatus(snapshot);
   return {
-    label: "System One · Jev (Laya down)",
+    label: "System One · Jev (Laya unavailable)",
     dot: "amber",
     tooltip: "The local Laya isn't answering, so Jev at api.typesafe.ai answers until it is back.",
   };

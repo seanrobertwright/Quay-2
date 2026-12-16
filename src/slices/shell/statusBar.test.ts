@@ -207,18 +207,18 @@ test("systemOneStatusFrom shows a valid key under hosted first as Jev, green", (
   assert.deepEqual([status?.label, status?.dot], ["System One · Jev", "green"]);
 });
 
-test("systemOneStatusFrom under local first shows Laya while it is up and Jev (Laya down) while it isn't", () => {
+test("systemOneStatusFrom under local first shows Laya while it is up and Jev (Laya unavailable) while it isn't", () => {
   const up = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }, { kind: "adopted" }));
   assert.deepEqual([up?.label, up?.dot], ["System One · Laya", "green"]);
   const down = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }, { kind: "not-running" }));
-  assert.deepEqual([down?.label, down?.dot], ["System One · Jev (Laya down)", "amber"]);
+  assert.deepEqual([down?.label, down?.dot], ["System One · Jev (Laya unavailable)", "amber"]);
   const off = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }));
-  assert.deepEqual([off?.label, off?.dot], ["System One · Jev (Laya down)", "amber"]);
+  assert.deepEqual([off?.label, off?.dot], ["System One · Jev (Laya unavailable)", "amber"]);
 });
 
-test("systemOneStatusFrom shows a key check in progress as checking the Jev key, amber", () => {
+test("systemOneStatusFrom shows a key check in progress as Jev key not checked (yet), amber", () => {
   const status = systemOneStatusFrom(hostedSnapshot("hosted-first", { kind: "checking" }));
-  assert.deepEqual([status?.label, status?.dot], ["System One · checking Jev key", "amber"]);
+  assert.deepEqual([status?.label, status?.dot], ["System One · Jev key not checked", "amber"]);
 });
 
 test("spendDisplay formats unknown, normal, warning (80%+), and over-limit (100%+) spend", () => {
