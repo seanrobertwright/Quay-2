@@ -1,0 +1,451 @@
+//! The connection core's rules, fed event by event: adopting, port taken, and the server Quay
+//! starts, watches and stops.
+
+use super::*;
+
+const PORT: u16 = 8765;
+
+fn config(run_local_laya: bool, port: u16) -> Config {
+    Config { run_local_laya, port, ..Config::default() }
+}
+
+fn on(port: u16) -> Event {
+    Event::SettingsSaved(config(true, port))
+}
+
+/// Feeds `events` in order from a fresh core, returning the last state and the effects of
+/// the last event.
+fn run(events: &[Event]) -> (Core, Vec<Effect>) {
+    let mut core = Core::new();
+    let mut effects = Vec::new();
+    for event in events {
+        (core, effects) = transition(core, event.clone());
+    }
+    (core, effects)
+}
+
+/// The epoch the core's latest effects carry, read from a port check it asked for.
+fn epoch_of(effects: &[Effect]) -> u64 {
+    effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::CheckPort { epoch, .. } => Some(*epoch),
+            _ => None,
+        })
+        .expect("a port check")
+}
+
+#[test]
+fn turning_it_on_checks_the_port() {
+    let (core, effects) = run(&[on(PORT)]);
+    assert_eq!(core.local(), Local::CheckingPort);
+    assert!(effects.contains(&Effect::CheckPort { epoch: epoch_of(&effects), port: PORT }));
+    assert!(effects.contains(&Effect::EmitSnapshot));
+}
+
+/// The events that take a fresh core to a listener on `PORT` whose identity check says
+/// `is_laya`, and the epoch they ran under.
+fn found_listener(is_laya: bool) -> (Vec<Event>, u64) {
+    let epoch = epoch_of(&run(&[on(PORT)]).1);
+    (vec![on(PORT), Event::PortChecked { epoch, listening: true }, Event::IdentityChecked { epoch, is_laya }], epoch)
+}
+
+#[test]
+fn a_listener_on_the_port_gets_the_identity_check() {
+    let epoch = epoch_of(&run(&[on(PORT)]).1);
+    let (core, effects) = run(&[on(PORT), Event::PortChecked { epoch, listening: true }]);
+    assert_eq!(core.local(), Local::CheckingPort);
+    assert_eq!(effects, vec![Effect::CheckIdentity { epoch, port: PORT }]);
+}
+
+#[test]
+fn a_laya_serve_on_the_port_is_adopted_and_probed_every_30_s_with_a_5_s_timeout() {
+    let (events, epoch) = found_listener(true);
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Adopted { misses: 0 });
+    assert_eq!(core.snapshot().local, LocalSnapshot::Adopted);
+    assert!(effects.contains(&Effect::ScheduleTimer { epoch, after: Duration::from_secs(30), timer: Timer::Probe }));
+    assert!(effects.contains(&Effect::EmitSnapshot));
+
+    let mut events = events;
+    events.push(Event::TimerFired { epoch, timer: Timer::Probe });
+    let (_, effects) = run(&events);
+    assert_eq!(effects, vec![Effect::Probe { epoch, port: PORT, timeout: Duration::from_secs(5) }]);
+
+    events.push(Event::Probed { epoch, healthy: true });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Adopted { misses: 0 });
+    assert_eq!(effects, vec![Effect::ScheduleTimer { epoch, after: Duration::from_secs(30), timer: Timer::Probe }]);
+}
+
+#[test]
+fn another_program_on_the_port_shows_port_taken_and_is_looked_at_again_later() {
+    let (events, epoch) = found_listener(false);
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::PortTaken);
+    assert_eq!(core.snapshot().local, LocalSnapshot::PortTaken);
+    assert_eq!(core.snapshot().port, PORT);
+    assert!(effects.contains(&Effect::ScheduleTimer { epoch, after: RECHECK_EVERY, timer: Timer::Recheck }));
+    assert!(effects.contains(&Effect::EmitSnapshot));
+}
+
+#[test]
+fn the_recheck_looks_at_the_port_again_and_adopts_a_laya_serve_that_appeared() {
+    let (mut events, epoch) = found_listener(false);
+    events.push(Event::TimerFired { epoch, timer: Timer::Recheck });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::PortTaken, "the status holds while Quay looks again");
+    assert_eq!(effects, vec![Effect::CheckPort { epoch, port: PORT }]);
+
+    events.push(Event::PortChecked { epoch, listening: true });
+    events.push(Event::IdentityChecked { epoch, is_laya: true });
+    assert_eq!(run(&events).0.local(), Local::Adopted { misses: 0 });
+}
+
+#[test]
+fn an_adopted_server_is_never_killed_and_three_missed_probes_drop_it() {
+    let (mut events, epoch) = found_listener(true);
+    for _ in 0..2 {
+        events.push(Event::TimerFired { epoch, timer: Timer::Probe });
+        events.push(Event::Probed { epoch, healthy: false });
+    }
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Adopted { misses: 2 });
+    assert_eq!(effects, vec![Effect::ScheduleTimer { epoch, after: PROBE_EVERY, timer: Timer::Probe }]);
+
+    events.push(Event::TimerFired { epoch, timer: Timer::Probe });
+    events.push(Event::Probed { epoch, healthy: false });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::CheckingPort);
+    assert!(effects.contains(&Effect::CheckPort { epoch, port: PORT }));
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Kill { .. })));
+
+    // Turning it off leaves an adopted server alone.
+    let (mut events, _) = found_listener(true);
+    events.push(Event::SettingsSaved(config(false, PORT)));
+    assert!(!run(&events).1.iter().any(|e| matches!(e, Effect::Kill { .. })));
+}
+
+#[test]
+fn a_healthy_probe_clears_the_misses() {
+    let (mut events, epoch) = found_listener(true);
+    events.push(Event::Probed { epoch, healthy: false });
+    events.push(Event::Probed { epoch, healthy: false });
+    events.push(Event::Probed { epoch, healthy: true });
+    events.push(Event::Probed { epoch, healthy: false });
+    assert_eq!(run(&events).0.local(), Local::Adopted { misses: 1 });
+}
+
+#[test]
+fn turning_it_off_stops_looking_and_ignores_what_was_still_coming() {
+    let (mut events, epoch) = found_listener(true);
+    events.push(Event::SettingsSaved(config(false, PORT)));
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Off);
+    assert_eq!(effects, vec![Effect::EmitSnapshot]);
+
+    events.push(Event::TimerFired { epoch, timer: Timer::Probe });
+    events.push(Event::Probed { epoch, healthy: true });
+    events.push(Event::PortChecked { epoch, listening: true });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Off);
+    assert!(effects.is_empty());
+}
+
+#[test]
+fn a_new_port_looks_at_that_port_and_ignores_results_for_the_old_one() {
+    let (mut events, old) = found_listener(true);
+    events.push(on(9001));
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::CheckingPort);
+    let new = epoch_of(&effects);
+    assert_ne!(new, old);
+    assert!(effects.contains(&Effect::CheckPort { epoch: new, port: 9001 }));
+
+    events.push(Event::IdentityChecked { epoch: old, is_laya: true });
+    assert_eq!(run(&events).0.local(), Local::CheckingPort);
+}
+
+#[test]
+fn a_save_that_changes_nothing_leaves_it_alone() {
+    let (mut events, _) = found_listener(true);
+    events.push(on(PORT));
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Adopted { misses: 0 });
+    assert!(effects.is_empty());
+}
+
+#[test]
+fn settings_read_as_off_at_start_do_nothing() {
+    let (core, effects) = run(&[Event::SettingsSaved(config(false, 8000))]);
+    assert_eq!(core.local(), Local::Off);
+    assert!(effects.is_empty());
+}
+
+// The server Quay starts.
+
+/// The spawn effect among `effects`.
+fn spawn_of(effects: &[Effect]) -> (u64, Launch) {
+    effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::Spawn { run, launch } => Some((*run, launch.clone())),
+            _ => None,
+        })
+        .expect("a spawn")
+}
+
+/// The events that take a fresh core, set to `settings`, to a free port, and the epoch.
+fn free_port(settings: Config) -> (Vec<Event>, u64) {
+    let saved = Event::SettingsSaved(settings);
+    let epoch = epoch_of(&run(std::slice::from_ref(&saved)).1);
+    (vec![saved, Event::PortChecked { epoch, listening: false }], epoch)
+}
+
+/// The events that take a fresh core to a server it started that passed the identity check,
+/// with its epoch and run.
+fn ready() -> (Vec<Event>, u64, u64) {
+    let (mut events, epoch) = free_port(config(true, PORT));
+    let run_id = spawn_of(&run(&events).1).0;
+    events.push(Event::TimerFired { epoch, timer: Timer::StartTick });
+    events.push(Event::IdentityChecked { epoch, is_laya: true });
+    (events, epoch, run_id)
+}
+
+fn env_value<'a>(launch: &'a Launch, name: &str) -> Option<&'a str> {
+    launch.set_env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+}
+
+#[test]
+fn a_free_port_spawns_laya_serve_from_path_on_loopback_with_the_port_and_no_api_key() {
+    let (events, epoch) = free_port(config(true, PORT));
+    let (core, effects) = run(&events);
+    assert!(matches!(core.local(), Local::Starting { elapsed_secs: 0, .. }));
+    assert_eq!(core.snapshot().local, LocalSnapshot::Starting { elapsed_secs: 0, still_starting: false });
+    let (_, launch) = spawn_of(&effects);
+    assert_eq!(launch.program, "laya-serve");
+    assert!(launch.args.is_empty());
+    assert_eq!(env_value(&launch, "LAYA_HOST"), Some("127.0.0.1"));
+    assert_eq!(env_value(&launch, "LAYA_PORT"), Some("8765"));
+    assert_eq!(env_value(&launch, "LAYA_MODELS"), None, "empty Models leaves laya-serve's default set");
+    assert_eq!(launch.remove_env, vec!["LAYA_API_KEY".to_string()]);
+    assert!(effects.contains(&Effect::ScheduleTimer { epoch, after: Duration::from_secs(1), timer: Timer::StartTick }));
+    assert!(effects.contains(&Effect::EmitSnapshot));
+}
+
+#[test]
+fn the_spawn_runs_the_command_and_sets_the_models_when_given() {
+    let settings = Config {
+        run_local_laya: true,
+        port: 9100,
+        command: r#""C:\Program Files\laya\laya-serve.exe" --verbose"#.into(),
+        models: "english,code".into(),
+    };
+    let (events, _) = free_port(settings);
+    let (_, launch) = spawn_of(&run(&events).1);
+    assert_eq!(launch.program, r"C:\Program Files\laya\laya-serve.exe");
+    assert_eq!(launch.args, vec!["--verbose".to_string()]);
+    assert_eq!(env_value(&launch, "LAYA_MODELS"), Some("english,code"));
+    assert_eq!(env_value(&launch, "LAYA_PORT"), Some("9100"));
+    assert_eq!(launch.remove_env, vec!["LAYA_API_KEY".to_string()]);
+    assert!(!launch.set_env.iter().any(|(k, _)| k == "LAYA_API_KEY"));
+}
+
+#[test]
+fn starting_checks_identity_once_a_second_and_is_ready_only_once_it_passes() {
+    let (mut events, epoch) = free_port(config(true, PORT));
+    events.push(Event::TimerFired { epoch, timer: Timer::StartTick });
+    let (core, effects) = run(&events);
+    assert!(effects.contains(&Effect::CheckIdentity { epoch, port: PORT }));
+    assert!(effects.contains(&Effect::ScheduleTimer { epoch, after: Duration::from_secs(1), timer: Timer::StartTick }));
+    assert_eq!(core.snapshot().local, LocalSnapshot::Starting { elapsed_secs: 1, still_starting: false });
+
+    // Something answered, but not laya-serve: still starting.
+    events.push(Event::IdentityChecked { epoch, is_laya: false });
+    assert!(matches!(run(&events).0.local(), Local::Starting { .. }));
+
+    // A second tick while no check is in flight checks again.
+    events.push(Event::TimerFired { epoch, timer: Timer::StartTick });
+    assert!(run(&events).1.contains(&Effect::CheckIdentity { epoch, port: PORT }));
+
+    events.push(Event::IdentityChecked { epoch, is_laya: true });
+    let (core, effects) = run(&events);
+    assert!(matches!(core.local(), Local::Supervised { misses: 0, .. }));
+    assert_eq!(core.snapshot().local, LocalSnapshot::Supervised);
+    assert!(effects.contains(&Effect::ScheduleTimer { epoch, after: PROBE_EVERY, timer: Timer::Probe }));
+
+    // Then the 30 s /health probe takes over; start ticks still due are ignored.
+    events.push(Event::TimerFired { epoch, timer: Timer::StartTick });
+    let (_, effects) = run(&events);
+    assert!(!effects.iter().any(|e| matches!(e, Effect::CheckIdentity { .. })));
+    events.push(Event::TimerFired { epoch, timer: Timer::Probe });
+    assert_eq!(run(&events).1, vec![Effect::Probe { epoch, port: PORT, timeout: PROBE_TIMEOUT }]);
+}
+
+#[test]
+fn a_tick_while_a_readiness_check_is_in_flight_waits_for_it() {
+    let (mut events, epoch) = free_port(config(true, PORT));
+    events.push(Event::TimerFired { epoch, timer: Timer::StartTick });
+    events.push(Event::TimerFired { epoch, timer: Timer::StartTick });
+    let (core, effects) = run(&events);
+    assert!(!effects.iter().any(|e| matches!(e, Effect::CheckIdentity { .. })));
+    assert_eq!(core.snapshot().local, LocalSnapshot::Starting { elapsed_secs: 2, still_starting: false });
+}
+
+#[test]
+fn a_slow_start_is_never_killed_and_shows_the_hint_from_60_s() {
+    let (events, epoch) = free_port(config(true, PORT));
+    let mut all_effects = Vec::new();
+    let mut core = Core::new();
+    for event in &events {
+        let effects;
+        (core, effects) = transition(core, event.clone());
+        all_effects.extend(effects);
+    }
+    for second in 1..=600u32 {
+        let effects;
+        (core, effects) = transition(core, Event::TimerFired { epoch, timer: Timer::StartTick });
+        all_effects.extend(effects);
+        let effects;
+        (core, effects) = transition(core, Event::IdentityChecked { epoch, is_laya: false });
+        all_effects.extend(effects);
+        let still_starting = second >= 60;
+        assert_eq!(core.snapshot().local, LocalSnapshot::Starting { elapsed_secs: second, still_starting }, "at {second} s");
+    }
+    assert!(!all_effects.iter().any(|e| matches!(e, Effect::Kill { .. })), "a live process is never killed for slowness");
+}
+
+#[test]
+fn a_command_that_cannot_be_spawned_is_not_found_and_never_retried() {
+    let (mut events, epoch) = free_port(config(true, PORT));
+    let run_id = spawn_of(&run(&events).1).0;
+    events.push(Event::SpawnFailed { run: run_id });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::NotFound);
+    assert_eq!(core.snapshot().local, LocalSnapshot::NotFound);
+    assert_eq!(effects, vec![Effect::EmitSnapshot]);
+
+    // Nothing that comes later starts it again, nor does a save that changes nothing.
+    for later in [
+        Event::TimerFired { epoch, timer: Timer::StartTick },
+        Event::TimerFired { epoch, timer: Timer::Recheck },
+        Event::TimerFired { epoch, timer: Timer::Probe },
+        Event::IdentityChecked { epoch, is_laya: true },
+        Event::PortChecked { epoch, listening: false },
+        on(PORT),
+    ] {
+        events.push(later);
+        let (core, effects) = run(&events);
+        assert_eq!(core.local(), Local::NotFound);
+        assert!(effects.is_empty(), "{effects:?}");
+    }
+}
+
+#[test]
+fn an_exit_before_ready_shows_stopped_after_the_tree_is_killed() {
+    let (mut events, _) = free_port(config(true, PORT));
+    let run_id = spawn_of(&run(&events).1).0;
+    events.push(Event::Exited { run: run_id });
+    let (core, effects) = run(&events);
+    assert!(effects.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }));
+    assert!(matches!(core.local(), Local::Stopping { .. }));
+    events.push(Event::Killed { run: run_id });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Stopped);
+    assert_eq!(core.snapshot().local, LocalSnapshot::Stopped);
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Spawn { .. } | Effect::CheckPort { .. })));
+}
+
+#[test]
+fn a_ready_server_that_exits_or_stops_responding_is_killed_and_shows_stopped() {
+    let (mut events, _, run_id) = ready();
+    events.push(Event::Exited { run: run_id });
+    events.push(Event::Killed { run: run_id });
+    assert_eq!(run(&events).0.local(), Local::Stopped);
+
+    let (mut events, epoch, run_id) = ready();
+    for _ in 0..MISSES_ALLOWED {
+        events.push(Event::Probed { epoch, healthy: false });
+    }
+    let (_, effects) = run(&events);
+    assert!(effects.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }));
+    events.push(Event::Killed { run: run_id });
+    assert_eq!(run(&events).0.local(), Local::Stopped);
+}
+
+#[test]
+fn turning_the_checkbox_off_kills_the_server_and_waits_for_it_before_any_start() {
+    let (mut events, _, run_id) = ready();
+    events.push(Event::SettingsSaved(config(false, PORT)));
+    let (core, effects) = run(&events);
+    assert!(effects.contains(&Effect::Kill { run: run_id, wait: Duration::from_secs(5) }));
+    assert!(matches!(core.local(), Local::Stopping { .. }));
+    assert_eq!(core.snapshot().local, LocalSnapshot::Stopping);
+
+    // Turned back on before the server is gone: nothing starts yet.
+    events.push(on(PORT));
+    let (_, effects) = run(&events);
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Spawn { .. } | Effect::CheckPort { .. })), "{effects:?}");
+    // The old server exiting while it is killed changes nothing either.
+    events.push(Event::Exited { run: run_id });
+    let (_, effects) = run(&events);
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Spawn { .. } | Effect::CheckPort { .. })), "{effects:?}");
+
+    // Once it is gone, Quay looks at the port again before it spawns.
+    events.push(Event::Killed { run: run_id });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::CheckingPort);
+    assert!(effects.iter().any(|e| matches!(e, Effect::CheckPort { port: PORT, .. })));
+}
+
+#[test]
+fn turning_it_off_while_starting_kills_and_ends_off() {
+    let (mut events, _) = free_port(config(true, PORT));
+    let run_id = spawn_of(&run(&events).1).0;
+    events.push(Event::SettingsSaved(config(false, PORT)));
+    assert!(run(&events).1.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }));
+    events.push(Event::Killed { run: run_id });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Off);
+    assert!(effects.contains(&Effect::EmitSnapshot));
+}
+
+#[test]
+fn a_save_that_changes_a_server_field_restarts_it_with_the_new_values() {
+    let (mut events, _, run_id) = ready();
+    events.push(Event::SettingsSaved(Config { models: "english".into(), ..config(true, PORT) }));
+    assert!(run(&events).1.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }));
+    events.push(Event::Killed { run: run_id });
+    let (_, effects) = run(&events);
+    let epoch = epoch_of(&effects);
+    events.push(Event::PortChecked { epoch, listening: false });
+    let (_, effects) = run(&events);
+    let (new_run, launch) = spawn_of(&effects);
+    assert_ne!(new_run, run_id);
+    assert_eq!(env_value(&launch, "LAYA_MODELS"), Some("english"));
+
+    // A save that changes nothing leaves the ready server alone.
+    let (mut events, _, _) = ready();
+    events.push(on(PORT));
+    assert!(run(&events).1.is_empty());
+}
+
+#[test]
+fn a_new_save_after_not_found_tries_the_new_command() {
+    let (mut events, _) = free_port(config(true, PORT));
+    let run_id = spawn_of(&run(&events).1).0;
+    events.push(Event::SpawnFailed { run: run_id });
+    events.push(Event::SettingsSaved(Config { command: "uvx laya-serve".into(), ..config(true, PORT) }));
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::CheckingPort);
+    assert!(effects.iter().any(|e| matches!(e, Effect::CheckPort { .. })));
+}
+
+#[test]
+fn what_an_old_server_reports_is_ignored() {
+    let (mut events, _, run_id) = ready();
+    events.push(Event::SpawnFailed { run: run_id + 7 });
+    events.push(Event::Exited { run: run_id + 7 });
+    events.push(Event::Killed { run: run_id + 7 });
+    assert!(matches!(run(&events).0.local(), Local::Supervised { .. }));
+}
