@@ -273,7 +273,7 @@ test("a request for System One opens Connections at the System One section and f
   const { container } = await render({
     focusRequest: { target: "system-one", seq: 1 },
     systemOneSection: createElement(SystemOneSettings, {
-      snapshot: { runLocalLaya: true, port: 8765, local: { kind: "adopted" } },
+      snapshot: { runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "adopted" } },
     }),
   });
   const dlg = dialog(container);

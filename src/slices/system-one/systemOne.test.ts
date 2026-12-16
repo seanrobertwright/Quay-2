@@ -13,8 +13,8 @@ const { useSystemOne } = await import("./useSystemOne.ts");
 
 afterEach(unmount);
 
-const OFF: SystemOneSnapshot = { runLocalLaya: false, port: 8000, local: { kind: "off" } };
-const ADOPTED: SystemOneSnapshot = { runLocalLaya: true, port: 8765, local: { kind: "adopted" } };
+const OFF: SystemOneSnapshot = { runLocalLaya: false, port: 8000, command: "", models: "", local: { kind: "off" } };
+const ADOPTED: SystemOneSnapshot = { runLocalLaya: true, port: 8765, command: "", models: "", local: { kind: "adopted" } };
 
 /** The element labelled `name` through `<label for>` or `aria-label`. */
 function labelled<T extends HTMLElement>(name: string): T {
@@ -65,8 +65,6 @@ test("the status line follows the snapshot", async () => {
   assert.equal(line(), "Off.");
   await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind: "port-taken" } } }));
   assert.equal(line(), "Port 8765 taken by a program that isn't laya-serve. Quay won't stop it.");
-  await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind: "not-running" } } }));
-  assert.equal(line(), "Not running on port 8765. Start laya-serve on that port and Quay will use it.");
   await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind: "checking-port" } } }));
   assert.equal(line(), "Checking port 8765…");
 });
@@ -74,11 +72,12 @@ test("the status line follows the snapshot", async () => {
 test("the status line takes the status bar dot's colour for each state", async () => {
   fakeSave();
   const tone = () => document.querySelector('[role="status"]')?.className ?? "";
-  const cases: [SystemOneSnapshot["local"]["kind"], string][] = [
+  const cases: [Exclude<SystemOneSnapshot["local"]["kind"], "starting">, string][] = [
     ["adopted", "text-[#3fb950]"],
     ["checking-port", "text-[#d29922]"],
     ["port-taken", "text-[#f85149]"],
-    ["not-running", "text-[#f85149]"],
+    ["not-found", "text-[#f85149]"],
+    ["supervised", "text-[#3fb950]"],
   ];
   for (const [kind, colour] of cases) {
     await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind } } }));
@@ -90,7 +89,7 @@ test("ticking the run checkbox saves it with the port shown", async () => {
   const saves = fakeSave();
   await mount(createElement(SystemOneSettings, { snapshot: OFF }));
   await act(async () => labelled<HTMLInputElement>("Run laya-serve when Quay starts").click());
-  assert.deepEqual(saves, [{ runLocalLaya: true, port: "8000" }]);
+  assert.deepEqual(saves, [{ runLocalLaya: true, command: "", port: "8000", models: "" }]);
 });
 
 test("a port typed and confirmed with Enter is saved as typed, for the backend to parse", async () => {
@@ -99,7 +98,7 @@ test("a port typed and confirmed with Enter is saved as typed, for the backend t
   const port = labelled<HTMLInputElement>("Port");
   await act(async () => typeInto(port, "8765"));
   await act(async () => port.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-  assert.deepEqual(saves, [{ runLocalLaya: false, port: "8765" }]);
+  assert.deepEqual(saves, [{ runLocalLaya: false, command: "", port: "8765", models: "" }]);
 });
 
 test("a refused port shows the backend's message on the field", async () => {
@@ -111,6 +110,62 @@ test("a refused port shows the backend's message on the field", async () => {
   assert.equal(port.getAttribute("aria-invalid"), "true");
   const message = document.getElementById(port.getAttribute("aria-errormessage") ?? "");
   assert.equal(message?.textContent, "Port must be a whole number from 1 to 65535.");
+});
+
+test("Command and Models are labelled fields that show the saved values", async () => {
+  fakeSave();
+  await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, command: "uvx laya-serve", models: "english" } }));
+  assert.equal(labelled<HTMLInputElement>("Command").value, "uvx laya-serve");
+  assert.equal(labelled<HTMLInputElement>("Models").value, "english");
+});
+
+test("a Command and Models typed and confirmed are saved as typed with the other saved values", async () => {
+  const saves = fakeSave();
+  await mount(createElement(SystemOneSettings, { snapshot: ADOPTED }));
+  const command = labelled<HTMLInputElement>("Command");
+  await act(async () => typeInto(command, "  uvx laya-serve "));
+  await act(async () => command.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  const models = labelled<HTMLInputElement>("Models");
+  await act(async () => typeInto(models, "english"));
+  await act(async () => models.dispatchEvent(new Event("focusout", { bubbles: true })));
+  assert.deepEqual(saves, [
+    { runLocalLaya: true, command: "  uvx laya-serve ", port: "8765", models: "" },
+    { runLocalLaya: true, command: "", port: "8765", models: "english" },
+  ]);
+});
+
+test("a refused Models value shows the backend's message on the Models field only", async () => {
+  const refusal = "Models must be names of lowercase letters, digits and hyphens, separated by commas, such as english.";
+  fakeSave(refusal);
+  await mount(createElement(SystemOneSettings, { snapshot: OFF }));
+  const models = labelled<HTMLInputElement>("Models");
+  await act(async () => typeInto(models, "English,"));
+  await act(async () => models.dispatchEvent(new Event("focusout", { bubbles: true })));
+  assert.equal(models.getAttribute("aria-invalid"), "true");
+  assert.equal(document.getElementById(models.getAttribute("aria-errormessage") ?? "")?.textContent, refusal);
+  assert.equal(labelled<HTMLInputElement>("Port").getAttribute("aria-invalid"), "false");
+});
+
+test("Laya not found points at the Command field", async () => {
+  fakeSave();
+  await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind: "not-found" } } }));
+  const command = labelled<HTMLInputElement>("Command");
+  assert.equal(command.getAttribute("aria-invalid"), "true");
+  const status = document.querySelector('[role="status"]');
+  assert.ok(status?.id, "the status line has an id");
+  assert.ok((command.getAttribute("aria-describedby") ?? "").split(" ").includes(status.id), "the Command field is described by the status line");
+  assert.match(status.textContent ?? "", /Command field/);
+});
+
+test("the status line shows a start's time and, from 60 s, the first-run hint", async () => {
+  fakeSave();
+  const line = () => document.querySelector('[role="status"]')?.textContent;
+  await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind: "starting", elapsedSecs: 5, stillStarting: false } } }));
+  assert.equal(line(), "Starting on port 8765, 5 s so far.");
+  await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind: "starting", elapsedSecs: 61, stillStarting: true } } }));
+  assert.equal(line(), "Starting on port 8765, 61 s so far. Still starting. A first run downloads models.");
+  await mount(createElement(SystemOneSettings, { snapshot: { ...ADOPTED, local: { kind: "supervised" } } }));
+  assert.equal(line(), "Ready on port 8765, started by Quay.");
 });
 
 test("useSystemOne reads the snapshot, then follows system-one-changed", async () => {

@@ -27,7 +27,7 @@ Quay 2 is strictly organized around **Vertical Slice Architecture (VSA)** rather
 - **`audit`**: Pre-PR Audit Gate: scans changed file names and the git diff for secrets, key files and personal paths.
 - **`workspace`**: Project directory registration, configuration persistence, and worktree discovery.
 - **`project_files`**: Lists one folder of a registered project, or of a worktree git lists for one, for the Files section, folders first, never through a symbolic link or junction. Also watches the folders the Files section shows expanded, up to a limit per root, and sends a debounced `project-files-folder-changed` event when one's entries change.
-- **`system_one`**: The System One connection: the local Laya's Run and Port settings, a pure core that turns events into effects, and a driver that checks the port, adopts a `laya-serve` already on it, probes `GET /health`. Each new snapshot reaches the webview as `system-one-changed`.
+- **`system_one`**: The System One connection: the local Laya's Run, Command, Port and Models settings, a pure core that turns events into effects, and a driver that checks the port, adopts a `laya-serve` already on it or starts Quay's own through `spawn_tree_tied` when the port is free, probes `GET /health`, and kills the server it started. Each new snapshot reaches the webview as `system-one-changed`.
 
 ### Frontend Slices (`src/slices/`)
 - **`terminal/`**: Terminal lifecycle powered by `@xterm/xterm`, fit addon, emoji width provider, and modal launcher.

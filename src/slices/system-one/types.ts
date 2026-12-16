@@ -5,15 +5,25 @@
 export type SystemOneLocal =
   | { kind: "off" }
   | { kind: "checking-port" }
-  | { kind: "not-running" }
   | { kind: "port-taken" }
-  | { kind: "adopted" };
+  | { kind: "adopted" }
+  /** Quay started laya-serve and waits for it to pass the identity check; there is no deadline. */
+  | { kind: "starting"; elapsedSecs: number; stillStarting: boolean }
+  /** Ready, started by Quay. */
+  | { kind: "supervised" }
+  | { kind: "stopping" }
+  | { kind: "stopped" }
+  | { kind: "not-found" };
 
 export interface SystemOneSnapshot {
   /** "Run laya-serve when Quay starts". */
   runLocalLaya: boolean;
   /** The loopback port the local Laya answers on. */
   port: number;
+  /** The Command field as saved; empty means `laya-serve` from PATH. */
+  command: string;
+  /** The Models field as saved; empty means laya-serve's default set. */
+  models: string;
   local: SystemOneLocal;
 }
 
