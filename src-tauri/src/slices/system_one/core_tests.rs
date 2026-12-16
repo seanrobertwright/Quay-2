@@ -342,36 +342,143 @@ fn a_command_that_cannot_be_spawned_is_not_found_and_never_retried() {
     }
 }
 
-#[test]
-fn an_exit_before_ready_shows_stopped_after_the_tree_is_killed() {
-    let (mut events, _) = free_port(config(true, PORT));
-    let run_id = spawn_of(&run(&events).1).0;
-    events.push(Event::Exited { run: run_id });
-    let (core, effects) = run(&events);
-    assert!(effects.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }));
-    assert!(matches!(core.local(), Local::Stopping { .. }));
-    events.push(Event::Killed { run: run_id });
-    let (core, effects) = run(&events);
-    assert_eq!(core.local(), Local::Stopped);
-    assert_eq!(core.snapshot().local, LocalSnapshot::Stopped);
-    assert!(!effects.iter().any(|e| matches!(e, Effect::Spawn { .. } | Effect::CheckPort { .. })));
+// Failures of a server Quay started: restarts, giving up and the waiting states.
+
+/// Feeds `events` from a fresh core and returns the state after the last one, with every
+/// effect asked for along the way.
+fn run_all(events: &[Event]) -> (Core, Vec<Effect>) {
+    let mut core = Core::new();
+    let mut all = Vec::new();
+    for event in events {
+        let effects;
+        (core, effects) = transition(core, event.clone());
+        all.extend(effects);
+    }
+    (core, all)
 }
 
 #[test]
-fn a_ready_server_that_exits_or_stops_responding_is_killed_and_shows_stopped() {
-    let (mut events, _, run_id) = ready();
+fn a_ready_server_that_exits_is_killed_then_restarted_after_2_s_with_a_port_check_first() {
+    let (mut events, epoch, run_id) = ready();
+    events.push(Event::Exited { run: run_id });
+    let (core, effects) = run(&events);
+    assert!(effects.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }), "what it left running is killed first");
+    assert!(matches!(core.local(), Local::Stopping { .. }));
+
+    events.push(Event::Killed { run: run_id });
+    let (core, effects) = run(&events);
+    assert_eq!(core.snapshot().local, LocalSnapshot::Restarting { attempt: 1, wait_secs: 2 });
+    assert!(effects.contains(&Effect::ScheduleTimer { epoch, after: Duration::from_secs(2), timer: Timer::Restart }));
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Spawn { .. } | Effect::CheckPort { .. })), "{effects:?}");
+
+    events.push(Event::TimerFired { epoch, timer: Timer::Restart });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::CheckingPort, "the port check runs before the restart");
+    assert_eq!(effects.iter().filter(|e| matches!(e, Effect::CheckPort { port: PORT, .. })).count(), 1);
+
+    events.push(Event::PortChecked { epoch, listening: false });
+    let (new_run, _) = spawn_of(&run(&events).1);
+    assert_ne!(new_run, run_id);
+}
+
+/// Fails server `run_id` by its exit, and lets the kill of what it left finish.
+fn crash(events: &mut Vec<Event>, run_id: u64) {
     events.push(Event::Exited { run: run_id });
     events.push(Event::Killed { run: run_id });
-    assert_eq!(run(&events).0.local(), Local::Stopped);
+}
 
+/// Lets the restart wait end on a free port, and returns the run of the server spawned.
+fn restart_on_free_port(events: &mut Vec<Event>, epoch: u64) -> u64 {
+    events.push(Event::TimerFired { epoch, timer: Timer::Restart });
+    events.push(Event::PortChecked { epoch, listening: false });
+    spawn_of(&run(events).1).0
+}
+
+#[test]
+fn restarts_wait_2_s_then_10_s_then_30_s_and_the_third_failed_restart_gives_up() {
+    let (mut events, epoch, mut run_id) = ready();
+    for (attempt, wait) in [(1u8, 2u64), (2, 10), (3, 30)] {
+        crash(&mut events, run_id);
+        let (core, effects) = run(&events);
+        assert_eq!(core.snapshot().local, LocalSnapshot::Restarting { attempt, wait_secs: wait as u32 });
+        assert!(effects.contains(&Effect::ScheduleTimer { epoch, after: Duration::from_secs(wait), timer: Timer::Restart }));
+        // Each restarted server exits before it is ready, which fails it too.
+        run_id = restart_on_free_port(&mut events, epoch);
+    }
+    crash(&mut events, run_id);
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::GaveUp);
+    assert_eq!(core.snapshot().local, LocalSnapshot::GaveUp);
+    assert!(!effects.iter().any(|e| matches!(e, Effect::ScheduleTimer { timer: Timer::Restart, .. })), "{effects:?}");
+    assert!(effects.contains(&Effect::ScheduleTimer { epoch, after: RECHECK_EVERY, timer: Timer::Recheck }));
+}
+
+#[test]
+fn three_missed_probes_mean_not_responding_so_the_server_is_killed_then_restarted() {
     let (mut events, epoch, run_id) = ready();
-    for _ in 0..MISSES_ALLOWED {
+    for _ in 0..MISSES_ALLOWED - 1 {
+        events.push(Event::TimerFired { epoch, timer: Timer::Probe });
         events.push(Event::Probed { epoch, healthy: false });
     }
-    let (_, effects) = run(&events);
-    assert!(effects.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }));
+    let (_, effects) = run_all(&events);
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Kill { .. })), "two misses are not a failure");
+
+    events.push(Event::TimerFired { epoch, timer: Timer::Probe });
+    events.push(Event::Probed { epoch, healthy: false });
+    let (core, effects) = run(&events);
+    assert_eq!(MISSES_ALLOWED, 3);
+    assert!(effects.contains(&Effect::Kill { run: run_id, wait: KILL_WAIT }), "Quay kills the server first");
+    assert!(matches!(core.local(), Local::Stopping { .. }));
     events.push(Event::Killed { run: run_id });
-    assert_eq!(run(&events).0.local(), Local::Stopped);
+    assert_eq!(run(&events).0.snapshot().local, LocalSnapshot::Restarting { attempt: 1, wait_secs: 2 });
+}
+
+/// The events that take a fresh core to giving up, with the epoch.
+fn gave_up() -> (Vec<Event>, u64) {
+    let (mut events, epoch, mut run_id) = ready();
+    for _ in 0..RESTART_WAITS.len() {
+        crash(&mut events, run_id);
+        run_id = restart_on_free_port(&mut events, epoch);
+    }
+    crash(&mut events, run_id);
+    assert_eq!(run(&events).0.local(), Local::GaveUp);
+    (events, epoch)
+}
+
+#[test]
+fn gave_up_looks_at_the_port_every_30_s_but_never_spawns() {
+    let (mut events, epoch) = gave_up();
+    for _ in 0..3 {
+        events.push(Event::TimerFired { epoch, timer: Timer::Recheck });
+        let (core, effects) = run(&events);
+        assert_eq!(core.local(), Local::GaveUp, "the status holds while Quay looks");
+        assert_eq!(effects, vec![Effect::CheckPort { epoch, port: PORT }]);
+
+        events.push(Event::PortChecked { epoch, listening: false });
+        let (core, effects) = run(&events);
+        assert_eq!(core.local(), Local::GaveUp);
+        assert_eq!(effects, vec![Effect::ScheduleTimer { epoch, after: Duration::from_secs(30), timer: Timer::Recheck }]);
+    }
+    // Another program on the port is not adopted either.
+    events.push(Event::TimerFired { epoch, timer: Timer::Recheck });
+    events.push(Event::PortChecked { epoch, listening: true });
+    events.push(Event::IdentityChecked { epoch, is_laya: false });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::GaveUp);
+    assert_eq!(effects, vec![Effect::ScheduleTimer { epoch, after: RECHECK_EVERY, timer: Timer::Recheck }]);
+}
+
+#[test]
+fn gave_up_adopts_a_laya_serve_started_by_hand() {
+    let (mut events, epoch) = gave_up();
+    events.push(Event::TimerFired { epoch, timer: Timer::Recheck });
+    events.push(Event::PortChecked { epoch, listening: true });
+    let (_, effects) = run(&events);
+    assert_eq!(effects, vec![Effect::CheckIdentity { epoch, port: PORT }]);
+    events.push(Event::IdentityChecked { epoch, is_laya: true });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Adopted { misses: 0 });
+    assert!(effects.contains(&Effect::ScheduleTimer { epoch, after: PROBE_EVERY, timer: Timer::Probe }));
 }
 
 #[test]

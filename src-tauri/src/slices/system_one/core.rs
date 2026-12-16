@@ -31,6 +31,9 @@ pub const START_PROBE_EVERY: Duration = Duration::from_secs(1);
 pub const STILL_STARTING_AFTER_SECS: u32 = 60;
 /// How long Quay waits, after a kill, for the server to be gone before it starts another.
 pub const KILL_WAIT: Duration = Duration::from_secs(5);
+/// The waits before the first, second and third restart of a server Quay started that failed.
+/// Their number is how many restarts Quay tries before it gives up.
+pub const RESTART_WAITS: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)];
 
 /// The System One choice: which backend answers. Local only, the default, never lets text or
 /// the Jev key leave the machine.
@@ -108,8 +111,8 @@ impl Default for Config {
 pub enum AfterStop {
     /// Do what the settings now say: look at the port again when running is on, else off.
     FollowSettings,
-    /// The server failed; show it stopped.
-    Stopped,
+    /// The server failed: restart it after the next wait, or give up.
+    Failed,
 }
 
 /// What the local Laya is doing, as far as Quay knows. `run` names one server Quay spawned.
@@ -131,8 +134,13 @@ pub enum Local {
     Supervised { run: u64, misses: u8 },
     /// Quay killed a server it started and waits, up to `KILL_WAIT`, for it to be gone.
     Stopping { run: u64, then: AfterStop },
-    /// A server Quay started exited or stopped responding.
-    Stopped,
+    /// A server Quay started failed; Quay restarts it, for restart `attempt`, once the wait for
+    /// that attempt is over.
+    Restarting { attempt: u8 },
+    /// A server Quay started failed again after its last restart. Quay never spawns another
+    /// until Restart, a save that changes a Local Laya field, or a relaunch; it only looks at the
+    /// port every `RECHECK_EVERY` and adopts a `laya-serve` someone else started there.
+    GaveUp,
     /// The command couldn't be spawned. Quay never retries it until the settings change.
     NotFound,
 }
@@ -182,6 +190,8 @@ pub enum Timer {
     Recheck,
     /// A second has passed in a server's start.
     StartTick,
+    /// The wait before restarting a server Quay started is over.
+    Restart,
 }
 
 /// Something that happened, fed into the core. Every result of a check or timer carries the
@@ -262,6 +272,8 @@ pub struct Core {
     jev_key: JevKey,
     /// Bumped whenever the key or the choice changes, so a check of what was there before is ignored.
     key_epoch: u64,
+    /// How many restarts of a server Quay started have been tried since the count last reset.
+    restarts: u8,
 }
 
 /// The local Laya's state as the webview sees it.
@@ -277,7 +289,10 @@ pub enum LocalSnapshot {
     /// Ready, started by Quay.
     Supervised,
     Stopping,
-    Stopped,
+    /// Waiting `wait_secs` before restart `attempt` of a server Quay started.
+    Restarting { attempt: u8, wait_secs: u32 },
+    /// Quay gave up restarting the server it started, and waits for Restart.
+    GaveUp,
     NotFound,
 }
 
@@ -298,7 +313,7 @@ pub struct Snapshot {
 impl Core {
     /// The state before any settings are read: off, on the default port.
     pub fn new() -> Core {
-        Core { config: Config::default(), local: Local::Off, epoch: 0, next_run: 1, jev_key: JevKey::NotRead, key_epoch: 0 }
+        Core { config: Config::default(), local: Local::Off, epoch: 0, next_run: 1, jev_key: JevKey::NotRead, key_epoch: 0, restarts: 0 }
     }
 
     pub fn local(&self) -> Local {
@@ -320,7 +335,10 @@ impl Core {
             }
             Local::Supervised { .. } => LocalSnapshot::Supervised,
             Local::Stopping { .. } => LocalSnapshot::Stopping,
-            Local::Stopped => LocalSnapshot::Stopped,
+            Local::Restarting { attempt } => {
+                LocalSnapshot::Restarting { attempt, wait_secs: restart_wait(attempt).as_secs() as u32 }
+            }
+            Local::GaveUp => LocalSnapshot::GaveUp,
             Local::NotFound => LocalSnapshot::NotFound,
         };
         Snapshot {
@@ -375,13 +393,11 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
         // A server Quay started exited on its own: what it left running is killed too, and it
         // shows as stopped. Restarting it is not done here.
         Event::Exited { run } => match core.local {
-            Local::Starting { run: live, .. } | Local::Supervised { run: live, .. } if live == run => core.stop(run, AfterStop::Stopped),
+            Local::Starting { run: live, .. } | Local::Supervised { run: live, .. } if live == run => core.stop(run, AfterStop::Failed),
             _ => (core, Vec::new()),
         },
         Event::Killed { run } => match core.local {
-            Local::Stopping { run: stopping, then: AfterStop::Stopped } if stopping == run => {
-                (Core { local: Local::Stopped, ..core }, Vec::new())
-            }
+            Local::Stopping { run: stopping, then: AfterStop::Failed } if stopping == run => core.after_failure(),
             Local::Stopping { run: stopping, then: AfterStop::FollowSettings } if stopping == run => core.follow_settings(),
             _ => (core, Vec::new()),
         },
@@ -397,19 +413,22 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
         }
         Event::KeyChecked { .. } => (core, Vec::new()),
         Event::PortChecked { listening, .. } => match core.local {
-            Local::CheckingPort | Local::PortTaken if listening => {
+            Local::CheckingPort | Local::PortTaken | Local::GaveUp if listening => {
                 let effects = vec![Effect::CheckIdentity { epoch: core.epoch, port: core.config.port }];
                 (core, effects)
             }
             Local::CheckingPort | Local::PortTaken => core.start_server(),
+            // Having given up, Quay never spawns again by itself.
+            Local::GaveUp => core.wait_and_recheck(Local::GaveUp),
             _ => (core, Vec::new()),
         },
         Event::IdentityChecked { is_laya, .. } => match core.local {
-            Local::CheckingPort | Local::PortTaken if is_laya => {
+            Local::CheckingPort | Local::PortTaken | Local::GaveUp if is_laya => {
                 let effects = vec![core.next_probe()];
                 (Core { local: Local::Adopted { misses: 0 }, ..core }, effects)
             }
             Local::CheckingPort | Local::PortTaken => core.wait_and_recheck(Local::PortTaken),
+            Local::GaveUp => core.wait_and_recheck(Local::GaveUp),
             // Ready means the identity check passed once; then the `/health` probe takes over.
             Local::Starting { run, .. } if is_laya => {
                 let effects = vec![core.next_probe()];
@@ -421,7 +440,7 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
             _ => (core, Vec::new()),
         },
         Event::TimerFired { timer: Timer::Recheck, .. } => match core.local {
-            Local::PortTaken => {
+            Local::PortTaken | Local::GaveUp => {
                 let effects = vec![Effect::CheckPort { epoch: core.epoch, port: core.config.port }];
                 (core, effects)
             }
@@ -447,6 +466,14 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
             }
             _ => (core, Vec::new()),
         },
+        // The wait is over: the port check runs before every restart.
+        Event::TimerFired { timer: Timer::Restart, .. } => match core.local {
+            Local::Restarting { .. } => {
+                let effects = vec![Effect::CheckPort { epoch: core.epoch, port: core.config.port }];
+                (Core { local: Local::CheckingPort, ..core }, effects)
+            }
+            _ => (core, Vec::new()),
+        },
         Event::Probed { healthy, .. } => match core.local {
             Local::Adopted { misses } => match misses_after(misses, healthy) {
                 Some(misses) => {
@@ -466,11 +493,16 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
                     (Core { local: Local::Supervised { run, misses }, ..core }, effects)
                 }
                 // Not responding: a server Quay started is killed, and shows as stopped.
-                None => core.stop(run, AfterStop::Stopped),
+                None => core.stop(run, AfterStop::Failed),
             },
             _ => (core, Vec::new()),
         },
     }
+}
+
+/// The wait before restart `attempt` (from 1).
+fn restart_wait(attempt: u8) -> Duration {
+    RESTART_WAITS[usize::from(attempt.clamp(1, RESTART_WAITS.len() as u8)) - 1]
 }
 
 /// The misses in a row after one more `/health` probe of a ready server: none after a healthy
@@ -564,6 +596,17 @@ impl Core {
     /// Hard-kills server `run` and its tree, then does `then` once it is gone.
     fn stop(self, run: u64, then: AfterStop) -> (Core, Vec<Effect>) {
         (Core { local: Local::Stopping { run, then }, ..self }, vec![Effect::Kill { run, wait: KILL_WAIT }])
+    }
+
+    /// A server Quay started failed and is gone: wait, then restart it, or give up once the
+    /// restarts are spent.
+    fn after_failure(self) -> (Core, Vec<Effect>) {
+        if usize::from(self.restarts) >= RESTART_WAITS.len() {
+            return self.wait_and_recheck(Local::GaveUp);
+        }
+        let attempt = self.restarts + 1;
+        let effects = vec![Effect::ScheduleTimer { epoch: self.epoch, after: restart_wait(attempt), timer: Timer::Restart }];
+        (Core { local: Local::Restarting { attempt }, restarts: attempt, ..self }, effects)
     }
 
     /// Starts a server of Quay's own on the free port.

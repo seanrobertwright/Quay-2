@@ -446,9 +446,10 @@ mod tests {
     }
 
     #[test]
-    fn a_server_that_exits_before_it_is_ready_shows_stopped() {
+    fn a_server_that_exits_before_it_is_ready_is_restarted_after_2_s() {
         let (_connection, snapshots) = start_with(free_port(), fake_command("--slow-ms 60000 --exit-ms 300"), "");
-        wait_for(&snapshots, LocalSnapshot::Stopped);
+        wait_for(&snapshots, LocalSnapshot::Restarting { attempt: 1, wait_secs: 2 });
+        wait_for_kind(&snapshots, "starting");
     }
 
     /// Waits for a snapshot whose local state's `kind`, as the webview reads it, is `kind`.
