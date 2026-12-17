@@ -166,7 +166,9 @@ export function stepPie(state: PieState, event: PieEvent, ring: PieRingKeys, del
     case "move":
       return stay({ ...state, pointer: event.at, lock: lockAt(state.lock, state.origin, event.at, ring) });
     case "tick":
-      if (state.phase !== "held" || state.shown || event.time - state.pressedAt < delayMs) return stay(state);
+      // Compared against the deadline, not the time elapsed: `(pressedAt + delayMs) - pressedAt`
+      // can come out just under `delayMs` in floating point, and the menu would never draw.
+      if (state.phase !== "held" || state.shown || event.time < state.pressedAt + delayMs) return stay(state);
       return stay({ ...state, shown: true });
     case "release": {
       if (state.phase !== "held") return stay(state);
