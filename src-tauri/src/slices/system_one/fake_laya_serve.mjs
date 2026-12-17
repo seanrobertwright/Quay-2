@@ -1,13 +1,15 @@
 // A stand-in for `laya-serve` in Quay's tests (#1345), run as `node fake_laya_serve.mjs [flags]`.
 // Like the real one it takes its address from LAYA_HOST and LAYA_PORT and binds only once it has
 // "loaded". It answers GET /openapi.json with laya-serve's title and paths, GET /health, and
-// POST /v1/systemone. POST /exit tells it to exit with code 3, as a crash would. Flags tell it how
-// to misbehave:
+// POST /v1/systemone. POST /exit tells it to exit with code 3, as a crash would. Like uvicorn, it
+// writes an access line per request to stdout, as
+// `INFO:     127.0.0.1:52811 - "GET /health HTTP/1.1" 200 OK`. Flags tell it how to misbehave:
 //
 //   --slow-ms N     wait N ms before binding the port, as a model load does
 //   --exit-ms N     exit with code 3 N ms after starting
 //   --hang          bind the port but never answer a request
 //   --env-out FILE  write the LAYA_* variables it was given to FILE as JSON before binding
+//   --stderr-lines N  write N lines, `fake laya-serve error 1` to `... error N`, to stderr at start
 import { createServer } from 'node:http';
 import { writeFileSync } from 'node:fs';
 
@@ -30,9 +32,12 @@ const slowMs = optionalMs('--slow-ms') ?? 0;
 const exitMs = optionalMs('--exit-ms');
 const hang = args.includes('--hang');
 const envOut = flag('--env-out');
+const stderrLines = args.includes('--stderr-lines') ? whole('--stderr-lines', flag('--stderr-lines'), 0, 100000) : 0;
 const port = whole('LAYA_PORT', process.env.LAYA_PORT, 1, 65535);
 // Loopback unless the driver names a host, as CONTRIBUTING.md's "Loopback Only" rule asks.
 const host = process.env.LAYA_HOST || '127.0.0.1';
+
+for (let i = 1; i <= stderrLines; i++) console.error(`fake laya-serve error ${i}`);
 
 if (exitMs !== undefined) setTimeout(() => process.exit(3), exitMs);
 
@@ -52,6 +57,8 @@ const server = createServer((req, res) => {
   const json = (status, body) => {
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(body);
+    const from = `${req.socket.remoteAddress}:${req.socket.remotePort}`.replace(/^::ffff:/, '');
+    console.log(`INFO:     ${from} - "${req.method} ${req.url} HTTP/${req.httpVersion}" ${status} ${res.statusMessage}`);
   };
   if (req.method === 'GET' && req.url === '/openapi.json') return json(200, OPENAPI);
   if (req.method === 'GET' && req.url === '/health') return json(200, '{"status":"ok"}');

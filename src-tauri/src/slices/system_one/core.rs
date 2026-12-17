@@ -239,8 +239,9 @@ pub enum Event {
     SpawnFailed { run: u64 },
     /// The server of `run` exited on its own.
     Exited { run: u64 },
-    /// The kill of `run` finished: its tree is gone, or `KILL_WAIT` passed.
-    Killed { run: u64 },
+    /// The kill of `run` finished: its tree is gone, or `KILL_WAIT` passed. `last_errors` are the
+    /// last lines it wrote to stderr, oldest first, at most `server_log::LAST_ERRORS_KEPT`.
+    Killed { run: u64, last_errors: Vec<String> },
     /// The operator pressed Restart.
     RestartAsked,
     /// A well-formed Jev key was stored.
@@ -259,6 +260,8 @@ pub enum Event {
 pub struct Launch {
     pub program: String,
     pub args: Vec<String>,
+    /// The loopback port the server is told to answer on (also passed as `LAYA_PORT`).
+    pub port: u16,
     /// Variables set, overriding any inherited value.
     pub set_env: Vec<(String, String)>,
     /// Variables removed from the inherited environment.
@@ -302,6 +305,9 @@ pub struct Core {
     key_epoch: u64,
     /// How many restarts of a server Quay started have been tried since the count last reset.
     restarts: u8,
+    /// The last error lines of a server Quay started that failed, kept while Quay waits to
+    /// restart it or has given up; empty otherwise.
+    last_errors: Vec<String>,
 }
 
 /// The local Laya's state as the webview sees it.
@@ -338,12 +344,24 @@ pub struct Snapshot {
     pub choice: Choice,
     pub local: LocalSnapshot,
     pub jev_key: JevKey,
+    /// After a server Quay started failed, the last lines it wrote to stderr, oldest first, while
+    /// Quay waits to restart it or has given up. Empty otherwise.
+    pub last_errors: Vec<String>,
 }
 
 impl Core {
     /// The state before any settings are read: off, on the default port.
     pub fn new() -> Core {
-        Core { config: Config::default(), local: Local::Off, epoch: 0, next_run: 1, jev_key: JevKey::NotRead, key_epoch: 0, restarts: 0 }
+        Core {
+            config: Config::default(),
+            local: Local::Off,
+            epoch: 0,
+            next_run: 1,
+            jev_key: JevKey::NotRead,
+            key_epoch: 0,
+            restarts: 0,
+            last_errors: Vec::new(),
+        }
     }
 
     pub fn local(&self) -> Local {
@@ -380,6 +398,7 @@ impl Core {
             choice: self.config.choice,
             local,
             jev_key: self.jev_key,
+            last_errors: self.last_errors.clone(),
         }
     }
 }
@@ -428,8 +447,11 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
             Local::Starting { run: live, .. } | Local::Supervised { run: live, .. } if live == run => core.stop(run, AfterStop::Failed),
             _ => (core, Vec::new()),
         },
-        Event::Killed { run } => match core.local {
-            Local::Stopping { run: stopping, then: AfterStop::Failed } if stopping == run => core.after_failure(),
+        // A failure shows the server's last error lines; a stop Quay asked for doesn't.
+        Event::Killed { run, last_errors } => match core.local {
+            Local::Stopping { run: stopping, then: AfterStop::Failed } if stopping == run => {
+                Core { last_errors, ..core }.after_failure()
+            }
             Local::Stopping { run: stopping, then: AfterStop::FollowSettings } if stopping == run => core.follow_settings(),
             _ => (core, Vec::new()),
         },
@@ -455,9 +477,11 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
             _ => (core, Vec::new()),
         },
         Event::IdentityChecked { is_laya, .. } => match core.local {
+            // An adopted server is not the one that failed, so the error lines kept since Quay gave
+            // up go.
             Local::CheckingPort | Local::PortTaken | Local::GaveUp if is_laya => {
                 let effects = vec![core.next_probe()];
-                (Core { local: Local::Adopted { misses: 0, needs_key: false }, ..core }, effects)
+                (Core { local: Local::Adopted { misses: 0, needs_key: false }, last_errors: Vec::new(), ..core }, effects)
             }
             Local::CheckingPort | Local::PortTaken => core.wait_and_recheck(Local::PortTaken),
             Local::GaveUp => core.wait_and_recheck(Local::GaveUp),
@@ -502,11 +526,12 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
             }
             _ => (core, Vec::new()),
         },
-        // The wait is over: the port check runs before every restart.
+        // The wait is over: the port check runs before every restart. The failure's error lines
+        // go with the wait, since Quay is starting the server anew.
         Event::TimerFired { timer: Timer::Restart, .. } => match core.local {
             Local::Restarting { .. } => {
                 let effects = vec![Effect::CheckPort { epoch: core.epoch, port: core.config.port }];
-                (Core { local: Local::CheckingPort, ..core }, effects)
+                (Core { local: Local::CheckingPort, last_errors: Vec::new(), ..core }, effects)
             }
             _ => (core, Vec::new()),
         },
@@ -659,13 +684,13 @@ impl Core {
         self
     }
 
-    /// Off when running is off; otherwise look at the port.
+    /// Off when running is off; otherwise look at the port. Error lines of an earlier failure go.
     fn follow_settings(self) -> (Core, Vec<Effect>) {
         if !self.config.run_local_laya {
-            return (Core { local: Local::Off, ..self }, Vec::new());
+            return (Core { local: Local::Off, last_errors: Vec::new(), ..self }, Vec::new());
         }
         let effects = vec![Effect::CheckPort { epoch: self.epoch, port: self.config.port }];
-        (Core { local: Local::CheckingPort, ..self }, effects)
+        (Core { local: Local::CheckingPort, last_errors: Vec::new(), ..self }, effects)
     }
 
     /// Hard-kills server `run` and its tree, then does `then` once it is gone.
@@ -702,7 +727,7 @@ impl Core {
         if !self.config.models.is_empty() {
             set_env.push(("LAYA_MODELS".to_string(), self.config.models.clone()));
         }
-        Launch { program, args: argv.collect(), set_env, remove_env: vec!["LAYA_API_KEY".to_string()] }
+        Launch { program, args: argv.collect(), port: self.config.port, set_env, remove_env: vec!["LAYA_API_KEY".to_string()] }
     }
 
     /// The timer for the next second of a start.

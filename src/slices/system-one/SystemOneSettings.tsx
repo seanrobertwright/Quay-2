@@ -1,6 +1,7 @@
 // The System One section of Settings › Connections, from top to bottom: the System One choice, the
-// Local Laya group ("Run laya-serve when Quay starts", Command, Port, Models, and a status line read
-// out as it changes), and the Hosted Jev group (a write-only key field, a status line, Check now,
+// Local Laya group ("Run laya-serve when Quay starts", Command, Port, Models, a status line read
+// out as it changes, the Log link to the logs folder, and after a failure the server's last error
+// lines), and the Hosted Jev group (a write-only key field, a status line, Check now,
 // Remove key). The Jev key only ever travels from here to the backend; no reply brings it back.
 import { useId, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -261,9 +262,12 @@ export const SystemOneSettings = ({ snapshot }: { snapshot: SystemOneSnapshot | 
           inputClassName="flex-1 min-w-0"
           onCommit={commit("models")}
         />
-        <p id={statusId} role="status" className={`text-[11px] ${statusClass(snapshot)}`}>
-          {localLayaStatusLine(snapshot)}
-        </p>
+        <div className="flex items-start gap-2">
+          <p id={statusId} role="status" className={`flex-1 text-[11px] ${statusClass(snapshot)}`}>
+            {localLayaStatusLine(snapshot)}
+          </p>
+          <LogLink />
+        </div>
         {gaveUp && (
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => void restart()} className={BUTTON_CLASS}>
@@ -272,8 +276,56 @@ export const SystemOneSettings = ({ snapshot }: { snapshot: SystemOneSnapshot | 
             {restartError !== null && <span className="text-[11px] text-[#f85149]">{restartError}</span>}
           </div>
         )}
+        {snapshot && snapshot.lastErrors.length > 0 && <LastErrorLines lines={snapshot.lastErrors} />}
       </div>
       <HostedJev snapshot={snapshot} />
+    </section>
+  );
+};
+
+/** The Log link: opens Quay's logs folder, which holds laya-serve.log. */
+const LogLink = () => {
+  const errorId = useId();
+  const [error, setError] = useState<string | null>(null);
+  const open = async () => {
+    try {
+      await invoke("open_logs_folder");
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  return (
+    <div className="flex flex-col items-end">
+      <button
+        type="button"
+        title="Open the logs folder, which holds laya-serve.log"
+        onClick={() => void open()}
+        aria-describedby={error !== null ? errorId : undefined}
+        className="text-[11px] text-[#58a6ff] underline hover:text-[#79c0ff]"
+      >
+        Log
+      </button>
+      {error !== null && (
+        <p id={errorId} className="text-[11px] text-[#f85149]">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+};
+
+/** The last lines a server Quay started wrote to stderr before it failed, oldest first. */
+const LastErrorLines = ({ lines }: { lines: string[] }) => {
+  const labelId = useId();
+  return (
+    <section aria-labelledby={labelId} className="space-y-1">
+      <div id={labelId} className="text-[11px] text-[#c9d1d9]">
+        Last error lines
+      </div>
+      <pre className="p-2 rounded-md bg-[#161b22] border border-[#30363d] text-[11px] font-mono text-[#c9d1d9] whitespace-pre-wrap break-all">
+        {lines.join("\n")}
+      </pre>
     </section>
   );
 };
