@@ -62,3 +62,13 @@ export interface SystemOneSnapshot {
 
 /** The event the backend sends each time the snapshot changes. */
 export const SYSTEM_ONE_CHANGED_EVENT = "system-one-changed";
+
+/**
+ * A project's Local-only mark, from the marker file `.claude/system-one-local-only`: none, the
+ * project's own marker, a marker in a folder above it, or a folder Quay couldn't read (which
+ * counts as marked). Every kind but none makes it a Local-only project.
+ */
+export type ProjectMark = { kind: "none" } | { kind: "own" } | { kind: "parent" } | { kind: "unreadable" };
+
+/** The event the backend sends, with the project path, each time a project's mark is set or cleared. */
+export const SYSTEM_ONE_PROJECT_MARK_EVENT = "system-one-project-mark-changed";
