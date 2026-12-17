@@ -10,6 +10,7 @@ pub mod driver;
 pub mod hosted;
 pub mod identity;
 pub mod key;
+pub mod project_mark;
 pub mod server_log;
 pub mod settings;
 

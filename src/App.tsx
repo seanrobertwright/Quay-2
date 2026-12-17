@@ -27,6 +27,8 @@ import { StatusBar } from "./slices/shell/StatusBar";
 import { activeProjectBranch, systemOneStatusFrom } from "./slices/shell/statusBarState";
 import { useArchonHealth } from "./slices/shell/useArchonHealth";
 import { useSystemOne } from "./slices/system-one/useSystemOne";
+import { useProjectMark } from "./slices/system-one/useProjectMark";
+import { isMarked } from "./slices/system-one/types";
 import { SystemOneSettings } from "./slices/system-one/SystemOneSettings";
 import { isWindowShown, onWindowShownChange } from "./lib/windowShown";
 import { useShellPrefs } from "./slices/shell/useShellPrefs";
@@ -1161,6 +1163,8 @@ export function App() {
     workflowsOnline: workflowsActive ? workflows.data.archon.online : null,
   });
   const systemOne = useSystemOne();
+  // The active project's Local-only mark, so the System One item shows what answers for it.
+  const activeProjectMark = useProjectMark(activeProject || null).mark;
   const statusBarProjectBranch = useMemo(
     () => activeProjectBranch(activeProject, projects, projectWorktrees),
     [activeProject, projects, projectWorktrees],
@@ -1747,7 +1751,7 @@ export function App() {
           spendAllTimeUsd={claudeStats?.total_cost_usd ?? null}
           archon={archonHealth}
           githubTrouble={pollTrouble(githubPollMarker)}
-          systemOne={systemOneStatusFrom(systemOne)}
+          systemOne={systemOneStatusFrom(systemOne, isMarked(activeProjectMark))}
           soundChime={shellPrefs.soundChime}
           onSetSoundChime={(on) => setShellPref("soundChime", on)}
           onOpenProjects={() => setOpenModule("projects")}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useId } from "react";
 import type { Project } from "./types.ts";
+import { LocalOnlyCheckbox } from "../system-one/LocalOnlyCheckbox.tsx";
 import {
   X,
   Settings,
@@ -351,6 +352,12 @@ export const WorkspaceSettingsModal: React.FC<WorkspaceSettingsModalProps> = ({
                 ))}
               </div>
             )}
+          </div>
+
+          {/* Section 3: System One Local-only mark */}
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-[#c9d1d9]">System One</div>
+            <LocalOnlyCheckbox projectPath={project.path} />
           </div>
 
           {/* Footer Actions */}

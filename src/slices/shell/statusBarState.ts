@@ -59,8 +59,11 @@ export interface SystemOneStatus {
  * local only and running the local Laya is off. While the choice allows hosted, a key that needs
  * the operator shows first; with a usable key, the backend that answers shows: the one the choice
  * puts first while it can answer, else the other, else busy (when one of them is) or unavailable.
+ * For a Local-only project (`projectMarked`) under a choice that allows hosted, only the local
+ * Laya may answer, so the key never shows: the local Laya's state does, as "Laya (local-only
+ * project)" while it answers under hosted first, else busy or unavailable.
  */
-export function systemOneStatusFrom(snapshot: SystemOneSnapshot | null): SystemOneStatus | null {
+export function systemOneStatusFrom(snapshot: SystemOneSnapshot | null, projectMarked = false): SystemOneStatus | null {
   if (!snapshot) return null;
   // The local Laya is up whether someone else started it or Quay did; a 503 makes it busy.
   const layaUp = snapshot.local.kind === "adopted" || snapshot.local.kind === "supervised";
@@ -68,6 +71,11 @@ export function systemOneStatusFrom(snapshot: SystemOneSnapshot | null): SystemO
   if (snapshot.choice === "local-only") {
     if (!snapshot.runLocalLaya) return null;
     return layaBusy ? BUSY : localStatus(snapshot);
+  }
+  if (projectMarked) {
+    if (layaBusy) return BUSY;
+    if (layaUp && snapshot.choice === "hosted-first") return localOnlyProjectStatus(snapshot);
+    return localStatus(snapshot) ?? UNAVAILABLE;
   }
   const key = jevKeyView(snapshot.jevKey);
   if (key.barLabel !== null) return { label: key.barLabel, dot: key.tone, tooltip: key.tooltip };
@@ -102,6 +110,15 @@ const UNAVAILABLE: SystemOneStatus = {
   dot: "red",
   tooltip: "Neither the local Laya nor Jev at api.typesafe.ai can answer right now.",
 };
+
+/** The item for a Local-only project under hosted first while the local Laya answers. */
+function localOnlyProjectStatus(snapshot: SystemOneSnapshot): SystemOneStatus {
+  return {
+    label: "System One · Laya (local-only project)",
+    dot: "green",
+    tooltip: `This is a Local-only project, so the local Laya on port ${snapshot.port} answers for it and Jev is never asked, whatever the hosted-first choice says.`,
+  };
+}
 
 /** The System One item for the local Laya's state alone. */
 function localStatus(snapshot: SystemOneSnapshot): SystemOneStatus | null {

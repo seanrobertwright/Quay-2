@@ -345,6 +345,39 @@ test("systemOneStatusFrom shows Laya, green, under hosted first while Jev is una
   }
 });
 
+test("systemOneStatusFrom shows Laya (local-only project), green, for a marked project under hosted first", () => {
+  const MARKED = true;
+  for (const local of [UP, { kind: "adopted" }] as const) {
+    for (const reach of ["unknown", "answers", "busy"] as const) {
+      const status = systemOneStatusFrom(asked("hosted-first", local, false, reach), MARKED);
+      assert.deepEqual([status?.label, status?.dot], ["System One · Laya (local-only project)", "green"], `${local.kind} ${reach}`);
+      assert.match(status?.tooltip ?? "", /Local-only project/);
+    }
+  }
+  // A key problem doesn't show: a marked project never uses Jev.
+  const noKey = systemOneStatusFrom(hostedSnapshot("hosted-first", { kind: "not-set" }, UP), MARKED);
+  assert.equal(noKey?.label, "System One · Laya (local-only project)");
+  // The same snapshot for an unmarked project shows Jev.
+  assert.equal(systemOneStatusFrom(asked("hosted-first", UP, false, "answers"), false)?.label, "System One · Jev");
+});
+
+test("systemOneStatusFrom never shows Jev for a marked project", () => {
+  const MARKED = true;
+  const cases: [SystemOneChoice, SystemOneLocal, boolean, string, SystemOneStatus["dot"]][] = [
+    ["local-first", UP, false, "System One · Laya", "green"],
+    ["local-first", OFF, false, "System One · unavailable", "red"],
+    ["hosted-first", OFF, false, "System One · unavailable", "red"],
+    ["hosted-first", UP, true, "System One · busy", "amber"],
+    ["hosted-first", { kind: "not-found" }, false, "System One · Laya not found", "red"],
+  ];
+  for (const [choice, local, layaBusy, label, dot] of cases) {
+    const status = systemOneStatusFrom(asked(choice, local, layaBusy, "answers"), MARKED);
+    assert.deepEqual([status?.label, status?.dot], [label, dot], `${choice} ${local.kind} busy=${layaBusy}`);
+  }
+  // Local only reads the same for a marked project.
+  assert.equal(systemOneStatusFrom(hostedSnapshot("local-only", { kind: "not-read" }), MARKED), null);
+});
+
 test("systemOneStatusFrom shows a key check in progress as Jev key not checked (yet), amber", () => {
   const status = systemOneStatusFrom(hostedSnapshot("hosted-first", { kind: "checking" }));
   assert.deepEqual([status?.label, status?.dot], ["System One · Jev key not checked", "amber"]);
