@@ -68,6 +68,20 @@ test("the menu draws once the display delay has passed while the button is held"
   assert.equal(s.state.phase === "held" && s.state.shown, true);
 });
 
+test("a tick stamped the press time plus the delay draws the menu, whatever the press time", () => {
+  // The host stamps its tick `pressedAt + delay`. For some press times, such as the first here,
+  // `(pressedAt + 40) - pressedAt` is just under 40 in floating point.
+  const pressTimes = [32757.95222900002, 0.1, 21.4363, 139907.123456789];
+  for (let i = 0; i < 2000; i += 1) pressTimes.push(i * 97.0001 + 0.3);
+  for (const pressedAt of pressTimes) {
+    for (const delayMs of [40, 150]) {
+      let s = stepPie(CLOSED, { type: "press", at, time: pressedAt }, RING, delayMs);
+      s = stepPie(s.state, { type: "tick", time: pressedAt + delayMs }, RING, delayMs);
+      assert.equal(s.state.phase === "held" && s.state.shown, true, `pressed at ${pressedAt}, delay ${delayMs}`);
+    }
+  }
+});
+
 test("a plain click, released inside the dead zone, leaves the menu open and shown", () => {
   let s = stepPie(CLOSED, { type: "press", at, time: 1000 }, RING, 150);
   s = stepPie(s.state, { type: "release", at: { x: 510, y: 305 }, time: 1040 }, RING, 150);

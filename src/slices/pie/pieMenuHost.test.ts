@@ -84,9 +84,12 @@ test("hold, drag and release runs the stroke on what the pie opened over", async
   assert.equal(drawn(), false, "the pie closes");
 });
 
-test("with a display delay the pie draws only once the delay passes, and a stroke released before then still runs", async () => {
+test("with a display delay the pie draws only once the delay passes, and a stroke released before then still runs", async (t) => {
   // The host arms the delay with setTimeout; a fake clock drives it so a slow runner can't fail this.
   mock.timers.enable({ apis: ["setTimeout"] });
+  // The host stamps the press with performance.now(), so that is pinned too, to a time for which
+  // `(pressedAt + 40) - pressedAt` is just under 40 in floating point.
+  t.mock.method(performance, "now", () => 32757.95222900002);
   const chosen = await mount(40);
   await fire(el(".companion"), "mousedown", { button: 2 });
   assert.equal(drawn(), false, "not drawn at the press");
