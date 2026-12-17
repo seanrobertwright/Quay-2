@@ -70,5 +70,10 @@ export const SYSTEM_ONE_CHANGED_EVENT = "system-one-changed";
  */
 export type ProjectMark = { kind: "none" } | { kind: "own" } | { kind: "parent" } | { kind: "unreadable" };
 
+/** Whether `mark` makes the project a Local-only project: any mark read so far but none. */
+export function isMarked(mark: ProjectMark | null): boolean {
+  return mark !== null && mark.kind !== "none";
+}
+
 /** The event the backend sends, with the project path, each time a project's mark is set or cleared. */
 export const SYSTEM_ONE_PROJECT_MARK_EVENT = "system-one-project-mark-changed";

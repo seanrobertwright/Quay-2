@@ -4,7 +4,7 @@
 // since only that folder's marker can clear it.
 import { useId, useState } from "react";
 
-import type { ProjectMark } from "./types.ts";
+import { isMarked, type ProjectMark } from "./types.ts";
 import { useProjectMark } from "./useProjectMark.ts";
 
 /** The note under the checkbox for each mark the checkbox can't clear. */
@@ -22,7 +22,7 @@ export function LocalOnlyCheckbox({ projectPath }: { projectPath: string }) {
   const noteId = useId();
   const errorId = useId();
   const note = lockNote(mark);
-  const checked = mark !== null && mark.kind !== "none";
+  const checked = isMarked(mark);
 
   const toggle = async (marked: boolean) => {
     setBusy(true);

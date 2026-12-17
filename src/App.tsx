@@ -28,6 +28,7 @@ import { activeProjectBranch, systemOneStatusFrom } from "./slices/shell/statusB
 import { useArchonHealth } from "./slices/shell/useArchonHealth";
 import { useSystemOne } from "./slices/system-one/useSystemOne";
 import { useProjectMark } from "./slices/system-one/useProjectMark";
+import { isMarked } from "./slices/system-one/types";
 import { SystemOneSettings } from "./slices/system-one/SystemOneSettings";
 import { isWindowShown, onWindowShownChange } from "./lib/windowShown";
 import { useShellPrefs } from "./slices/shell/useShellPrefs";
@@ -1750,7 +1751,7 @@ export function App() {
           spendAllTimeUsd={claudeStats?.total_cost_usd ?? null}
           archon={archonHealth}
           githubTrouble={pollTrouble(githubPollMarker)}
-          systemOne={systemOneStatusFrom(systemOne, activeProjectMark !== null && activeProjectMark.kind !== "none")}
+          systemOne={systemOneStatusFrom(systemOne, isMarked(activeProjectMark))}
           soundChime={shellPrefs.soundChime}
           onSetSoundChime={(on) => setShellPref("soundChime", on)}
           onOpenProjects={() => setOpenModule("projects")}
