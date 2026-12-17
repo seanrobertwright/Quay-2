@@ -1083,3 +1083,222 @@ fn a_choice_change_leaves_an_adopted_laya_alone() {
     assert!(!effects.iter().any(|e| matches!(e, Effect::CheckPort { .. } | Effect::CheckIdentity { .. })), "{effects:?}");
     assert!(key_check_of(&effects).is_some());
 }
+
+// The ask call's routing: which backend each question goes to, and what the caller gets back.
+
+const VALID: Option<KeyCheck> = Some(KeyCheck::Valid { checked_at: 5 });
+
+/// A core on `choice` whose local Laya is adopted on `PORT` when `laya_up` and off otherwise,
+/// and whose Jev key check found `key` (when the choice allows hosted).
+fn routed(choice: Choice, laya_up: bool, key: Option<KeyCheck>) -> Core {
+    let mut events = vec![Event::SettingsSaved(Config { choice, ..config(laya_up, PORT) })];
+    let (_, effects) = run(&events);
+    if laya_up {
+        let epoch = epoch_of(&effects);
+        events.push(Event::PortChecked { epoch, listening: true });
+        events.push(Event::IdentityChecked { epoch, is_laya: true });
+    }
+    if let (Some(found), Some(epoch)) = (key, key_check_of(&effects)) {
+        events.push(Event::KeyChecked { epoch, found });
+    }
+    run(&events).0
+}
+
+const LAYA: Step = Step::Call(Call::Laya { port: PORT });
+const JEV: Step = Step::Call(Call::Jev);
+
+#[test]
+fn local_only_asks_the_local_laya() {
+    let routing = routed(Choice::LocalOnly, true, None).snapshot().routing(false);
+    assert_eq!(routing.next_step(&[]), LAYA);
+}
+
+#[test]
+fn local_only_never_asks_jev_and_a_laya_that_cant_answer_is_refused_by_the_choice() {
+    let routing = routed(Choice::LocalOnly, true, None).snapshot().routing(false);
+    for why in [Unavailability::Unreachable, Unavailability::Busy] {
+        assert_eq!(routing.next_step(&[(Backend::Laya, why)]), Step::Refused { by: RefusedBy::Choice, laya: why });
+    }
+    let off = routed(Choice::LocalOnly, false, None).snapshot().routing(false);
+    assert_eq!(off.next_step(&[]), Step::Refused { by: RefusedBy::Choice, laya: Unavailability::Unreachable });
+}
+
+#[test]
+fn local_first_asks_laya_and_jev_only_while_laya_is_unavailable() {
+    let routing = routed(Choice::LocalFirst, true, VALID).snapshot().routing(false);
+    assert_eq!(routing.next_step(&[]), LAYA);
+    for laya in [Unavailability::Unreachable, Unavailability::Busy] {
+        assert_eq!(routing.next_step(&[(Backend::Laya, laya)]), JEV, "{laya:?}");
+    }
+    let both = |laya, jev| routing.next_step(&[(Backend::Laya, laya), (Backend::Jev, jev)]);
+    assert_eq!(both(Unavailability::Unreachable, Unavailability::Unreachable), Step::Unavailable);
+    assert_eq!(both(Unavailability::Unreachable, Unavailability::Busy), Step::Busy);
+    assert_eq!(both(Unavailability::Busy, Unavailability::Unreachable), Step::Busy);
+    assert_eq!(both(Unavailability::Busy, Unavailability::Busy), Step::Busy);
+
+    let laya_off = routed(Choice::LocalFirst, false, VALID).snapshot().routing(false);
+    assert_eq!(laya_off.next_step(&[]), JEV, "a Laya that isn't up isn't asked");
+    assert_eq!(laya_off.next_step(&[(Backend::Jev, Unavailability::Unreachable)]), Step::Unavailable);
+    assert_eq!(laya_off.next_step(&[(Backend::Jev, Unavailability::Busy)]), Step::Busy);
+}
+
+#[test]
+fn hosted_first_asks_jev_and_laya_only_while_jev_is_unavailable() {
+    let routing = routed(Choice::HostedFirst, true, VALID).snapshot().routing(false);
+    assert_eq!(routing.next_step(&[]), JEV);
+    for jev in [Unavailability::Unreachable, Unavailability::Busy] {
+        assert_eq!(routing.next_step(&[(Backend::Jev, jev)]), LAYA, "{jev:?}");
+    }
+    let both = |jev, laya| routing.next_step(&[(Backend::Jev, jev), (Backend::Laya, laya)]);
+    assert_eq!(both(Unavailability::Unreachable, Unavailability::Unreachable), Step::Unavailable);
+    assert_eq!(both(Unavailability::Unreachable, Unavailability::Busy), Step::Busy);
+    assert_eq!(both(Unavailability::Busy, Unavailability::Unreachable), Step::Busy);
+
+    let laya_off = routed(Choice::HostedFirst, false, VALID).snapshot().routing(false);
+    assert_eq!(laya_off.next_step(&[(Backend::Jev, Unavailability::Unreachable)]), Step::Unavailable);
+    assert_eq!(laya_off.next_step(&[(Backend::Jev, Unavailability::Busy)]), Step::Busy);
+}
+
+#[test]
+fn jev_is_asked_only_with_a_key_that_may_work() {
+    for key in [KeyCheck::NotSet, KeyCheck::Rejected] {
+        let local_first = routed(Choice::LocalFirst, true, Some(key)).snapshot().routing(false);
+        assert_eq!(local_first.next_step(&[(Backend::Laya, Unavailability::Busy)]), Step::Busy, "{key:?}");
+        let hosted_first = routed(Choice::HostedFirst, true, Some(key)).snapshot().routing(false);
+        assert_eq!(hosted_first.next_step(&[]), LAYA, "{key:?}");
+    }
+    // A key Quay couldn't check because Jev was out of reach may work now.
+    let not_checked = routed(Choice::HostedFirst, true, Some(KeyCheck::NotChecked)).snapshot().routing(false);
+    assert_eq!(not_checked.next_step(&[]), JEV);
+}
+
+#[test]
+fn a_local_only_project_never_routes_to_jev() {
+    for choice in [Choice::LocalFirst, Choice::HostedFirst] {
+        let routing = routed(choice, true, VALID).snapshot().routing(true);
+        assert_eq!(routing.next_step(&[]), LAYA, "{choice:?}");
+        assert_eq!(routing.next_step(&[(Backend::Laya, Unavailability::Busy)]), Step::Refused { by: RefusedBy::Project, laya: Unavailability::Busy });
+        let off = routed(choice, false, VALID).snapshot().routing(true);
+        assert_eq!(off.next_step(&[]), Step::Refused { by: RefusedBy::Project, laya: Unavailability::Unreachable });
+    }
+    let local_only = routed(Choice::LocalOnly, false, None).snapshot().routing(true);
+    assert_eq!(local_only.next_step(&[]), Step::Refused { by: RefusedBy::Choice, laya: Unavailability::Unreachable });
+}
+
+#[test]
+fn every_call_to_laya_is_the_keyless_loopback_call() {
+    for choice in [Choice::LocalOnly, Choice::LocalFirst, Choice::HostedFirst] {
+        for marked in [false, true] {
+            let routing = routed(choice, true, VALID).snapshot().routing(marked);
+            let mut tried = Vec::new();
+            for _ in 0..2 {
+                match routing.next_step(&tried) {
+                    Step::Call(Call::Laya { port }) => {
+                        assert_eq!(port, PORT);
+                        tried.push((Backend::Laya, Unavailability::Unreachable));
+                    }
+                    Step::Call(Call::Jev) => tried.push((Backend::Jev, Unavailability::Unreachable)),
+                    _ => break,
+                }
+            }
+        }
+    }
+}
+
+// What the core learns from each ask.
+
+/// The events that adopt a laya-serve on `PORT`, and the epoch they ran under.
+fn adopted() -> (Vec<Event>, u64) {
+    found_listener(true)
+}
+
+fn asked(backend: Backend, reply: Reply) -> Event {
+    Event::Asked { backend, reply }
+}
+
+#[test]
+fn a_failed_call_to_laya_schedules_one_immediate_probe() {
+    for reply in [Reply::Unreachable, Reply::Busy, Reply::Failed] {
+        let (mut events, epoch) = adopted();
+        events.push(asked(Backend::Laya, reply));
+        let (_, effects) = run(&events);
+        let now = Effect::ProbeNow { epoch, port: PORT, timeout: Duration::from_secs(5) };
+        assert!(effects.contains(&now), "{reply:?}: {effects:?}");
+
+        // One probe at a time: a second failure while it is out asks for none.
+        events.push(asked(Backend::Laya, reply));
+        assert!(!run(&events).1.iter().any(|e| matches!(e, Effect::ProbeNow { .. })), "{reply:?}");
+
+        // Once it is back, the next failure probes again.
+        events.push(Event::ProbedNow { epoch, health: Health::Healthy });
+        events.push(asked(Backend::Laya, reply));
+        assert!(run(&events).1.contains(&now), "{reply:?}");
+    }
+}
+
+#[test]
+fn an_answered_call_or_a_call_to_jev_probes_nothing() {
+    let (mut events, _) = adopted();
+    events.push(asked(Backend::Laya, Reply::Answered));
+    assert!(!run(&events).1.iter().any(|e| matches!(e, Effect::ProbeNow { .. } | Effect::Probe { .. })));
+    let (mut events, _) = adopted();
+    events.push(asked(Backend::Jev, Reply::Unreachable));
+    assert!(!run(&events).1.iter().any(|e| matches!(e, Effect::ProbeNow { .. } | Effect::Probe { .. })));
+}
+
+#[test]
+fn the_immediate_probe_counts_as_a_probe_but_starts_no_second_probe_timer() {
+    let (mut events, epoch) = adopted();
+    events.push(asked(Backend::Laya, Reply::Unreachable));
+    events.push(Event::ProbedNow { epoch, health: Health::Missed });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Adopted { misses: 1, needs_key: false });
+    assert!(!effects.iter().any(|e| matches!(e, Effect::ScheduleTimer { timer: Timer::Probe, .. })), "{effects:?}");
+
+    // Two more misses from the regular probe make three in a row: not responding.
+    events.push(Event::Probed { epoch, health: Health::Missed });
+    events.push(Event::Probed { epoch, health: Health::Missed });
+    assert_eq!(run(&events).0.local(), Local::CheckingPort);
+}
+
+#[test]
+fn the_snapshot_says_whether_laya_is_busy_and_whether_jev_answers() {
+    let (mut events, _) = adopted();
+    assert!(!run(&events).0.snapshot().laya_busy);
+    events.push(asked(Backend::Laya, Reply::Busy));
+    let (core, effects) = run(&events);
+    assert!(core.snapshot().laya_busy);
+    assert!(effects.contains(&Effect::EmitSnapshot));
+    events.push(asked(Backend::Laya, Reply::Answered));
+    assert!(!run(&events).0.snapshot().laya_busy);
+
+    let mut events = vec![settings(Choice::HostedFirst)];
+    assert_eq!(run(&events).0.snapshot().jev_reach, JevReach::Unknown);
+    for (reply, reach) in [
+        (Reply::Busy, JevReach::Busy),
+        (Reply::Unreachable, JevReach::Unreachable),
+        (Reply::Answered, JevReach::Answers),
+        (Reply::Failed, JevReach::Answers),
+    ] {
+        events.push(asked(Backend::Jev, reply));
+        assert_eq!(run(&events).0.snapshot().jev_reach, reach, "{reply:?}");
+    }
+}
+
+#[test]
+fn laya_busy_ends_with_the_server_that_was_busy() {
+    let (mut events, epoch) = adopted();
+    events.push(asked(Backend::Laya, Reply::Busy));
+    for _ in 0..3 {
+        events.push(Event::Probed { epoch, health: Health::Missed });
+    }
+    let (core, _) = run(&events);
+    assert_eq!(core.local(), Local::CheckingPort);
+    assert!(!core.snapshot().laya_busy);
+}
+
+#[test]
+fn leaving_the_hosted_positions_forgets_what_jev_did() {
+    let events = vec![settings(Choice::HostedFirst), asked(Backend::Jev, Reply::Busy), settings(Choice::LocalOnly)];
+    assert_eq!(run(&events).0.snapshot().jev_reach, JevReach::Unknown);
+}

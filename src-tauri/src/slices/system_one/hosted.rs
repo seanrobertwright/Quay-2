@@ -8,10 +8,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use http_body_util::Empty;
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Bytes;
-use hyper::header::{HeaderValue, AUTHORIZATION, HOST, USER_AGENT};
-use hyper::Request;
+use hyper::header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE, HOST, USER_AGENT};
+use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_rustls::rustls;
@@ -24,6 +24,9 @@ pub const JEV_HOST: &str = "api.typesafe.ai";
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a whole call may take, connect included.
 pub const TOTAL_TIMEOUT: Duration = Duration::from_secs(20);
+/// The largest answer body Quay reads from either System One backend: an `/openapi.json` is a few
+/// kilobytes, and an ask's answers about as much.
+pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 
 /// Why a hosted call gave no answer. None of these carries the key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,24 +97,40 @@ impl HostedClient {
     /// `GET path` with `key` as the bearer token: the status, or why there is none. A redirect
     /// is an error, and the body is never read.
     pub async fn get(&self, path: &str, key: &str) -> Result<u16, HostedError> {
-        match tokio::time::timeout(self.total_timeout, self.get_unbounded(path, key)).await {
-            Ok(Ok(status)) if (300..400).contains(&status) => Err(HostedError::Redirected(status)),
+        self.call(Method::GET, path, key, None).await.map(|(status, _)| status)
+    }
+
+    /// `POST path` with the JSON `body` and `key` as the bearer token: the status and at most
+    /// `MAX_BODY_BYTES` of the answer, or why there is none. A redirect is an error.
+    pub async fn post_json(&self, path: &str, key: &str, body: Bytes) -> Result<(u16, Bytes), HostedError> {
+        self.call(Method::POST, path, key, Some(body)).await
+    }
+
+    /// One call within the total timeout, the answer read only when `body` was sent.
+    async fn call(&self, method: Method, path: &str, key: &str, body: Option<Bytes>) -> Result<(u16, Bytes), HostedError> {
+        match tokio::time::timeout(self.total_timeout, self.call_unbounded(method, path, key, body)).await {
+            Ok(Ok((status, _))) if (300..400).contains(&status) => Err(HostedError::Redirected(status)),
             Ok(result) => result,
             Err(_) => Err(HostedError::TimedOut),
         }
     }
 
-    /// `get` without the total timeout.
-    async fn get_unbounded(&self, path: &str, key: &str) -> Result<u16, HostedError> {
+    /// `call` without the total timeout.
+    async fn call_unbounded(&self, method: Method, path: &str, key: &str, body: Option<Bytes>) -> Result<(u16, Bytes), HostedError> {
         let mut authorization =
             HeaderValue::from_str(&format!("Bearer {key}")).map_err(|_| HostedError::Failed("the key is not a valid header".into()))?;
         authorization.set_sensitive(true);
-        let request = Request::get(path)
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
             .header(HOST, JEV_HOST)
             .header(USER_AGENT, "Quay")
-            .header(AUTHORIZATION, authorization)
-            .body(Empty::<Bytes>::new())
-            .map_err(|e| HostedError::Failed(e.to_string()))?;
+            .header(AUTHORIZATION, authorization);
+        let read_answer = body.is_some();
+        if read_answer {
+            request = request.header(CONTENT_TYPE, "application/json");
+        }
+        let request = request.body(Full::new(body.unwrap_or_default())).map_err(|e| HostedError::Failed(e.to_string()))?;
         match &self.target {
             Target::Jev(config) => {
                 let tcp = self.connect((JEV_HOST, 443)).await?;
@@ -123,10 +142,12 @@ impl HostedClient {
                 .await
                 .map_err(|_| HostedError::TimedOut)?
                 .map_err(|e| HostedError::Failed(format!("TLS: {e}")))?;
-                send(tls, request).await
+                send(tls, request, read_answer).await.map_err(HostedError::Failed)
             }
             #[cfg(test)]
-            Target::Loopback(port) => send(self.connect(("127.0.0.1", *port)).await?, request).await,
+            Target::Loopback(port) => {
+                send(self.connect(("127.0.0.1", *port)).await?, request, read_answer).await.map_err(HostedError::Failed)
+            }
         }
     }
 
@@ -139,16 +160,25 @@ impl HostedClient {
     }
 }
 
-/// Sends `request` over `stream` with HTTP/1.1 and returns the status. The body is not read.
-async fn send<S>(stream: S, request: Request<Empty<Bytes>>) -> Result<u16, HostedError>
+/// Sends `request` over `stream` with HTTP/1.1 and returns the status, with at most
+/// `MAX_BODY_BYTES` of the answer when `read_answer`, and an empty body otherwise. A redirect is
+/// not followed. Shared by both backends' calls; the caller bounds the whole call in time.
+pub(super) async fn send<S>(stream: S, request: Request<Full<Bytes>>, read_answer: bool) -> Result<(u16, Bytes), String>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let (mut sender, connection) =
-        hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|e| HostedError::Failed(e.to_string()))?;
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|e| e.to_string())?;
     tokio::spawn(connection);
-    let response = sender.send_request(request).await.map_err(|e| HostedError::Failed(e.to_string()))?;
-    Ok(response.status().as_u16())
+    let response = sender.send_request(request).await.map_err(|e| e.to_string())?;
+    let status = response.status().as_u16();
+    if !read_answer {
+        return Ok((status, Bytes::new()));
+    }
+    let body = Limited::new(response.into_body(), MAX_BODY_BYTES)
+        .collect()
+        .await
+        .map_err(|e| format!("reading the answer: {e}"))?;
+    Ok((status, body.to_bytes()))
 }
 
 #[cfg(test)]

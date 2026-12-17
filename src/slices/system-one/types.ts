@@ -38,6 +38,9 @@ export type JevKeyState =
   /** Quay couldn't reach Jev to check it; the next check tries again. */
   | { kind: "not-checked" };
 
+/** What the last ask of Jev got: not asked yet, answered, or unavailable (unreachable, or busy with 429 or 529). */
+export type JevReach = "unknown" | "answers" | "unreachable" | "busy";
+
 export interface SystemOneSnapshot {
   /** "Run laya-serve when Quay starts". */
   runLocalLaya: boolean;
@@ -52,6 +55,9 @@ export interface SystemOneSnapshot {
   jevKey: JevKeyState;
   /** After a server Quay started failed, the last lines it wrote to stderr (at most the backend's `LAST_ERRORS_KEPT`), oldest first. Empty otherwise. */
   lastErrors: string[];
+  /** The local Laya, adopted or supervised, last answered an ask 503 (busy). */
+  layaBusy: boolean;
+  jevReach: JevReach;
 }
 
 /** The event the backend sends each time the snapshot changes. */

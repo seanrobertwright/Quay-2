@@ -252,6 +252,10 @@ pub enum Event {
     CheckKeyAsked,
     /// Reading and checking the key found `found`.
     KeyChecked { epoch: u64, found: KeyCheck },
+    /// An ask of `backend` got `reply`.
+    Asked { backend: Backend, reply: Reply },
+    /// What the immediate `/health` probe after a failed call found.
+    ProbedNow { epoch: u64, health: Health },
 }
 
 /// How the driver starts a server: the program, its arguments, and the changes to the
@@ -277,6 +281,8 @@ pub enum Effect {
     CheckIdentity { epoch: u64, port: u16 },
     /// `GET /health` on `port`, giving up after `timeout`.
     Probe { epoch: u64, port: u16, timeout: Duration },
+    /// The one immediate `GET /health` after a failed call, fed back as `ProbedNow`.
+    ProbeNow { epoch: u64, port: u16, timeout: Duration },
     /// Feed `TimerFired { timer }` back in after `after`.
     ScheduleTimer { epoch: u64, after: Duration, timer: Timer },
     /// Start `launch` with no console window, tied to Quay, as server `run`. A failure to start
@@ -308,6 +314,27 @@ pub struct Core {
     /// The last error lines of a server Quay started that failed, kept while Quay waits to
     /// restart it or has given up; empty otherwise.
     last_errors: Vec<String>,
+    /// The local Laya last answered an ask `503`, and hasn't answered one since.
+    laya_busy: bool,
+    /// What the last ask of Jev got.
+    jev_reach: JevReach,
+    /// An immediate probe after a failed call is out.
+    probing_now: bool,
+}
+
+/// What the last ask of Jev got, for the status item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum JevReach {
+    /// Not asked since the choice last allowed hosted or the key last changed.
+    #[default]
+    Unknown,
+    /// It answered, with answers or an error that isn't unavailability.
+    Answers,
+    /// No connection, or no answer in time.
+    Unreachable,
+    /// `429` or `529`.
+    Busy,
 }
 
 /// The local Laya's state as the webview sees it.
@@ -347,6 +374,10 @@ pub struct Snapshot {
     /// After a server Quay started failed, the last lines it wrote to stderr, oldest first, while
     /// Quay waits to restart it or has given up. Empty otherwise.
     pub last_errors: Vec<String>,
+    /// The local Laya, adopted or supervised, last answered an ask `503`.
+    pub laya_busy: bool,
+    /// What the last ask of Jev got.
+    pub jev_reach: JevReach,
 }
 
 impl Core {
@@ -361,6 +392,9 @@ impl Core {
             key_epoch: 0,
             restarts: 0,
             last_errors: Vec::new(),
+            laya_busy: false,
+            jev_reach: JevReach::Unknown,
+            probing_now: false,
         }
     }
 
@@ -399,6 +433,8 @@ impl Core {
             local,
             jev_key: self.jev_key,
             last_errors: self.last_errors.clone(),
+            laya_busy: self.laya_busy,
+            jev_reach: self.jev_reach,
         }
     }
 }
@@ -409,10 +445,146 @@ impl Default for Core {
     }
 }
 
+/// A System One backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Backend {
+    /// The local model: `laya-serve` on a loopback port.
+    Laya,
+    /// The hosted model at `https://api.typesafe.ai`.
+    Jev,
+}
+
+/// What one ask of one backend got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reply {
+    /// `200` with answers. An answer that failed or is unsure is still an answer: it goes back to
+    /// the caller and is never asked of the other backend.
+    Answered,
+    /// An answer that isn't answers and doesn't mean unavailable (a `4xx` or `500`, or a body
+    /// that can't be read). It goes back to the caller and is never asked of the other backend.
+    Failed,
+    /// No connection, or no answer in time.
+    Unreachable,
+    /// Laya `503`, Jev `429` or `529`.
+    Busy,
+}
+
+/// Why a backend is unavailable (see the glossary): unreachable or busy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Unavailability {
+    Unreachable,
+    Busy,
+}
+
+/// What forbids the hosted backend for an ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RefusedBy {
+    /// The System One choice is local only.
+    Choice,
+    /// The calling project is a Local-only project.
+    Project,
+}
+
+/// Where one ask goes. Only `Jev` carries the key, so the key can never go to the Laya address,
+/// and the Laya address is always loopback: the driver joins `port` to `127.0.0.1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Call {
+    /// `POST /v1/systemone` on loopback `port`, with no key.
+    Laya { port: u16 },
+    /// `POST /v1/systemone` at `https://api.typesafe.ai`, with the Jev key.
+    Jev,
+}
+
+/// The next step of an ask while no backend has answered: call a backend, or end with no answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Call(Call),
+    /// Every backend allowed is unreachable.
+    Unavailable,
+    /// Every backend allowed is unavailable, and one of them is busy.
+    Busy,
+    /// The local Laya is `laya` and the choice or the project (`by`) forbids the hosted Jev.
+    Refused { by: RefusedBy, laya: Unavailability },
+}
+
+/// What an ask may use, read from one snapshot: the backends in the order they are asked, each
+/// with the call that reaches it, or `None` when it can't answer now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Routing {
+    order: Vec<(Backend, Option<Call>)>,
+    /// Set when the hosted Jev is forbidden.
+    refused_by: Option<RefusedBy>,
+}
+
+impl Snapshot {
+    /// What an ask from a project may use, `project_local_only` saying it is a Local-only project.
+    ///
+    /// Under local only, or for a Local-only project, only the local Laya may answer. Under local
+    /// first the local Laya is asked first and Jev only while it is unavailable; under hosted first
+    /// it is the other way round. The local Laya can answer only once it is adopted (and doesn't
+    /// want a key) or supervised and ready; Jev only with a key that is valid, or that Quay
+    /// couldn't check because Jev was out of reach.
+    pub fn routing(&self, project_local_only: bool) -> Routing {
+        let laya_call = match self.local {
+            LocalSnapshot::Adopted | LocalSnapshot::Supervised => Some(Call::Laya { port: self.port }),
+            _ => None,
+        };
+        let jev_call = match self.jev_key {
+            JevKey::Valid { .. } | JevKey::NotChecked => Some(Call::Jev),
+            _ => None,
+        };
+        let laya = (Backend::Laya, laya_call);
+        let jev = (Backend::Jev, jev_call);
+        let refused_by = match self.choice {
+            Choice::LocalOnly => Some(RefusedBy::Choice),
+            _ if project_local_only => Some(RefusedBy::Project),
+            _ => None,
+        };
+        let order = match (refused_by, self.choice) {
+            (Some(_), _) => vec![laya],
+            (None, Choice::HostedFirst) => vec![jev, laya],
+            (None, _) => vec![laya, jev],
+        };
+        Routing { order, refused_by }
+    }
+}
+
+impl Routing {
+    /// The step after the backends in `unavailable` were asked and found unavailable, in the
+    /// order they were asked. A backend that answered, or failed in a way that isn't
+    /// unavailability, has already ended the ask with the caller: a failed or unsure answer is
+    /// never asked of the other backend. An unavailable backend, or one that can't answer now,
+    /// passes the ask to the next.
+    pub fn next_step(&self, unavailable: &[(Backend, Unavailability)]) -> Step {
+        let asked = |backend: Backend| unavailable.iter().any(|(b, _)| *b == backend);
+        if let Some(call) = self.order.iter().find_map(|(backend, call)| call.filter(|_| !asked(*backend))) {
+            return Step::Call(call);
+        }
+        let busy = |backend: Backend| unavailable.contains(&(backend, Unavailability::Busy));
+        if let Some(by) = self.refused_by {
+            let laya = if busy(Backend::Laya) { Unavailability::Busy } else { Unavailability::Unreachable };
+            return Step::Refused { by, laya };
+        }
+        if unavailable.iter().any(|(_, why)| *why == Unavailability::Busy) {
+            Step::Busy
+        } else {
+            Step::Unavailable
+        }
+    }
+}
+
 /// The core's one rule book: the state after `event`, and the effects it asks for.
 pub fn transition(core: Core, event: Event) -> (Core, Vec<Effect>) {
     let before = core.snapshot();
-    let (next, mut effects) = step(core, event);
+    let (mut next, mut effects) = step(core, event);
+    // What Quay learned from asks of a local Laya ends with it.
+    if !next.laya_up() {
+        next.laya_busy = false;
+        next.probing_now = false;
+    }
     if next.snapshot() != before {
         effects.push(Effect::EmitSnapshot);
     }
@@ -437,6 +609,16 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
             (next, vec![check])
         }
         Event::CheckKeyAsked => (core, Vec::new()),
+        Event::Asked { backend, reply } => core.asked(backend, reply),
+        // The flag drops even for a probe of settings since replaced, so the next failure probes.
+        Event::ProbedNow { epoch, health } => {
+            let core = Core { probing_now: false, ..core };
+            if epoch == core.epoch {
+                core.probed(health, false)
+            } else {
+                (core, Vec::new())
+            }
+        }
         Event::SpawnFailed { run } => match core.local {
             Local::Starting { run: starting, .. } if starting == run => (Core { local: Local::NotFound, ..core }, Vec::new()),
             _ => (core, Vec::new()),
@@ -541,38 +723,7 @@ fn step(core: Core, event: Event) -> (Core, Vec<Effect>) {
             Local::Supervised { run: live, .. } if live == run => (Core { restarts: 0, ..core }, Vec::new()),
             _ => (core, Vec::new()),
         },
-        Event::Probed { health, .. } => match core.local {
-            // An adopted server that answers `401` answered, so it is no miss, but it is
-            // unavailable until it stops wanting a key.
-            Local::Adopted { .. } if health == Health::NeedsKey => {
-                let effects = vec![core.next_probe()];
-                (Core { local: Local::Adopted { misses: 0, needs_key: true }, ..core }, effects)
-            }
-            // A miss leaves `needs_key` as it was; a healthy answer clears it.
-            Local::Adopted { misses, needs_key } => match misses_after(misses, health) {
-                Some(misses) => {
-                    let local = Local::Adopted { misses, needs_key: needs_key && health == Health::Missed };
-                    let effects = vec![core.next_probe()];
-                    (Core { local, ..core }, effects)
-                }
-                // Not responding: Quay drops the server it adopted, never stopping it, and looks
-                // at the port again.
-                None => {
-                    let effects = vec![Effect::CheckPort { epoch: core.epoch, port: core.config.port }];
-                    (Core { local: Local::CheckingPort, ..core }, effects)
-                }
-            },
-            Local::Supervised { run, misses } => match misses_after(misses, health) {
-                Some(misses) => {
-                    let effects = vec![core.next_probe()];
-                    (Core { local: Local::Supervised { run, misses }, ..core }, effects)
-                }
-                // Not responding: a server Quay started is killed, then restarted or given up on.
-                // Quay starts it without `LAYA_API_KEY`, so a `401` from it counts as a miss.
-                None => core.stop(run, AfterStop::Failed),
-            },
-            _ => (core, Vec::new()),
-        },
+        Event::Probed { health, .. } => core.probed(health, true),
     }
 }
 
@@ -601,6 +752,7 @@ impl Core {
             Event::PortChecked { epoch, .. }
             | Event::IdentityChecked { epoch, .. }
             | Event::Probed { epoch, .. }
+            | Event::ProbedNow { epoch, .. }
             | Event::TimerFired { epoch, .. } => epoch == self.epoch,
             Event::KeyChecked { epoch, .. } => epoch == self.key_epoch,
             Event::SettingsSaved(_)
@@ -610,7 +762,8 @@ impl Core {
             | Event::RestartAsked
             | Event::KeySaved
             | Event::KeyRemoved
-            | Event::CheckKeyAsked => true,
+            | Event::CheckKeyAsked
+            | Event::Asked { .. } => true,
         }
     }
 
@@ -672,10 +825,80 @@ impl Core {
         Effect::CheckKey { epoch: self.key_epoch }
     }
 
-    /// Moves to `jev_key` without reading the key, dropping any check still running.
+    /// Moves to `jev_key` without reading the key, dropping any check still running, and forgets
+    /// what the last ask of Jev got.
     fn forget_key(&mut self, jev_key: JevKey) {
         self.key_epoch += 1;
         self.jev_key = jev_key;
+        self.jev_reach = JevReach::Unknown;
+    }
+
+    /// Whether a local Laya, adopted or supervised, is ready to be asked.
+    fn laya_up(&self) -> bool {
+        matches!(self.local, Local::Adopted { .. } | Local::Supervised { .. })
+    }
+
+    /// An ask of `backend` got `reply`. Quay notes whether the local Laya is busy and what Jev
+    /// did, for the status item, and a call to a ready local Laya that got no answers triggers
+    /// one immediate `/health` probe, unless one is already out.
+    fn asked(self, backend: Backend, reply: Reply) -> (Core, Vec<Effect>) {
+        let mut next = self;
+        let mut effects = Vec::new();
+        match backend {
+            Backend::Laya => {
+                next.laya_busy = reply == Reply::Busy;
+                if reply != Reply::Answered && next.laya_up() && !next.probing_now {
+                    next.probing_now = true;
+                    effects.push(Effect::ProbeNow { epoch: next.epoch, port: next.config.port, timeout: PROBE_TIMEOUT });
+                }
+            }
+            Backend::Jev => {
+                next.jev_reach = match reply {
+                    Reply::Answered | Reply::Failed => JevReach::Answers,
+                    Reply::Unreachable => JevReach::Unreachable,
+                    Reply::Busy => JevReach::Busy,
+                };
+            }
+        }
+        (next, effects)
+    }
+
+    /// What a `/health` probe of the local Laya found. `reschedule` sets the next regular probe;
+    /// the immediate probe after a failed call doesn't, so there is only ever one probe timer.
+    fn probed(self, health: Health, reschedule: bool) -> (Core, Vec<Effect>) {
+        let next_probe = |core: &Core| if reschedule { vec![core.next_probe()] } else { Vec::new() };
+        match self.local {
+            // An adopted server that answers `401` answered, so it is no miss, but it is
+            // unavailable until it stops wanting a key.
+            Local::Adopted { .. } if health == Health::NeedsKey => {
+                let effects = next_probe(&self);
+                (Core { local: Local::Adopted { misses: 0, needs_key: true }, ..self }, effects)
+            }
+            // A miss leaves `needs_key` as it was; a healthy answer clears it.
+            Local::Adopted { misses, needs_key } => match misses_after(misses, health) {
+                Some(misses) => {
+                    let local = Local::Adopted { misses, needs_key: needs_key && health == Health::Missed };
+                    let effects = next_probe(&self);
+                    (Core { local, ..self }, effects)
+                }
+                // Not responding: Quay drops the server it adopted, never stopping it, and looks
+                // at the port again.
+                None => {
+                    let effects = vec![Effect::CheckPort { epoch: self.epoch, port: self.config.port }];
+                    (Core { local: Local::CheckingPort, ..self }, effects)
+                }
+            },
+            Local::Supervised { run, misses } => match misses_after(misses, health) {
+                Some(misses) => {
+                    let effects = next_probe(&self);
+                    (Core { local: Local::Supervised { run, misses }, ..self }, effects)
+                }
+                // Not responding: a server Quay started is killed, then restarted or given up on.
+                // Quay starts it without `LAYA_API_KEY`, so a `401` from it counts as a miss.
+                None => self.stop(run, AfterStop::Failed),
+            },
+            _ => (self, Vec::new()),
+        }
     }
 
     /// This state with `jev_key`, reached without reading the key.

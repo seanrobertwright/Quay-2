@@ -6,21 +6,24 @@
 //!
 //! The output of the server Quay starts goes to `laya-serve.log` (see `server_log`), and the
 //! last lines it wrote to stderr go back to the core with the kill that follows any end of it.
+//!
+//! It also makes the ask call for later features: [`SystemOne::ask`] follows the core's routing
+//! rule, call by call, and tells the core what each call got.
 
 use std::io::{BufRead, BufReader, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use http_body_util::{BodyExt, Empty, Limited};
+use http_body_util::Full;
 use hyper::body::Bytes;
-use hyper::Request;
-use hyper_util::rt::TokioIo;
+use hyper::{Method, Request};
 use parking_lot::Mutex;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
-use super::core::{transition, Config, Core, Effect, Event, Health, KeyCheck, Launch, Snapshot};
-use super::hosted::HostedClient;
+use super::ask::{ended, AskOutcome, AskRequest, CallResult, ASK_PATH, LAYA_ASK_TIMEOUT};
+use super::core::{transition, Backend, Call, Config, Core, Effect, Event, Health, KeyCheck, Launch, Snapshot, Step};
+use super::hosted::{send, HostedClient};
 use crate::spawn::ProcessTree;
 use super::identity::is_laya_serve;
 use super::key::{parse_jev_key, CredentialManager, KeyStore};
@@ -33,8 +36,6 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const PORT_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the identity check's whole `GET /openapi.json` may take.
 const IDENTITY_TIMEOUT: Duration = Duration::from_secs(5);
-/// The largest `/openapi.json` Quay reads; `laya-serve`'s is a few kilobytes.
-const MAX_OPENAPI_BYTES: usize = 1024 * 1024;
 
 /// How often Quay looks at whether a server it started has exited.
 const EXIT_POLL_EVERY: Duration = Duration::from_millis(250);
@@ -59,6 +60,15 @@ type Log = Arc<Mutex<ServerLog>>;
 /// Where the server Quay started is kept, if one runs.
 type ServerSlot = Arc<Mutex<Option<Server>>>;
 
+/// Whether a project folder is a Local-only project.
+type ProjectMark = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
+/// Every project counts as a Local-only project until Quay looks up the marker file, so an ask
+/// never reaches Jev from a project that may be marked.
+fn every_project_marked(_project: &Path) -> bool {
+    true
+}
+
 /// The running System One connection, shared by the commands and Quay's setup.
 #[derive(Clone)]
 pub struct SystemOne {
@@ -70,6 +80,9 @@ pub struct SystemOne {
     saving: Arc<Mutex<()>>,
     server: ServerSlot,
     log: Log,
+    /// The hosted Jev client, for the key check and for asks.
+    hosted: HostedClient,
+    project_mark: ProjectMark,
 }
 
 impl SystemOne {
@@ -99,6 +112,8 @@ impl SystemOne {
             saving: Arc::default(),
             server: server.clone(),
             log: log.clone(),
+            hosted: hosted.clone(),
+            project_mark: Arc::new(every_project_marked),
         };
         let world = World { events: events.clone(), key_store, hosted };
         tauri::async_runtime::spawn(async move {
@@ -182,6 +197,69 @@ impl SystemOne {
     pub fn settings_saved(&self, config: Config) {
         let _ = self.events.send(Event::SettingsSaved(config));
     }
+
+    /// This connection, with `mark` saying which projects are Local-only projects.
+    #[cfg(test)]
+    pub fn with_project_mark(self, mark: impl Fn(&Path) -> bool + Send + Sync + 'static) -> SystemOne {
+        SystemOne { project_mark: Arc::new(mark), ..self }
+    }
+
+    /// Asks System One `request` on behalf of `project`: the answers, with the backend that gave
+    /// them, or why there are none. The backend, its address and the key are chosen here, by the
+    /// routing rule over the latest snapshot: a call to the local Laya goes to loopback with no
+    /// key, and only a call to Jev reads the key. Each call's result goes to the core, so a failed
+    /// call to the local Laya probes it at once and the status item shows what the asks found.
+    pub async fn ask(&self, project: &Path, request: &AskRequest) -> AskOutcome {
+        let routing = self.snapshot().routing((self.project_mark)(project));
+        let body = request.body();
+        let mut unavailable = Vec::new();
+        loop {
+            let call = match routing.next_step(&unavailable) {
+                Step::Call(call) => call,
+                Step::Unavailable => return AskOutcome::Unavailable,
+                Step::Busy => return AskOutcome::Busy,
+                Step::Refused { by, laya } => return AskOutcome::Refused { by, laya },
+            };
+            let (backend, result) = match call {
+                Call::Laya { port } => (Backend::Laya, ask_laya(port, body.clone()).await),
+                Call::Jev => (Backend::Jev, self.ask_jev(body.clone()).await),
+            };
+            let reply = result.reply();
+            let _ = self.events.send(Event::Asked { backend, reply });
+            match ended(backend, result) {
+                Ok(outcome) => return outcome,
+                Err(why) => unavailable.push((backend, why)),
+            }
+        }
+    }
+
+    /// Asks Jev with the stored key. A key that can't be read counts as Jev out of reach, and
+    /// nothing is sent.
+    async fn ask_jev(&self, body: Bytes) -> CallResult {
+        let key_store = self.key_store.clone();
+        let key = match tokio::task::spawn_blocking(move || key_store.get()).await {
+            Ok(Ok(Some(key))) => key,
+            Ok(Ok(None)) => return CallResult::Unreachable,
+            Ok(Err(message)) => {
+                tracing::error!("{}", message);
+                return CallResult::Unreachable;
+            }
+            Err(e) => {
+                tracing::error!("Reading the Jev key stopped: {}", e);
+                return CallResult::Unreachable;
+            }
+        };
+        CallResult::from_jev(self.hosted.post_json(ASK_PATH, &key, body).await)
+    }
+}
+
+/// Asks the local Laya on loopback `port`, with no key.
+async fn ask_laya(port: u16, body: Bytes) -> CallResult {
+    let result = match tokio::time::timeout(LAYA_ASK_TIMEOUT, request(port, Method::POST, ASK_PATH, body)).await {
+        Ok(result) => result,
+        Err(_) => Err("no answer in time".to_string()),
+    };
+    CallResult::from_laya(result)
 }
 
 /// What the driver runs effects against: the event inbox, the key store and the hosted client.
@@ -207,14 +285,8 @@ impl World {
                     };
                     Event::IdentityChecked { epoch, is_laya }
                 }
-                Effect::Probe { epoch, port, timeout } => {
-                    let health = match tokio::time::timeout(timeout, get(port, "/health")).await {
-                        Ok(Ok((status, _))) if (200..300).contains(&status) => Health::Healthy,
-                        Ok(Ok((401, _))) => Health::NeedsKey,
-                        _ => Health::Missed,
-                    };
-                    Event::Probed { epoch, health }
-                }
+                Effect::Probe { epoch, port, timeout } => Event::Probed { epoch, health: probe(port, timeout).await },
+                Effect::ProbeNow { epoch, port, timeout } => Event::ProbedNow { epoch, health: probe(port, timeout).await },
                 Effect::ScheduleTimer { epoch, after, timer } => {
                     tokio::time::sleep(after).await;
                     Event::TimerFired { epoch, timer }
@@ -224,6 +296,15 @@ impl World {
             };
             let _ = events.send(event);
         });
+    }
+}
+
+/// What `GET /health` on loopback `port` finds within `timeout`.
+async fn probe(port: u16, timeout: Duration) -> Health {
+    match tokio::time::timeout(timeout, get(port, "/health")).await {
+        Ok(Ok((status, _))) if (200..300).contains(&status) => Health::Healthy,
+        Ok(Ok((401, _))) => Health::NeedsKey,
+        _ => Health::Missed,
     }
 }
 
@@ -367,24 +448,26 @@ async fn is_listening(port: u16) -> bool {
     }
 }
 
-/// `GET path` on loopback `port`: the status and at most `MAX_OPENAPI_BYTES` of body. Nothing is
+/// `GET path` on loopback `port`: the status and at most `hosted::MAX_BODY_BYTES` of body. Nothing is
 /// sent but the path, and a redirect is not followed. The caller bounds the whole call in time.
 async fn get(port: u16, path: &str) -> Result<(u16, Bytes), String> {
+    request(port, Method::GET, path, Bytes::new()).await
+}
+
+/// `method path` on loopback `port` with `body` (JSON when not empty) and no key: the status and
+/// at most `hosted::MAX_BODY_BYTES` of body. A redirect is not followed. The caller bounds the whole call
+/// in time.
+async fn request(port: u16, method: Method, path: &str, body: Bytes) -> Result<(u16, Bytes), String> {
     let stream = tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect(("127.0.0.1", port)))
         .await
         .map_err(|_| "connecting timed out".to_string())?
         .map_err(|e| e.to_string())?;
-    let (mut sender, connection) =
-        hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|e| e.to_string())?;
-    tokio::spawn(connection);
-    let request = Request::get(path)
-        .header("host", format!("127.0.0.1:{}", port))
-        .body(Empty::<Bytes>::new())
-        .map_err(|e| e.to_string())?;
-    let response = sender.send_request(request).await.map_err(|e| e.to_string())?;
-    let status = response.status().as_u16();
-    let body = Limited::new(response.into_body(), MAX_OPENAPI_BYTES).collect().await.map_err(|e| e.to_string())?;
-    Ok((status, body.to_bytes()))
+    let mut request = Request::builder().method(method).uri(path).header("host", format!("127.0.0.1:{}", port));
+    if !body.is_empty() {
+        request = request.header("content-type", "application/json");
+    }
+    let request = request.body(Full::new(body)).map_err(|e| e.to_string())?;
+    send(stream, request, true).await
 }
 
 #[cfg(test)]
@@ -856,5 +939,177 @@ mod tests {
         for reply in &replies {
             assert!(!reply.contains("SECRET"), "an IPC reply carries the key: {reply}");
         }
+    }
+
+    // The ask call, against the fake `laya-serve` and a fake Jev on real sockets.
+
+    use super::super::ask::{AskOutcome, AskRequest, ASK_MODEL};
+    use super::super::core::{Backend, RefusedBy, Unavailability};
+
+    /// Two questions keyed by id, as a caller sends them.
+    fn two_questions() -> AskRequest {
+        let questions = serde_json::json!({
+            "is-test": { "type": "noul", "text": "Is this a test?" },
+            "which": { "type": "choice", "text": "Which one?", "options": ["a", "b"] },
+        });
+        AskRequest { state: "A test state.".to_string(), questions: questions.as_object().unwrap().clone() }
+    }
+
+    /// The answers of an ask that answered, and the backend that did.
+    fn answered(outcome: AskOutcome) -> (Backend, serde_json::Value, serde_json::Value) {
+        match outcome {
+            AskOutcome::Answered { backend, answers, usage } => (backend, answers, usage),
+            other => panic!("no answers: {other:?}"),
+        }
+    }
+
+    /// A fake Jev on a loopback port of its own that answers `GET /v1/models` and
+    /// `POST /v1/systemone` with `status` for `KEY`, and `401` for any other bearer token. It
+    /// counts the asks it got.
+    fn fake_jev_answering(status: u16) -> (u16, Arc<AtomicUsize>) {
+        use axum::http::{HeaderMap, StatusCode};
+        use axum::routing::{get, post};
+        let asks = Arc::new(AtomicUsize::new(0));
+        let counted = asks.clone();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let keyed = |headers: &HeaderMap| headers.get("authorization").and_then(|v| v.to_str().ok()) == Some(&format!("Bearer {KEY}"));
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            runtime.block_on(async move {
+                let app = axum::Router::new()
+                    .route("/v1/models", get(move |headers: HeaderMap| async move { if keyed(&headers) { StatusCode::OK } else { StatusCode::UNAUTHORIZED } }))
+                    .route(
+                        "/v1/systemone",
+                        post(move |headers: HeaderMap, body: axum::body::Bytes| async move {
+                            counted.fetch_add(1, Ordering::SeqCst);
+                            if !keyed(&headers) {
+                                return (StatusCode::UNAUTHORIZED, String::new());
+                            }
+                            let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                            let ids: Vec<String> = request["questions"].as_object().unwrap().keys().cloned().collect();
+                            let answers: serde_json::Map<String, serde_json::Value> =
+                                ids.into_iter().map(|id| (id, serde_json::json!({ "jev": true }))).collect();
+                            let reply = serde_json::json!({ "model": "jev-1.14.0", "answers": answers, "usage": { "model": request["model"] } });
+                            (StatusCode::from_u16(status).unwrap(), reply.to_string())
+                        }),
+                    );
+                axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), app).await.unwrap();
+            });
+        });
+        (port, asks)
+    }
+
+    /// A connection on `config`, holding `KEY`, asking the fake Jev on `jev_port`, for which no
+    /// project is a Local-only project.
+    fn start_asking(config: Config, jev_port: u16) -> (SystemOne, mpsc::Receiver<Snapshot>) {
+        let (sender, snapshots) = mpsc::channel();
+        let hosted = HostedClient::loopback(jev_port, Duration::from_secs(5), Duration::from_secs(5));
+        let dir = crate::slices::logging::logs_dir();
+        let connection = SystemOne::start_with(config, Arc::new(FakeKeyStore::holding(KEY)), hosted, dir, move |snapshot| {
+            let _ = sender.send(snapshot);
+        })
+        .with_project_mark(|_| false);
+        (connection, snapshots)
+    }
+
+    /// Waits for a snapshot that satisfies `want`.
+    fn wait_until(snapshots: &mpsc::Receiver<Snapshot>, want: impl Fn(&Snapshot) -> bool) -> Snapshot {
+        let deadline = std::time::Instant::now() + WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            match snapshots.recv_timeout(left) {
+                Ok(snapshot) if want(&snapshot) => return snapshot,
+                Ok(_) => continue,
+                Err(_) => panic!("never reached the state wanted"),
+            }
+        }
+    }
+
+    fn ask(connection: &SystemOne, request: &AskRequest) -> AskOutcome {
+        tauri::async_runtime::block_on(connection.ask(std::path::Path::new("C:/work/some-project"), request))
+    }
+
+    #[test]
+    fn an_ask_through_the_fake_laya_serve_returns_its_answers_and_never_the_key() {
+        let (jev, jev_asks) = fake_jev_answering(200);
+        let port = free_port();
+        let config = Config { run_local_laya: true, port, command: fake_command(""), choice: Choice::LocalFirst, ..Config::default() };
+        let (connection, snapshots) = start_asking(config, jev);
+        wait_until(&snapshots, |s| s.local == LocalSnapshot::Supervised && matches!(s.jev_key, JevKey::Valid { .. }));
+
+        let (backend, answers, usage) = answered(ask(&connection, &two_questions()));
+        assert_eq!(backend, Backend::Laya);
+        assert_eq!(answers, serde_json::json!({ "is-test": { "fake": true }, "which": { "fake": true } }));
+        assert_eq!(usage["model"], ASK_MODEL, "every request names the model");
+        assert_eq!(usage["authorization_seen"], false, "a key was sent to the Laya address");
+        assert_eq!(jev_asks.load(Ordering::SeqCst), 0);
+        connection.stop_server();
+    }
+
+    #[test]
+    fn an_ask_under_hosted_first_goes_to_the_faked_jev_with_the_key() {
+        let (jev, jev_asks) = fake_jev_answering(200);
+        let config = Config { run_local_laya: false, choice: Choice::HostedFirst, ..Config::default() };
+        let (connection, snapshots) = start_asking(config, jev);
+        wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
+
+        let (backend, answers, usage) = answered(ask(&connection, &two_questions()));
+        assert_eq!(backend, Backend::Jev);
+        assert_eq!(answers, serde_json::json!({ "is-test": { "jev": true }, "which": { "jev": true } }));
+        assert_eq!(usage["model"], ASK_MODEL);
+        assert_eq!(jev_asks.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_busy_laya_under_local_first_hands_the_ask_to_jev_and_shows_busy() {
+        let (jev, jev_asks) = fake_jev_answering(200);
+        let port = free_port();
+        let config = Config { run_local_laya: true, port, command: fake_command("--busy"), choice: Choice::LocalFirst, ..Config::default() };
+        let (connection, snapshots) = start_asking(config, jev);
+        wait_until(&snapshots, |s| s.local == LocalSnapshot::Supervised && matches!(s.jev_key, JevKey::Valid { .. }));
+
+        let (backend, _, _) = answered(ask(&connection, &two_questions()));
+        assert_eq!(backend, Backend::Jev);
+        assert_eq!(jev_asks.load(Ordering::SeqCst), 1);
+        assert!(connection.snapshot().laya_busy);
+        connection.stop_server();
+    }
+
+    #[test]
+    fn busy_and_unreachable_backends_come_back_typed_and_a_failed_answer_is_not_asked_again() {
+        // Jev busy (529) with no local Laya: busy.
+        let (jev, _) = fake_jev_answering(529);
+        let (connection, snapshots) = start_asking(Config { choice: Choice::HostedFirst, ..Config::default() }, jev);
+        wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
+        assert_eq!(ask(&connection, &two_questions()), AskOutcome::Busy);
+
+        // Jev answering 500 under local first with the local Laya off: failed, asked once.
+        let (jev, jev_asks) = fake_jev_answering(500);
+        let (connection, snapshots) = start_asking(Config { choice: Choice::LocalFirst, ..Config::default() }, jev);
+        wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
+        assert!(matches!(ask(&connection, &two_questions()), AskOutcome::Failed { backend: Backend::Jev, .. }));
+        assert_eq!(jev_asks.load(Ordering::SeqCst), 1);
+
+        // Local only with nothing on the port: refused by the choice, the local Laya unreachable.
+        let (connection, _) = start_asking(Config::default(), jev);
+        assert_eq!(ask(&connection, &two_questions()), AskOutcome::Refused { by: RefusedBy::Choice, laya: Unavailability::Unreachable });
+        assert_eq!(jev_asks.load(Ordering::SeqCst), 1, "local only asked Jev");
+    }
+
+    #[test]
+    fn until_the_project_mark_is_looked_up_every_project_counts_as_local_only() {
+        let (jev, jev_asks) = fake_jev_answering(200);
+        let (sender, snapshots) = mpsc::channel();
+        let hosted = HostedClient::loopback(jev, Duration::from_secs(5), Duration::from_secs(5));
+        let config = Config { choice: Choice::HostedFirst, ..Config::default() };
+        let connection =
+            SystemOne::start_with(config, Arc::new(FakeKeyStore::holding(KEY)), hosted, crate::slices::logging::logs_dir(), move |s| {
+                let _ = sender.send(s);
+            });
+        wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
+        assert_eq!(ask(&connection, &two_questions()), AskOutcome::Refused { by: RefusedBy::Project, laya: Unavailability::Unreachable });
+        assert_eq!(jev_asks.load(Ordering::SeqCst), 0);
     }
 }
