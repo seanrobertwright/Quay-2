@@ -75,13 +75,7 @@ export function systemOneStatusFrom(snapshot: SystemOneSnapshot | null): SystemO
   const jevAnswers = snapshot.jevReach === "unknown" || snapshot.jevReach === "answers";
   if (snapshot.choice === "hosted-first") {
     if (jevAnswers) return { label: "System One · Jev", dot: "green", tooltip: "Jev at api.typesafe.ai answers System One." };
-    if (layaAnswers) {
-      return {
-        label: "System One · Laya (Jev down)",
-        dot: "amber",
-        tooltip: "Jev at api.typesafe.ai isn't answering, so the local Laya answers until it is back.",
-      };
-    }
+    if (layaAnswers) return localStatus(snapshot);
   } else {
     if (layaAnswers) return localStatus(snapshot);
     if (jevAnswers) {

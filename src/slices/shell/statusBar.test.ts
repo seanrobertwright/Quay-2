@@ -338,10 +338,10 @@ test("systemOneStatusFrom shows unavailable, red, when no backend the choice all
   }
 });
 
-test("systemOneStatusFrom shows Laya (Jev down), amber, under hosted first while Jev is unavailable and Laya answers", () => {
+test("systemOneStatusFrom shows Laya, green, under hosted first while Jev is unavailable and Laya answers", () => {
   for (const reach of ["busy", "unreachable"] as const) {
     const status = systemOneStatusFrom(asked("hosted-first", UP, false, reach));
-    assert.deepEqual([status?.label, status?.dot], ["System One · Laya (Jev down)", "amber"], reach);
+    assert.deepEqual([status?.label, status?.dot], ["System One · Laya", "green"], reach);
   }
 });
 
