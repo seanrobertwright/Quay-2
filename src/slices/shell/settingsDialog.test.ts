@@ -282,6 +282,8 @@ test("a request for System One opens Connections at the System One section and f
         local: { kind: "adopted" },
         jevKey: { kind: "not-set" },
         lastErrors: [],
+        layaBusy: false,
+        jevReach: "unknown",
       },
     }),
   });

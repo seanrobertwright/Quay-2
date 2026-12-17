@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { GitWorktree } from "../git/types.ts";
-import type { JevKeyState, SystemOneChoice, SystemOneLocal, SystemOneSnapshot } from "../system-one/types.ts";
+import type { JevKeyState, JevReach, SystemOneChoice, SystemOneLocal, SystemOneSnapshot } from "../system-one/types.ts";
 import type { Project } from "../workspace/types.ts";
 import { memoryStorage } from "../companion/fixtures/companionFixtures.ts";
 import { readShellPrefs } from "./shellPrefs.ts";
@@ -20,6 +20,7 @@ import {
   mergeArchonHealth,
   spendDisplay,
   systemOneStatusFrom,
+  type SystemOneStatus,
   waitingSummary,
 } from "./statusBarState.ts";
 
@@ -223,7 +224,7 @@ test("systemOneStatusFrom shows a port check as checking, amber", () => {
 
 /** A System One snapshot: running the local Laya on port 8765, Local only, key not read, no error lines, then `overrides`. */
 function snapshot(overrides: Partial<SystemOneSnapshot> = {}): SystemOneSnapshot {
-  return { runLocalLaya: true, port: 8765, command: "", models: "", choice: "local-only", local: { kind: "off" }, jevKey: { kind: "not-read" }, lastErrors: [], ...overrides };
+  return { runLocalLaya: true, port: 8765, command: "", models: "", choice: "local-only", local: { kind: "off" }, jevKey: { kind: "not-read" }, lastErrors: [], layaBusy: false, jevReach: "unknown", ...overrides };
 }
 
 /** A System One snapshot on `choice`, with the key in `jevKey`, running the local Laya only when `local` isn't off. */
@@ -263,7 +264,7 @@ test("systemOneStatusFrom shows a valid key under hosted first as Jev, green", (
   assert.deepEqual([status?.label, status?.dot], ["System One · Jev", "green"]);
 });
 
-test("systemOneStatusFrom under local first shows Laya while it is up and Jev (Laya unavailable) while it isn't", () => {
+test("systemOneStatusFrom under local first shows Laya while it is up and Jev (Laya down) while it isn't", () => {
   const up = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }, { kind: "adopted" }));
   assert.deepEqual([up?.label, up?.dot], ["System One · Laya", "green"]);
   const started = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }, { kind: "supervised" }));
@@ -276,12 +277,72 @@ test("systemOneStatusFrom under local first shows Laya while it is up and Jev (L
     { kind: "starting", elapsedSecs: 3, stillStarting: false },
   ] as const) {
     const down = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }, local));
-    assert.deepEqual([down?.label, down?.dot], ["System One · Jev (Laya unavailable)", "amber"], local.kind);
+    assert.deepEqual([down?.label, down?.dot], ["System One · Jev (Laya down)", "amber"], local.kind);
   }
   const down = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }, { kind: "not-found" }));
-  assert.deepEqual([down?.label, down?.dot], ["System One · Jev (Laya unavailable)", "amber"]);
+  assert.deepEqual([down?.label, down?.dot], ["System One · Jev (Laya down)", "amber"]);
   const off = systemOneStatusFrom(hostedSnapshot("local-first", { kind: "valid", checkedAt: 1 }));
-  assert.deepEqual([off?.label, off?.dot], ["System One · Jev (Laya unavailable)", "amber"]);
+  assert.deepEqual([off?.label, off?.dot], ["System One · Jev (Laya down)", "amber"]);
+});
+
+const VALID_KEY: JevKeyState = { kind: "valid", checkedAt: 1 };
+
+/** A snapshot on `choice` with a valid key, the local Laya in `local`, and what the last asks found. */
+function asked(choice: SystemOneChoice, local: SystemOneLocal, layaBusy: boolean, jevReach: JevReach): SystemOneSnapshot {
+  return { ...hostedSnapshot(choice, VALID_KEY, local), layaBusy, jevReach };
+}
+
+const UP: SystemOneLocal = { kind: "supervised" };
+const OFF: SystemOneLocal = { kind: "off" };
+
+test("systemOneStatusFrom shows Jev, green, under hosted first while Jev answers or hasn't been asked", () => {
+  const locals: SystemOneLocal[] = [UP, OFF];
+  for (const reach of ["unknown", "answers"] as const) {
+    for (const local of locals) {
+      const status: SystemOneStatus | null = systemOneStatusFrom(asked("hosted-first", local, false, reach));
+      assert.deepEqual([status?.label, status?.dot], ["System One · Jev", "green"], `${reach} ${local.kind}`);
+    }
+  }
+});
+
+test("systemOneStatusFrom shows Jev (Laya down), amber, under local first while Laya is unavailable and Jev answers", () => {
+  for (const [local, layaBusy] of [[OFF, false], [UP, true], [{ kind: "gave-up" }, false]] as const) {
+    const status = systemOneStatusFrom(asked("local-first", local, layaBusy, "answers"));
+    assert.deepEqual([status?.label, status?.dot], ["System One · Jev (Laya down)", "amber"], `${local.kind} busy=${layaBusy}`);
+    assert.match(status?.tooltip ?? "", /Jev/);
+  }
+});
+
+test("systemOneStatusFrom shows busy, amber, when nothing can answer and a backend is busy", () => {
+  const cases: [SystemOneChoice, SystemOneLocal, boolean, JevReach][] = [
+    ["local-only", UP, true, "unknown"],
+    ["local-first", UP, true, "busy"],
+    ["local-first", UP, true, "unreachable"],
+    ["local-first", OFF, false, "busy"],
+    ["hosted-first", OFF, false, "busy"],
+    ["hosted-first", UP, true, "unreachable"],
+  ];
+  for (const [choice, local, layaBusy, reach] of cases) {
+    const given = choice === "local-only" ? snapshot({ local, layaBusy }) : asked(choice, local, layaBusy, reach);
+    const status = systemOneStatusFrom(given);
+    assert.deepEqual([status?.label, status?.dot], ["System One · busy", "amber"], `${choice} ${local.kind} ${layaBusy} ${reach}`);
+    assert.match(status?.tooltip ?? "", /busy/);
+  }
+});
+
+test("systemOneStatusFrom shows unavailable, red, when no backend the choice allows can answer", () => {
+  for (const choice of ["local-first", "hosted-first"] as const) {
+    const status = systemOneStatusFrom(asked(choice, OFF, false, "unreachable"));
+    assert.deepEqual([status?.label, status?.dot], ["System One · unavailable", "red"], choice);
+    assert.match(status?.tooltip ?? "", /Neither/);
+  }
+});
+
+test("systemOneStatusFrom shows Laya (Jev down), amber, under hosted first while Jev is unavailable and Laya answers", () => {
+  for (const reach of ["busy", "unreachable"] as const) {
+    const status = systemOneStatusFrom(asked("hosted-first", UP, false, reach));
+    assert.deepEqual([status?.label, status?.dot], ["System One · Laya (Jev down)", "amber"], reach);
+  }
 });
 
 test("systemOneStatusFrom shows a key check in progress as Jev key not checked (yet), amber", () => {

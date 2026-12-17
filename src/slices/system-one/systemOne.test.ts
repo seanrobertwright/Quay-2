@@ -14,7 +14,7 @@ const { useSystemOne } = await import("./useSystemOne.ts");
 
 afterEach(unmount);
 
-const OFF: SystemOneSnapshot = { runLocalLaya: false, port: 8000, command: "", models: "", local: { kind: "off" }, choice: "local-only", jevKey: { kind: "not-read" }, lastErrors: [] };
+const OFF: SystemOneSnapshot = { runLocalLaya: false, port: 8000, command: "", models: "", local: { kind: "off" }, choice: "local-only", jevKey: { kind: "not-read" }, lastErrors: [], layaBusy: false, jevReach: "unknown" };
 const ADOPTED: SystemOneSnapshot = { ...OFF, runLocalLaya: true, port: 8765, local: { kind: "adopted" } };
 
 /** The element labelled `name` through `<label for>` or `aria-label`. */

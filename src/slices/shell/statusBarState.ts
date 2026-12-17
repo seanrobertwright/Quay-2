@@ -57,26 +57,57 @@ export interface SystemOneStatus {
 /**
  * The System One item for `snapshot`, or null while it is hidden: hidden only while the choice is
  * local only and running the local Laya is off. While the choice allows hosted, a key that needs
- * the operator shows first; with a valid key, the backend that answers shows.
+ * the operator shows first; with a usable key, the backend that answers shows: the one the choice
+ * puts first while it can answer, else the other, else busy (when one of them is) or unavailable.
  */
 export function systemOneStatusFrom(snapshot: SystemOneSnapshot | null): SystemOneStatus | null {
   if (!snapshot) return null;
+  // The local Laya is up whether someone else started it or Quay did; a 503 makes it busy.
+  const layaUp = snapshot.local.kind === "adopted" || snapshot.local.kind === "supervised";
+  const layaBusy = layaUp && snapshot.layaBusy;
   if (snapshot.choice === "local-only") {
-    return snapshot.runLocalLaya ? localStatus(snapshot) : null;
+    if (!snapshot.runLocalLaya) return null;
+    return layaBusy ? BUSY : localStatus(snapshot);
   }
   const key = jevKeyView(snapshot.jevKey);
   if (key.barLabel !== null) return { label: key.barLabel, dot: key.tone, tooltip: key.tooltip };
+  const layaAnswers = layaUp && !layaBusy;
+  const jevAnswers = snapshot.jevReach === "unknown" || snapshot.jevReach === "answers";
   if (snapshot.choice === "hosted-first") {
-    return { label: "System One · Jev", dot: "green", tooltip: "Jev at api.typesafe.ai answers System One." };
+    if (jevAnswers) return { label: "System One · Jev", dot: "green", tooltip: "Jev at api.typesafe.ai answers System One." };
+    if (layaAnswers) {
+      return {
+        label: "System One · Laya (Jev down)",
+        dot: "amber",
+        tooltip: "Jev at api.typesafe.ai isn't answering, so the local Laya answers until it is back.",
+      };
+    }
+  } else {
+    if (layaAnswers) return localStatus(snapshot);
+    if (jevAnswers) {
+      return {
+        label: "System One · Jev (Laya down)",
+        dot: "amber",
+        tooltip: "The local Laya isn't answering, so Jev at api.typesafe.ai answers until it is back.",
+      };
+    }
   }
-  // The local Laya is up whether someone else started it or Quay did.
-  if (snapshot.local.kind === "adopted" || snapshot.local.kind === "supervised") return localStatus(snapshot);
-  return {
-    label: "System One · Jev (Laya unavailable)",
-    dot: "amber",
-    tooltip: "The local Laya isn't answering, so Jev at api.typesafe.ai answers until it is back.",
-  };
+  return layaBusy || snapshot.jevReach === "busy" ? BUSY : UNAVAILABLE;
 }
+
+/** The item while every backend that may answer is unavailable and one of them is busy. */
+const BUSY: SystemOneStatus = {
+  label: "System One · busy",
+  dot: "amber",
+  tooltip: "System One is busy: no backend that may answer can take a question right now. Callers try again later.",
+};
+
+/** The item while no backend the choice allows can answer, and none of them is busy. */
+const UNAVAILABLE: SystemOneStatus = {
+  label: "System One · unavailable",
+  dot: "red",
+  tooltip: "Neither the local Laya nor Jev at api.typesafe.ai can answer right now.",
+};
 
 /** The System One item for the local Laya's state alone. */
 function localStatus(snapshot: SystemOneSnapshot): SystemOneStatus | null {
