@@ -62,7 +62,7 @@ type Log = Arc<Mutex<ServerLog>>;
 type ServerSlot = Arc<Mutex<Option<Server>>>;
 
 /// Whether a project folder is a Local-only project.
-type ProjectMark = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+type MarkLookup = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
 
 /// Whether `project` is a Local-only project, by the marker file in it or a folder above it. A
 /// lookup that fails counts as marked.
@@ -83,7 +83,7 @@ pub struct SystemOne {
     log: Log,
     /// The hosted Jev client, for the key check and for asks.
     hosted: HostedClient,
-    project_mark: ProjectMark,
+    project_mark: MarkLookup,
 }
 
 impl SystemOne {
