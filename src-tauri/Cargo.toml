@@ -82,6 +82,11 @@ windows-sys = { version = "0.52", features = [
 webview2-com = "0.39.1"
 windows-core = "0.62.2"
 
+[dev-dependencies]
+# Runs test_support's removal of the Quay terminal env before any test starts. The version and
+# features tauri-utils already locks, so no new crate is fetched.
+ctor = { version = "1.0.13", default-features = false }
+
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
