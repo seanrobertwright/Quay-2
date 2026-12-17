@@ -1217,3 +1217,101 @@ fn every_call_to_laya_is_the_keyless_loopback_call() {
         }
     }
 }
+
+// What the core learns from each ask.
+
+/// The events that adopt a laya-serve on `PORT`, and the epoch they ran under.
+fn adopted() -> (Vec<Event>, u64) {
+    found_listener(true)
+}
+
+fn asked(backend: Backend, reply: Reply) -> Event {
+    Event::Asked { backend, reply }
+}
+
+#[test]
+fn a_failed_call_to_laya_schedules_one_immediate_probe() {
+    for reply in [Reply::Unreachable, Reply::Busy, Reply::Failed] {
+        let (mut events, epoch) = adopted();
+        events.push(asked(Backend::Laya, reply));
+        let (_, effects) = run(&events);
+        let now = Effect::ProbeNow { epoch, port: PORT, timeout: Duration::from_secs(5) };
+        assert!(effects.contains(&now), "{reply:?}: {effects:?}");
+
+        // One probe at a time: a second failure while it is out asks for none.
+        events.push(asked(Backend::Laya, reply));
+        assert!(!run(&events).1.iter().any(|e| matches!(e, Effect::ProbeNow { .. })), "{reply:?}");
+
+        // Once it is back, the next failure probes again.
+        events.push(Event::ProbedNow { epoch, health: Health::Healthy });
+        events.push(asked(Backend::Laya, reply));
+        assert!(run(&events).1.contains(&now), "{reply:?}");
+    }
+}
+
+#[test]
+fn an_answered_call_or_a_call_to_jev_probes_nothing() {
+    let (mut events, _) = adopted();
+    events.push(asked(Backend::Laya, Reply::Answered));
+    assert!(!run(&events).1.iter().any(|e| matches!(e, Effect::ProbeNow { .. } | Effect::Probe { .. })));
+    let (mut events, _) = adopted();
+    events.push(asked(Backend::Jev, Reply::Unreachable));
+    assert!(!run(&events).1.iter().any(|e| matches!(e, Effect::ProbeNow { .. } | Effect::Probe { .. })));
+}
+
+#[test]
+fn the_immediate_probe_counts_as_a_probe_but_starts_no_second_probe_timer() {
+    let (mut events, epoch) = adopted();
+    events.push(asked(Backend::Laya, Reply::Unreachable));
+    events.push(Event::ProbedNow { epoch, health: Health::Missed });
+    let (core, effects) = run(&events);
+    assert_eq!(core.local(), Local::Adopted { misses: 1, needs_key: false });
+    assert!(!effects.iter().any(|e| matches!(e, Effect::ScheduleTimer { timer: Timer::Probe, .. })), "{effects:?}");
+
+    // Two more misses from the regular probe make three in a row: not responding.
+    events.push(Event::Probed { epoch, health: Health::Missed });
+    events.push(Event::Probed { epoch, health: Health::Missed });
+    assert_eq!(run(&events).0.local(), Local::CheckingPort);
+}
+
+#[test]
+fn the_snapshot_says_whether_laya_is_busy_and_whether_jev_answers() {
+    let (mut events, _) = adopted();
+    assert!(!run(&events).0.snapshot().laya_busy);
+    events.push(asked(Backend::Laya, Reply::Busy));
+    let (core, effects) = run(&events);
+    assert!(core.snapshot().laya_busy);
+    assert!(effects.contains(&Effect::EmitSnapshot));
+    events.push(asked(Backend::Laya, Reply::Answered));
+    assert!(!run(&events).0.snapshot().laya_busy);
+
+    let mut events = vec![settings(Choice::HostedFirst)];
+    assert_eq!(run(&events).0.snapshot().jev_reach, JevReach::Unknown);
+    for (reply, reach) in [
+        (Reply::Busy, JevReach::Busy),
+        (Reply::Unreachable, JevReach::Unreachable),
+        (Reply::Answered, JevReach::Answers),
+        (Reply::Failed, JevReach::Answers),
+    ] {
+        events.push(asked(Backend::Jev, reply));
+        assert_eq!(run(&events).0.snapshot().jev_reach, reach, "{reply:?}");
+    }
+}
+
+#[test]
+fn laya_busy_ends_with_the_server_that_was_busy() {
+    let (mut events, epoch) = adopted();
+    events.push(asked(Backend::Laya, Reply::Busy));
+    for _ in 0..3 {
+        events.push(Event::Probed { epoch, health: Health::Missed });
+    }
+    let (core, _) = run(&events);
+    assert_eq!(core.local(), Local::CheckingPort);
+    assert!(!core.snapshot().laya_busy);
+}
+
+#[test]
+fn leaving_the_hosted_positions_forgets_what_jev_did() {
+    let events = vec![settings(Choice::HostedFirst), asked(Backend::Jev, Reply::Busy), settings(Choice::LocalOnly)];
+    assert_eq!(run(&events).0.snapshot().jev_reach, JevReach::Unknown);
+}

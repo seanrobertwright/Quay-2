@@ -207,14 +207,8 @@ impl World {
                     };
                     Event::IdentityChecked { epoch, is_laya }
                 }
-                Effect::Probe { epoch, port, timeout } => {
-                    let health = match tokio::time::timeout(timeout, get(port, "/health")).await {
-                        Ok(Ok((status, _))) if (200..300).contains(&status) => Health::Healthy,
-                        Ok(Ok((401, _))) => Health::NeedsKey,
-                        _ => Health::Missed,
-                    };
-                    Event::Probed { epoch, health }
-                }
+                Effect::Probe { epoch, port, timeout } => Event::Probed { epoch, health: probe(port, timeout).await },
+                Effect::ProbeNow { epoch, port, timeout } => Event::ProbedNow { epoch, health: probe(port, timeout).await },
                 Effect::ScheduleTimer { epoch, after, timer } => {
                     tokio::time::sleep(after).await;
                     Event::TimerFired { epoch, timer }
@@ -224,6 +218,15 @@ impl World {
             };
             let _ = events.send(event);
         });
+    }
+}
+
+/// What `GET /health` on loopback `port` finds within `timeout`.
+async fn probe(port: u16, timeout: Duration) -> Health {
+    match tokio::time::timeout(timeout, get(port, "/health")).await {
+        Ok(Ok((status, _))) if (200..300).contains(&status) => Health::Healthy,
+        Ok(Ok((401, _))) => Health::NeedsKey,
+        _ => Health::Missed,
     }
 }
 
