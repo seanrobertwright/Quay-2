@@ -15,16 +15,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use http_body_util::{BodyExt, Full, Limited};
+use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper::{Method, Request};
-use hyper_util::rt::TokioIo;
 use parking_lot::Mutex;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 use super::ask::{ended, AskOutcome, AskRequest, CallResult, ASK_PATH, LAYA_ASK_TIMEOUT};
 use super::core::{transition, Backend, Call, Config, Core, Effect, Event, Health, KeyCheck, Launch, Snapshot, Step};
-use super::hosted::HostedClient;
+use super::hosted::{send, HostedClient};
 use crate::spawn::ProcessTree;
 use super::identity::is_laya_serve;
 use super::key::{parse_jev_key, CredentialManager, KeyStore};
@@ -37,9 +36,6 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const PORT_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the identity check's whole `GET /openapi.json` may take.
 const IDENTITY_TIMEOUT: Duration = Duration::from_secs(5);
-/// The largest body Quay reads from the local Laya: an `/openapi.json` is a few kilobytes, and
-/// an ask's answers about as much.
-const MAX_BODY_BYTES: usize = 1024 * 1024;
 
 /// How often Quay looks at whether a server it started has exited.
 const EXIT_POLL_EVERY: Duration = Duration::from_millis(250);
@@ -216,17 +212,13 @@ impl SystemOne {
     pub async fn ask(&self, project: &Path, request: &AskRequest) -> AskOutcome {
         let routing = self.snapshot().routing((self.project_mark)(project));
         let body = request.body();
-        let mut tried = Vec::new();
+        let mut unavailable = Vec::new();
         loop {
-            let call = match routing.next_step(&tried) {
+            let call = match routing.next_step(&unavailable) {
                 Step::Call(call) => call,
                 Step::Unavailable => return AskOutcome::Unavailable,
                 Step::Busy => return AskOutcome::Busy,
                 Step::Refused { by, laya } => return AskOutcome::Refused { by, laya },
-                // The call that ended the ask returns below, before the routing is read again.
-                Step::Answered(backend) | Step::Failed(backend) => {
-                    return AskOutcome::Failed { backend, message: "the answer was lost".to_string() }
-                }
             };
             let (backend, result) = match call {
                 Call::Laya { port } => (Backend::Laya, ask_laya(port, body.clone()).await),
@@ -234,10 +226,10 @@ impl SystemOne {
             };
             let reply = result.reply();
             let _ = self.events.send(Event::Asked { backend, reply });
-            if let Some(outcome) = ended(backend, result) {
-                return outcome;
+            match ended(backend, result) {
+                Ok(outcome) => return outcome,
+                Err(why) => unavailable.push((backend, why)),
             }
-            tried.push((backend, reply));
         }
     }
 
@@ -456,32 +448,26 @@ async fn is_listening(port: u16) -> bool {
     }
 }
 
-/// `GET path` on loopback `port`: the status and at most `MAX_BODY_BYTES` of body. Nothing is
+/// `GET path` on loopback `port`: the status and at most `hosted::MAX_BODY_BYTES` of body. Nothing is
 /// sent but the path, and a redirect is not followed. The caller bounds the whole call in time.
 async fn get(port: u16, path: &str) -> Result<(u16, Bytes), String> {
     request(port, Method::GET, path, Bytes::new()).await
 }
 
 /// `method path` on loopback `port` with `body` (JSON when not empty) and no key: the status and
-/// at most `MAX_BODY_BYTES` of body. A redirect is not followed. The caller bounds the whole call
+/// at most `hosted::MAX_BODY_BYTES` of body. A redirect is not followed. The caller bounds the whole call
 /// in time.
 async fn request(port: u16, method: Method, path: &str, body: Bytes) -> Result<(u16, Bytes), String> {
     let stream = tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect(("127.0.0.1", port)))
         .await
         .map_err(|_| "connecting timed out".to_string())?
         .map_err(|e| e.to_string())?;
-    let (mut sender, connection) =
-        hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|e| e.to_string())?;
-    tokio::spawn(connection);
     let mut request = Request::builder().method(method).uri(path).header("host", format!("127.0.0.1:{}", port));
     if !body.is_empty() {
         request = request.header("content-type", "application/json");
     }
     let request = request.body(Full::new(body)).map_err(|e| e.to_string())?;
-    let response = sender.send_request(request).await.map_err(|e| e.to_string())?;
-    let status = response.status().as_u16();
-    let body = Limited::new(response.into_body(), MAX_BODY_BYTES).collect().await.map_err(|e| e.to_string())?;
-    Ok((status, body.to_bytes()))
+    send(stream, request, true).await
 }
 
 #[cfg(test)]
@@ -958,7 +944,7 @@ mod tests {
     // The ask call, against the fake `laya-serve` and a fake Jev on real sockets.
 
     use super::super::ask::{AskOutcome, AskRequest, ASK_MODEL};
-    use super::super::core::{Backend, Down, RefusedBy};
+    use super::super::core::{Backend, RefusedBy, Unavailability};
 
     /// Two questions keyed by id, as a caller sends them.
     fn two_questions() -> AskRequest {
@@ -1108,7 +1094,7 @@ mod tests {
 
         // Local only with nothing on the port: refused by the choice, the local Laya unreachable.
         let (connection, _) = start_asking(Config::default(), jev);
-        assert_eq!(ask(&connection, &two_questions()), AskOutcome::Refused { by: RefusedBy::Choice, laya: Down::Unreachable });
+        assert_eq!(ask(&connection, &two_questions()), AskOutcome::Refused { by: RefusedBy::Choice, laya: Unavailability::Unreachable });
         assert_eq!(jev_asks.load(Ordering::SeqCst), 1, "local only asked Jev");
     }
 
@@ -1123,7 +1109,7 @@ mod tests {
                 let _ = sender.send(s);
             });
         wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
-        assert_eq!(ask(&connection, &two_questions()), AskOutcome::Refused { by: RefusedBy::Project, laya: Down::Unreachable });
+        assert_eq!(ask(&connection, &two_questions()), AskOutcome::Refused { by: RefusedBy::Project, laya: Unavailability::Unreachable });
         assert_eq!(jev_asks.load(Ordering::SeqCst), 0);
     }
 }

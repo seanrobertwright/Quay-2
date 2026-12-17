@@ -24,7 +24,8 @@ pub const JEV_HOST: &str = "api.typesafe.ai";
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a whole call may take, connect included.
 pub const TOTAL_TIMEOUT: Duration = Duration::from_secs(20);
-/// The largest answer body Quay reads.
+/// The largest answer body Quay reads from either System One backend: an `/openapi.json` is a few
+/// kilobytes, and an ask's answers about as much.
 pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 
 /// Why a hosted call gave no answer. None of these carries the key.
@@ -141,10 +142,12 @@ impl HostedClient {
                 .await
                 .map_err(|_| HostedError::TimedOut)?
                 .map_err(|e| HostedError::Failed(format!("TLS: {e}")))?;
-                send(tls, request, read_answer).await
+                send(tls, request, read_answer).await.map_err(HostedError::Failed)
             }
             #[cfg(test)]
-            Target::Loopback(port) => send(self.connect(("127.0.0.1", *port)).await?, request, read_answer).await,
+            Target::Loopback(port) => {
+                send(self.connect(("127.0.0.1", *port)).await?, request, read_answer).await.map_err(HostedError::Failed)
+            }
         }
     }
 
@@ -158,15 +161,15 @@ impl HostedClient {
 }
 
 /// Sends `request` over `stream` with HTTP/1.1 and returns the status, with at most
-/// `MAX_BODY_BYTES` of the answer when `read_answer`, and an empty body otherwise.
-async fn send<S>(stream: S, request: Request<Full<Bytes>>, read_answer: bool) -> Result<(u16, Bytes), HostedError>
+/// `MAX_BODY_BYTES` of the answer when `read_answer`, and an empty body otherwise. A redirect is
+/// not followed. Shared by both backends' calls; the caller bounds the whole call in time.
+pub(super) async fn send<S>(stream: S, request: Request<Full<Bytes>>, read_answer: bool) -> Result<(u16, Bytes), String>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let (mut sender, connection) =
-        hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|e| HostedError::Failed(e.to_string()))?;
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|e| e.to_string())?;
     tokio::spawn(connection);
-    let response = sender.send_request(request).await.map_err(|e| HostedError::Failed(e.to_string()))?;
+    let response = sender.send_request(request).await.map_err(|e| e.to_string())?;
     let status = response.status().as_u16();
     if !read_answer {
         return Ok((status, Bytes::new()));
@@ -174,7 +177,7 @@ where
     let body = Limited::new(response.into_body(), MAX_BODY_BYTES)
         .collect()
         .await
-        .map_err(|e| HostedError::Failed(format!("reading the answer: {e}")))?;
+        .map_err(|e| format!("reading the answer: {e}"))?;
     Ok((status, body.to_bytes()))
 }
 

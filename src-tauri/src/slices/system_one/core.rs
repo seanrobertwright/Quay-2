@@ -470,10 +470,10 @@ pub enum Reply {
     Busy,
 }
 
-/// Why a backend can't answer: the two ways of being unavailable.
+/// Why a backend is unavailable (see the glossary): unreachable or busy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Down {
+pub enum Unavailability {
     Unreachable,
     Busy,
 }
@@ -498,20 +498,16 @@ pub enum Call {
     Jev,
 }
 
-/// The next step of an ask: call a backend, or end with what the caller gets.
+/// The next step of an ask while no backend has answered: call a backend, or end with no answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
     Call(Call),
-    /// The backend answered; its answers go to the caller.
-    Answered(Backend),
-    /// The backend answered with an error that isn't unavailability; it goes to the caller.
-    Failed(Backend),
     /// Every backend allowed is unreachable.
     Unavailable,
     /// Every backend allowed is unavailable, and one of them is busy.
     Busy,
     /// The local Laya is `laya` and the choice or the project (`by`) forbids the hosted Jev.
-    Refused { by: RefusedBy, laya: Down },
+    Refused { by: RefusedBy, laya: Unavailability },
 }
 
 /// What an ask may use, read from one snapshot: the backends in the order they are asked, each
@@ -557,26 +553,22 @@ impl Snapshot {
 }
 
 impl Routing {
-    /// The step after the backends in `tried` replied, in the order they were asked. A backend
-    /// that answered, or failed in a way that isn't unavailability, ends the ask: a failed or
-    /// unsure answer is never asked of the other backend. One that is unavailable (unreachable or
-    /// busy), or can't answer now, passes the ask to the next.
-    pub fn next_step(&self, tried: &[(Backend, Reply)]) -> Step {
-        match tried.last() {
-            Some((backend, Reply::Answered)) => return Step::Answered(*backend),
-            Some((backend, Reply::Failed)) => return Step::Failed(*backend),
-            _ => {}
-        }
-        let asked = |backend: Backend| tried.iter().any(|(b, _)| *b == backend);
+    /// The step after the backends in `unavailable` were asked and found unavailable, in the
+    /// order they were asked. A backend that answered, or failed in a way that isn't
+    /// unavailability, has already ended the ask with the caller: a failed or unsure answer is
+    /// never asked of the other backend. An unavailable backend, or one that can't answer now,
+    /// passes the ask to the next.
+    pub fn next_step(&self, unavailable: &[(Backend, Unavailability)]) -> Step {
+        let asked = |backend: Backend| unavailable.iter().any(|(b, _)| *b == backend);
         if let Some(call) = self.order.iter().find_map(|(backend, call)| call.filter(|_| !asked(*backend))) {
             return Step::Call(call);
         }
-        let busy = |backend: Backend| tried.iter().any(|(b, reply)| *b == backend && *reply == Reply::Busy);
+        let busy = |backend: Backend| unavailable.contains(&(backend, Unavailability::Busy));
         if let Some(by) = self.refused_by {
-            let laya = if busy(Backend::Laya) { Down::Busy } else { Down::Unreachable };
+            let laya = if busy(Backend::Laya) { Unavailability::Busy } else { Unavailability::Unreachable };
             return Step::Refused { by, laya };
         }
-        if tried.iter().any(|(_, reply)| *reply == Reply::Busy) {
+        if unavailable.iter().any(|(_, why)| *why == Unavailability::Busy) {
             Step::Busy
         } else {
             Step::Unavailable

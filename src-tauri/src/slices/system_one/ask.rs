@@ -11,7 +11,7 @@ use hyper::body::Bytes;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::core::{Backend, Down, RefusedBy, Reply};
+use super::core::{Backend, RefusedBy, Reply, Unavailability};
 use super::hosted::HostedError;
 
 /// The model every ask names.
@@ -52,7 +52,7 @@ pub enum AskOutcome {
     /// Every backend allowed is unavailable, and one of them is busy.
     Busy,
     /// The local Laya can't answer (`laya`), and the choice or the project (`by`) forbids Jev.
-    Refused { by: RefusedBy, laya: Down },
+    Refused { by: RefusedBy, laya: Unavailability },
 }
 
 /// What one call to one backend got, with the answers when there are some.
@@ -112,11 +112,28 @@ fn answers_of(status: u16, body: &[u8]) -> CallResult {
     }
 }
 
-/// The outcome for an ask that ended on `backend` with `result`, or `None` when it didn't end there.
-pub fn ended(backend: Backend, result: CallResult) -> Option<AskOutcome> {
+/// The outcome for an ask that ends on `backend` with `result`: answers, or a failure, which is
+/// never asked of the other backend. `Err` says why `backend` is unavailable, so the ask goes on.
+pub fn ended(backend: Backend, result: CallResult) -> Result<AskOutcome, Unavailability> {
     match result {
-        CallResult::Answered { answers, usage } => Some(AskOutcome::Answered { backend, answers, usage }),
-        CallResult::Failed(message) => Some(AskOutcome::Failed { backend, message }),
-        CallResult::Unreachable | CallResult::Busy => None,
+        CallResult::Answered { answers, usage } => Ok(AskOutcome::Answered { backend, answers, usage }),
+        CallResult::Failed(message) => Ok(AskOutcome::Failed { backend, message }),
+        CallResult::Unreachable => Err(Unavailability::Unreachable),
+        CallResult::Busy => Err(Unavailability::Busy),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_answer_ends_the_ask_and_only_unavailability_passes_it_on() {
+        let failed = ended(Backend::Laya, CallResult::Failed("HTTP 500".to_string()));
+        assert_eq!(failed, Ok(AskOutcome::Failed { backend: Backend::Laya, message: "HTTP 500".to_string() }));
+        let answered = ended(Backend::Jev, CallResult::Answered { answers: serde_json::json!({}), usage: Value::Null });
+        assert_eq!(answered, Ok(AskOutcome::Answered { backend: Backend::Jev, answers: serde_json::json!({}), usage: Value::Null }));
+        assert_eq!(ended(Backend::Jev, CallResult::Unreachable), Err(Unavailability::Unreachable));
+        assert_eq!(ended(Backend::Laya, CallResult::Busy), Err(Unavailability::Busy));
     }
 }

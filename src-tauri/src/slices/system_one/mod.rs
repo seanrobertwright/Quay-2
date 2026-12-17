@@ -1,5 +1,7 @@
 //! The System One connection: whether the local Laya answers, and the state the status bar
-//! and Settings show. `core` holds every rule; `driver` runs its effects against the world.
+//! and Settings show, and the ask call. `core` holds the state machine and the routing rule;
+//! `ask` holds the ask's request and outcome and how each backend's reply reads; `driver` runs
+//! the core's effects and the asks against the world.
 
 pub mod ask;
 pub mod commands;
