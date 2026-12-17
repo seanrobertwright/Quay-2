@@ -1,10 +1,14 @@
 //! The System One commands the webview calls: read the snapshot, save the settings, Restart,
-//! and save, check or remove the Jev key. No reply ever carries the key.
+//! save, check or remove the Jev key, and read or set a project's Local-only mark. No reply ever
+//! carries the key.
 
-use tauri::State;
+use std::path::Path;
+
+use tauri::{AppHandle, Emitter, State};
 
 use super::core::{Config, Snapshot};
 use super::driver::SystemOne;
+use super::project_mark::{self, ProjectMark};
 use super::settings;
 
 /// The event the webview hears each time the snapshot changes.
@@ -60,4 +64,24 @@ pub fn system_one_check_key(system_one: State<'_, SystemOne>) {
 #[tauri::command]
 pub fn system_one_remove_key(system_one: State<'_, SystemOne>) -> Result<(), String> {
     system_one.remove_key()
+}
+
+/// The event the webview hears each time a project's Local-only mark is set or cleared from Quay.
+pub const SYSTEM_ONE_PROJECT_MARK_EVENT: &str = "system-one-project-mark-changed";
+
+/// The Local-only mark of the project at `project`: none, its own marker, a parent folder's, or
+/// unreadable (which counts as marked).
+#[tauri::command]
+pub fn system_one_project_mark(project: String) -> ProjectMark {
+    project_mark::look_up(Path::new(&project))
+}
+
+/// Creates (`marked`) or deletes the marker file at the root of the project at `project`, then
+/// tells the webview, and returns the mark the lookup then finds. A parent folder's mark is never
+/// cleared from here.
+#[tauri::command]
+pub fn system_one_set_project_mark(app: AppHandle, project: String, marked: bool) -> Result<ProjectMark, String> {
+    let mark = project_mark::set_mark(Path::new(&project), marked)?;
+    let _ = app.emit(SYSTEM_ONE_PROJECT_MARK_EVENT, &project);
+    Ok(mark)
 }

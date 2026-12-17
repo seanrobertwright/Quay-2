@@ -27,6 +27,7 @@ use super::hosted::{send, HostedClient};
 use crate::spawn::ProcessTree;
 use super::identity::is_laya_serve;
 use super::key::{parse_jev_key, CredentialManager, KeyStore};
+use super::project_mark;
 use super::server_log::{LastLines, ServerLog};
 
 /// How long connecting to the local Laya's port may take once it is known to listen.
@@ -63,10 +64,10 @@ type ServerSlot = Arc<Mutex<Option<Server>>>;
 /// Whether a project folder is a Local-only project.
 type ProjectMark = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
 
-/// Every project counts as a Local-only project until Quay looks up the marker file, so an ask
-/// never reaches Jev from a project that may be marked.
-fn every_project_marked(_project: &Path) -> bool {
-    true
+/// Whether `project` is a Local-only project, by the marker file in it or a folder above it. A
+/// lookup that fails counts as marked.
+fn marked_on_disk(project: &Path) -> bool {
+    project_mark::look_up(project).is_marked()
 }
 
 /// The running System One connection, shared by the commands and Quay's setup.
@@ -113,7 +114,7 @@ impl SystemOne {
             server: server.clone(),
             log: log.clone(),
             hosted: hosted.clone(),
-            project_mark: Arc::new(every_project_marked),
+            project_mark: Arc::new(marked_on_disk),
         };
         let world = World { events: events.clone(), key_store, hosted };
         tauri::async_runtime::spawn(async move {
@@ -1099,17 +1100,32 @@ mod tests {
     }
 
     #[test]
-    fn until_the_project_mark_is_looked_up_every_project_counts_as_local_only() {
-        let (jev, jev_asks) = fake_jev_answering(200);
-        let (sender, snapshots) = mpsc::channel();
-        let hosted = HostedClient::loopback(jev, Duration::from_secs(5), Duration::from_secs(5));
-        let config = Config { choice: Choice::HostedFirst, ..Config::default() };
-        let connection =
-            SystemOne::start_with(config, Arc::new(FakeKeyStore::holding(KEY)), hosted, crate::slices::logging::logs_dir(), move |s| {
-                let _ = sender.send(s);
-            });
-        wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
-        assert_eq!(ask(&connection, &two_questions()), AskOutcome::Refused { by: RefusedBy::Project, laya: Unavailability::Unreachable });
-        assert_eq!(jev_asks.load(Ordering::SeqCst), 0);
+    fn a_project_with_the_marker_file_never_reaches_jev_and_one_without_it_does() {
+        let dir = crate::test_support::TempDir::new("system-one-mark");
+        let marked = dir.join("client");
+        let unmarked = dir.join("own");
+        std::fs::create_dir_all(marked.join("repo")).unwrap();
+        std::fs::create_dir_all(&unmarked).unwrap();
+        project_mark::set_mark(&marked, true).unwrap();
+
+        for choice in [Choice::HostedFirst, Choice::LocalFirst] {
+            let (jev, jev_asks) = fake_jev_answering(200);
+            let (sender, snapshots) = mpsc::channel();
+            let hosted = HostedClient::loopback(jev, Duration::from_secs(5), Duration::from_secs(5));
+            let config = Config { choice, ..Config::default() };
+            let connection =
+                SystemOne::start_with(config, Arc::new(FakeKeyStore::holding(KEY)), hosted, crate::slices::logging::logs_dir(), move |s| {
+                    let _ = sender.send(s);
+                });
+            wait_for_key(&snapshots, |k| matches!(k, JevKey::Valid { .. }));
+            let asked = |project: &Path| tauri::async_runtime::block_on(connection.ask(project, &two_questions()));
+
+            let refused = AskOutcome::Refused { by: RefusedBy::Project, laya: Unavailability::Unreachable };
+            assert_eq!(asked(&marked), refused, "{choice:?}: own mark");
+            assert_eq!(asked(&marked.join("repo")), refused, "{choice:?}: a parent folder's mark");
+            assert_eq!(jev_asks.load(Ordering::SeqCst), 0, "{choice:?}: a marked project reached Jev");
+            assert!(matches!(asked(&unmarked), AskOutcome::Answered { backend: Backend::Jev, .. }), "{choice:?}");
+            assert_eq!(jev_asks.load(Ordering::SeqCst), 1);
+        }
     }
 }

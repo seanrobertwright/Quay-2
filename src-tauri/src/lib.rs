@@ -636,6 +636,8 @@ pub fn run() {
             slices::system_one::commands::system_one_save_key,
             slices::system_one::commands::system_one_check_key,
             slices::system_one::commands::system_one_remove_key,
+            slices::system_one::commands::system_one_project_mark,
+            slices::system_one::commands::system_one_set_project_mark,
         ])
         .build(context)
         .expect("error while building tauri application")
