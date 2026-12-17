@@ -1083,3 +1083,137 @@ fn a_choice_change_leaves_an_adopted_laya_alone() {
     assert!(!effects.iter().any(|e| matches!(e, Effect::CheckPort { .. } | Effect::CheckIdentity { .. })), "{effects:?}");
     assert!(key_check_of(&effects).is_some());
 }
+
+// The ask call's routing: which backend each question goes to, and what the caller gets back.
+
+const VALID: Option<KeyCheck> = Some(KeyCheck::Valid { checked_at: 5 });
+
+/// A core on `choice` whose local Laya is adopted on `PORT` when `laya_up` and off otherwise,
+/// and whose Jev key check found `key` (when the choice allows hosted).
+fn routed(choice: Choice, laya_up: bool, key: Option<KeyCheck>) -> Core {
+    let mut events = vec![Event::SettingsSaved(Config { choice, ..config(laya_up, PORT) })];
+    let (_, effects) = run(&events);
+    if laya_up {
+        let epoch = epoch_of(&effects);
+        events.push(Event::PortChecked { epoch, listening: true });
+        events.push(Event::IdentityChecked { epoch, is_laya: true });
+    }
+    if let (Some(found), Some(epoch)) = (key, key_check_of(&effects)) {
+        events.push(Event::KeyChecked { epoch, found });
+    }
+    run(&events).0
+}
+
+const LAYA: Step = Step::Call(Call::Laya { port: PORT });
+const JEV: Step = Step::Call(Call::Jev);
+
+#[test]
+fn local_only_asks_the_local_laya_and_returns_its_answers() {
+    let routing = routed(Choice::LocalOnly, true, None).snapshot().routing(false);
+    assert_eq!(routing.next_step(&[]), LAYA);
+    assert_eq!(routing.next_step(&[(Backend::Laya, Reply::Answered)]), Step::Answered(Backend::Laya));
+}
+
+#[test]
+fn local_only_never_asks_jev_and_a_laya_that_cant_answer_is_refused_by_the_choice() {
+    let routing = routed(Choice::LocalOnly, true, None).snapshot().routing(false);
+    for (reply, down) in [(Reply::Unreachable, Down::Unreachable), (Reply::Busy, Down::Busy)] {
+        assert_eq!(routing.next_step(&[(Backend::Laya, reply)]), Step::Refused { by: RefusedBy::Choice, laya: down });
+    }
+    let off = routed(Choice::LocalOnly, false, None).snapshot().routing(false);
+    assert_eq!(off.next_step(&[]), Step::Refused { by: RefusedBy::Choice, laya: Down::Unreachable });
+}
+
+#[test]
+fn local_first_asks_laya_and_jev_only_while_laya_is_unavailable() {
+    let routing = routed(Choice::LocalFirst, true, VALID).snapshot().routing(false);
+    assert_eq!(routing.next_step(&[]), LAYA);
+    assert_eq!(routing.next_step(&[(Backend::Laya, Reply::Answered)]), Step::Answered(Backend::Laya));
+    for laya in [Reply::Unreachable, Reply::Busy] {
+        assert_eq!(routing.next_step(&[(Backend::Laya, laya)]), JEV, "{laya:?}");
+        assert_eq!(routing.next_step(&[(Backend::Laya, laya), (Backend::Jev, Reply::Answered)]), Step::Answered(Backend::Jev));
+    }
+    let both = |laya, jev| routing.next_step(&[(Backend::Laya, laya), (Backend::Jev, jev)]);
+    assert_eq!(both(Reply::Unreachable, Reply::Unreachable), Step::Unavailable);
+    assert_eq!(both(Reply::Unreachable, Reply::Busy), Step::Busy);
+    assert_eq!(both(Reply::Busy, Reply::Unreachable), Step::Busy);
+    assert_eq!(both(Reply::Busy, Reply::Busy), Step::Busy);
+
+    let laya_off = routed(Choice::LocalFirst, false, VALID).snapshot().routing(false);
+    assert_eq!(laya_off.next_step(&[]), JEV, "a Laya known to be down isn't asked");
+    assert_eq!(laya_off.next_step(&[(Backend::Jev, Reply::Unreachable)]), Step::Unavailable);
+    assert_eq!(laya_off.next_step(&[(Backend::Jev, Reply::Busy)]), Step::Busy);
+}
+
+#[test]
+fn hosted_first_asks_jev_and_laya_only_while_jev_is_unavailable() {
+    let routing = routed(Choice::HostedFirst, true, VALID).snapshot().routing(false);
+    assert_eq!(routing.next_step(&[]), JEV);
+    assert_eq!(routing.next_step(&[(Backend::Jev, Reply::Answered)]), Step::Answered(Backend::Jev));
+    for jev in [Reply::Unreachable, Reply::Busy] {
+        assert_eq!(routing.next_step(&[(Backend::Jev, jev)]), LAYA, "{jev:?}");
+        assert_eq!(routing.next_step(&[(Backend::Jev, jev), (Backend::Laya, Reply::Answered)]), Step::Answered(Backend::Laya));
+    }
+    let both = |jev, laya| routing.next_step(&[(Backend::Jev, jev), (Backend::Laya, laya)]);
+    assert_eq!(both(Reply::Unreachable, Reply::Unreachable), Step::Unavailable);
+    assert_eq!(both(Reply::Unreachable, Reply::Busy), Step::Busy);
+    assert_eq!(both(Reply::Busy, Reply::Unreachable), Step::Busy);
+
+    let laya_off = routed(Choice::HostedFirst, false, VALID).snapshot().routing(false);
+    assert_eq!(laya_off.next_step(&[(Backend::Jev, Reply::Unreachable)]), Step::Unavailable);
+    assert_eq!(laya_off.next_step(&[(Backend::Jev, Reply::Busy)]), Step::Busy);
+}
+
+#[test]
+fn a_failed_answer_goes_back_to_the_caller_and_never_to_the_other_backend() {
+    let local_first = routed(Choice::LocalFirst, true, VALID).snapshot().routing(false);
+    assert_eq!(local_first.next_step(&[(Backend::Laya, Reply::Failed)]), Step::Failed(Backend::Laya));
+    let hosted_first = routed(Choice::HostedFirst, true, VALID).snapshot().routing(false);
+    assert_eq!(hosted_first.next_step(&[(Backend::Jev, Reply::Failed)]), Step::Failed(Backend::Jev));
+}
+
+#[test]
+fn jev_is_asked_only_with_a_key_that_may_work() {
+    for key in [KeyCheck::NotSet, KeyCheck::Rejected] {
+        let local_first = routed(Choice::LocalFirst, true, Some(key)).snapshot().routing(false);
+        assert_eq!(local_first.next_step(&[(Backend::Laya, Reply::Busy)]), Step::Busy, "{key:?}");
+        let hosted_first = routed(Choice::HostedFirst, true, Some(key)).snapshot().routing(false);
+        assert_eq!(hosted_first.next_step(&[]), LAYA, "{key:?}");
+    }
+    // A key Quay couldn't check because Jev was out of reach may work now.
+    let not_checked = routed(Choice::HostedFirst, true, Some(KeyCheck::NotChecked)).snapshot().routing(false);
+    assert_eq!(not_checked.next_step(&[]), JEV);
+}
+
+#[test]
+fn a_local_only_project_never_routes_to_jev() {
+    for choice in [Choice::LocalFirst, Choice::HostedFirst] {
+        let routing = routed(choice, true, VALID).snapshot().routing(true);
+        assert_eq!(routing.next_step(&[]), LAYA, "{choice:?}");
+        assert_eq!(routing.next_step(&[(Backend::Laya, Reply::Busy)]), Step::Refused { by: RefusedBy::Project, laya: Down::Busy });
+        let off = routed(choice, false, VALID).snapshot().routing(true);
+        assert_eq!(off.next_step(&[]), Step::Refused { by: RefusedBy::Project, laya: Down::Unreachable });
+    }
+    let local_only = routed(Choice::LocalOnly, false, None).snapshot().routing(true);
+    assert_eq!(local_only.next_step(&[]), Step::Refused { by: RefusedBy::Choice, laya: Down::Unreachable });
+}
+
+#[test]
+fn every_call_to_laya_is_the_keyless_loopback_call() {
+    for choice in [Choice::LocalOnly, Choice::LocalFirst, Choice::HostedFirst] {
+        for marked in [false, true] {
+            let routing = routed(choice, true, VALID).snapshot().routing(marked);
+            let mut tried = Vec::new();
+            for _ in 0..2 {
+                match routing.next_step(&tried) {
+                    Step::Call(Call::Laya { port }) => {
+                        assert_eq!(port, PORT);
+                        tried.push((Backend::Laya, Reply::Unreachable));
+                    }
+                    Step::Call(Call::Jev) => tried.push((Backend::Jev, Reply::Unreachable)),
+                    _ => break,
+                }
+            }
+        }
+    }
+}

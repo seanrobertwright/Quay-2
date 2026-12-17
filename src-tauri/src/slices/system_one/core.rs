@@ -409,6 +409,145 @@ impl Default for Core {
     }
 }
 
+/// A System One backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Backend {
+    /// The local model: `laya-serve` on a loopback port.
+    Laya,
+    /// The hosted model at `https://api.typesafe.ai`.
+    Jev,
+}
+
+/// What one ask of one backend got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reply {
+    /// `200` with answers. An answer that failed or is unsure is still an answer: it goes back to
+    /// the caller and is never asked of the other backend.
+    Answered,
+    /// An answer that isn't answers and doesn't mean unavailable (a `4xx` or `500`, or a body
+    /// that can't be read). It goes back to the caller and is never asked of the other backend.
+    Failed,
+    /// No connection, or no answer in time.
+    Unreachable,
+    /// Laya `503`, Jev `429` or `529`.
+    Busy,
+}
+
+/// Why a backend can't answer: the two ways of being unavailable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Down {
+    Unreachable,
+    Busy,
+}
+
+/// What forbids the hosted backend for an ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RefusedBy {
+    /// The System One choice is local only.
+    Choice,
+    /// The calling project is a Local-only project.
+    Project,
+}
+
+/// Where one ask goes. Only `Jev` carries the key, so the key can never go to the Laya address,
+/// and the Laya address is always loopback: the driver joins `port` to `127.0.0.1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Call {
+    /// `POST /v1/systemone` on loopback `port`, with no key.
+    Laya { port: u16 },
+    /// `POST /v1/systemone` at `https://api.typesafe.ai`, with the Jev key.
+    Jev,
+}
+
+/// The next step of an ask: call a backend, or end with what the caller gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Call(Call),
+    /// The backend answered; its answers go to the caller.
+    Answered(Backend),
+    /// The backend answered with an error that isn't unavailability; it goes to the caller.
+    Failed(Backend),
+    /// Every backend allowed is unreachable.
+    Unavailable,
+    /// Every backend allowed is unavailable, and one of them is busy.
+    Busy,
+    /// The local Laya is `laya` and the choice or the project (`by`) forbids the hosted Jev.
+    Refused { by: RefusedBy, laya: Down },
+}
+
+/// What an ask may use, read from one snapshot: the backends in the order they are asked, each
+/// with the call that reaches it, or `None` when it can't answer now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Routing {
+    order: Vec<(Backend, Option<Call>)>,
+    /// Set when the hosted Jev is forbidden.
+    refused_by: Option<RefusedBy>,
+}
+
+impl Snapshot {
+    /// What an ask from a project may use, `project_local_only` saying it is a Local-only project.
+    ///
+    /// Under local only, or for a Local-only project, only the local Laya may answer. Under local
+    /// first the local Laya is asked first and Jev only while it is unavailable; under hosted first
+    /// it is the other way round. The local Laya can answer only once it is adopted (and doesn't
+    /// want a key) or supervised and ready; Jev only with a key that is valid, or that Quay
+    /// couldn't check because Jev was out of reach.
+    pub fn routing(&self, project_local_only: bool) -> Routing {
+        let laya_call = match self.local {
+            LocalSnapshot::Adopted | LocalSnapshot::Supervised => Some(Call::Laya { port: self.port }),
+            _ => None,
+        };
+        let jev_call = match self.jev_key {
+            JevKey::Valid { .. } | JevKey::NotChecked => Some(Call::Jev),
+            _ => None,
+        };
+        let laya = (Backend::Laya, laya_call);
+        let jev = (Backend::Jev, jev_call);
+        let refused_by = match self.choice {
+            Choice::LocalOnly => Some(RefusedBy::Choice),
+            _ if project_local_only => Some(RefusedBy::Project),
+            _ => None,
+        };
+        let order = match (refused_by, self.choice) {
+            (Some(_), _) => vec![laya],
+            (None, Choice::HostedFirst) => vec![jev, laya],
+            (None, _) => vec![laya, jev],
+        };
+        Routing { order, refused_by }
+    }
+}
+
+impl Routing {
+    /// The step after the backends in `tried` replied, in the order they were asked. A backend
+    /// that answered, or failed in a way that isn't unavailability, ends the ask: a failed or
+    /// unsure answer is never asked of the other backend. One that is unavailable (unreachable or
+    /// busy), or can't answer now, passes the ask to the next.
+    pub fn next_step(&self, tried: &[(Backend, Reply)]) -> Step {
+        match tried.last() {
+            Some((backend, Reply::Answered)) => return Step::Answered(*backend),
+            Some((backend, Reply::Failed)) => return Step::Failed(*backend),
+            _ => {}
+        }
+        let asked = |backend: Backend| tried.iter().any(|(b, _)| *b == backend);
+        if let Some(call) = self.order.iter().find_map(|(backend, call)| call.filter(|_| !asked(*backend))) {
+            return Step::Call(call);
+        }
+        let busy = |backend: Backend| tried.iter().any(|(b, reply)| *b == backend && *reply == Reply::Busy);
+        if let Some(by) = self.refused_by {
+            let laya = if busy(Backend::Laya) { Down::Busy } else { Down::Unreachable };
+            return Step::Refused { by, laya };
+        }
+        if tried.iter().any(|(_, reply)| *reply == Reply::Busy) {
+            Step::Busy
+        } else {
+            Step::Unavailable
+        }
+    }
+}
+
 /// The core's one rule book: the state after `event`, and the effects it asks for.
 pub fn transition(core: Core, event: Event) -> (Core, Vec<Effect>) {
     let before = core.snapshot();
