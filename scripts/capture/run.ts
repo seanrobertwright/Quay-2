@@ -18,6 +18,7 @@ import { chromium, type Browser, type Locator, type Page } from 'playwright-core
 import { formatDateStamp } from '../../src/lib/dates.ts';
 import {
   buildSidecar,
+  CAPTURE_SCALE,
   CAPTURE_WIDTH,
   capturePaths,
   checkCaptureMachine,
@@ -327,7 +328,7 @@ async function machineFacts(page: Page): Promise<MachineFacts> {
       return context.measureText(sample).width;
     };
     const cascadiaCode = ['serif', 'sans-serif'].some((generic) => width(`"Cascadia Code", ${generic}`) !== width(generic));
-    return { devicePixelRatio: window.devicePixelRatio, innerWidth: window.innerWidth, cascadiaCode };
+    return { devicePixelRatio: window.devicePixelRatio, innerWidth: window.innerWidth, innerHeight: window.innerHeight, cascadiaCode };
   });
   return { ...seen, darkAppTheme: windowsDarkAppTheme() };
 }
@@ -641,7 +642,7 @@ async function captureOverCdp(plan: PlannedStep[], stateDir: string, setState: S
 async function captureByHand(plan: PlannedStep[], stateDir: string, setState: SetState, stills: string, saved: string): Promise<string> {
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    console.log('Quay is open on the capture fixture with no debugging port. Capture its client area only, at 200% scaling.');
+    console.log(`Quay is open on the capture fixture with no debugging port. Capture its client area only, at ${CAPTURE_SCALE * 100}% scaling.`);
     console.log(`Save each shot as <name>.png or <name>.webp in ${saved}`);
     mkdirSync(saved, { recursive: true });
     mkdirSync(stills, { recursive: true });
