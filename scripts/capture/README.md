@@ -42,7 +42,7 @@ pnpm docs:capture <slug> --exe <Quay exe> [--tool <quay-record-replay.exe>] [--p
 - `--exe` is the built Quay to capture. At a release that is the draft release's Quay, unpacked
   from its MSI and never installed, as `RELEASING.md` step 4 shows; otherwise `src-tauri\target\release\tauri-app.exe` from `pnpm tauri build`.
 - `--tool` defaults to `tools\record-replay\target\release\quay-record-replay.exe`. Build it
-  with `cargo build --release --manifest-path tools/record-replay/Cargo.toml`.
+  with `cargo build --release --locked --manifest-path tools/record-replay/Cargo.toml`.
 - `--port` is the loopback debugging port, 9333 unless given. The script stops if anything
   already listens on it, so it never attaches to another program.
 - `--fast` is the replay speed between shots, 10 unless given, from 1 to 100.

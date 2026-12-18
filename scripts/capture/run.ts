@@ -18,6 +18,7 @@ import { chromium, type Browser, type Locator, type Page } from 'playwright-core
 import { formatDateStamp } from '../../src/lib/dates.ts';
 import {
   buildSidecar,
+  CAPTURE_HEIGHT,
   CAPTURE_SCALE,
   CAPTURE_WIDTH,
   capturePaths,
@@ -585,9 +586,11 @@ async function captureOverCdp(plan: PlannedStep[], stateDir: string, setState: S
     const page = await appPage(browser);
     await page.evaluate(() => document.fonts.ready);
     restoreQuayWindow(quay);
-    // The page takes its new width a moment after the window does. A window that never gets
-    // there is the machine check's to report, with the width it has.
-    await page.waitForFunction((width) => window.innerWidth === width, CAPTURE_WIDTH, { timeout: 5000 }).catch(() => undefined);
+    // The page takes its new size a moment after the window does. A window that never gets
+    // there is the machine check's to report, with the size it has.
+    await page
+      .waitForFunction(([width, height]) => window.innerWidth === width && window.innerHeight === height, [CAPTURE_WIDTH, CAPTURE_HEIGHT] as const, { timeout: 5000 })
+      .catch(() => undefined);
     const problems = checkCaptureMachine(await machineFacts(page));
     if (problems.length > 0) throw new Error(['the capture machine is not pinned:', ...problems].join('\n  '));
     const version = await quayVersion(page);

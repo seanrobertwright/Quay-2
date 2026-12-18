@@ -552,13 +552,18 @@ export function darkAppTheme(regQuery: string): boolean | null {
 /** The width in CSS px of Quay's window once restored down, as `tauri.conf.json` sizes it. */
 export const CAPTURE_WIDTH = 1280;
 /**
- * The height in CSS px of the committed full-window stills: Quay's window restored down on a
- * 3840 × 2160 screen at 300%, which holds it under the 800 its config gives it. A shot of
+ * The height in CSS px of the committed full-window stills: Quay's window restored down on the
+ * `CAPTURE_SCREEN` at `CAPTURE_SCALE`, which holds it under the 800 its config gives it. A shot of
  * another size is reported as changed, so the capture refuses a window of another size.
  */
 export const CAPTURE_HEIGHT = 699;
-/** The device pixel ratio of the committed stills, 3840 × 2097: Windows display scaling at 300%. */
+/**
+ * The device pixel ratio of the committed stills, Windows display scaling at 300%. Their size in
+ * device px is `CAPTURE_WIDTH` × `CAPTURE_HEIGHT` times this.
+ */
 export const CAPTURE_SCALE = 3;
+/** The screen, in device px, whose work area at `CAPTURE_SCALE` gives Quay's window `CAPTURE_HEIGHT`. */
+export const CAPTURE_SCREEN = { width: 3840, height: 2160 } as const;
 
 /** What is not pinned on the capture machine, as the capture page reports it; empty when all is. */
 export function checkCaptureMachine(facts: MachineFacts): string[] {
@@ -571,7 +576,7 @@ export function checkCaptureMachine(facts: MachineFacts): string[] {
   if (facts.innerWidth !== CAPTURE_WIDTH || facts.innerHeight !== CAPTURE_HEIGHT) {
     problems.push(
       `Quay's window, restored down, must be ${CAPTURE_WIDTH} × ${CAPTURE_HEIGHT} px, the size of the committed stills; ` +
-        `it is ${facts.innerWidth} × ${facts.innerHeight} px (use a 3840 × 2160 screen at ${CAPTURE_SCALE * 100}%)`,
+        `it is ${facts.innerWidth} × ${facts.innerHeight} px (use a ${CAPTURE_SCREEN.width} × ${CAPTURE_SCREEN.height} screen at ${CAPTURE_SCALE * 100}%)`,
     );
   }
   if (!facts.cascadiaCode) problems.push('install Cascadia Code, the terminal font, on the capture machine');
