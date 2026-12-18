@@ -39,8 +39,8 @@ shot comes from the recordings and is never edited; annotations are overlays the
 pnpm docs:capture <slug> --exe <Quay exe> [--tool <quay-record-replay.exe>] [--port <n>] [--fast <n>] [--ffmpeg <path>] [--by-hand]
 ```
 
-- `--exe` is the built Quay to capture. At a release that is the draft release's installed
-  Quay; otherwise `src-tauri\target\release\tauri-app.exe` from `pnpm tauri build`.
+- `--exe` is the built Quay to capture. At a release that is the draft release's Quay, unpacked
+  from its MSI and never installed, as `RELEASING.md` step 4 shows; otherwise `src-tauri\target\release\tauri-app.exe` from `pnpm tauri build`.
 - `--tool` defaults to `tools\record-replay\target\release\quay-record-replay.exe`. Build it
   with `cargo build --release --manifest-path tools/record-replay/Cargo.toml`.
 - `--port` is the loopback debugging port, 9333 unless given. The script stops if anything
@@ -305,8 +305,9 @@ whenever its still is.
 
 ## The changed-shot report
 
-At a release the maintainer recaptures every tutorial against the draft release's Quay, and the
-report says which shots changed. Each new still is compared with the one committed under its
+At a release the maintainer recaptures every tutorial that has a capture manifest against the
+draft release's Quay, and the report says which shots changed. `RELEASING.md` step 4 makes the
+first-swarm recapture a required check before publishing. Each new still is compared with the one committed under its
 name by a pixel diff, never byte for byte: repeated captures of one screen differ by a
 luminance step of 1 in 255 on a few pixels. A pixel counts as changed when its colour moves past
 `threshold: 0.2`, the default of Playwright's `toHaveScreenshot` and the tolerance the screenshot

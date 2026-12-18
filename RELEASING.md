@@ -96,12 +96,50 @@ A draft is not published. Only people with write access to the repository see it
 
 ### Step 4: Check the Tutorials, Then Publish
 
-Tutorial screenshots are taken by hand, so a release only touches the tutorials whose screens it changes. While no tutorial is published on `master`, there is nothing to check: publish the draft.
+Tutorial screenshots are taken by hand, so a release only touches the tutorials whose screens it changes. The first check does not depend on what pull request authors wrote: it recaptures one tutorial against the draft and compares each shot with the committed one.
 
-1. **Find the tutorials the release changes.** List the pull requests since the last release whose description says they change what a tutorial screenshot shows (the PR template asks), and the tutorials that use a feature the release notes name. Write the release notes in the draft first, so that list is known.
-2. **Walk through those tutorials on the draft.** Install Quay from the draft's Windows installer, downloaded from the draft's page under Releases. Follow each listed tutorial's page, and retake any screenshot that no longer matches, as `scripts/capture/README.md` describes: save each under its still's name, then run `pnpm docs:shots <slug> <folder>`. A tutorial with recordings and a capture manifest, `tools/record-replay/recordings/<slug>/capture.json`, can be recaptured with `pnpm docs:capture` instead. Commit the new stills on a branch, not on `master`: a push to `master` that touches `docs/` or `examples/` deploys the docs, and the docs wait for the release. An agent that checks the draft drives it over CDP: launch the draft's Quay with `QUAY_WEBVIEW_DEBUG_PORT=0` and a fresh `WEBVIEW2_USER_DATA_FOLDER`, and read the port from `DevToolsActivePort` in that folder, as `scripts/capture/README.md` describes under *Driving a built Quay*. There is no need to build Quay locally with a debugging port in its config.
-3. **Publish the release.** Open the draft under Releases and publish it. Installed copies now see the update.
-4. **Deploy the docs.** Check that `pnpm docs:build` passes on the branch with the new stills, then merge it into `master`, with any tutorial fix. The **Deploy Documentation to GitHub Pages** workflow deploys the site from that push.
+1. **Recapture first-swarm against the draft and read its changed-shot report (required).** First-swarm is the one tutorial with a capture manifest, and its stills show the Projects panel, the terminals and the rail that most other stills share. Run it on the capture machine `scripts/capture/README.md` pins (*The capture machine*: display scaling at 300% on a 3840 × 2160 screen, the dark app theme, Cascadia Code); the script checks each and stops, naming what is off. Get its three inputs in a PowerShell window:
+
+   * **The draft's Quay, unpacked, never installed.** Installing it replaces the Quay you work in, and closing that Quay ends every session in it. `msiexec /a` unpacks the MSI into a folder instead:
+
+     ```powershell
+     $draft = Join-Path $env:TEMP "quay-draft-$(New-Guid)"
+     gh release download v0.2.0 -p '*.msi' -D $draft
+     $msi = (Get-ChildItem $draft -Filter *.msi).FullName
+     Start-Process msiexec -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$draft\unpacked`"" -Wait
+     $exe = "$draft\unpacked\PFiles\Quay\tauri-app.exe"
+     ```
+
+   * **The `quay-record-replay` tool**, built with cargo. Inside a Quay terminal, clear Quay's `QUAY_*`, `GIT_CONFIG_*` and `GIT_EDITOR` variables first, or git-dependent steps can hang:
+
+     ```powershell
+     Get-ChildItem env: | Where-Object Name -match '^(QUAY_|GIT_CONFIG_|GIT_EDITOR$)' | ForEach-Object { Remove-Item "env:$($_.Name)" }
+     cargo build --release --locked --manifest-path tools/record-replay/Cargo.toml
+     ```
+
+   * **A free debugging port.** The capture uses 9333 unless `--port` names another, and stops if anything already listens on it. No output from this means the port is free:
+
+     ```powershell
+     Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 9333 -State Listen -ErrorAction SilentlyContinue
+     ```
+
+   Then run the capture and open the report it prints:
+
+   ```powershell
+   pnpm docs:capture first-swarm --exe $exe
+   ```
+
+   It exits 0 once every shot, the report and the sidecar are written, whether or not any shot changed; 1 when the capture fails; 2 on a bad argument. The report is `capture-reports/<version>/index.html`, named after the draft's version. The script stops the Quay it launched by its process id; never stop a Quay by its name, since the Quay you work in has the same name.
+
+   * **No shot changed:** go on to the next step.
+   * **Any shot changed or new:** the release stops here. A changed shot means the draft's screens no longer match the committed stills, here and in every tutorial whose stills show the same part of Quay. Do a screenshot pass in items 2 and 3, or file a retake issue that lists the changed shots, and publish only once the maintainer accepts that issue. The report's changes image marks what moved.
+   * **The capture fails (exit 1):** the release stops, as in *When a tutorial no longer works on the draft* below. The error says what failed, such as a machine setting that is off or a replay that did not reach its step's marker, and the fixture folder it printed is kept for a look.
+
+   The capture writes its new stills beside the tutorial's page and a new `examples/tutorials/first-swarm/sidecar.json`. Commit them only on the screenshot pass's branch; otherwise discard them with `git restore docs/tutorials/swarm/first-swarm examples/tutorials/first-swarm`.
+2. **Find the tutorials the release changes.** Start from the tutorials whose stills show what the first-swarm report found changed. Add the pull requests since the last release whose description says they change what a tutorial screenshot shows (the PR template asks), and the tutorials that use a feature the release notes name. Write the release notes in the draft first, so that list is known.
+3. **Walk through those tutorials on the draft.** Use the draft's Quay unpacked in item 1; never install it. Follow each listed tutorial's page, and retake any screenshot that no longer matches, as `scripts/capture/README.md` describes: save each under its still's name, then run `pnpm docs:shots <slug> <folder>`. A tutorial with recordings and a capture manifest, `tools/record-replay/recordings/<slug>/capture.json`, can be recaptured with `pnpm docs:capture` instead. Commit the new stills on a branch, not on `master`: a push to `master` that touches `docs/` or `examples/` deploys the docs, and the docs wait for the release. An agent that checks the draft drives it over CDP: launch the draft's Quay with `QUAY_WEBVIEW_DEBUG_PORT=0` and a fresh `WEBVIEW2_USER_DATA_FOLDER`, and read the port from `DevToolsActivePort` in that folder, as `scripts/capture/README.md` describes under *Driving a built Quay*. There is no need to build Quay locally with a debugging port in its config.
+4. **Publish the release.** Open the draft under Releases and publish it. Installed copies now see the update.
+5. **Deploy the docs.** Check that `pnpm docs:build` passes on the branch with the new stills, then merge it into `master`, with any tutorial fix. The **Deploy Documentation to GitHub Pages** workflow deploys the site from that push.
 
 #### When a tutorial no longer works on the draft
 
@@ -117,7 +155,7 @@ A tutorial that no longer works holds the release. The draft stays unpublished u
   git push origin v0.2.1
   ```
 
-  If reusing the original tag is strictly required, a repository administrator must temporarily bypass the `v*` tag ruleset before deleting and re-pushing it. The workflow builds a new draft. Walk through the listed tutorials again, since the fix can change what a screenshot shows.
+  If reusing the original tag is strictly required, a repository administrator must temporarily bypass the `v*` tag ruleset before deleting and re-pushing it. The workflow builds a new draft. Run item 1's first-swarm recapture against it and walk through the listed tutorials again, since the fix can change what a screenshot shows.
 * **The tutorial is at fault.** Fix its page on a branch. The fix merges when the release is published.
 
 ---
