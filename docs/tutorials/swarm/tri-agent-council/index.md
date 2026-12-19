@@ -71,7 +71,7 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 
 ::: do
 1. In the rail, point at the `pwsh` terminal under your project and click the **×** at the right end of its row (**Close terminal**). The terminal closes at once. The Council brings its own PowerShell pane, so this one isn't needed.
-2. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Fold the companion with `Ctrl+Shift+B B` so the panes have room. The companion is the panel down the right of the window; the same keys bring it back.
 3. Press `Ctrl+Shift+B S`. The Swarm builder opens in a tab on the stage, on its **Preset Catalog**.
 4. Click the **Tri-Agent Council** card.
 5. Click **Launch Swarm Now**.
@@ -201,7 +201,7 @@ Run node src/cli.ts docs-sample and compare its stdout and exit code with the ex
 :::
 
 ::: see
-![verifier-agent fills the stage: the end of its report shows the summary line Checked 18 links in 5 files: 3 broken., npm test and the typecheck passing, Differences: none, and VERIFIED as its last line.](./05-verified.webp)
+![verifier-agent fills the stage: the end of its report shows the summary line Checked 18 links in 5 files: 3 broken., npm test and the typecheck passing, and VERIFIED as its last line.](./05-verified.webp)
 :::
 
 ::: must
