@@ -412,7 +412,7 @@ npm test; npm run typecheck; node src/cli/main.ts samples/groceries.txt; (Get-Ch
 :::
 
 ::: see
-![The PowerShell pane: twelve tests pass, the type check prints no errors, the receipt ends with a TOTAL of 6.35, the count of .js files is 0, and git status lists changes under src/ only.](./11-check.webp)
+![The PowerShell pane at bottom right, where tsc-watcher was, showing the end of the check: the receipt ends with a TOTAL of 6.35, the count of .js files is 0, and git status lists renames under src/ only. The test and type-check lines have scrolled above it.](./11-check.webp)
 :::
 
 ::: must
