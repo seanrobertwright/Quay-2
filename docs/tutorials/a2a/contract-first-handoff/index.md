@@ -106,7 +106,7 @@ The starter splits the app so two agents can't collide. `backend-agent` owns `sh
 :::
 
 ::: ifnot a pane asks whether you trust this folder
-Claude Code asks once for each new folder: `Quick safety check: Is this a project you created or one you trust?` It lists **No, exit** first, with the cursor on it. Click into each pane that asks, press the Down arrow to move to **Yes, I trust this folder**, and press Enter. That agent then confirms its role.
+Claude Code asks once for each new folder: `Trust this folder?` It lists **No, exit** first, with the cursor on it. Click into each pane that asks, press the Down arrow to move to **Yes, I trust this folder**, and press Enter. That agent then confirms its role.
 :::
 
 ::: ifnot an agent asks you to accept Bypass Permissions mode

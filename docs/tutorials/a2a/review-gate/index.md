@@ -98,7 +98,7 @@ You'll run the agents side by side in a 2x2 grid with `shell`. Both Claude panes
 :::
 
 ::: ifnot a pane asks whether you trust this folder
-Claude Code asks once for each new folder: `Quick safety check: Is this a project you created or one you trust?` It lists **No, exit** first, with the cursor on it. Click into that pane, press the Down arrow to move to **Yes, I trust this folder**, and press Enter. Both panes ask if you started them before answering, so answer each the same way.
+Claude Code asks once for each new folder: `Trust this folder?` It lists **No, exit** first, with the cursor on it. Click into that pane, press the Down arrow to move to **Yes, I trust this folder**, and press Enter. Both panes ask if you started them before answering, so answer each the same way.
 :::
 
 ::: ifnot a pane asks you to accept Bypass Permissions mode
