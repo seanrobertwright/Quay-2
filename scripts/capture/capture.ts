@@ -532,6 +532,7 @@ export function fixtureWorkspaces(input: { project: string; fakeCli: string; sys
 export interface MachineFacts {
   devicePixelRatio: number;
   innerWidth: number;
+  innerHeight: number;
   /** Whether the webview has Cascadia Code, the first font in the terminal's font stack. */
   cascadiaCode: boolean;
   /** Whether the Windows app theme is dark, or null when it can't be read. */
@@ -550,13 +551,33 @@ export function darkAppTheme(regQuery: string): boolean | null {
 
 /** The width in CSS px of Quay's window once restored down, as `tauri.conf.json` sizes it. */
 export const CAPTURE_WIDTH = 1280;
+/**
+ * The height in CSS px of the committed full-window stills: Quay's window restored down on the
+ * `CAPTURE_SCREEN` at `CAPTURE_SCALE`, which holds it under the 800 its config gives it. A shot of
+ * another size is reported as changed, so the capture refuses a window of another size.
+ */
+export const CAPTURE_HEIGHT = 699;
+/**
+ * The device pixel ratio of the committed stills, Windows display scaling at 300%. Their size in
+ * device px is `CAPTURE_WIDTH` × `CAPTURE_HEIGHT` times this.
+ */
+export const CAPTURE_SCALE = 3;
+/** The screen, in device px, whose work area at `CAPTURE_SCALE` gives Quay's window `CAPTURE_HEIGHT`. */
+export const CAPTURE_SCREEN = { width: 3840, height: 2160 } as const;
 
 /** What is not pinned on the capture machine, as the capture page reports it; empty when all is. */
 export function checkCaptureMachine(facts: MachineFacts): string[] {
   const problems: string[] = [];
-  if (facts.devicePixelRatio !== 2) problems.push(`set Windows display scaling to 200%; the webview reports ${facts.devicePixelRatio * 100}% (device pixel ratio ${facts.devicePixelRatio})`);
-  if (facts.innerWidth !== CAPTURE_WIDTH) {
-    problems.push(`Quay's window, restored down, must be ${CAPTURE_WIDTH} px wide; it is ${facts.innerWidth} px wide (is the screen too small at 200%?)`);
+  if (facts.devicePixelRatio !== CAPTURE_SCALE) {
+    problems.push(
+      `set Windows display scaling to ${CAPTURE_SCALE * 100}%; the webview reports ${facts.devicePixelRatio * 100}% (device pixel ratio ${facts.devicePixelRatio})`,
+    );
+  }
+  if (facts.innerWidth !== CAPTURE_WIDTH || facts.innerHeight !== CAPTURE_HEIGHT) {
+    problems.push(
+      `Quay's window, restored down, must be ${CAPTURE_WIDTH} × ${CAPTURE_HEIGHT} px, the size of the committed stills; ` +
+        `it is ${facts.innerWidth} × ${facts.innerHeight} px (use a ${CAPTURE_SCREEN.width} × ${CAPTURE_SCREEN.height} screen at ${CAPTURE_SCALE * 100}%)`,
+    );
   }
   if (!facts.cascadiaCode) problems.push('install Cascadia Code, the terminal font, on the capture machine');
   if (facts.darkAppTheme === null) problems.push('the Windows app theme could not be read from the registry; set it to dark');

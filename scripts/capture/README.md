@@ -39,10 +39,10 @@ shot comes from the recordings and is never edited; annotations are overlays the
 pnpm docs:capture <slug> --exe <Quay exe> [--tool <quay-record-replay.exe>] [--port <n>] [--fast <n>] [--ffmpeg <path>] [--by-hand]
 ```
 
-- `--exe` is the built Quay to capture. At a release that is the draft release's installed
-  Quay; otherwise `src-tauri\target\release\tauri-app.exe` from `pnpm tauri build`.
+- `--exe` is the built Quay to capture. At a release that is the draft release's Quay, unpacked
+  from its MSI and never installed, as `RELEASING.md` step 4 shows; otherwise `src-tauri\target\release\tauri-app.exe` from `pnpm tauri build`.
 - `--tool` defaults to `tools\record-replay\target\release\quay-record-replay.exe`. Build it
-  with `cargo build --release --manifest-path tools/record-replay/Cargo.toml`.
+  with `cargo build --release --locked --manifest-path tools/record-replay/Cargo.toml`.
 - `--port` is the loopback debugging port, 9333 unless given. The script stops if anything
   already listens on it, so it never attaches to another program.
 - `--fast` is the replay speed between shots, 10 unless given, from 1 to 100.
@@ -91,12 +91,13 @@ same name.
 
 The script checks these before the first shot and stops with a list of what is off:
 
-- **Windows display scaling at 200%.** Shots are taken at the device pixel ratio, an integer 2,
-  and never resized. Quay's window, restored down, is 1280 px wide in CSS pixels, so a still is
-  2560 px wide.
-- **Quay's window is 1280 px wide once restored down.** Quay opens maximized, and the script
+- **Windows display scaling at 300%.** Shots are taken at the device pixel ratio, an integer 3,
+  and never resized. The committed stills were retaken at 300% in #1023, so a full-window still
+  is 3840 × 2097. A capture at any other scale would report every shot as changed by its size.
+- **Quay's window is 1280 × 699 px once restored down.** Quay opens maximized, and the script
   [restores its window down](#what-the-script-sets-up) to the 1280 × 800 its config gives it. A
-  screen too small for 2560 × 1600 physical pixels shrinks the window.
+  3840 × 2160 screen at 300% holds the window to 699 px tall, the height of the committed stills.
+  A window of any other size stops the capture, for the same reason as the scale.
 - **Cascadia Code installed.** It is the first font in the terminal's font stack.
 - **The Windows app theme set to dark.** The script reads it from the registry's
   `AppsUseLightTheme`. The webview's `prefers-color-scheme` does not follow the app theme: on a
@@ -304,8 +305,9 @@ whenever its still is.
 
 ## The changed-shot report
 
-At a release the maintainer recaptures every tutorial against the draft release's Quay, and the
-report says which shots changed. Each new still is compared with the one committed under its
+At a release the maintainer recaptures every tutorial that has a capture manifest against the
+draft release's Quay, and the report says which shots changed. `RELEASING.md` step 4 makes the
+first-swarm recapture a required check before publishing. Each new still is compared with the one committed under its
 name by a pixel diff, never byte for byte: repeated captures of one screen differ by a
 luminance step of 1 in 255 on a few pixels. A pixel counts as changed when its colour moves past
 `threshold: 0.2`, the default of Playwright's `toHaveScreenshot` and the tolerance the screenshot
@@ -394,7 +396,8 @@ with WebView2 155:
   reports a device pixel ratio of 2, and a raw CDP `Page.captureScreenshot` comes back
   2560 × 1600 on a 250% display. Each Playwright `page.screenshot` or `locator.screenshot`
   puts the page back to the display's real ratio, so the research read 2.5 after its
-  screenshots. That is why the capture machine pins 200% scaling rather than overriding it.
+  screenshots. That is why the capture machine pins its display scaling, now 300%, rather than
+  overriding it.
 
 Also seen: the debugging port listens on `127.0.0.1` only.
 

@@ -348,15 +348,16 @@ test("the fixture workspace puts the fake CLIs first on the project's PATH and p
   });
 });
 
-test('the capture machine must be pinned: 200% scaling, a 1280 px window, Cascadia Code and the dark theme', () => {
-  const pinned = { devicePixelRatio: 2, innerWidth: 1280, cascadiaCode: true, darkAppTheme: true };
+test('the capture machine must be pinned to the committed stills: 300% scaling, a 1280 × 699 px window, Cascadia Code and the dark theme', () => {
+  const pinned = { devicePixelRatio: 3, innerWidth: 1280, innerHeight: 699, cascadiaCode: true, darkAppTheme: true };
   assert.deepEqual(checkCaptureMachine(pinned), []);
-  const problems = checkCaptureMachine({ devicePixelRatio: 2.5, innerWidth: 1024, cascadiaCode: false, darkAppTheme: false });
+  const problems = checkCaptureMachine({ devicePixelRatio: 2, innerWidth: 1024, innerHeight: 800, cascadiaCode: false, darkAppTheme: false });
   assert.equal(problems.length, 4);
-  assert.match(problems[0], /200%.*2\.5/);
-  assert.match(problems[1], /restored down.*1280.*1024/);
+  assert.match(problems[0], /300%.*device pixel ratio 2\b/);
+  assert.match(problems[1], /1280 × 699.*1024 × 800/);
   assert.match(problems[2], /Cascadia Code/);
   assert.match(problems[3], /dark/);
+  assert.match(checkCaptureMachine({ ...pinned, innerHeight: 800 })[0], /1280 × 699.*1280 × 800/);
   assert.match(checkCaptureMachine({ ...pinned, darkAppTheme: null })[0], /theme/);
 });
 
