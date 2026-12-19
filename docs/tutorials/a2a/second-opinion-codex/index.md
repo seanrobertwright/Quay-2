@@ -114,7 +114,7 @@ The hint is one line at the top of the pane that begins `No events from the even
 ## 3. Open codex beside it
 
 ::: do
-1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+1. Fold the companion, the panel on the window's right with the **Repository**, **Activity** and **Topos** tabs, with `Ctrl+Shift+B B` so the panes have room.
 2. Press `Ctrl+Shift+B`, let go, then type a percent sign, `%`, which on most keyboards is `Shift+5`. The stage splits in two: `author` stays on the left, and the PowerShell terminal from step 1 comes back on the right.
 3. Press `Ctrl+Shift+B O` to move focus to the right pane. Its border lights up.
 4. Press `Ctrl+Shift+B N`. Under **Autonomous AI Agents**, click **Codex**. Leave **Permission Mode** on **Skip Permissions (Default)** and **Model** on its default. Type `codex` in **Terminal Label (Optional)**, replacing anything already there, and click **Start Terminal (Enter)**. `codex` takes the right pane. A new terminal always opens in the pane that has focus, which is why the split comes first.
@@ -219,7 +219,7 @@ A peer has one of three levels on the A2A bus: a full peer, a responder or a lis
 :::
 
 ::: see
-![The Agents panel beside the module bar lists author, claude · full peer, and codex, codex · full peer. On the right, the companion's Activity view for codex shows one From author entry, completed, with the job and, under it, Codex's answer saying it wrote review.md with VERDICT: CHANGES REQUESTED and four findings.](./05-trail.webp)
+![The Agents panel beside the module bar lists author, claude · full peer, and codex, codex · full peer. On the right, the companion's Activity view for codex shows one From author entry, completed, with the job and, under it, Codex's answer saying it wrote review.md with VERDICT: CHANGES REQUESTED and three findings.](./05-trail.webp)
 :::
 
 ::: must
@@ -252,7 +252,7 @@ Poll codex with quay_get_agent_status about every 15 seconds until its status is
 :::
 
 ::: see
-![author says the first line reads VERDICT: CHANGES REQUESTED and the review lists 4 findings, and that codex was already idle at the first check. On the right, codex, its header Ready, says it wrote review.md with VERDICT: CHANGES REQUESTED and four findings.](./06-review-collected.webp)
+![author says the first line reads VERDICT: CHANGES REQUESTED and the review lists 3 findings, and that codex was already idle at the first status check. On the right, codex, its header Ready, says it wrote review.md with VERDICT: CHANGES REQUESTED and three findings.](./06-review-collected.webp)
 :::
 
 ::: must
@@ -290,7 +290,7 @@ Read review.md. For every finding, fix src/retry.ts so it follows SPEC.md, and a
 :::
 
 ::: see
-![author says it fixed all 4 findings in src/retry.ts, added one test per finding, and that npm test passes 8 of 8, npm run typecheck is clean and the 4 new tests fail on the original code. codex is unchanged on the right.](./07-fixes-applied.webp)
+![author says it fixed all 3 review findings in src/retry.ts, added one test for each, and that npm test passes 7 of 7, npm run typecheck is clean and the 3 new tests fail on the original code. codex is unchanged on the right.](./07-fixes-applied.webp)
 :::
 
 ::: must
@@ -326,7 +326,7 @@ npm test; npm run typecheck; npx vitest run --config check/vitest.config.ts; Get
 :::
 
 ::: see
-![The PowerShell pane zoomed to the whole stage: npm test ends with 8 passed, the type check prints no error, the check suite's three tests, for rule 1, rule 2, and rules 3 and 4, all pass with Tests 3 passed (3), then VERDICT: CHANGES REQUESTED, then git status lists src/retry.ts and test/retry.test.ts as modified and check and review.md as new.](./08-check.webp)
+![The PowerShell pane zoomed to the whole stage: npm test ends with 7 passed, the type check prints no error, the check suite's three tests, for rule 1, rule 2, and rules 3 and 4, all pass with Tests 3 passed (3), then VERDICT: CHANGES REQUESTED, then git status lists src/retry.ts and test/retry.test.ts as modified and check and review.md as new.](./08-check.webp)
 :::
 
 ::: must
