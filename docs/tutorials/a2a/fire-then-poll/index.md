@@ -130,7 +130,7 @@ Use quay_send_message to send bench-runner the job below, with wait_for_reply se
 A reply waits at most 60 seconds, and this job takes about three minutes, so `lead` sends it without waiting and gets its prompt back at once. The answer goes into the file mailbox instead: `bench-runner` writes `bench.md`, and its last line, `WINNER:` and a name, says the job is done.
 
 ::: see
-![lead on the left shows Called quay, reports that quay_send_message returned Successfully dispatched task to bench-runner. and is Ready; bench-runner on the right shows the job, prefixed [Peer agent (lead)]:, and is running npm run bench in the foreground, its header showing Working and PowerShell and the rail showing the command under its name.](./03-job-fired.webp)
+![lead on the left shows Called quay, reports that quay_send_message returned Successfully dispatched task to bench-runner. and is Ready; bench-runner on the right shows the job, prefixed [Peer agent (lead)]:, and is running npm run bench in the foreground, its header showing Working and Bash and the rail showing the command under its name.](./03-job-fired.webp)
 :::
 
 ::: must
@@ -223,7 +223,7 @@ Poll bench-runner with quay_get_agent_status about every 15 seconds until its st
 Idle only means `bench-runner`'s turn ended, not that the job is done. A file mailbox job is done when the agent is idle **and** the agreed last line is in the file, which is why `lead` reads `bench.md` instead of trusting the status.
 
 ::: see
-![lead on the left says bench-runner was still working at one check, then that it went idle, quotes WINNER: map as bench.md's last line and recommends keeping map; bench-runner on the right ends with the bottom of its results table and says bench.md has the full table, two sentences recommending map and the last line WINNER: map.](./06-lead-reports.webp)
+![lead on the left quotes WINNER: map as bench.md's last line, recommends keeping map and says bench-runner was already idle at its first check; bench-runner on the right says it wrote bench.md with the results table, two sentences on which implementation to keep and the last line WINNER: map, above its results table.](./06-lead-reports.webp)
 :::
 
 ::: must

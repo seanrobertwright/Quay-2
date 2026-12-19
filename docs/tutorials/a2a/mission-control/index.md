@@ -165,7 +165,7 @@ Read SPEC.md and AGENTS.md, then write PLAN.md: the functions in src/stats.ts, t
 :::
 
 ::: see
-![The companion's Activity view for verifier-agent: one entry, From You, with the npm test task and the status completed, the verifier's reply under it giving Tests 6 failed (6) and listing the failing tests by name, and its PowerShell tool call running npm test below, marked failed because the tests fail.](./04-two-working.webp)
+![The companion's Activity view for verifier-agent: one entry, From You, with the npm test task and the status completed, the verifier's reply under it giving Tests 6 failed (6) and listing the failing tests by name, then the line BASELINE.](./04-two-working.webp)
 :::
 
 ::: must
@@ -369,7 +369,7 @@ npm test; node src/cli.ts sample.txt; git status --short
 :::
 
 ::: see
-![The grid with terminal-shell focused at bottom right: Vitest passes all six tests, the CLI prints Lines: 5  Words: 69  Top word: the (12), and git status lists M src/stats.ts and ?? PLAN.md; the agents' panes show their roll-call answers and the verifier's VERIFIED.](./10-checked.webp)
+![The grid with terminal-shell focused at bottom right: Vitest passes all six tests, the CLI prints Lines: 5  Words: 69  Top word: the (12), and git status lists M src/stats.ts and ?? PLAN.md; planner-agent's pane shows its roll-call answer and verifier-agent's pane ends with VERIFIED.](./10-checked.webp)
 :::
 
 ::: must
