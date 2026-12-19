@@ -136,7 +136,7 @@ Read AGENTS.md. You own shared/types.ts and server/. Write no code yet: frontend
 :::
 
 ::: see
-![backend-agent, on the left, below the pasted prompt: one line saying it will write the contract in shared/types.ts when frontend-agent asks and start on server/ after CONTRACT AGREED. Both badges show Ready, and frontend-agent still shows only its role reply.](./03-backend-ready.webp)
+![backend-agent, on the left, below the pasted prompt: one line saying it has read AGENTS.md and is waiting for frontend-agent to ask for the contract in shared/types.ts. Both badges show Ready, and frontend-agent still shows only its role reply.](./03-backend-ready.webp)
 :::
 
 ::: must
@@ -184,7 +184,7 @@ Read AGENTS.md. You build the notes UI in web/ only, against the contract in sha
 - Whether `frontend-agent` calls `quay_list_agents` first or sends straight to `backend-agent` by name.
 - The time each round takes.
 - The number of rounds. Usually `backend-agent` leaves pinning out of v1 and `frontend-agent` asks for it, which gives `CONTRACT v2 READY`. If v1 already covers pinning, there is no change round, and `CONTRACT AGREED` follows v1.
-- A toast at the top right for each message. It shows for a few seconds; the blue **Incoming A2A Task from frontend-agent** banner in `backend-agent`'s pane stays.
+- A toast at the top right for each message, and a blue **Incoming A2A Task from frontend-agent** banner at the top of `backend-agent`'s pane. Each shows for a few seconds; the `[Peer agent (frontend-agent)]:` lines in the pane stay.
 :::
 
 ::: ifnot frontend-agent says the reply timed out, that backend-agent is still working, or that its message is queued
@@ -210,7 +210,7 @@ Each agent's **Activity** view, in the companion on the window's right, lists th
 :::
 
 ::: see
-![frontend-agent's Activity view in the companion, scrolled to the bottom. The last To backend-agent entry reads CONTRACT AGREED. Build server/ against shared/types.ts. and shows dispatched, with frontend-agent's own Read, Write and Bash calls listed after it. Above it, a completed To backend-agent entry asks for the pinning changes to shared/types.ts, with backend-agent's reply ending CONTRACT v2 READY under it.](./05-message-trail.webp)
+![frontend-agent's Activity view in the companion, scrolled to the bottom. The last To backend-agent entry reads CONTRACT AGREED. Build server/ against shared/types.ts. and shows dispatched, with frontend-agent's own Bash and Write calls listed after it. Above it, the completed To backend-agent entry for the pinning change ends with backend-agent's reply, CONTRACT v2 READY.](./05-message-trail.webp)
 :::
 
 ::: must
@@ -241,7 +241,7 @@ Each agent's **Activity** view, in the companion on the window's right, lists th
 :::
 
 ::: see
-![Both agents have finished. backend-agent, on the left, ends its summary with the tests it wrote and the choices it made beyond the contract; frontend-agent, on the right, ends with the UI it built, including the Pin/Unpin and Delete buttons on each note, and the types it imports from shared/types.ts. Both badges show Ready.](./06-both-done.webp)
+![Both agents have finished. backend-agent, on the left, ends its summary with the tests it wrote and the choices it made beyond the contract; frontend-agent, on the right, ends with the UI it built, including the Pin/Unpin and Delete buttons on each note, its relative /api URLs, and that it left shared/ and server/ alone. Both badges show Ready.](./06-both-done.webp)
 :::
 
 ::: must
