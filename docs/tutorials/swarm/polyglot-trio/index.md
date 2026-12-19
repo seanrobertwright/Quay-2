@@ -92,7 +92,7 @@ The four panes this step opens are four different programs: Claude Code, Antigra
 - Four panes in a 2x2 grid: `claude-dev` top left, `agy-planner` top right, `codex-reviewer` bottom left and `test-runner` bottom right.
 - The rail lists the PowerShell pane from step 1, then `claude-dev`, `agy-planner`, `codex-reviewer` and `test-runner`.
 - `claude-dev` and `codex-reviewer` each confirm their role in one line. `agy-planner` shows no role.
-- The headers of `claude-dev`, `agy-planner` and `codex-reviewer` each carry a red **SKIP** tag.
+- The rail rows of `claude-dev`, `agy-planner` and `codex-reviewer` each carry a red **SKIP** tag, and their headers a green **Skip** tag.
 :::
 
 ::: may
