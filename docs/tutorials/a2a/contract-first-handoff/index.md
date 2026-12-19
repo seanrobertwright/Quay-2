@@ -281,7 +281,7 @@ npm start
 :::
 
 ::: see
-![app in the right pane, beside backend-agent: npm start runs vite build web, which writes dist/index.html and one script, then the server prints Listening on http://localhost:3001. Another program held port 3000 on the machine this was taken on, so this still follows the EADDRINUSE If not below; with port 3000 free, the line reads http://localhost:3000.](./07-app-started.webp)
+![app in the right pane, beside backend-agent: npm start runs vite build web, which writes dist/index.html and one script, then the server prints Listening on http://localhost:3001, as in the EADDRINUSE If not below.](./07-app-started.webp)
 :::
 
 ::: must
