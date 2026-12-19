@@ -123,7 +123,7 @@ Build the bookmarks API described in API.md, inside server/ only. Implement ever
 :::
 
 ::: see
-![backend-agent reads API.md and writes server/app.ts; its pane header reads Working, with the tool it is using, while frontend-agent waits and reads Ready.](./03-backend-working.webp)
+![backend-agent has written server/app.ts and runs the tests; its pane header reads Working, with the tool it is using, while frontend-agent waits and reads Ready.](./03-backend-working.webp)
 :::
 
 ::: must
@@ -155,7 +155,7 @@ Build the bookmarks UI described in API.md, inside web/ only. In web/src/App.tsx
 :::
 
 ::: see
-![frontend-agent at work, its pane header reading Working as it reads web/index.html, while backend-agent has already finished and reads Ready.](./04-both-working.webp)
+![frontend-agent at work, its pane header reading Working as it reads its first files under web/, while backend-agent has already finished and reads Ready.](./04-both-working.webp)
 :::
 
 ::: must
