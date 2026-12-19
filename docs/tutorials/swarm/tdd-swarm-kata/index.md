@@ -118,7 +118,7 @@ Your Claude Code sign-in can't use `claude-sonnet-5-5`, the model the TDD Swarm 
 
 ::: do
 1. Close the PowerShell pane from step 1, which you don't need again: in the rail, hover over `pwsh` under the project and click the **×** that appears, **Close terminal**.
-2. Closing it leaves the stage showing one pane. Click **2 x 2 grid**, the fourth layout button at the top right of the stage, to bring the four panes back.
+2. The four swarm panes stay in their 2x2 grid. If the stage shows only one pane, click **2 x 2 grid**, the fourth layout button at the top right of the stage, to bring the four back.
 3. Click inside `test-runner`, the bottom-left pane. Its border lights up.
 :::
 
