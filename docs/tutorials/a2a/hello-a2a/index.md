@@ -43,17 +43,18 @@ git init -b main; git add -A; git commit -m Starter; npm install
 :::
 
 ::: see
-![The PowerShell pane in the hello-a2a folder, the only terminal in the rail: git makes the Starter commit, then npm install ends with found 0 vulnerabilities and an npm notice that a new major version of npm is available.](./01-starter-installed.webp)
+![The PowerShell pane in the hello-a2a folder, the only terminal in the rail: git makes the Starter commit, then npm install adds the packages, prints its audit summary and ends with an npm notice that a new major version of npm is available.](./01-starter-installed.webp)
 :::
 
 ::: must
 - `git commit` prints `Starter` as the message.
-- `npm install` ends with `found 0 vulnerabilities`.
+- `npm install` adds the packages and prints no `npm error` line.
 :::
 
 ::: may
 - The commit id, and the package counts and timings `npm install` prints.
-- Whether `npm install` ends with an `npm notice` block about a new major version of npm, after `found 0 vulnerabilities`.
+- The audit summary `npm install` prints, `found 0 vulnerabilities` or a count of vulnerabilities. It changes as new advisories are published against the starter's packages, and this tutorial never builds or runs the starter.
+- Whether `npm install` ends with an `npm notice` block about a new major version of npm, after the audit summary.
 :::
 
 ::: ifnot node or npm is not recognised
@@ -99,7 +100,7 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 :::
 
 ::: ifnot asker asks whether you trust this folder
-Claude Code asks once for each new folder: `Quick safety check: Is this a project you created or one you trust?` It lists **No, exit** first, with the cursor on it. Click into `asker`, press the Down arrow to move to **Yes, I trust this folder**, and press Enter.
+Claude Code asks once for each new folder: `Trust this folder?`, with the folder's path under it. It lists **No, exit** first, with the cursor on it. Click into `asker`, press the Down arrow to move to **Yes, I trust this folder**, and press Enter.
 :::
 
 ::: ifnot asker asks you to accept Bypass Permissions mode
@@ -311,11 +312,11 @@ Call quay_broadcast with the text: Hello, A2A is working. Then tell me it was se
 :::
 
 ::: see
-![The Swarm Broadcast from asker toast in the top right reads Hello, A2A is working.; answerer's pane shows the same broadcast in a banner along its top and [Broadcast Notice]: Hello, A2A is working. as its newest prompt, while asker is still at work on the call.](./08-broadcast.webp)
+![The Swarm Broadcast from asker toast in the top right reads Hello, A2A is working.; answerer's pane shows the same broadcast in a banner along its top and [Peer agent broadcast (asker)]: Hello, A2A is working. as its newest prompt, while asker is still at work on the call.](./08-broadcast.webp)
 :::
 
 ::: must
-- `answerer`'s pane shows `[Broadcast Notice]: Hello, A2A is working.`
+- `answerer`'s pane shows `[Peer agent broadcast (asker)]: Hello, A2A is working.`
 - `asker`'s own pane does not: a broadcast reaches every other peer, never its sender.
 - `asker` says the notice reached `answerer`. A broadcast never waits for replies, so whatever `answerer` says back stays in its own pane.
 :::
@@ -370,7 +371,7 @@ An agent changed a file it was told to leave alone. Paste `git checkout -- .` in
 - ✅ `asker`'s Activity view shows both messages it sent to `answerer`, and the `package.json` one is `completed` with a reply naming `hello-a2a` and `0.3.0`.
 - ✅ `answerer`'s Activity view shows your message, `From You`, `completed` with a reply.
 - ✅ `asker`'s pane quotes a reply naming `hello-a2a` and `0.3.0`.
-- ✅ `answerer`'s pane shows `[Broadcast Notice]: Hello, A2A is working.`
+- ✅ `answerer`'s pane shows `[Peer agent broadcast (asker)]: Hello, A2A is working.`
 - ✅ `git status --short` printed nothing.
 :::
 
