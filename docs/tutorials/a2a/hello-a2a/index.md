@@ -43,18 +43,17 @@ git init -b main; git add -A; git commit -m Starter; npm install
 :::
 
 ::: see
-![The PowerShell pane in the hello-a2a folder, the only terminal in the rail: git makes the Starter commit, then npm install adds the packages, prints its audit summary and ends with an npm notice that a new major version of npm is available.](./01-starter-installed.webp)
+![The PowerShell pane in the hello-a2a folder, the only terminal in the rail: git makes the Starter commit, then npm install ends with found 0 vulnerabilities and an npm notice that a new major version of npm is available.](./01-starter-installed.webp)
 :::
 
 ::: must
 - `git commit` prints `Starter` as the message.
-- `npm install` adds the packages and prints no `npm error` line.
+- `npm install` ends with `found 0 vulnerabilities`.
 :::
 
 ::: may
 - The commit id, and the package counts and timings `npm install` prints.
-- The audit summary `npm install` prints, `found 0 vulnerabilities` or a count of vulnerabilities. It changes as new advisories are published against the starter's packages, and this tutorial never builds or runs the starter.
-- Whether `npm install` ends with an `npm notice` block about a new major version of npm, after the audit summary.
+- Whether `npm install` ends with an `npm notice` block about a new major version of npm, after `found 0 vulnerabilities`.
 :::
 
 ::: ifnot node or npm is not recognised
