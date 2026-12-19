@@ -69,7 +69,7 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 ## 2. Launch the TDD Swarm
 
 ::: do
-1. Press `Ctrl+Shift+B b` to fold the **companion**, the panel down the window's right edge, so the four panes have room. The same keys bring it back.
+1. Press `Ctrl+Shift+B B` to fold the **companion**, the panel down the window's right edge, so the four panes have room. The same keys bring it back.
 2. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a stage tab, with **Dev & Watcher** selected.
 3. Click the **TDD Swarm** card.
 4. Click **Launch Swarm Now**.
