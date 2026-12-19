@@ -305,7 +305,7 @@ It still works; the lesson is just quieter. When it finishes, paste `Thanks. Fro
 :::
 
 ::: see
-![The Visual Diff & File Changes drawer filtered to try-index: dedupe.ts entries from lead-dev, marked Write, the first open on the right with the start of the union-find.](./08-diff-inspector.webp)
+![The Visual Diff & File Changes drawer filtered to try-index: a dedupe.ts entry from lead-dev, marked Write, open on the right with the start of the union-find.](./08-diff-inspector.webp)
 :::
 
 ::: must
@@ -338,7 +338,7 @@ npm run compare -- try-scan try-index
 :::
 
 ::: see
-![main-shell: the compare table has one row per experiment. Both pass 6/6, but try-scan takes over 5 s on 50,000 contacts and fails the 500 ms bar, while try-index takes 64 ms, finds 2500 groups and passes.](./09-compare.webp)
+![main-shell: the compare table has one row per experiment. Both pass 6/6, but try-scan takes over 5 s on 50,000 contacts and fails the 500 ms bar, while try-index takes 122 ms, finds 2500 groups and passes.](./09-compare.webp)
 :::
 
 ::: must
