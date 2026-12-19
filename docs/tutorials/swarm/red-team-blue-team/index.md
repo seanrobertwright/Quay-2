@@ -98,7 +98,7 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 :::
 
 ::: ifnot a pane asks whether you trust this folder
-Claude Code asks "Quick safety check: Is this a project you created or one you trust?" once for each new folder, in both panes, with **No, exit** selected. Click into each pane, press Down to select **Yes, I trust this folder**, then press Enter. It then confirms its role.
+Claude Code asks "Trust this folder?" once for each new folder, in both panes, with **No, exit** selected. Click into each pane, press Down to select **Yes, I trust this folder**, then press Enter. It then confirms its role.
 :::
 
 ::: ifnot an agent asks you to accept Bypass Permissions mode

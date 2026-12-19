@@ -159,7 +159,7 @@ Change it to **Claude Code**. This page's steps, and its screenshots, assume all
 :::
 
 ::: ifnot a pane asks whether you trust this folder
-Claude Code asks once for each new folder: `Quick safety check: Is this a project you created or one you trust?` It lists **No, exit** first, with the cursor on it, and a grid cell may show only that option. Click into each pane that asks, press the Down arrow to move to **Yes, I trust this folder**, and press Enter. That agent then confirms its role. While the question waits, the pane also shows the plugin hint, which goes away once you answer.
+Claude Code asks once for each new folder: `Trust this folder?` It lists **No, exit** first, with the cursor on it, and a grid cell may show only that option. Click into each pane that asks, press the Down arrow to move to **Yes, I trust this folder**, and press Enter. That agent then confirms its role. While the question waits, the pane also shows the plugin hint, which goes away once you answer.
 :::
 
 ::: ifnot a pane asks you to accept Bypass Permissions mode

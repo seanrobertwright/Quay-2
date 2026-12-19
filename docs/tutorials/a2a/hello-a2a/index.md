@@ -99,7 +99,7 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 :::
 
 ::: ifnot asker asks whether you trust this folder
-Claude Code asks once for each new folder: `Trust this folder?`, with the folder's path under it. It lists **No, exit** first, with the cursor on it. Click into `asker`, press the Down arrow to move to **Yes, I trust this folder**, and press Enter.
+Claude Code asks once for each new folder: `Trust this folder?` It lists **No, exit** first, with the cursor on it. Click into `asker`, press the Down arrow to move to **Yes, I trust this folder**, and press Enter.
 :::
 
 ::: ifnot asker asks you to accept Bypass Permissions mode
