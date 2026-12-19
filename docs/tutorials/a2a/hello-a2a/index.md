@@ -311,11 +311,11 @@ Call quay_broadcast with the text: Hello, A2A is working. Then tell me it was se
 :::
 
 ::: see
-![The Swarm Broadcast from asker toast in the top right reads Hello, A2A is working.; answerer's pane shows the same broadcast in a banner along its top and [Broadcast Notice]: Hello, A2A is working. as its newest prompt, while asker is still at work on the call.](./08-broadcast.webp)
+![The Swarm Broadcast from asker toast in the top right reads Hello, A2A is working.; answerer's pane shows the same broadcast in a banner along its top and [Peer agent broadcast (asker)]: Hello, A2A is working. as its newest prompt, while asker is still at work on the call.](./08-broadcast.webp)
 :::
 
 ::: must
-- `answerer`'s pane shows `[Broadcast Notice]: Hello, A2A is working.`
+- `answerer`'s pane shows `[Peer agent broadcast (asker)]: Hello, A2A is working.`
 - `asker`'s own pane does not: a broadcast reaches every other peer, never its sender.
 - `asker` says the notice reached `answerer`. A broadcast never waits for replies, so whatever `answerer` says back stays in its own pane.
 :::
@@ -370,7 +370,7 @@ An agent changed a file it was told to leave alone. Paste `git checkout -- .` in
 - ✅ `asker`'s Activity view shows both messages it sent to `answerer`, and the `package.json` one is `completed` with a reply naming `hello-a2a` and `0.3.0`.
 - ✅ `answerer`'s Activity view shows your message, `From You`, `completed` with a reply.
 - ✅ `asker`'s pane quotes a reply naming `hello-a2a` and `0.3.0`.
-- ✅ `answerer`'s pane shows `[Broadcast Notice]: Hello, A2A is working.`
+- ✅ `answerer`'s pane shows `[Peer agent broadcast (asker)]: Hello, A2A is working.`
 - ✅ `git status --short` printed nothing.
 :::
 
