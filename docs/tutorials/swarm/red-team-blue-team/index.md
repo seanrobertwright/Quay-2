@@ -126,7 +126,7 @@ Read AGENTS.md, then attack the JSON API under /api in server/app.ts as the red 
 :::
 
 ::: see
-![red-team fills the stage with the end of its round-one report: the delete test's proof that alice can delete bob's note 3 because the DELETE has no user_id in its WHERE clause, then a failing test in test/exploits/search-sql-injection.test.ts that proves a quote-injected search returns bob's private note, and its summary that both are tenant-scoping failures in the /api routes.](./03-red-round-one.webp)
+![red-team fills the stage with the end of its round-one report: one of its failing tests proves that a quote-injected search returns bob's secret note to alice, because the search route builds its SQL by pasting the query text in, and it adds that both of its tests stay red until blue-team scopes the delete and the search to the owner.](./03-red-round-one.webp)
 :::
 
 ::: must
@@ -163,7 +163,7 @@ Read AGENTS.md, then run npm test. The red team has added failing tests under te
 :::
 
 ::: see
-![Both panes after blue-team's round one: each header shows a green dot and Ready. red-team's pane ends with its round-one report, and blue-team's ends with its notes that % and _ still act as search wildcards, which it left alone to keep the change minimal, and that it edited nothing under test/.](./04-blue-round-one.webp)
+![Both panes after blue-team's round one: each header shows a green dot and Ready. red-team's pane ends with its round-one report, and blue-team's ends with its note that % and _ still act as search wildcards, which it left alone, and that it is ready for the next round.](./04-blue-round-one.webp)
 :::
 
 ::: must
@@ -198,7 +198,7 @@ Round two. Blue has fixed the API; now attack the HTML pages in server/app.ts an
 :::
 
 ::: see
-![red-team fills the stage with the end of its round-two report: a failing test for a shared note's title becoming a live element on another user's home page, one in test/exploits/xss-title-in-head.test.ts for a title that breaks out of the page's title tag on its own page, and its summary of three unescaped sinks in server/pages.ts, each breaking rule 3.](./05-red-round-two.webp)
+![red-team fills the stage with the end of its round-two report: a failing test for a shared note's title becoming a live element on another user's home page, one in test/exploits/xss-note-title-in-head.test.ts for a title that breaks out of the page's title tag on the note's own page, and its summary of three unescaped sinks in server/pages.ts, each breaking rule 3.](./05-red-round-two.webp)
 :::
 
 ::: must

@@ -43,7 +43,7 @@ git init -b main; git add -A; git commit -m Starter; npm install
 :::
 
 ::: see
-![The PowerShell pane in the project folder: git makes the Starter commit with the starter's 15 files, then npm install adds 38 packages and finds 0 vulnerabilities.](./01-starter-installed.webp)
+![The PowerShell pane in the project folder: git makes the Starter commit with the starter's 15 files, then npm install adds 39 packages and finds 0 vulnerabilities.](./01-starter-installed.webp)
 :::
 
 ::: must
@@ -194,7 +194,7 @@ Read TRACE.md and AGENTS.md. Fix the three causes in src/cart.ts with the smalle
 :::
 
 ::: see
-![The grid, with focus on patcher in the bottom-left pane: the end of its reply, which says how removing a SKU that isn't in the cart now behaves and ends with PATCHED, beside tracer's TRACED 3.](./05-patched.webp)
+![The grid, with focus on patcher in the bottom-left pane: the end of its reply, which says it changed nothing under test/ and ends with PATCHED, beside tracer's TRACED 3.](./05-patched.webp)
 :::
 
 ::: must
@@ -233,7 +233,7 @@ Run npm test and npm run typecheck yourself, then read git diff, BUG-REPORT.md a
 :::
 
 ::: see
-![verifier fills the stage: the end of its reply says each cause in TRACE.md matches the code and is fixed, each cart's receipt now matches the report, lists two small notes that don't block, and ends with VERIFIED.](./06-verified.webp)
+![verifier fills the stage: the end of its reply says the existing tests are unchanged and each cart's receipt now matches the report, adds one note that doesn't block, and ends with VERIFIED.](./06-verified.webp)
 :::
 
 ::: must
