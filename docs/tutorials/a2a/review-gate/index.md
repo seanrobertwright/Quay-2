@@ -160,7 +160,7 @@ Read AGENTS.md. Implement createLimiter in src/limiter.ts so that npm test passe
 :::
 
 ::: see
-![developer zoomed to the whole stage: its summary opens with npm test passes: all 4 tests in test/limiter.test.ts pass, says the typecheck is clean and nothing is staged or committed, then explains how the limiter works.](./04-tests-green.webp)
+![developer zoomed to the whole stage: its summary opens with npm test passes: 4 of 4 tests, says the typecheck is clean and nothing is staged or committed, then explains how the limiter works.](./04-tests-green.webp)
 :::
 
 ::: must
@@ -200,7 +200,7 @@ Now pass the review gate. Stage everything with git add -A, then call quay_send_
 :::
 
 ::: see
-![Round 1's verdict: reviewer's header reads Ready and its numbered list ends with CHANGES REQUESTED, failing the tests and CHANGELOG.md items. developer already has the answer and is working on the fixes, its header showing a Bash call.](./05-round-one-verdict.webp)
+![Round 1's verdict: reviewer's header reads Ready and its numbered list ends with a failing CHANGELOG.md item and CHANGES REQUESTED. developer already has the answer and is working on the fixes, its header showing Working.](./05-round-one-verdict.webp)
 :::
 
 ::: must
@@ -246,7 +246,7 @@ The reviewer's Activity view lists every message it got on the A2A bus, with the
 :::
 
 ::: see
-![The companion's Activity view for reviewer: a From developer entry for Review round 1 that reads completed, with an answer ending CHANGES REQUESTED, then the reviewer's Bash git diff --cached call, then the bottom From developer entry, Review round 2, completed, with the answer Every item passes: and a numbered list ending APPROVED.](./06-trail-approved.webp)
+![The companion's Activity view for reviewer: From developer entries that read completed with answers ending CHANGES REQUESTED, including one asking the reviewer to repeat its round 1 verdict, then the bottom From developer entry, Review round 2, completed, with the answer No checklist item fails: and a list ending APPROVED, followed by the reviewer's Bash git diff --cached call for that round.](./06-trail-approved.webp)
 :::
 
 ::: must
@@ -291,13 +291,13 @@ npm test; git log --oneline; git show --stat --format= HEAD; git status --short
 :::
 
 ::: see
-![The grid at the end: shell, the focused cell, shows two commits, feat: add fixed-window rate limiter on top of Starter, and a last commit that changes CHANGELOG.md, src/limiter.ts and test/limiter.test.ts, then a bare prompt; developer and reviewer sit at their prompts beside and below it.](./07-committed.webp)
+![The grid at the end: shell, the focused cell, shows two commits, feat: add fixed-window rate limiter on top of Starter, and a last commit that changes CHANGELOG.md, src/limiter.ts and a test file, then a bare prompt; developer and reviewer sit at their prompts beside and below it.](./07-committed.webp)
 :::
 
 ::: must
-- Vitest ends with `Test Files  1 passed (1)` and every test passing. Scroll up in the pane, or press `Ctrl+Shift+B Z` to zoom it, to see it.
+- Vitest ends with every test file and every test passing. Scroll up in the pane, or press `Ctrl+Shift+B Z` to zoom it, to see it.
 - `git log --oneline` lists exactly two commits: `feat: add fixed-window rate limiter` on top, then `Starter`.
-- The last commit changes `CHANGELOG.md`, `src/limiter.ts` and `test/limiter.test.ts`, and nothing else.
+- The last commit changes `CHANGELOG.md`, `src/limiter.ts` and test files under `test/`, and nothing else.
 - `git status --short` prints nothing, so the prompt comes straight after the file list.
 :::
 
@@ -313,7 +313,7 @@ The developer stopped before committing. Read its last message: if round 4 was n
 ::: done
 - ✅ The reviewer's last answer in its Activity view ends with `APPROVED`, and no answer before it does.
 - ✅ `git log --oneline` shows the `feat: add fixed-window rate limiter` commit on top of `Starter`.
-- ✅ That commit touches `CHANGELOG.md`, `src/limiter.ts` and `test/limiter.test.ts` only.
+- ✅ That commit touches `CHANGELOG.md`, `src/limiter.ts` and test files under `test/` only.
 - ✅ `npm test` passes and `git status --short` is empty.
 :::
 
