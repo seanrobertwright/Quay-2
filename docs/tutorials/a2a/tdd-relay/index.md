@@ -170,7 +170,7 @@ Read AGENTS.md. Replace the todo in test/duration.test.ts with failing Vitest te
 ::: must
 - `test-runner` re-ran on its own when `test-architect` saved the tests, and every test fails: the `Tests` line shows only a `failed` count.
 - `test-architect` says it sent the hand-off without waiting, and its header goes back to **Ready**.
-- A blue banner across the top of `feature-impl`'s pane reads **Incoming A2A Task from test-architect:** and the start of the hand-off message, and `feature-impl` starts working.
+- `feature-impl` starts working: its header shows **Working** or the tool it is running.
 :::
 
 ::: may
@@ -178,11 +178,12 @@ Read AGENTS.md. Replace the todo in test/duration.test.ts with failing Vitest te
 - Whether `test-architect` calls `quay_list_agents` first to find `feature-impl`.
 - How long it takes, and the agents' wording.
 - A toast at the top right of the window, `test-architect` → `feature-impl` with the message under **TASK DELEGATION:**, shows for a few seconds as the hand-off is delivered. It may be gone before you look.
+- A blue banner across the top of `feature-impl`'s pane reads **Incoming A2A Task from test-architect:** and the start of the hand-off message. It closes on its own ten seconds after the hand-off arrives, so it is often gone by the time `test-architect` says **Ready**.
 - While an agent works, its header shows what it is doing, such as **Working** or **Bash**, instead of **Ready**.
 - Grey text in a Claude Code pane's input box, such as `commit this`, is a suggestion Claude Code offers. Leave it alone.
 :::
 
-::: ifnot test-architect stopped without sending, and no banner appeared in feature-impl
+::: ifnot test-architect stopped without sending, and feature-impl never started working
 Paste `Now send feature-impl the message from my last prompt with quay_send_message, wait_for_reply false.` into `test-architect`.
 :::
 
@@ -202,7 +203,7 @@ It set `wait_for_reply` true. The message was delivered anyway, so the relay car
 :::
 
 ::: see
-![test-runner has turned green: every test passes and none fails. feature-impl has finished and its header says Ready, and test-architect is at work again under an Incoming A2A Task from feature-impl: GREEN banner.](./05-watcher-green.webp)
+![test-runner has turned green: every test passes and none fails. feature-impl has finished and its header says Ready, and test-architect is at work again on the GREEN message.](./05-watcher-green.webp)
 :::
 
 ::: must
@@ -235,7 +236,7 @@ Paste `Run git checkout -- test to undo your changes there, then make the tests 
 :::
 
 ::: must
-- A blue banner across the top of `test-architect`'s pane reads **Incoming A2A Task from feature-impl:** `GREEN`, then `test-architect` starts working.
+- When `GREEN` arrives, `test-architect` starts working again.
 - The last line of `test-architect`'s reply is `RELAY DONE`.
 - `test-architect`, `feature-impl` and `reviewer` all end **Ready**.
 :::
@@ -244,9 +245,10 @@ Paste `Run git checkout -- test to undo your changes there, then make the tests 
 - Anything `test-architect` says before its last line, and the number of tests it reports.
 - Anything `feature-impl` says after sending `GREEN`, such as a note on an edge case it left alone.
 - A toast at the top right, `feature-impl` → `test-architect` with `GREEN`, for a few seconds.
+- A blue banner across the top of `test-architect`'s pane reads **Incoming A2A Task from feature-impl:** `GREEN`. It closes on its own ten seconds after `GREEN` arrives.
 :::
 
-::: ifnot feature-impl says Ready, no banner arrived, and test-architect is still waiting
+::: ifnot feature-impl says Ready, and test-architect never started working again
 Paste `Send test-architect the message GREEN with quay_send_message, target_terminal_id test-architect, wait_for_reply false.` into `feature-impl`.
 :::
 

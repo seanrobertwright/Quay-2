@@ -150,7 +150,7 @@ You are a worker. You own src/cli/ and nothing else. Read AGENTS.md, then wait f
 The `shell` terminal keeps running behind the grid, and the rail still lists it. You bring it back in step 8.
 
 ::: see
-![A 2x2 grid: lead top left, parser-dev top right, render-dev bottom left and cli-dev bottom right, each confirming its role in one line, while the rail lists shell first and then the four agents with Role: Lead, Role: Parser Worker, Role: Render Worker and Role: CLI Worker under their names.](./03-crew-launched.webp)
+![A 2x2 grid: lead top left, parser-dev top right, render-dev bottom left and cli-dev bottom right, each confirming its role and waiting, while the rail lists shell first and then the four agents with Role: Lead, Role: Parser Worker, Role: Render Worker and Role: CLI Worker under their names.](./03-crew-launched.webp)
 :::
 
 ::: must
@@ -232,7 +232,7 @@ Press `Esc` in `lead` to stop it, then paste `Undo every change you made under s
 Quay types each `DONE` report into `lead` as a new prompt and shows it in an **Incoming A2A Task** banner at the top of `lead`'s pane. If a report comes in while `lead` is still answering the one before, Quay holds it until `lead` finishes, so `lead` answers one report per turn, even when two workers finish within seconds of each other.
 
 ::: see
-![A report arrives: lead shows an Incoming A2A Task from parser-dev banner reading DONE parser and is Working on it, while parser-dev, render-dev and cli-dev each say they are stopping and read Ready.](./05-fan-in.webp)
+![A report arrives: lead shows an Incoming A2A Task from render-dev banner reading DONE render, is Working on it and answers OUTSTANDING: parser, while render-dev and cli-dev read Ready, cli-dev saying it is stopping, and a render-dev → lead card covers parser-dev's pane.](./05-fan-in.webp)
 :::
 
 ::: must
@@ -268,7 +268,7 @@ Click into that worker and paste `Undo your changes outside your own folder with
 If an end-to-end test fails, `lead` doesn't fix the part. It sends `FIX` and the failure to the part's owner and waits for that owner's `DONE` again.
 
 ::: see
-![lead fills the stage: the end of its src/site.ts diff, a summary saying npm run e2e passed all 3 tests and npm run typecheck reported no errors, so no FIX message was needed, and FAN-IN COMPLETE.](./06-fan-in-complete.webp)
+![lead fills the stage: the end of its src/site.ts diff, a summary saying npm run e2e passed all 3 tests and npm run typecheck came back clean, so no FIX messages were needed, and FAN-IN COMPLETE.](./06-fan-in-complete.webp)
 :::
 
 ::: must
@@ -303,7 +303,7 @@ This is the fan-in loop working. The owner fixes its part and reports `DONE` aga
 Every message `lead` sent or got is in this one view: the three jobs it sent are its `To <worker>` entries, and the reports it got are its `From <worker>` entries.
 
 ::: see
-![lead's Activity view in the companion, scrolled to the reports: From cli-dev reading DONE cli with lead's answer OUTSTANDING: parser, render under it, From parser-dev reading DONE parser with OUTSTANDING: render, and From render-dev reading DONE render with lead's summary ending FAN-IN COMPLETE, each marked completed.](./07-trail.webp)
+![lead's Activity view in the companion, scrolled to the reports: From cli-dev reading DONE cli with lead's answer OUTSTANDING: parser, render under it, From render-dev reading DONE render with OUTSTANDING: parser, and From parser-dev reading DONE parser with lead's summary ending FAN-IN COMPLETE, each marked completed.](./07-trail.webp)
 :::
 
 ::: must
