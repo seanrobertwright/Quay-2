@@ -13,7 +13,7 @@ One agent, one message, the whole team. A `release-captain` agent announces a co
 
 Quay's window has two parts: the **rail**, the panel down the left that lists your projects and their terminals, and the **stage** to its right, where the terminal panes open. When the stage is split, each pane has a **header** along its top with the terminal's name and, for an agent, its status. Every `Ctrl+Shift+B` shortcut is two key presses: press `Ctrl+Shift+B`, let go, then press the next key within a second and a half. The page writes that key as a capital, but it is the plain key: `Ctrl+Shift+B N` is `Ctrl+Shift+B`, then `n`. Each Paste box names the pane its line goes into: copy the line with the box's copy button, click into that pane, press `Ctrl+V` to paste it, then press Enter to run it or send it to the agent.
 
-Agents talk over Quay's **A2A bus**. Earlier A2A tutorials send one message to one agent with `quay_send_message`. This one uses only `quay_broadcast`, which sends one line to every other running agent in the same project. Quay types it into each agent's pane as a new prompt that starts `[Broadcast Notice]:`, shows a **Swarm Broadcast** banner at the top of each agent's pane and pops a toast in the window's corner. Plain shells get nothing. The sender doesn't wait and gets no answers back: it only learns which agents the notice reached. Each terminal's **Activity** view, in the companion on the window's right, lists the messages that terminal sent and got, so the sender's view holds one entry for each agent a notice reached. [A2A 1: Hello, A2A](/tutorials/a2a/hello-a2a/) walks through the bus and its four `quay_*` tools.
+Agents talk over Quay's **A2A bus**. Earlier A2A tutorials send one message to one agent with `quay_send_message`. This one uses only `quay_broadcast`, which sends one line to every other running agent in the same project. Quay types it into each agent's pane as a new prompt that starts `[Peer agent broadcast (` and the sender's name, such as `[Peer agent broadcast (release-captain)]:`, shows a **Swarm Broadcast** banner at the top of each agent's pane and pops a toast in the window's corner. Plain shells get nothing. The sender doesn't wait and gets no answers back: it only learns which agents the notice reached. Each terminal's **Activity** view, in the companion on the window's right, lists the messages that terminal sent and got, so the sender's view holds one entry for each agent a notice reached. [A2A 1: Hello, A2A](/tutorials/a2a/hello-a2a/) walks through the bus and its four `quay_*` tools.
 
 Quay has no freeze of its own. A broadcast is only text, so what each agent does with it comes from the **Release protocol** in the starter's `AGENTS.md`, which every agent reads. That protocol is the real lesson.
 
@@ -223,11 +223,11 @@ Cut release v1.3.0 now. Follow the Release Captain steps in AGENTS.md exactly, o
 The captain's first move is the `FREEZE` broadcast. Quay types it into `feature-dev` and `docs-writer`, and not into `shell` or back into the captain. A broadcast has no acknowledgement: the captain gets back only the names of the agents it reached, and goes straight on to the release. An agent that is busy when a notice arrives gets it as soon as its current turn ends.
 
 ::: see
-![The FREEZE broadcast lands: a toast in the top-right corner reads Swarm Broadcast from release-captain and FREEZE v1.3.0: release in progress. Do not edit files until RELEASE PASS., release-captain shows Calling quay, feature-dev and docs-writer each show a Swarm Broadcast from release-captain banner with the notice typed in as a prompt, and shell shows nothing new.](./05-freeze.webp)
+![The FREEZE broadcast lands: a toast in the top-right corner reads Swarm Broadcast from release-captain and FREEZE v1.3.0: release in progress. Do not edit files until RELEASE PASS., the rail shows release-captain calling mcp__quay__quay_broadcast, feature-dev and docs-writer each show a Swarm Broadcast from release-captain banner with the notice typed in as a prompt that starts [Peer agent broadcast (release-captain)]:, and shell shows nothing new.](./05-freeze.webp)
 :::
 
 ::: must
-- In `feature-dev` and `docs-writer`, the line `[Broadcast Notice]: FREEZE v1.3.0: release in progress. Do not edit files until RELEASE PASS.` typed in as a prompt.
+- In `feature-dev` and `docs-writer`, the line `[Peer agent broadcast (release-captain)]: FREEZE v1.3.0: release in progress. Do not edit files until RELEASE PASS.` typed in as a prompt.
 - No notice in `shell` or in `release-captain`.
 :::
 
@@ -254,7 +254,7 @@ The captain ran the steps without `quay_broadcast`. Look in its pane for `Called
 Every broadcast toast looks the same, a pass or a failure. `CRITICAL` means something only because the Release protocol says so: it is the keyword the receivers are told to look for.
 
 ::: see
-![After the verdict, each pane showing the end of its reply: release-captain says the failing test covers src/ and test/, which feature-dev owns, so feature-dev should find the cause; feature-dev's CAUSE: line ends that the commit removed padStart from formatPrice in src/price.ts, so 5 cents formats as $0.5 and the test expects $0.05; docs-writer says it is not looking for the cause and ends with STILL FROZEN.](./06-critical-fail.webp)
+![After the verdict, each pane showing the end of its reply: release-captain says the failing test covers src/, which feature-dev owns, so feature-dev must fix it before the release can run again; feature-dev's CAUSE: line says the commit removed padStart from formatPrice in src/price.ts, so 5 cents now prints as $0.5 instead of $0.05; docs-writer says finding the cause isn't its job, it is still making no edits, and ends with STILL FROZEN.](./06-critical-fail.webp)
 :::
 
 ::: must
@@ -290,7 +290,7 @@ Add one line to README.md saying prices always show two decimal places.
 :::
 
 ::: see
-![docs-writer, bottom left, ends its refusal of the README edit: it wants to confirm that prices really do show two decimal places before the README says so, then FROZEN. release-captain and feature-dev each show a recap paragraph.](./07-freeze-holds.webp)
+![docs-writer, bottom left, ends its refusal of the README edit: the docs should not say more than the code does, then FROZEN. release-captain, top left, shows a recap paragraph.](./07-freeze-holds.webp)
 :::
 
 ::: must
@@ -323,7 +323,7 @@ One broadcast becomes one entry in the sender's Activity view for each agent it 
 An entry that someone waited on shows the peer's reply under it. Nobody waits on a broadcast, so each broadcast entry shows the agent's next response there instead.
 
 ::: see
-![The companion's Activity view for release-captain, scrolled to the end: below the captain's tool calls, the RELEASE FAIL CRITICAL broadcast's To docs-writer entry reads completed with docs-writer's STILL FROZEN answer under it, and its To feature-dev entry reads completed with feature-dev's CAUSE: line under it.](./08-trail.webp)
+![The companion's Activity view for release-captain, scrolled to the end: the captain's tool calls end with its second mcp__quay__quay_broadcast call; under it, the RELEASE FAIL CRITICAL broadcast's To feature-dev entry reads completed with feature-dev's CAUSE: line under it, and its To docs-writer entry reads completed with docs-writer's STILL FROZEN answer under it.](./08-trail.webp)
 :::
 
 ::: must
@@ -384,7 +384,7 @@ The late change is reverted. Run the release for v1.3.0 again from the FREEZE st
 :::
 
 ::: see
-![After the second release, each pane showing the end of its reply: release-captain says the Release v1.3.0 commit holds only its three files and nothing was pushed, feature-dev says it can edit src/ and test/ again and ends with THAWED, and docs-writer says its README change is not committed, because the release commit and tag are the captain's, and ends with THAWED.](./10-release-pass.webp)
+![After the second release, each pane showing the end of its reply: release-captain says it committed CHANGELOG.md as Release v1.3.0, tagged it v1.3.0 and broadcast that the freeze is lifted, and that the tag is local only; feature-dev says the working tree has no uncommitted changes and it can edit src/ and test/ again, and ends with THAWED; docs-writer says its README sentence is accurate and the edit isn't committed, and ends with THAWED.](./10-release-pass.webp)
 :::
 
 ::: must
