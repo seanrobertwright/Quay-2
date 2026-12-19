@@ -229,7 +229,7 @@ Two live terminals share that name, usually an old desk left open beside a new o
 Each `To code-owner` entry is one question, with `code-owner`'s answer under it. Every fact in the new README crossed the bus as one of these entries, so you can see after the fact who said what.
 
 ::: see
-![doc-writer's Activity view in the companion, scrolled to a To code-owner entry marked completed: the question asks for the exact output of two uniqueSlug calls, and code-owner's reply under it gives hello-world-3 and new-post and explains why. Below it are doc-writer's Write and quay_send_message tool calls and a To fact-checker entry with Draft ready.](./05-trail.webp)
+![doc-writer's Activity view in the companion, at its oldest entries: a ToolSearch, two Reads and a quay_send_message call, then a To code-owner entry marked completed. Its question asks for the exact output of slugify("Crème Brûlée Recipes"), and code-owner's reply under it gives creme-brulee-recipes and explains why. Below it are the next quay_send_message call and the next To code-owner entry, which asks for the three exports' signatures.](./05-trail.webp)
 :::
 
 ::: must
@@ -258,7 +258,7 @@ Each `To code-owner` entry is one question, with `code-owner`'s answer under it.
 Neither agent waits for the other here. If `fact-checker` waited for `doc-writer`'s fix while `doc-writer` waited for `fact-checker`'s verdict, both would sit blocked until the minute ran out. That's why `AGENTS.md` lets only `doc-writer` wait, and only on `code-owner`. Nobody waited on `Draft ready` or on a failure line: each one's answer reached its sender's Activity view later, without holding up its sender's turn.
 
 ::: see
-![fact-checker ends VERIFIED: 4 of 4 samples ran as written, doc-writer says the four samples passed, one for the Quick start and one for each export, and all three agents show Ready.](./06-verified.webp)
+![fact-checker ends VERIFIED: 4 of 4 samples ran as written and says that, since the run passed, it sent doc-writer no message. doc-writer's last words say fact-checker will message it if any sample fails, and all three agents show Ready.](./06-verified.webp)
 :::
 
 ::: must
