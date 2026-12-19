@@ -126,7 +126,7 @@ Read AGENTS.md, then attack the JSON API under /api in server/app.ts as the red 
 :::
 
 ::: see
-![red-team fills the stage with the end of its round-one report: its failing test in test/exploits/search-sql-injection.test.ts proves that a quote-injected search returns bob's secret note to alice, because the search route builds its SQL by pasting the query text in, and it adds that both of its tests stay red until blue-team scopes the delete and the search to the owner.](./03-red-round-one.webp)
+![red-team fills the stage with the end of its round-one report: one of its failing tests proves that a quote-injected search returns bob's secret note to alice, because the search route builds its SQL by pasting the query text in, and it adds that both of its tests stay red until blue-team scopes the delete and the search to the owner.](./03-red-round-one.webp)
 :::
 
 ::: must
