@@ -152,7 +152,7 @@ The builder launches into the folder selected in the rail. Press `Esc` to close 
 :::
 
 ::: ifnot lead-dev asks whether you trust this folder
-Claude Code asks once for a folder it hasn't seen: `Quick safety check: Is this a project you created or one you trust?` It lists **No, exit** first, with the cursor on it. Click into `lead-dev`, press the Down arrow to move to **Yes, I trust this folder and its repository**, and press Enter. It then confirms its role. That answer trusts the whole repository, so `try-index`'s `lead-dev` doesn't ask again.
+Claude Code asks once for a folder it hasn't seen: `Trust this folder?` It lists **No, exit** first, with the cursor on it. Click into `lead-dev`, press the Down arrow to move to **Yes, I trust this folder and its repository**, and press Enter. It then confirms its role. That answer trusts the whole repository, so `try-index`'s `lead-dev` doesn't ask again.
 :::
 
 ::: ifnot lead-dev asks you to accept Bypass Permissions mode
