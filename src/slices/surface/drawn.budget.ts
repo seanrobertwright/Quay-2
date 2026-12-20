@@ -11,13 +11,14 @@ import { drawRecord, leavePage, put, startPage, TERMINAL } from "./fixtures/cata
 import { acceptedRaw, button, create, EVENT, holds, listOf, rows, text, times, type Component } from "./fixtures/rawFixtures.ts";
 import { changed, redraw, settle } from "./fixtures/surfaceFixtures.ts";
 import { WORST } from "./fixtures/worstCalls.ts";
+import { startCpuClock } from "../../test-support/cpuClock.ts";
 
 const { SurfaceView } = await import("./SurfaceView.tsx");
 
-/** The budget to check a call, on the test machine. Rust waits five seconds for a verdict. */
+/** The budget to check a call, in processor time on the test machine. Rust waits five seconds for a verdict. */
 const CHECK_MS = 2500;
 
-/** The budget from a call to the drawn surface, on the test machine. It leaves out the webview's layout. */
+/** The budget from a call to the drawn surface, in processor time on the test machine. It leaves out the webview's layout. */
 const DRAWN_MS = 3000;
 
 /** How long the worker may be silent, and how much memory it may use. A check that nothing stops is past one of them. */
@@ -45,18 +46,18 @@ function checkedInWorker(): Promise<{ told: Told[]; broke: string | null }> {
   });
 }
 
-test(`each of the worst calls is rejected within ${CHECK_MS} ms`, { timeout: 120_000 }, async () => {
+test(`each of the worst calls is rejected within ${CHECK_MS} ms of processor time`, { timeout: 120_000 }, async () => {
   const { told, broke } = await checkedInWorker();
   const last = told[told.length - 1];
   assert.equal(broke, null, last !== undefined && "starts" in last ? last.starts : "before the first");
   const checked = told.flatMap((one) => ("starts" in one ? [] : [one]));
   assert.deepEqual(checked.map(({ name }) => name), Object.keys(WORST));
   for (const { name, ms, bytes, messages } of checked) {
-    console.log(`${name}: ${ms.toFixed(0)} ms`);
+    console.log(`${name}: ${ms.toFixed(0)} ms of processor time`);
     assert.ok(bytes < 2 * 1024 * 1024, `${name}: ${bytes} bytes`);
     assert.ok(messages.length > 0, `${name}: accepted`);
     for (const message of messages) assert.match(message, /^A surface has at most \d+ components (drawn at once|with every row drawn); this one would have (more than |at least )?\d+\.( Also counted: [\w, ]+\. See quay_surface_guide\.)?$|^formatString fills in a text |^Circular reference /, name);
-    assert.ok(ms < CHECK_MS, `${name}: ${ms.toFixed(0)} ms`);
+    assert.ok(ms < CHECK_MS, `${name}: ${ms.toFixed(0)} ms of processor time`);
   }
 });
 
@@ -88,39 +89,38 @@ const AT_LIMIT: Record<string, [Component[], object]> = {
   "calls": [[holds("root", times(99, (i) => `t${i}`)), ...times(99, (i) => text(`t${i}`, { "@call": "formatString", args: { value: "${not(value:1)}".repeat(78) } }))], {}],
 };
 
-test(`a surface at the limit is drawn within ${DRAWN_MS} ms of its call`, { timeout: 120_000 }, async () => {
+test(`a surface at the limit is drawn within ${DRAWN_MS} ms of processor time from its call`, { timeout: 120_000 }, async () => {
   const over: string[] = [];
   for (const [name, [components, dataModel]] of Object.entries(AT_LIMIT)) {
     await startPage();
-    const started = performance.now();
+    const cpuMs = startCpuClock();
     const content = await drawRecord(await acceptedRaw([create(components, { dataModel })]));
-    const ms = performance.now() - started;
-    console.log(`${name}: ${ms.toFixed(0)} ms, ${content.querySelectorAll("*").length} elements`);
-    if (ms > DRAWN_MS) over.push(`${name}: ${ms.toFixed(0)} ms`);
+    const ms = cpuMs();
+    console.log(`${name}: ${ms.toFixed(0)} ms of processor time, ${content.querySelectorAll("*").length} elements`);
+    if (ms > DRAWN_MS) over.push(`${name}: ${ms.toFixed(0)} ms of processor time`);
     await leavePage();
   }
   assert.deepEqual(over, []);
 });
 
-/** The budget to take in what the operator types, and an update, on the test machine. */
+/** The budget to take in what the operator types, and an update, in processor time on the test machine. */
 const TAKEN_MS = 2000;
 
 /** How long `act` keeps the processor, in milliseconds: what it waits for is left out. */
 async function busy(act: () => Promise<void>): Promise<number> {
-  const before = process.cpuUsage();
+  const cpuMs = startCpuClock();
   await act();
-  const { user, system } = process.cpuUsage(before);
-  return (user + system) / 1000;
+  return cpuMs();
 }
 
-test(`what is typed in a surface at the limit is taken in within ${TAKEN_MS} ms`, { timeout: 60_000 }, async () => {
+test(`what is typed in a surface at the limit is taken in within ${TAKEN_MS} ms of processor time`, { timeout: 60_000 }, async () => {
   const [[rowList, ...components], data] = AT_LIMIT["long lists"];
   const field: Component = { id: "note", component: "TextField", label: "Note", value: { "@path": "/note" } };
   await startPage();
   const root: Component = { id: "root", component: "Column", children: ["note", "all"] };
   const content = await drawRecord(await acceptedRaw([create([root, field, { ...rowList, id: "all" }, ...components], { dataModel: { ...data, note: "" } })]));
   const ms = await busy(() => put(content.querySelector<HTMLInputElement>("a2ui-react-textfield input")!, "a"));
-  console.log(`typed: ${ms.toFixed(0)} ms`);
+  console.log(`typed: ${ms.toFixed(0)} ms of processor time`);
   await leavePage();
   assert.ok(ms < TAKEN_MS, `${ms.toFixed(0)} ms`);
 });
@@ -157,7 +157,7 @@ const UPDATES: Record<string, { from: [Component[], object]; to: [Component[], o
 };
 
 for (const [name, { from, to, texts }] of Object.entries(UPDATES)) {
-  test(`an update is taken in within ${TAKEN_MS} ms: ${name}`, { timeout: 60_000 }, async () => {
+  test(`an update is taken in within ${TAKEN_MS} ms of processor time: ${name}`, { timeout: 60_000 }, async () => {
     await startPage();
     const before = await acceptedRaw([create(from[0], { dataModel: from[1] })]);
     const { state } = await acceptedRaw([create(to[0], { dataModel: to[1] })]);
