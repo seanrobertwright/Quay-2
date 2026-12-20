@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
+import { startCpuClock } from "../../test-support/cpuClock.ts";
 
 const { Markdown } = await import("./a2ui/markdown/Markdown.tsx");
 const { InsideButton } = await import("./a2ui/insideButton.ts");
@@ -15,7 +16,7 @@ const { SurfaceLinksProvider } = await import("./SurfaceLinksProvider.tsx");
 /** The size of the worst case #721 has timed. */
 const CHARACTERS = 20_000;
 
-/** The budget to parse and draw one text, on the test machine. It leaves out the webview's layout. */
+/** The budget to parse and draw one text, in processor time on the test machine. It leaves out the webview's layout. */
 const BUDGET_MS = 2500;
 
 /** How deep an element may be in what one text draws. */
@@ -92,21 +93,21 @@ function depthOf(root: Element): number {
 }
 
 for (const inline of [false, true]) {
-  test(`no text of ${CHARACTERS} characters takes ${BUDGET_MS} ms or nests past ${DEEPEST} elements${inline ? ", inside a button" : ""}`, async () => {
+  test(`no text of ${CHARACTERS} characters takes ${BUDGET_MS} ms of processor time or nests past ${DEEPEST} elements${inline ? ", inside a button" : ""}`, async () => {
     const over: string[] = [];
     let slowest = { name: "", ms: 0 };
     for (const [name, text] of Object.entries(WORST)) {
       const container = document.createElement("div");
       const root = createRoot(container);
-      const started = performance.now();
+      const cpuMs = startCpuClock();
       await act(async () => root.render(createElement(SurfaceLinksProvider, { terminalId: "t1", id: "ask_1", children: draw(text, inline) })));
-      const ms = performance.now() - started;
+      const ms = cpuMs();
       if (ms > slowest.ms) slowest = { name, ms };
       const depth = depthOf(container);
-      if (ms > BUDGET_MS || depth > DEEPEST) over.push(`${name}: ${ms.toFixed(0)} ms, ${depth} deep`);
+      if (ms > BUDGET_MS || depth > DEEPEST) over.push(`${name}: ${ms.toFixed(0)} ms of processor time, ${depth} deep`);
       await act(async () => root.unmount());
     }
-    console.log(`slowest: ${slowest.name}, ${slowest.ms.toFixed(0)} ms`);
+    console.log(`slowest: ${slowest.name}, ${slowest.ms.toFixed(0)} ms of processor time`);
     assert.deepEqual(over, []);
   });
 }
