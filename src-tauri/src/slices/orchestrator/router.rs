@@ -10,7 +10,7 @@ use super::target::{resolve_target, same_project};
 use crate::dates::now_ms;
 use crate::slices::pty::manager::{PtyManager, TurnEvent};
 use crate::slices::pty::models::{BusLevel, ClaudeStatus, RunKind, TerminalInfo};
-use crate::slices::pty::plugin_watch::{LaunchRef, EVENT_BRIDGE_INSTALL_LINE, PIG_TESTED_VERSION};
+use crate::slices::pty::plugin_watch::{LaunchRef, EVENT_BRIDGE_INSTALL_LINE, LAUNCH_HOLD_LIMIT, PIG_TESTED_VERSION};
 
 /// The sender recorded for a message dispatched as the user, whatever From Agent held.
 const USER_SENDER: &str = "user";
@@ -138,9 +138,10 @@ fn refuse_dispatch_to_exited(target: Option<&TerminalInfo>) -> Result<(), String
 
 /// What a sender waiting on `target` is told at once, because Quay can't return a reply
 /// from it: it has exited, it is a listener, or it is a Claude terminal whose
-/// event-bridge plugin, or a PiG terminal whose extension, isn't reporting. `None` when the
-/// wait can run.
-fn no_reply_answer(target: &TerminalInfo) -> Option<String> {
+/// event-bridge plugin, or a PiG terminal whose extension, isn't reporting. While Quay still
+/// waits for that plugin (`awaits_plugin`), the answer says the message is held until the plugin
+/// reports or `LAUNCH_HOLD_LIMIT` has passed. `None` when the wait can run.
+fn no_reply_answer(target: &TerminalInfo, awaits_plugin: bool) -> Option<String> {
     if target.claude_status == ClaudeStatus::Exited {
         return Some(format!(
             "{name} exited before it replied. Ask the user to relaunch it.",
@@ -148,23 +149,32 @@ fn no_reply_answer(target: &TerminalInfo) -> Option<String> {
         ));
     }
     if target.plugin_silent() {
+        let name = &target.name;
+        let got = if awaits_plugin {
+            format!("{name} has your message queued")
+        } else {
+            format!("{name} got your message")
+        };
+        let held = if awaits_plugin {
+            format!(
+                " Quay types it in once that starts reporting, or {minutes} minutes after {name} first printed if it never does.",
+                minutes = LAUNCH_HOLD_LIMIT.as_secs() / 60,
+            )
+        } else {
+            String::new()
+        };
         return Some(match target.run_kind {
             RunKind::Pig => format!(
-                "{name} got your message, but Quay's PiG extension isn't reporting in {name}, so Quay can't return its reply. \
+                "{got}, but Quay's PiG extension isn't reporting in {name}, so Quay can't return its reply.{held} \
                  Quay was tested with PiG {version}; ask the user to run `pig --version` in a shell to compare.",
-                name = target.name,
                 version = PIG_TESTED_VERSION,
             ),
             RunKind::Claude => format!(
-                "{name} got your message, but {name}'s event-bridge plugin isn't reporting, so Quay can't return its reply. \
+                "{got}, but {name}'s event-bridge plugin isn't reporting, so Quay can't return its reply.{held} \
                  Ask the user to install it: `{install}`, then run `/reload-plugins` in {name}.",
-                name = target.name,
                 install = EVENT_BRIDGE_INSTALL_LINE,
             ),
-            _ => format!(
-                "{name} got your message, but Quay isn't hearing from {name}, so it can't return its reply.",
-                name = target.name,
-            ),
+            _ => format!("{got}, but Quay isn't hearing from {name}, so it can't return its reply.{held}"),
         });
     }
     if target.bus_level() == Some(BusLevel::Listener) {
@@ -485,7 +495,7 @@ impl A2ARouter {
         // Decided under the queue lock, so two messages to an idle terminal can't both go now.
         {
             let mut queues = self.deliveries.lock();
-            let held = pty.get_info(&target).is_some_and(|t| t.holds_deliveries());
+            let held = pty.holds_deliveries(&target);
             if held || queues.occupied(&target) {
                 message.status = A2AMessageStatus::Queued;
                 // Recorded under the queue lock, so no `deliver_held` can type it first.
@@ -516,9 +526,10 @@ impl A2ARouter {
         typed.map(|_| message)
     }
 
-    /// Types the messages held for `terminal_id` while it doesn't hold deliveries: the next
-    /// one after each turn end while Quay sees its turn end, and all of them once Quay
-    /// doesn't (it went Unknown, or closed). Each goes Dispatched, or Failed when typing it
+    /// Types the messages held for `terminal_id` while it doesn't hold deliveries
+    /// (`PtyManager::holds_deliveries`): the next one after each turn end while Quay sees its
+    /// turn end, and all of them once Quay doesn't (it went Unknown and Quay stopped waiting for
+    /// its plugin, or it closed). Each goes Dispatched, or Failed when typing it
     /// fails or the terminal has exited, and is passed to the trail listener. Blocks while
     /// it types.
     pub fn deliver_held(&self, terminal_id: &str, pty_manager: &PtyManager) {
@@ -526,8 +537,7 @@ impl A2ARouter {
             let (next, exited) = {
                 let mut queues = self.deliveries.lock();
                 let info = pty_manager.get_info(terminal_id);
-                if info.as_ref().is_some_and(TerminalInfo::holds_deliveries)
-                    || queues.typing.contains(terminal_id)
+                if pty_manager.holds_deliveries(terminal_id) || queues.typing.contains(terminal_id)
                 {
                     return;
                 }
@@ -755,9 +765,11 @@ impl A2ARouter {
             .as_ref()
             .map_or_else(|| resolved_target.clone(), |t| t.name.clone());
         let target_now = || pty_manager.and_then(|pty| pty.get_info(&resolved_target));
+        let awaits_plugin = || pty_manager.is_some_and(|pty| pty.awaits_plugin(&resolved_target));
+        let cant_reply = |target: &TerminalInfo| no_reply_answer(target, awaits_plugin());
 
         // Quay never waits on a peer that can't reply.
-        if let Some(answer) = target.as_ref().and_then(no_reply_answer) {
+        if let Some(answer) = target.as_ref().and_then(cant_reply) {
             let (message, text) = self.prepare(request, resolved_target.clone(), target, pty_manager);
             self.deliver_async(message, text, pty_manager).await?;
             return Ok(WaitOutcome::NoReply(answer));
@@ -789,7 +801,7 @@ impl A2ARouter {
                 tokio::select! {
                     reply = &mut rx => return reply.map(WaitOutcome::Reply),
                     _ = tokio::time::sleep(LEVEL_CHECK) => {
-                        if let Some(answer) = target_now().as_ref().and_then(no_reply_answer) {
+                        if let Some(answer) = target_now().as_ref().and_then(cant_reply) {
                             return Ok(WaitOutcome::NoReply(answer));
                         }
                     }

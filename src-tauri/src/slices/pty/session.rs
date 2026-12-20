@@ -758,7 +758,7 @@ fn archon_program(path: Option<&std::ffi::OsStr>, home: Option<&Path>) -> PathBu
 }
 
 /// The request's launch prompt, when it has one and its CLI takes one.
-fn launch_prompt(request: &SpawnTerminalRequest) -> Option<&str> {
+pub(super) fn launch_prompt(request: &SpawnTerminalRequest) -> Option<&str> {
     request
         .initial_prompt
         .as_deref()

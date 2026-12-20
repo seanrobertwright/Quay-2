@@ -12,10 +12,10 @@ use super::models::{
     TerminalInfo, TerminalLink, TerminalOutputPayload, TerminalStatusPayload, TicketLinked,
 };
 use super::osc7501::{TurnReader, TurnReport};
-use super::plugin_watch::{LaunchRef, PluginWatch, Waiter, PLUGIN_SILENCE};
+use super::plugin_watch::{LaunchRef, PluginWatch, Waiter, LAUNCH_HOLD_LIMIT, PLUGIN_SILENCE};
 use super::opencode_serve::OpenCodeLaunch;
 use super::trust_question::TrustQuestion;
-use super::session::{opencode_launch, same_variable, ExitReport, Osc7501Hook, PtySession, TrustQuestionHook};
+use super::session::{launch_prompt, opencode_launch, same_variable, ExitReport, Osc7501Hook, PtySession, TrustQuestionHook};
 use crate::dates::now_ms;
 use crate::slices::workspace::folder::parse_project_folder;
 use crate::webview::WebviewEvents;
@@ -526,6 +526,10 @@ impl PtyManager {
         let start_seq = self.last_seq(&terminal_id);
         let opencode = opencode_launch_for(&request)?;
         let launch_ref = self.begin_launch(&terminal_id, request.run_kind);
+        // Only a CLI that reports through a plugin shows Quay its launch prompt's turn ending
+        if request.run_kind.reports_through_plugin() && launch_prompt(&request).is_some() {
+            self.expect_launch_turn(&launch_ref);
+        }
         let on_first_output = self.first_output_hook(launch_ref.clone(), webview.clone());
         let on_osc7501 = self.osc7501_hook(request.run_kind, &launch_ref, webview.clone());
         let on_trust_question = self.trust_question_hook(request.run_kind, &launch_ref, webview.clone());
@@ -1096,7 +1100,8 @@ impl PtyManager {
 
     /// What a launch's PTY reader runs on its first output: it moves a terminal that has no
     /// plugin out of Starting, and for a Claude terminal starts the plugin silence clock and,
-    /// once that has run, sends `terminal-status` if the terminal went Unknown.
+    /// once that has run, sends `terminal-status` if the terminal went Unknown. Once
+    /// `LAUNCH_HOLD_LIMIT` has run too, it ends the launch's holds (`check_launch_holds`).
     fn first_output_hook(
         &self,
         launch: LaunchRef,
@@ -1117,6 +1122,8 @@ impl PtyManager {
                     webview.emit("terminal-status", status);
                     manager.notify_status_watcher(&launch.terminal_id);
                 }
+                tokio::time::sleep(LAUNCH_HOLD_LIMIT.saturating_sub(PLUGIN_SILENCE)).await;
+                manager.check_launch_holds(&launch, Instant::now());
             });
         })
     }
@@ -1228,6 +1235,57 @@ impl PtyManager {
         Some(status_payload(info))
     }
 
+    /// Ends `launch`'s holds for its plugin and its launch prompt's turn when, at `now`,
+    /// `LAUNCH_HOLD_LIMIT` has passed since its first output (`PluginWatch::hold_out`), and tells
+    /// the status watcher, since the terminal may then stop holding its messages (see
+    /// `holds_deliveries`). Its status stays as it was.
+    pub fn check_launch_holds(&self, launch: &LaunchRef, now: Instant) {
+        let ended = launch
+            .current_in(&mut self.plugin_watches.lock())
+            .is_some_and(|watch| watch.hold_out(now));
+        if ended {
+            self.notify_status_watcher(&launch.terminal_id);
+        }
+    }
+
+    /// Records that `launch` was given a launch prompt, so it holds its messages until the turn
+    /// that prompt starts has ended (`PluginWatch::awaits_launch_turn`).
+    pub fn expect_launch_turn(&self, launch: &LaunchRef) {
+        if let Some(watch) = launch.current_in(&mut self.plugin_watches.lock()) {
+            watch.expect_launch_turn();
+        }
+    }
+
+    /// Whether a message to `terminal_id` waits in its queue: its status holds deliveries
+    /// (`TerminalInfo::holds_deliveries`), or it hasn't exited and either its launch prompt's turn
+    /// hasn't been heard ending (`PluginWatch::awaits_launch_turn`) or it went Unknown while Quay
+    /// may yet hear from its plugin (`awaits_plugin`). Each of those leaves a turn that may be
+    /// running unheard, and a message typed into it would be paired with that turn once its
+    /// events arrive.
+    pub fn holds_deliveries(&self, terminal_id: &str) -> bool {
+        let watches = self.plugin_watches.lock();
+        let info_map = self.terminals_info.lock();
+        let Some(info) = info_map.get(terminal_id) else {
+            return false;
+        };
+        let watch = watches.get(terminal_id);
+        info.holds_deliveries()
+            || (info.claude_status != ClaudeStatus::Exited
+                && watch.is_some_and(|watch| {
+                    watch.awaits_launch_turn() || (info.plugin_silent() && watch.awaits_plugin())
+                }))
+    }
+
+    /// Whether `terminal_id` shows Unknown only because Quay hasn't heard from its plugin or
+    /// extension yet, and Quay still waits for it (`PluginWatch::awaits_plugin`): it may yet report
+    /// its turns.
+    pub fn awaits_plugin(&self, terminal_id: &str) -> bool {
+        let watches = self.plugin_watches.lock();
+        let info_map = self.terminals_info.lock();
+        info_map.get(terminal_id).is_some_and(TerminalInfo::plugin_silent)
+            && watches.get(terminal_id).is_some_and(PluginWatch::awaits_plugin)
+    }
+
     /// Applies an authenticated event from the event-bridge plugin, as `apply_agent_event` does,
     /// for an event whose `data` the status rules don't need.
     pub fn apply_plugin_event(
@@ -1277,6 +1335,9 @@ impl PtyManager {
         self.apply_plugin_status(terminal_id, |heard, watch| {
             if agent.is_none() {
                 watch.subagents_mut().follow_main(event_type, data);
+                if event_type == "turn.completed" {
+                    watch.end_launch_turn();
+                }
             }
             let subagents_run = watch.subagents().any_running();
             let own_turns = watch.reports_own_turns();
