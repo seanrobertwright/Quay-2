@@ -82,7 +82,7 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 The starter splits the app so two agents can't collide. `backend-agent` owns `shared/types.ts` and `server/`. `frontend-agent` owns `web/` and never edits `shared/types.ts`. Nobody edits `server/health.test.ts`. The starter's `AGENTS.md` says so, and both agents read it.
 
 ::: do
-1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room. The companion is the panel down the right of the window; the same keys bring it back.
 2. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a tab on the stage.
 3. Click the **Full-Stack Pair** card.
 4. Click **Launch Swarm Now**.

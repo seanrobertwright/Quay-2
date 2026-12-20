@@ -68,7 +68,7 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 ## 2. Launch the swarm
 
 ::: do
-1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room. The companion is the panel down the right of the window; the same keys bring it back.
 2. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a stage tab, with **Dev & Watcher** already selected.
 3. Click **Launch Swarm Now**.
 :::

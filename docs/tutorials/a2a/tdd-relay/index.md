@@ -73,7 +73,7 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 
 ::: do
 1. In the rail, point at the `pwsh` terminal under your project and click the **×** at the right end of its row (**Close terminal**). The terminal closes at once. The TDD Swarm brings its own PowerShell pane, so this one isn't needed.
-2. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+2. Fold the companion with `Ctrl+Shift+B B` so the panes have room. The companion is the panel down the right of the window; the same keys bring it back.
 3. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a tab on the stage, with **Dev & Watcher** selected.
 4. Click the **TDD Swarm** card.
 5. Click **Launch Swarm Now**.

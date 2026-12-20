@@ -74,7 +74,7 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 ## 2. Launch the Red/Blue Team
 
 ::: do
-1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room. The companion is the panel down the right of the window; the same keys bring it back.
 2. Press `Ctrl+Shift+B S`. The **Swarm builder** opens in a tab on the stage, with **Dev & Watcher** selected.
 3. Scroll the catalog down to the **Red/Blue Team** card, on the left of its third row, and click it. Its Team Roster lists Red Team (`red-team`) and Blue Team (`blue-team`).
 4. Click **Launch Swarm Now**.
@@ -319,7 +319,7 @@ The button sends its prompt to the pane that has focus, which is why step 7 kept
 ## 9. Check it worked
 
 ::: do
-1. Press `Esc` to close the gate. Opening it put **Source control** in the rail's place: click the **Projects** icon at the top of the module bar to bring the rail back.
+1. Press `Esc` to close the gate. Opening it put **Source control** in the rail's place: click the **Projects** icon at the top of the module bar, the column of icons down the window's left edge, to bring the rail back.
 2. Download [`red-team-blue-team-check.zip`](/starters/red-team-blue-team-check.zip). It holds one folder, `check`. In File Explorer, right-click it, choose **Extract All...**, set the destination to the project folder itself, the folder that holds `server`, and click **Extract**. A `check` folder appears beside `server`.
 3. Press `Ctrl+Shift+B 1` to put `shell` in the pane that has focus, `blue-team`'s, then press `Ctrl+Shift+B Z` to zoom it, so the output below fits without wrapping.
 
