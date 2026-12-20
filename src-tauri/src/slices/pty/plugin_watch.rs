@@ -19,6 +19,14 @@ use crate::dates::now_ms;
 /// shows it as Unknown (a Claude terminal with the plugin hint).
 pub const PLUGIN_SILENCE: Duration = Duration::from_secs(30);
 
+/// How long after its first output a Claude or PiG launch may hold its messages for its plugin
+/// or extension to report, and for its launch prompt's turn to end (see
+/// `PluginWatch::awaits_plugin` and `PluginWatch::awaits_launch_turn`). A plugin that is only
+/// slow reports the turn that ran meanwhile, so a message typed into that turn would be paired
+/// with it. Once this passes, Quay takes a plugin still unheard for missing, and the terminal
+/// takes messages as a listener does.
+pub const LAUNCH_HOLD_LIMIT: Duration = Duration::from_secs(120);
+
 /// The PiG version Quay's PiG extension was built and tested against: the tag `pig-sdk` is
 /// pinned to in `sidecars/pig-bridge/Cargo.toml`, without its `v`, which `build.rs` reads.
 pub const PIG_TESTED_VERSION: &str = env!("QUAY_PIG_TESTED_VERSION");
@@ -87,6 +95,11 @@ pub struct PluginWatch {
     launch: u64,
     run_kind: RunKind,
     heard: bool,
+    /// Whether the launch's launch prompt started a turn that hasn't been heard ending.
+    launch_turn: bool,
+    /// Whether `LAUNCH_HOLD_LIMIT` has passed, so the launch holds no message for its plugin or
+    /// its launch prompt's turn.
+    held_out: bool,
     hint_dismissed: bool,
     first_output_at: Option<Instant>,
     /// When the launch began.
@@ -125,6 +138,8 @@ impl PluginWatch {
             launch: NEXT_LAUNCH.fetch_add(1, Ordering::SeqCst),
             run_kind,
             heard: false,
+            launch_turn: false,
+            held_out: false,
             hint_dismissed: false,
             first_output_at: None,
             began: Instant::now(),
@@ -209,6 +224,41 @@ impl PluginWatch {
             && self
                 .first_output_at
                 .is_some_and(|at| now.saturating_duration_since(at) >= PLUGIN_SILENCE)
+    }
+
+    /// Records that the launch was given a launch prompt, which starts its first turn.
+    pub fn expect_launch_turn(&mut self) {
+        self.launch_turn = true;
+    }
+
+    /// Records that the main agent's turn ended: the launch prompt's turn, if one ran, is over.
+    pub fn end_launch_turn(&mut self) {
+        self.launch_turn = false;
+    }
+
+    /// Whether Quay may yet hear from the launch's plugin or extension: the CLI reports through
+    /// one, it hasn't been heard, and `LAUNCH_HOLD_LIMIT` hasn't passed (`hold_out`).
+    pub fn awaits_plugin(&self) -> bool {
+        self.run_kind.reports_through_plugin() && !self.heard && !self.held_out
+    }
+
+    /// Whether the launch's launch prompt started a turn not heard ending yet, and
+    /// `LAUNCH_HOLD_LIMIT` hasn't passed (`hold_out`). Between the plugin's first event and that
+    /// turn's start the terminal can show Idle, though the turn is about to run. A launch turn
+    /// whose end is never reported, such as one the user interrupts, is awaited until the limit.
+    pub fn awaits_launch_turn(&self) -> bool {
+        self.launch_turn && !self.held_out
+    }
+
+    /// Ends the launch's holds for its plugin and its launch prompt's turn when, at `now`,
+    /// `LAUNCH_HOLD_LIMIT` has passed since its first output. Returns whether that ended a hold.
+    pub fn hold_out(&mut self, now: Instant) -> bool {
+        let due = (self.awaits_plugin() || self.awaits_launch_turn())
+            && self
+                .first_output_at
+                .is_some_and(|at| now.saturating_duration_since(at) >= LAUNCH_HOLD_LIMIT);
+        self.held_out |= due;
+        due
     }
 
     /// Records that the CLI works, so that it has been prompted. Whether that is the launch's first time, of
@@ -332,6 +382,55 @@ mod tests {
         assert!(watch.silence_due(start + PLUGIN_SILENCE));
         assert_eq!(watch.hear(&ClaudeStatus::Unknown), ClaudeStatus::Idle);
         assert!(!watch.silence_due(start + PLUGIN_SILENCE * 2));
+    }
+
+    #[test]
+    fn quay_waits_for_a_silent_plugin_until_the_hold_limit_then_stops_for_good() {
+        let start = Instant::now();
+        let mut watch = PluginWatch::new(RunKind::Claude);
+        watch.first_output(start);
+        assert!(watch.awaits_plugin());
+        assert!(!watch.hold_out(start + LAUNCH_HOLD_LIMIT - Duration::from_millis(1)));
+        assert!(watch.awaits_plugin());
+        assert!(watch.hold_out(start + LAUNCH_HOLD_LIMIT));
+        assert!(!watch.awaits_plugin());
+        assert!(!watch.hold_out(start + LAUNCH_HOLD_LIMIT * 2), "a hold ends once");
+    }
+
+    #[test]
+    fn a_plugin_heard_is_no_longer_awaited_and_ends_no_hold_at_the_limit() {
+        let start = Instant::now();
+        let mut watch = PluginWatch::new(RunKind::Claude);
+        watch.first_output(start);
+        watch.hear(&ClaudeStatus::Unknown);
+        assert!(!watch.awaits_plugin());
+        assert!(!watch.hold_out(start + LAUNCH_HOLD_LIMIT));
+    }
+
+    #[test]
+    fn a_launch_turn_is_awaited_until_the_main_turn_ends_or_the_hold_limit_passes() {
+        let start = Instant::now();
+        let mut ended = PluginWatch::new(RunKind::Claude);
+        ended.expect_launch_turn();
+        ended.first_output(start);
+        ended.hear(&ClaudeStatus::Starting);
+        assert!(ended.awaits_launch_turn());
+        ended.end_launch_turn();
+        assert!(!ended.awaits_launch_turn());
+
+        let mut timed_out = PluginWatch::new(RunKind::Claude);
+        timed_out.expect_launch_turn();
+        timed_out.first_output(start);
+        timed_out.hear(&ClaudeStatus::Starting);
+        assert!(timed_out.hold_out(start + LAUNCH_HOLD_LIMIT));
+        assert!(!timed_out.awaits_launch_turn());
+    }
+
+    #[test]
+    fn only_a_cli_that_reports_through_a_plugin_awaits_one() {
+        for kind in crate::slices::pty::models::ALL_RUN_KINDS {
+            assert_eq!(PluginWatch::new(kind).awaits_plugin(), kind.reports_through_plugin(), "{:?}", kind);
+        }
     }
 
     #[test]

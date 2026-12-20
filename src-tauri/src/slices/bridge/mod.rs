@@ -13,6 +13,8 @@ pub mod routes;
 #[cfg(test)]
 mod security_tests;
 pub mod server;
+#[cfg(test)]
+mod slow_plugin_tests;
 pub mod state;
 
 pub use commands::*;
