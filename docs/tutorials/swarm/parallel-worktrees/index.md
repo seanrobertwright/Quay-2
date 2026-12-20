@@ -118,7 +118,7 @@ The project's first branch isn't called `main`. Paste `git branch -m main` into 
 ## 3. Launch the first experiment
 
 ::: do
-1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room. The companion is the panel down the right of the window; the same keys bring it back.
 2. Click `try-scan` under **Worktrees** in the rail. The stage empties and says **No Terminal in this Project**: this worktree has no terminals yet.
 3. Press `Ctrl+Shift+B S`. The Swarm builder opens in a tab on the stage, with **Dev & Watcher** selected. Check that it says **Target: try-scan**.
 4. Click **Launch Swarm Now**. Dev & Watcher opens two panes side by side in `try-scan`: `lead-dev`, a Claude Code agent, on the left, and `build-watcher`, a PowerShell pane for running the tests, on the right.
@@ -327,7 +327,7 @@ Quay isn't hearing from the event-bridge plugin, which reports each edit. Check 
 ## 9. Measure both
 
 ::: do
-1. The drawer's shortcut left **Source control** in the rail's place. Click the **Projects** icon at the top of the module bar to bring the rail back.
+1. The drawer's shortcut left **Source control** in the rail's place. Click the **Projects** icon at the top of the module bar, the column of icons down the window's left edge, to bring the rail back.
 2. Click the project's name in the rail. The stage shows `main-shell`.
 :::
 

@@ -114,7 +114,7 @@ The hint is one line at the top of the pane that begins `No events from the even
 ## 3. Open codex beside it
 
 ::: do
-1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room. The companion is the panel down the right of the window; the same keys bring it back.
 2. Press `Ctrl+Shift+B`, let go, then type a percent sign, `%`, which on most keyboards is `Shift+5`. The stage splits in two: `author` stays on the left, and the PowerShell terminal from step 1 comes back on the right.
 3. Press `Ctrl+Shift+B O` to move focus to the right pane. Its border lights up.
 4. Press `Ctrl+Shift+B N`. Under **Autonomous AI Agents**, click **Codex**. Leave **Permission Mode** on **Skip Permissions (Default)** and **Model** on its default. Type `codex` in **Terminal Label (Optional)**, replacing anything already there, and click **Start Terminal (Enter)**. `codex` takes the right pane. A new terminal always opens in the pane that has focus, which is why the split comes first.

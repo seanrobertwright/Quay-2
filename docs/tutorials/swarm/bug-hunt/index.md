@@ -71,7 +71,7 @@ Git doesn't know your name and email yet. Set them as [Git](/guide/installation#
 ## 2. Launch the Bug Hunter
 
 ::: do
-1. Fold the companion with `Ctrl+Shift+B B` so the panes have room.
+1. Fold the companion with `Ctrl+Shift+B B` so the panes have room. The companion is the panel down the right of the window; the same keys bring it back.
 2. Press `Ctrl+Shift+B S`. The Swarm builder opens in a stage tab, with **Dev & Watcher** already selected.
 3. Click the **Bug Hunter** card, on the right of the catalog's second row. The catalog scrolls it into view, and its Team Roster lists Reproducer (`reproducer`), Tracer (`tracer`), Patcher (`patcher`) and Verifier (`verifier`).
 4. Click **Launch Swarm Now**.
