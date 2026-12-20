@@ -47,5 +47,7 @@ src-tauri/.omo/
 # Local agentsec pointer to gitignored .security/runs/
 .security/latest.json
 
-# lril-implement-flow runtime state
-.lril/
+# lril-implement-flow runtime state; the lril-sdlc repo preflight and its test are committed
+.lril/*
+!.lril/preflight.mjs
+!.lril/preflight.test.mjs
