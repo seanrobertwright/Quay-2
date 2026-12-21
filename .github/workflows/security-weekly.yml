@@ -91,7 +91,7 @@ jobs:
           persist-credentials: false
 
       - name: Run agentsec audit
-        uses: Zard-Lab/ai-agent-security@9b1936b4b5264fa58fc7375ef83f6de0bacb3748 # v0.24.0
+        uses: Zard-Lab/ai-agent-security@ee7f0737bcc54ae313765ff10dcc9dbd2ac18e30 # v0.24.1
         with:
           path: .
           scanners: deterministic
@@ -124,7 +124,7 @@ jobs:
           publish_results: false
 
       - name: Upload Scorecard SARIF
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: results.sarif
 
