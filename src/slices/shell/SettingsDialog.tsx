@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { PieWire } from "../pie/PieWire.tsx";
 import { HistorySettings } from "../conversation-history/HistorySettings.tsx";
+import { UsageDataSettings } from "../usage-data/UsageDataSettings.tsx";
 import { pieRing } from "../pie/pieRing.ts";
 import { SYSTEM_ONE_ANCHOR } from "../system-one/SystemOneSettings.tsx";
 import { useDialogFocus, useOverlay } from "../overlay/useOverlay.ts";
@@ -551,29 +552,32 @@ export const SettingsDialog = ({
             </div>
 
             {section === "quay" && (
-              <ul className="space-y-2">
-                <ActionRow
-                  label="Token spend"
-                  detail={spendDetail}
-                  icon={<Coins className="w-4 h-4 text-[#e3b341]" />}
-                  onClick={openSpend}
-                />
-                <ActionRow
-                  label="Logs folder"
-                  detail="Quay's log files and crash.log, beside the surface record"
-                  icon={<FolderOpen className="w-4 h-4 text-[#8b949e]" />}
-                  onClick={onOpenLogsFolder}
-                />
-                <ActionRow
-                  label="Check for updates"
-                  detail={`Quay v${appVersion}`}
-                  icon={<ArrowUpCircle className="w-4 h-4 text-[#58a6ff]" />}
-                  onClick={openUpdates}
-                  buttonRef={(el) => {
-                    updatesButtonRef.current = el;
-                  }}
-                />
-              </ul>
+              <>
+                <ul className="space-y-2">
+                  <ActionRow
+                    label="Token spend"
+                    detail={spendDetail}
+                    icon={<Coins className="w-4 h-4 text-[#e3b341]" />}
+                    onClick={openSpend}
+                  />
+                  <ActionRow
+                    label="Logs folder"
+                    detail="Quay's log files and crash.log, beside the surface record"
+                    icon={<FolderOpen className="w-4 h-4 text-[#8b949e]" />}
+                    onClick={onOpenLogsFolder}
+                  />
+                  <ActionRow
+                    label="Check for updates"
+                    detail={`Quay v${appVersion}`}
+                    icon={<ArrowUpCircle className="w-4 h-4 text-[#58a6ff]" />}
+                    onClick={openUpdates}
+                    buttonRef={(el) => {
+                      updatesButtonRef.current = el;
+                    }}
+                  />
+                </ul>
+                <UsageDataSettings />
+              </>
             )}
           </div>
         </div>

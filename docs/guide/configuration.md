@@ -24,6 +24,8 @@ On Windows, one Quay runs per data folder. Starting Quay again while it runs bri
 | `%LOCALAPPDATA%\Quay2\cards\` | The [card record](./surfaces.md#the-card-record), one file a day |
 | `%LOCALAPPDATA%\Quay2\token-ledger.json` | Quay's token ledger, behind the daily totals in Token Spend |
 | `%LOCALAPPDATA%\Quay2\machina\` | Machina state (`state.json`) and its holdback vault (`vault\`) |
+| `%LOCALAPPDATA%\com.quay.app\logs\` | Usage data: which of Quay's features you used, one `.jsonl` file per run. Nothing is written while **Track feature usage** is off in **Settings → Quay → Usage data** |
+| `%APPDATA%\com.quay.app\feature-tracking\` | The **Track feature usage** setting (`settings.json`) and the random install id usage data carries (`install-id`) |
 | `~/.gemini/config/mcp_config.json` | Antigravity's MCP servers. Quay writes its entry here only when you [connect Antigravity](./surfaces.md#connect-antigravity) |
 | `~/.claude/projects/` | Claude Code session transcripts, scanned for token spend. `CLAUDE_CONFIG_DIR` replaces `~/.claude` when set |
 
