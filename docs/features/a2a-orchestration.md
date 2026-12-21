@@ -162,7 +162,7 @@ Sends a message to another peer and, by default, waits for its reply.
 
 ### `quay_broadcast`
 
-Types `[Broadcast Notice]: <text>` into every other running peer in the caller's project, and raises a toast that names the sender. A worktree counts as its own project, so a broadcast from a worktree's terminal stays in that worktree. The caller never gets its own notice, and shell and Archon terminals are skipped. Each peer gets the notice the way it gets a `quay_send_message`, so a Claude Code, Codex, Antigravity or OpenCode terminal in a turn gets it when that turn ends. Nobody waits on a broadcast, so it gets no reply.
+Types `[Peer agent broadcast (<sender>)]: <text>` into every other running peer in the caller's project, where `<sender>` is the calling terminal's name, and raises a toast that names the sender. A worktree counts as its own project, so a broadcast from a worktree's terminal stays in that worktree. The caller never gets its own notice, and shell and Archon terminals are skipped. Each peer gets the notice the way it gets a `quay_send_message`, so a Claude Code, Codex, Antigravity or OpenCode terminal in a turn gets it when that turn ends. Nobody waits on a broadcast, so it gets no reply.
 
 - **Parameters**:
   - `text` (string, required): The notice text.
@@ -353,4 +353,4 @@ The Activity view lists the terminal's tool calls and its messages, sent and rec
 
 The **Agents** panel (the robot icon on the module bar) lists each agent in the project with its CLI and its level on the bus, such as `claude · full peer` or `gemini · listener`, and a one-line preview of its latest reply. A Claude Code or PiG terminal whose plugin or extension isn't reporting shows as a listener. Clicking the preview opens that message in the Activity view.
 
-**Broadcast to all agents**, from the command palette (`Ctrl+Shift+P`), sends a notice to every running peer in the active project, as `quay_broadcast` does for an agent. Its toast credits **You**.
+**Broadcast to all agents**, from the command palette (`Ctrl+Shift+P`), sends a notice to every running peer in the active project, as `quay_broadcast` does for an agent. Each peer gets it as `[Broadcast Notice]: <text>`, and its toast credits **You**.
