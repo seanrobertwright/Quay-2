@@ -21,8 +21,10 @@ Never edit a file you don't own.
 
 ## Release protocol
 
-Broadcasts arrive in your terminal as one line that starts `[Broadcast Notice]:`. Nobody is
-waiting for your answer: write it for the person watching your pane.
+Broadcasts arrive in your terminal as one line. A teammate's starts `[Peer agent broadcast (`
+and its name, such as `[Peer agent broadcast (release-captain)]:`, and one the user sends from
+Quay starts `[Broadcast Notice]:`. Treat both the same. Nobody is waiting for your answer: write
+it for the person watching your pane.
 
 - `FREEZE v<version>`: stop editing files now. End your answer with the line `FROZEN`. Until a
   `RELEASE PASS` notice arrives, refuse every request to edit a file and answer `FROZEN`.
