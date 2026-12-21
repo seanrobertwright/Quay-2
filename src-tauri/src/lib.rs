@@ -1,6 +1,7 @@
 pub mod atomic_file;
 pub mod dates;
 pub mod day_record;
+pub mod feature_tracking;
 pub mod rel_path;
 pub mod single_instance;
 pub mod slices;
@@ -246,6 +247,22 @@ pub fn run() {
         .manage(HiddenSessions::new(move || seat_sessions.seat_session_ids()))
         .manage(slices::group_chat::presets::PresetStore::new())
         .setup(move |app| {
+            // Feature tracking for this run. The Usage data section of Settings turns it off, and
+            // then nothing is written.
+            let mut trusted_origins = vec!["http://tauri.localhost".to_string(), "tauri://localhost".to_string()];
+            if tauri::is_dev() {
+                trusted_origins.push("http://localhost:1420".to_string());
+            }
+            // Quay starts without it when it can't start.
+            if let Err(e) = feature_tracking::setup_tracking(app.handle(), feature_tracking::SetupOptions {
+                trusted_origins,
+                os: None,
+                max_bytes: None,
+                on_error: Some(Box::new(|e: &str| tracing::warn!("{}", e))),
+            }) {
+                tracing::error!("Feature tracking not started: {}", e);
+            }
+
             let app_handle = app.handle().clone();
             // A later launch's request from here on shows the main window
             let _ = shown_app.set(app_handle.clone());
@@ -638,6 +655,12 @@ pub fn run() {
             slices::system_one::commands::system_one_remove_key,
             slices::system_one::commands::system_one_project_mark,
             slices::system_one::commands::system_one_set_project_mark,
+            feature_tracking::commands::feature_tracking_session,
+            feature_tracking::commands::feature_tracking_append,
+            slices::usage_data::usage_data_enabled,
+            slices::usage_data::usage_data_set_enabled,
+            slices::usage_data::usage_data_export,
+            slices::usage_data::usage_data_reveal,
         ])
         .build(context)
         .expect("error while building tauri application")
@@ -672,6 +695,10 @@ pub fn run() {
                 // A pref changed in the last 500 ms is written now rather than lost.
                 if let Err(e) = topos_settings.flush() {
                     tracing::warn!("{}", e);
+                }
+                // Ends this run's usage-data file once nothing else can track
+                if let Some(tracking) = app.try_state::<feature_tracking::Tracking>() {
+                    tracking.close();
                 }
                 // Last, once everything is saved, and before Tauri starts a relaunch's new Quay
                 drop(instance.take());

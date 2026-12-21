@@ -17,4 +17,5 @@ pub mod redirection_guard;
 pub mod sessions;
 pub mod surface;
 pub mod system_one;
+pub mod usage_data;
 pub mod workspace;

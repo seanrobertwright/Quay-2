@@ -12,7 +12,7 @@ description: Privacy policy for the Quay 2 desktop application and documentation
 ## Summary
 
 - **No Quay servers or accounts**: Quay 2 has no project-operated backend. Your source code, prompts, terminal output, and workspace settings stay on your machine unless you send them to a third-party service you configure.
-- **No analytics or crash telemetry**: Quay 2 does not embed analytics SDKs, crash-reporting beacons, or advertising trackers.
+- **No analytics or crash telemetry**: Quay 2 does not embed analytics SDKs, crash-reporting beacons, or advertising trackers. Its usage data stays on your machine; see [Local Data Storage](#local-data-storage).
 - **No tracking cookies**: This documentation site does not set tracking cookies or run third-party analytics scripts.
 
 ---
@@ -25,6 +25,7 @@ The Quay 2 desktop application stores its state on your local filesystem—under
 - Terminal logs, screen snapshots, surface records, action-card records, and Machina state.
 - Retained [Conversation history](/features/conversation-history) for Group chat rooms, Agent-to-Agent (A2A) messages, and observed agent turns.
 - Local [Token Spend](/features/token-telemetry) caches derived by scanning CLI transcripts already stored on your disk (such as `~/.claude/projects/`). Transcripts are read locally and are never uploaded by Quay 2.
+- Usage data: a record of which Quay features you use, such as an event name, its time, Quay's version and your OS, under a random install id. It is kept in `%LOCALAPPDATA%\com.quay.app\logs`, outside the Quay2 data folder, and Quay 2 never sends it anywhere. **Settings → Quay → Usage data** turns it off, exports it as a zip you can choose to share, and shows its folder.
 
 Quay 2's internal event bridge and MCP server listen exclusively on local loopback (`127.0.0.1`) and authenticate local agent processes with per-launch bearer tokens.
 
