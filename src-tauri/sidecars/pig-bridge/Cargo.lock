@@ -45,7 +45,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "pig-sdk"
 version = "0.1.0"
-source = "git+https://github.com/MichaelKinsy/PiG?tag=v0.9.0#3a5a35ae8ae17f89288fbcc2fc5ed3397357e7ee"
+source = "git+https://github.com/MichaelKinsy/PiG?tag=v0.9.5#f60fd482c6cf5add50499e6d4850b88c6f783629"
 dependencies = [
  "serde",
  "serde_json",
