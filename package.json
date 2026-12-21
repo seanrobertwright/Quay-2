@@ -37,8 +37,8 @@
     "aiws:check": "node scripts/aiws-sdk/sync.ts --check && node --test \"scripts/aiws-sdk/*.test.ts\" && tsc -p scripts/aiws-sdk"
   },
   "dependencies": {
-    "@a2ui/react": "0.17.1",
-    "@a2ui/web_core": "0.18.0",
+    "@a2ui/react": "0.17.0",
+    "@a2ui/web_core": "0.17.0",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.3",
     "@dagrejs/dagre": "^3.1.5",
