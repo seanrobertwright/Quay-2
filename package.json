@@ -1,7 +1,7 @@
 {
   "name": "quay2",
   "version": "0.12.1",
-  "license": "AGPL-3.0-only",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "Sean Robert Wright",
   "type": "module",
   "scripts": {
