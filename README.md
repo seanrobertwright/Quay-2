@@ -6,7 +6,7 @@
 
 ### The Native Windows Orchestrator & Cockpit for Autonomous Multi-Agent AI Engineering
 
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg?style=flat-square)](https://www.gnu.org/licenses/agpl-3.0)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6?style=flat-square&logo=windows)](https://microsoft.com)
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-black?style=flat-square&logo=rust)](https://www.rust-lang.org)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2.0-24C8DB?style=flat-square&logo=tauri)](https://tauri.app)
@@ -294,22 +294,6 @@ We welcome community contributions! Please review our [`CONTRIBUTING.md`](CONTRI
 
 ## ⚖️ License
 
-**Quay 2** is free software licensed under the **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)**.
+**Quay 2** is licensed under the **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**: MIT-style terms for everyone except Anthropic, PBC; see [the-shop/mitnc](https://github.com/the-shop/mitnc).
 
-```text
-Quay 2: Native Windows Autonomous Multi-Agent Workspace & Orchestrator
-Copyright (C) 2026 Sean Robert Wright
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU Affero General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-GNU Affero General Public License for more details.
-```
-
-> [!NOTE]
-> **Copyleft Requirement**: Under AGPL-3.0, any modified versions or network-accessible deployments of this software must make their complete corresponding source code available under the same license terms. For proprietary or dual-licensing inquiries, please contact the repository owner.
+Copyright (c) 2026 Sean Wright
