@@ -3,6 +3,7 @@
 // control goes to the first and Shift+Tab from the first to the last, never out to the page behind.
 // Each renders the real modal into happy-dom, with Tauri's `invoke`, the out-of-process boundary,
 // faked.
+import "../../test-support/bundlerImports.ts";
 import { fakeInvoke, mount, pressTab, unmount } from "../../test-support/dom.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,6 +13,7 @@ const { PrePrAuditModal } = await import("../audit/PrePrAuditModal.tsx");
 const { CommandPalette } = await import("../command-palette/CommandPalette.tsx");
 const { BroadcastDialog } = await import("../orchestrator/BroadcastDialog.tsx");
 const { OpenProjectDialog } = await import("../workspace/OpenProjectDialog.tsx");
+const { NewTerminalModal } = await import("../terminal/NewTerminalModal.tsx");
 const { DiffViewerDrawer } = await import("../bridge/DiffViewerDrawer.tsx");
 
 afterEach(unmount);
@@ -91,6 +93,11 @@ const MODALS: { name: string; element: () => ReactElement }[] = [
         onSelectProject: noop,
         onShowProject: async () => {},
       }),
+  },
+  {
+    name: "New terminal",
+    element: () =>
+      createElement(NewTerminalModal, { isOpen: true, projectPath: "C:/repo", onClose: noop, onSpawn: noop }),
   },
   {
     name: "Diff viewer",
