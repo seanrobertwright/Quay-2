@@ -64,6 +64,18 @@ test("Escape closes the dialog once and starts nothing", async () => {
   assert.deepEqual(spawns, []);
 });
 
+// The backdrop closes it as it does every dialog built on useOverlay.
+test("a click on the backdrop closes the dialog once and starts nothing", async () => {
+  await render(true);
+  const backdrop = dialog()!.parentElement!;
+  await act(async () => {
+    backdrop.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    backdrop.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  assert.equal(closes, 1);
+  assert.deepEqual(spawns, []);
+});
+
 test("Enter starts the chosen terminal once and closes the dialog", async () => {
   await render(true);
   await press("Enter");
