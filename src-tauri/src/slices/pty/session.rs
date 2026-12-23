@@ -8,13 +8,15 @@ use serde::Serialize;
 use crate::webview::WebviewEvents;
 
 use super::models::{
-    LaunchPromptForm, PermissionMode, RunKind, SpawnTerminalRequest, TerminalOutputPayload,
+    ArchonWorkflowLaunch, LaunchPromptForm, PermissionMode, RunKind, SpawnTerminalRequest,
+    TerminalOutputPayload,
 };
 use super::{commit_stamp, jsonc, opencode_permission};
 use super::opencode_serve::{self, OpenCodeLaunch, OpenCodeServer, Sidecar, SidecarEnder};
 use super::osc7501::{self, Osc7501, Osc7501Scanner};
 use super::plugin_watch::LaunchRef;
 use super::screen::{self, ScreenKeeper};
+use crate::slices::archon::run_target::{resolve_run_target, RunTarget};
 use crate::slices::surface::{names::SURFACE_TOOLS, timing::CLI_LIMIT};
 
 /// `CLI_LIMIT` in the unit Claude Code and OpenCode take it in.
@@ -757,6 +759,36 @@ fn archon_program(path: Option<&std::ffi::OsStr>, home: Option<&Path>) -> PathBu
         .unwrap_or_else(|| PathBuf::from(name))
 }
 
+/// The arguments of an Archon terminal's `archon workflow run` (Archon 0.20.2's form). Every value
+/// is joined to its flag with `=`, so one that starts with `-`, such as a ticket title, is never
+/// read as an option.
+fn archon_run_args(launch: &ArchonWorkflowLaunch, target: &RunTarget) -> Vec<String> {
+    let mut args = vec!["workflow".to_string(), "run".to_string(), format!("--workflow={}", launch.workflow)];
+    args.extend(target.args());
+    if let Some(model) = launch.model.as_deref().filter(|m| !m.is_empty()) {
+        args.push(format!("--model={model}"));
+    }
+    args.extend(launch.inputs.iter().map(|input| format!("--input={}={}", input.key, input.value)));
+    if let Some(message) = launch.message.as_deref().filter(|m| !m.is_empty()) {
+        args.push(format!("--message={message}"));
+    }
+    args
+}
+
+/// Looks up where an Archon terminal's run starts and keeps it on its launch, or says why it
+/// can't start. A request with no Archon launch has nothing to look up.
+fn find_archon_target(request: &mut SpawnTerminalRequest) -> Result<(), String> {
+    if request.run_kind != RunKind::Archon || request.archon_launch.is_none() {
+        return Ok(());
+    }
+    let program = archon_program(terminal_path(request).as_deref(), terminal_home(request).as_deref());
+    let project_path = request.project_path.clone();
+    let Some(launch) = request.archon_launch.as_mut() else { return Ok(()) };
+    let folder = launch.cwd.clone().unwrap_or(project_path);
+    launch.target = Some(resolve_run_target(&program, Path::new(&folder), launch.no_worktree)?);
+    Ok(())
+}
+
 /// The request's launch prompt, when it has one and its CLI takes one.
 pub(super) fn launch_prompt(request: &SpawnTerminalRequest) -> Option<&str> {
     request
@@ -926,26 +958,9 @@ pub(crate) fn build_command(
             let program =
                 archon_program(terminal_path(request).as_deref(), terminal_home(request).as_deref());
             let mut c = CommandBuilder::new(program);
-            if let Some(launch) = &request.archon_launch {
-                c.arg("workflow");
-                c.arg("run");
-                c.arg(guard_positional_prompt(&launch.workflow).as_ref());
-                c.arg("--cwd");
-                c.arg(launch.cwd.as_deref().unwrap_or(&request.project_path));
-                if launch.no_worktree {
-                    c.arg("--no-worktree");
-                }
-                if let Some(model) = launch.model.as_deref().filter(|m| !m.is_empty()) {
-                    c.arg("--model");
-                    c.arg(model);
-                }
-                for input in &launch.inputs {
-                    c.arg("--input");
-                    c.arg(format!("{}={}", input.key, input.value));
-                }
-                if let Some(message) = launch.message.as_deref().filter(|m| !m.is_empty()) {
-                    c.arg(guard_positional_prompt(message).as_ref());
-                }
+            // A launch `spawn` found no target for never gets here: its pane says why instead
+            if let Some((launch, target)) = request.archon_launch.as_ref().and_then(|l| Some((l, l.target.as_ref()?))) {
+                c.args(archon_run_args(launch, target));
             }
             c
         }
@@ -1225,7 +1240,7 @@ impl PtySession {
     /// starter runs `take_exit_report`'s report.
     #[allow(clippy::too_many_arguments)]
     pub fn spawn(
-        request: SpawnTerminalRequest,
+        mut request: SpawnTerminalRequest,
         launch: LaunchRef,
         start_seq: u64,
         bridge_port: u16,
@@ -1252,9 +1267,12 @@ impl PtySession {
                     Err(why) => Launch::Message(why),
                 }
             }
-            opencode => match missing_cli_message(&request) {
-                Some(message) => Launch::Message(message.to_string()),
-                None => Launch::Process(build_command(&request, &launch, bridge_port, &bridge_token, opencode), None),
+            opencode => match missing_cli_message(&request)
+                .map(str::to_string)
+                .map_or_else(|| find_archon_target(&mut request), Err)
+            {
+                Err(message) => Launch::Message(message),
+                Ok(()) => Launch::Process(build_command(&request, &launch, bridge_port, &bridge_token, opencode), None),
             },
         };
         let terminal_id = launch.terminal_id;
@@ -1616,6 +1634,7 @@ impl PtySession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::slices::archon::run_target::RunPlace;
     use crate::test_support::TempDir;
     use std::io::Read;
 
@@ -3275,6 +3294,7 @@ mod tests {
             ],
             model: Some("medium=haiku".to_string()),
             message: Some(format!("Fix issue #1221: {HOSTILE_METACHARS}")),
+            target: Some(RunTarget { project: "quay-id".to_string(), place: RunPlace::ProjectCheckout }),
         });
 
         let cmd = build_command(&request, "term-archon-direct", 1234, "tok", None);
@@ -3291,36 +3311,48 @@ mod tests {
             [
                 "workflow".to_string(),
                 "run".to_string(),
-                format!("owner/{HOSTILE_METACHARS}"),
-                "--cwd".to_string(),
-                format!("E:\\Projects\\{HOSTILE_METACHARS}"),
+                format!("--workflow=owner/{HOSTILE_METACHARS}"),
+                "--project=quay-id".to_string(),
                 "--no-worktree".to_string(),
-                "--model".to_string(),
-                "medium=haiku".to_string(),
-                "--input".to_string(),
-                "ticket=1221".to_string(),
-                "--input".to_string(),
-                format!("note={HOSTILE_METACHARS}"),
-                format!("Fix issue #1221: {HOSTILE_METACHARS}"),
+                "--model=medium=haiku".to_string(),
+                "--input=ticket=1221".to_string(),
+                format!("--input=note={HOSTILE_METACHARS}"),
+                format!("--message=Fix issue #1221: {HOSTILE_METACHARS}"),
             ]
         );
 
-        // Leading-hyphen message at the IPC boundary must be guarded against flag injection
+        // A value that starts with `-` stays the value of its flag, never an option of its own
         request.archon_launch.as_mut().unwrap().message = Some("--dry-run".to_string());
-        let guarded_args = argv(&build_command(&request, "term-archon-hyphen", 1234, "tok", None));
-        let last = guarded_args.last().unwrap();
-        assert!(!last.starts_with('-'), "leading-hyphen archon message must be guarded: {:?}", guarded_args);
-        assert_eq!(last.trim_start(), "--dry-run");
-
-        // Leading-hyphen workflow name must also be guarded against CLI flag injection
         request.archon_launch.as_mut().unwrap().workflow = "--help".to_string();
-        let guarded_wf_args = argv(&build_command(&request, "term-archon-wf-hyphen", 1234, "tok", None));
-        assert!(
-            !guarded_wf_args[3].starts_with('-'),
-            "leading-hyphen archon workflow must be guarded: {:?}",
-            guarded_wf_args
-        );
-        assert_eq!(guarded_wf_args[3].trim_start(), "--help");
+        let hyphens = argv(&build_command(&request, "term-archon-hyphen", 1234, "tok", None));
+        assert_eq!(hyphens[3], "--workflow=--help");
+        assert_eq!(hyphens.last().unwrap(), "--message=--dry-run");
+
+        // A run Archon cuts its own worktree for passes no --no-worktree
+        request.archon_launch.as_mut().unwrap().target =
+            Some(RunTarget { project: "quay-id".to_string(), place: RunPlace::OwnWorktree });
+        let own = argv(&build_command(&request, "term-archon-own", 1234, "tok", None));
+        assert_eq!(own[4], "--project=quay-id");
+        assert!(!own.iter().any(|a| a == "--no-worktree"), "{own:?}");
+    }
+
+    #[test]
+    fn an_archon_launch_from_a_folder_outside_any_repository_is_refused_with_why() {
+        let root = TempDir::new("archon-no-repo");
+        let mut request = spawn_request(RunKind::Archon);
+        request.project_path = root.to_string_lossy().to_string();
+        request.archon_launch = Some(super::super::models::ArchonWorkflowLaunch {
+            workflow: "seanrobertwright/lril-sdlc:implement".to_string(),
+            cwd: None,
+            no_worktree: false,
+            inputs: vec![],
+            model: None,
+            message: None,
+            target: None,
+        });
+        let why = find_archon_target(&mut request).unwrap_err();
+        assert!(why.contains("is not in a git repository"), "{why}");
+        assert_eq!(request.archon_launch.unwrap().target, None);
     }
 
     #[cfg(windows)]

@@ -6,6 +6,7 @@ import {
   implementIssueArchonLaunch,
   resolvePrConflictsArchonLaunch,
   triageIssueArchonLaunch,
+  typedWorkflowArgv,
 } from "./archonLaunch.ts";
 
 const HOSTILE = `$(calc) \`whoami\` 'single' "double"\nrm -rf /`;
@@ -102,4 +103,15 @@ test("graphModalArchonLaunch passes hostile workflow name and message verbatim w
     model: "medium=haiku",
     message: HOSTILE,
   });
+});
+
+test("typedWorkflowArgv names the workflow with --workflow= and appends the place flags Quay looked up", () => {
+  assert.deepEqual(typedWorkflowArgv("--help", ["--project=quay-id", "--no-worktree"]), [
+    "archon",
+    "workflow",
+    "run",
+    "--workflow=--help",
+    "--project=quay-id",
+    "--no-worktree",
+  ]);
 });

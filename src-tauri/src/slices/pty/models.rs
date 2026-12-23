@@ -571,8 +571,12 @@ pub struct ArchonWorkflowInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArchonWorkflowLaunch {
     pub workflow: String,
+    /// The folder the run starts from, else the terminal's `project_path`. The run's Archon
+    /// project is the one registered at the main checkout of this folder's repository.
     #[serde(default)]
     pub cwd: Option<String>,
+    /// Whether the run works in that folder instead of a worktree Archon cuts. Archon runs in
+    /// place only in the project's registered checkout, so a linked worktree is refused.
     #[serde(default)]
     pub no_worktree: bool,
     #[serde(default)]
@@ -581,6 +585,10 @@ pub struct ArchonWorkflowLaunch {
     pub model: Option<String>,
     #[serde(default)]
     pub message: Option<String>,
+    /// The Archon project and place the run starts in, which `spawn` looks up from `cwd` and
+    /// `no_worktree` each time the terminal starts. Never read from or sent to the webview.
+    #[serde(skip)]
+    pub target: Option<crate::slices::archon::run_target::RunTarget>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
