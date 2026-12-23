@@ -121,6 +121,7 @@ import {
   implementIssueArchonLaunch,
   resolvePrConflictsArchonLaunch,
   triageIssueArchonLaunch,
+  typedWorkflowArgv,
 } from "./slices/archon/archonLaunch";
 import { ArchonWorkflow, type SpecTask } from "./slices/archon/types";
 import { workflowTerminalName } from "./slices/archon/workflowName";
@@ -1226,11 +1227,11 @@ export function App() {
     setIsArchonGraphOpen(true);
   };
   // A pinned workflow's chip types its `archon workflow run` into a new shell terminal without
-  // pressing Enter, so the operator adds the message or inputs the workflow takes.
+  // pressing Enter, so the operator adds the `--message` or `--input` values the workflow takes.
   const typeArchonWorkflow = async (name: string) => {
     const { targetDir, isWorktree } = activePlace;
-    const argv = ["archon", "workflow", "run", name, "--cwd", targetDir, ...(isWorktree ? ["--no-worktree"] : [])];
-    const line = commandLine(argv, shellFor(navigator.userAgent));
+    const placeArgs = await invoke<string[]>("archon_run_place_args", { folder: targetDir, inPlace: isWorktree });
+    const line = commandLine(typedWorkflowArgv(name, placeArgs), shellFor(navigator.userAgent));
     if (line === null) return;
     const terminal = await spawnTerminal({ project_path: targetDir, run_kind: "powershell", name: workflowTerminalName(name) });
     if (terminal) await invoke("write_pty", { terminalId: terminal.id, data: `${line} ` });

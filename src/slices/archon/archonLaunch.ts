@@ -101,3 +101,12 @@ export function graphModalArchonLaunch(
     },
   };
 }
+
+/**
+ * The `archon workflow run` a pinned workflow's chip types: the workflow, joined to its flag so a
+ * name that starts with `-` stays a value, then `placeArgs`, the `--project` and place flags the
+ * `archon_run_place_args` command looked up for the folder.
+ */
+export function typedWorkflowArgv(name: string, placeArgs: readonly string[]): string[] {
+  return ["archon", "workflow", "run", `--workflow=${name}`, ...placeArgs];
+}

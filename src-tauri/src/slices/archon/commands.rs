@@ -184,6 +184,17 @@ fn archon_check_service_sync() -> Result<ArchonServiceStatus, String> {
     })
 }
 
+/// The `archon workflow run` flags that start a run from `folder`, in it when `in_place`:
+/// `--project=<id>` and perhaps `--no-worktree`, or why Archon can't start one there.
+#[tauri::command]
+pub async fn archon_run_place_args(folder: String, in_place: bool) -> Result<Vec<String>, String> {
+    blocking(move || {
+        let bin = get_archon_binary().ok_or_else(|| "Archon binary not found".to_string())?;
+        Ok(super::run_target::resolve_run_target(&bin, Path::new(&folder), in_place)?.args())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn archon_get_workflows() -> Result<Vec<ArchonWorkflow>, String> {
     blocking(archon_get_workflows_sync).await

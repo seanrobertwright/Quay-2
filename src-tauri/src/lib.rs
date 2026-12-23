@@ -16,7 +16,7 @@ use tauri::{Emitter, Manager};
 
 use slices::archon::{
     archon_check_health, archon_check_service, archon_get_run_detail, archon_get_runs,
-    archon_get_workflows, archon_parse_repo_specs, archon_run_action,
+    archon_get_workflows, archon_parse_repo_specs, archon_run_action, archon_run_place_args,
 };
 use slices::audit::run_pre_pr_audit;
 use slices::card_record::{commands::record_card_event, CardRecord};
@@ -542,6 +542,7 @@ pub fn run() {
             archon_get_run_detail,
             archon_run_action,
             archon_parse_repo_specs,
+            archon_run_place_args,
             machina_get_status,
             machina_list_work_orders,
             machina_submit_work_order,
