@@ -22,6 +22,7 @@ import {
   PowerShellIcon,
   CommandIcon,
 } from "./AgentIcons";
+import { useOverlay } from "../overlay/useOverlay";
 
 interface NewTerminalModalProps {
   isOpen: boolean;
@@ -177,12 +178,23 @@ export const NewTerminalModal: React.FC<NewTerminalModalProps> = ({
   const [customFlags, setCustomFlags] = useState("");
   const [commandText, setCommandText] = useState("");
   const [name, setName] = useState("");
+  const { backdropProps, panelProps } = useOverlay({ isOpen, onClose });
+  const titleId = useId();
   const modelSelectId = useId();
   const permissionLabelId = useId();
   const customFlagsInputId = useId();
   const commandInputId = useId();
   const nameInputId = useId();
   const commandInputRef = useRef<HTMLInputElement | null>(null);
+  const startedRef = useRef(false);
+
+  // On close, useOverlay puts the focus back where it was. A terminal doesn't take it from a text
+  // field outside its pane, so after a start it is let go of again for the new terminal to take.
+  useEffect(() => {
+    if (isOpen || !startedRef.current) return;
+    startedRef.current = false;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  }, [isOpen]);
 
   const isAgent = isAgentRunKind(runKind);
   const neverAsks = neverAsksBeforeTools(runKind);
@@ -191,11 +203,7 @@ export const NewTerminalModal: React.FC<NewTerminalModalProps> = ({
   const handleSubmit = useCallback(() => {
     const mergedFlags = [selectedModelFlag, customFlags].filter(Boolean).join(" ").trim() || undefined;
 
-    // Explicitly blur any input/button in the modal so focus smoothly transfers to new terminal
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-
+    startedRef.current = true;
     onSpawn({
       project_path: projectPath,
       run_kind: runKind,
@@ -231,9 +239,7 @@ export const NewTerminalModal: React.FC<NewTerminalModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isOpen) return;
-      if (e.key === "Escape") {
-        onClose();
-      } else if (e.key === "Enter" && !e.shiftKey) {
+      if (e.key === "Enter" && !e.shiftKey) {
         if (runKind === "command" && !commandText.trim()) {
           return;
         }
@@ -243,7 +249,7 @@ export const NewTerminalModal: React.FC<NewTerminalModalProps> = ({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, runKind, commandText, onClose, handleSubmit]);
+  }, [isOpen, runKind, commandText, handleSubmit]);
 
   if (!isOpen) return null;
 
@@ -277,14 +283,20 @@ export const NewTerminalModal: React.FC<NewTerminalModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
-      <div className="w-[660px] bg-[#161b22] border border-[#30363d] rounded-lg shadow-2xl p-6 text-[#c9d1d9] animate-in fade-in zoom-in-95 duration-100 max-h-[90vh] overflow-y-auto">
+    <div {...backdropProps} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
+      <div
+        {...panelProps}
+        aria-labelledby={titleId}
+        className="focus:outline-hidden w-[660px] bg-[#161b22] border border-[#30363d] rounded-lg shadow-2xl p-6 text-[#c9d1d9] animate-in fade-in zoom-in-95 duration-100 max-h-[90vh] overflow-y-auto"
+      >
         <div className="flex items-center justify-between pb-4 border-b border-[#30363d]">
           <div className="flex items-center gap-2">
             <Terminal className="w-5 h-5 text-[#58a6ff]" />
-            <h2 className="text-lg font-semibold text-white">New Terminal</h2>
+            <h2 id={titleId} className="text-lg font-semibold text-white">New Terminal</h2>
           </div>
           <button
+            type="button"
+            aria-label="Close"
             onClick={onClose}
             className="text-[#8b949e] hover:text-white p-1 rounded transition-colors"
           >
