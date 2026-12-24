@@ -385,11 +385,13 @@ pub struct LinkSlot {
     pub closes: Option<Vec<u32>>,
 }
 
-/// A terminal's ticket slot filled with a ticket it did not hold, as a saved link did it.
+/// A terminal link slot filled with a ticket or pull request it did not hold, as a saved link did it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TicketLinked {
-    /// The ticket the slot now holds.
-    pub ticket: LinkRef,
+pub struct SlotLinked {
+    /// The slot that was filled.
+    pub slot: LinkSlotName,
+    /// The ticket or pull request the slot now holds.
+    pub target: LinkRef,
     /// What set the slot.
     pub source: LinkSource,
     /// Whether the terminal's run kind is `archon`.

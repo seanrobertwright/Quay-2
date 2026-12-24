@@ -19,9 +19,12 @@ interface SourceControlPanelProps {
   repoPath: string;
   /** The selected repository's name in the Projects panel, shown until GitHub names it. */
   repoName: string;
-  /** The selected terminal's name, which a pick is pinned to, or null when none is selected. */
+  /** The selected terminal's name, whose companion a pick opens in, or null when none is selected. */
   pickTarget: string | null;
-  /** Pins `ref` to the selected terminal's `slot` and opens it in the companion. */
+  /**
+   * Opens `ref` in the companion for the selected terminal, in `slot`'s view, without linking it to
+   * the terminal.
+   */
   onPick: (slot: LinkSlotName, ref: LinkRef) => void;
   onOpenTopos: () => void;
   /** Opens the repo-wide Diffs. */

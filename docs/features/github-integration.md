@@ -47,7 +47,7 @@ query($owner: String!, $name: String!) {
 
 ## Opening a Pull Request or Issue in the Companion
 
-Picking a row pins it to the selected terminal's terminal link and opens it in the companion: a pull request in the Pull request view, an issue in the Ticket view. With no terminal selected, the rows cannot be picked and the panel says so.
+Picking a row opens it in the companion for the selected terminal: a pull request in the Pull request view, an issue in the Ticket view. It does not change the terminal's terminal link, so the Projects panel's lanes and action cards stay as they were. While the view shows a ticket or pull request the terminal link does not hold, a line over it says so, and its **Link to ‹terminal›** button pins it to the terminal. Selecting another terminal shows that terminal's own link. With no terminal selected, the rows cannot be picked and the panel says so.
 
 From the Ticket view, the **Implement** split button starts work on the issue: **Implement**, **Triage** or **New worktree**. A pull request that conflicts with its base has a button beside its row that runs Archon's conflict resolution workflow.
 

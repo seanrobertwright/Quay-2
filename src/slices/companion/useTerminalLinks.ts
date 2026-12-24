@@ -35,8 +35,8 @@ export interface TerminalLinks {
   /**
    * Records the ticket a new terminal was launched from, such as a worktree created from an issue,
    * and the pull request it was launched to work on when `pullRequest` is given; both slots fill in
-   * one step. `by` says whether an action card's send did it, which the card record's `linked` line
-   * carries.
+   * one step. `by` says whether an action card's send did it, which the card record's `linked` and
+   * `pull_request_linked` lines carry.
    */
   recordLaunch: (terminal: TerminalInfo, ticket: number | LinkRef, pullRequest?: LinkRef, by?: LinkMadeBy) => void;
   /** The `owner/name` of the repository at `root`, or null until it is read or where there is none. */
@@ -97,7 +97,7 @@ export function useTerminalLinks(
 
   /**
    * Moves the terminal's link through `step` and saves it when it changed, with what made it and the
-   * terminal's own repository, which the card record's `linked` line names.
+   * terminal's own repository, which the card record's `linked` and `pull_request_linked` lines name.
    */
   const update = useCallback((terminal: TerminalInfo, step: (link: TerminalLink | null) => TerminalLink | null, by: LinkMadeBy = NOT_BY_CARD) => {
     const before = linksRef.current[terminal.id] ?? terminal.link ?? null;

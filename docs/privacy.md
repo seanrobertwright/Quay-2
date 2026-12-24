@@ -22,7 +22,7 @@ description: Privacy policy for the Quay 2 desktop application and documentation
 The Quay 2 desktop application stores its state on your local filesystem—under `%LOCALAPPDATA%\Quay2` on Windows, or `~/.quay2` when `LOCALAPPDATA` is unset on macOS and Linux. Local data includes:
 
 - Workspace and swarm definitions, environment variables, and default CLI flags (`workspaces.json`, `swarms.json`).
-- Terminal logs, screen snapshots, surface records, action-card records, and Machina state.
+- Terminal logs, screen snapshots, surface records, action-card records, and Machina state. The action-card record also holds a line for each ticket or pull request linked to a terminal: its number and repository, what linked it, and whether an action card did, never its title, branch or folder.
 - Retained [Conversation history](/features/conversation-history) for Group chat rooms, Agent-to-Agent (A2A) messages, and observed agent turns.
 - Local [Token Spend](/features/token-telemetry) caches derived by scanning CLI transcripts already stored on your disk (such as `~/.claude/projects/`). Transcripts are read locally and are never uploaded by Quay 2.
 - Usage data: a record of which Quay features you use, such as an event name, its time, Quay's version and your OS, under a random install id. It is kept in `%LOCALAPPDATA%\com.quay.app\logs`, outside the Quay2 data folder, and Quay 2 never sends it anywhere. **Settings → Quay → Usage data** turns it off, exports it as a zip you can choose to share, and shows its folder.

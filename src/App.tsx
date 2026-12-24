@@ -43,7 +43,7 @@ import { showNotice } from "./slices/overlay/confirmPrompt";
 import { moduleAfterUnfold, type ModuleId } from "./slices/shell/modules";
 import { Stage } from "./slices/stage/Stage";
 import { companionToggleOf } from "./slices/stage/StageTabBar";
-import { Companion, COMPANION_VIEWS, inCompanion, type CompanionInspector, type CompanionShowRequest, type CompanionTicket } from "./slices/companion/Companion";
+import { Companion, COMPANION_VIEWS, inCompanion, viewRequest, type CompanionInspector, type CompanionShowRequest, type CompanionTicket } from "./slices/companion/Companion";
 import { MergeUndoToast } from "./slices/companion/MergeUndoToast";
 import { useMergeUndo, type MergeJob } from "./slices/companion/useMergeUndo";
 import { useSelectedPullRequest } from "./slices/companion/useSelectedPullRequest";
@@ -743,7 +743,7 @@ export function App() {
       diffLensFor(
         selectedTerminal.id,
         terminalRepository(selectedTerminal, projects, projectWorktrees).path,
-        linking.linkOf(selectedTerminal)
+        linking.linkOf(selectedTerminal)?.pull_request
       );
     if (!target) return false;
     diffLensControl.openDiff(target);
@@ -754,18 +754,14 @@ export function App() {
   const openSourceControl = () => setOpenModule("source-control");
   sourceControlOpener.current = openSourceControl;
 
-  // A pick in the Source control panel pins it to the selected terminal and shows it in the companion.
+  // A pick in the Source control panel shows it in the companion for the selected terminal, as the
+  // viewed ticket or pull request; the terminal link stays as it was.
   const [companionRequest, setCompanionRequest] = useState<CompanionShowRequest | null>(null);
   const pickForCompanion = (slot: LinkSlotName, ref: LinkRef) => {
     if (!selectedTerminal) return;
     const terminalId = selectedTerminal.id;
-    linking.pin(terminalId, slot, ref);
     unfoldCompanion();
-    setCompanionRequest((prev) => ({
-      terminalId,
-      view: slot === "ticket" ? "ticket" : "pull-request",
-      seq: (prev?.seq ?? 0) + 1,
-    }));
+    setCompanionRequest((prev) => viewRequest(terminalId, slot, ref, (prev?.seq ?? 0) + 1));
   };
 
   // A pie stroke's ask of the companion's pull request view: show the view for the selected
