@@ -42,6 +42,8 @@ export interface CompanionLinking {
   choices: (terminal: TerminalInfo, query: string) => readonly LinkChoice[];
   /** Fetches what Link to... offers the terminal. */
   loadChoices: (terminal: TerminalInfo) => void;
+  /** The `owner/name` of the terminal's own repository, or null until it is read; without it, it is not known. */
+  ownRepoOf?: (terminal: TerminalInfo) => string | null;
 }
 
 /** The diff lens as the companion sees it: which one is open, and how to open or close it. */
@@ -87,6 +89,8 @@ export interface CompanionContext {
   repository: TerminalRepository;
   /** The terminal's link, or null when it has none. */
   link: TerminalLink | null;
+  /** The `owner/name` of the terminal's own repository, which a ref without one is in, or null while it is not known. */
+  ownRepo: string | null;
   /** The viewed ticket and pull request, which the Ticket and Pull request views show over the link's. */
   viewed: ViewedRefs;
   /**
@@ -124,9 +128,16 @@ export interface CompanionContext {
   show: (view: CompanionViewId) => void;
 }
 
-/** Whether `slot` holds `ref`; a slot without a repository holds the terminal's own repository's. */
-const holds = (slot: LinkRef | null | undefined, ref: LinkRef) =>
-  !!slot && slot.number === ref.number && (slot.repo === null || ref.repo === null || slot.repo === ref.repo);
+/**
+ * Whether `slot` holds `ref`. A ref without a repository is in `ownRepo`, the terminal's own; while
+ * that is not known, such a ref is the same only as another without one. Names match in any case.
+ */
+const holds = (slot: LinkRef | null | undefined, ref: LinkRef, ownRepo: string | null) => {
+  if (!slot || slot.number !== ref.number) return false;
+  const held = slot.repo ?? ownRepo;
+  const asked = ref.repo ?? ownRepo;
+  return held === null || asked === null ? held === asked : held.toLowerCase() === asked.toLowerCase();
+};
 
 /** What `slot`'s view shows: the viewed ref when there is one, else the link's slot. */
 const shownRef = (slot: LinkSlotName, { link, viewed }: Pick<CompanionContext, "link" | "viewed">): LinkRef | null =>
@@ -137,9 +148,9 @@ const shownRef = (slot: LinkSlotName, { link, viewed }: Pick<CompanionContext, "
  * `slot`: it says so, and its Link to control pins it to that slot. Nothing while the slot holds it.
  */
 const LinkViewed = ({ slot, context }: { slot: LinkSlotName; context: CompanionContext }) => {
-  const { terminal, link, viewed, linking } = context;
+  const { terminal, link, ownRepo, viewed, linking } = context;
   const target = viewed[slot];
-  if (!target || !linking || holds(link?.[slot], target)) return null;
+  if (!target || !linking || holds(link?.[slot], target, ownRepo)) return null;
   return (
     <div role="group" aria-label="Not linked" className="px-3 pt-3 flex items-center gap-2 text-xs">
       <span className="min-w-0 flex-1 text-[#8b949e]">
@@ -468,14 +479,15 @@ export const Companion = ({
   // The viewed ticket and pull request, while their terminal stays selected.
   const [viewed, setViewed] = useState<{ terminalId: string; refs: ViewedRefs } | null>(null);
   const selectedLink = selectedTerminal ? (linking ? linking.linkOf(selectedTerminal) : (selectedTerminal.link ?? null)) : null;
+  const ownRepo = (selectedTerminal && linking?.ownRepoOf?.(selectedTerminal)) ?? null;
   /** Makes `ref` the viewed one in `slot` for the terminal `terminalId`; none when `ref` is null or the slot holds it. */
   const setViewedRef = useCallback(
     (terminalId: string, slot: LinkSlotName, ref: LinkRef | null) =>
       setViewed((current) => {
         const refs = current?.terminalId === terminalId ? current.refs : NOTHING_VIEWED;
-        return { terminalId, refs: { ...refs, [slot]: ref && !holds(selectedLink?.[slot], ref) ? ref : null } };
+        return { terminalId, refs: { ...refs, [slot]: ref && !holds(selectedLink?.[slot], ref, ownRepo) ? ref : null } };
       }),
-    [selectedLink],
+    [selectedLink, ownRepo],
   );
   const surfaces = useSurfacesIn(selectedTerminal?.id ?? null, "companion");
   const asking = askingOf(surfaces);
@@ -511,6 +523,7 @@ export const Companion = ({
             terminal: selectedTerminal,
             repository: terminalRepository(selectedTerminal, projects, projectWorktrees),
             link: selectedLink,
+            ownRepo,
             viewed: viewedRefs,
             showRef: (slot: LinkSlotName, ref: LinkRef) => {
               setViewedRef(selectedTerminal.id, slot, ref);
@@ -540,7 +553,7 @@ export const Companion = ({
             },
           }
         : null,
-    [selectedTerminal, projects, projectWorktrees, selectedLink, viewedRefs, setViewedRef, linking, lens, ticketActions, github, topos, activity, focus, surfaces, surfaceFocus, run, inspector, prAsk, asks, openAsking, leaveAsking, showUnderneath],
+    [selectedTerminal, projects, projectWorktrees, selectedLink, ownRepo, viewedRefs, setViewedRef, linking, lens, ticketActions, github, topos, activity, focus, surfaces, surfaceFocus, run, inspector, prAsk, asks, openAsking, leaveAsking, showUnderneath],
   );
   // A handed-in ticket shows until its Close, until a view is asked for over it, or until another
   // terminal is selected; a new seq shows it again.

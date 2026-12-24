@@ -950,6 +950,7 @@ function pinningLinking(start: TerminalLink) {
       unpin: () => {},
       choices: () => [],
       loadChoices: () => {},
+      ownRepoOf: () => "o/r",
     },
   };
 }
@@ -1031,4 +1032,23 @@ test("Implement on a viewed ticket starts work on that ticket and pins nothing (
   await click(byName(card(container)!, "button", "Implement"));
   assert.deepEqual(started, [["implement", { repoPath: "E:/alpha", repo: null, number: 7, title: "Run canvas: node phases" }]]);
   assert.deepEqual(pins, []);
+});
+
+test("a viewed ref without a repository is in the terminal's own, and one in another repository is not the slot's (#1433)", async () => {
+  const own: TerminalLink = { ...ticketOnly, ticket: { repo: null, number: 7, source: "launch", pinned: false, at: 1 } };
+  const { pins, linking } = pinningLinking(own);
+  const { container, calls, rerender } = await render(github({ number: 7 }), { link: own, linking });
+  await rerender({ showRequest: viewRequest("a", "ticket", { repo: "O/R", number: 7 }, 1) });
+  assert.equal(linkTo(container) === null, true, "o/r is the terminal's own repository, in any case");
+  await rerender({ showRequest: viewRequest("a", "ticket", { repo: "other/x", number: 7 }, 2) });
+  assert.deepEqual(calls.filter(([cmd]) => cmd === "get_github_issue_status").at(-1)?.[1], { repoPath: "E:/alpha", repo: "other/x", number: 7 });
+  assert.match(linkTo(container)?.textContent ?? "", /Ticket other\/x#7 is not linked to term-a\./);
+  assert.deepEqual(pins, []);
+  unmount();
+
+  // While the terminal's own repository is not known, a named ref is not one without a repository
+  const unknown = { ...pinningLinking(own).linking, ownRepoOf: () => null };
+  const again = await render(github({ number: 7 }), { link: own, linking: unknown });
+  await again.rerender({ showRequest: viewRequest("a", "ticket", { repo: "o/r", number: 7 }, 1) });
+  assert.ok(linkTo(again.container));
 });

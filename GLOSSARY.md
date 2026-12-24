@@ -106,8 +106,8 @@ _Avoid_: association, binding
 **Viewed ticket**, **viewed pull request**:
 A ticket or pull request the companion shows for the selected terminal that its terminal link does
 not hold, such as one picked in the Source control panel or a blocker the Ticket view shows. It
-never counts as a link and is not saved: selecting another terminal, picking a slot on the terminal
-link's switch, or a restart ends it. **Link to** over the view pins it to the terminal.
+never counts as a link and is not saved: selecting another terminal, merging the link's pull
+request, picking a slot on the terminal link's switch, or a restart ends it. **Link to** over the view pins it to the terminal.
 _Avoid_: opened ticket, since opening one no longer links it; preview
 
 **Readiness card**:

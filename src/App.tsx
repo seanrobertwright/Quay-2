@@ -49,6 +49,7 @@ import { useMergeUndo, type MergeJob } from "./slices/companion/useMergeUndo";
 import { useSelectedPullRequest } from "./slices/companion/useSelectedPullRequest";
 import { canMerge, DEFAULT_MERGE_METHOD } from "./slices/companion/readiness";
 import type { PullRequestAsk } from "./slices/companion/PullRequestView";
+import type { PullRequestLocation } from "./slices/companion/usePullRequestReadiness";
 import type { MergeMethod } from "./slices/github/types";
 import { SlotLayer } from "./slices/stage/SlotLayer";
 import { warnOfRedirectionGuard } from "./slices/stage/redirectionGuard";
@@ -815,8 +816,14 @@ export function App() {
     },
   });
   const pipelineReloadOthers = useRef<() => void>(() => {});
+  // The Merge undo window merges the terminal link's own pull request, so the companion shows that
+  // one, over a viewed pull request, while the countdown names it.
+  const showMerging = (terminalId: string, location: PullRequestLocation) =>
+    setPendingView({ terminalId, view: "pull-request", ref: { repo: location.repo, number: location.number } });
   const startMerge = (method: MergeMethod) => {
-    if (selectedPr && canMerge(selectedPr.pr)) mergeUndo.start({ location: selectedPr.location, pr: selectedPr.pr, method });
+    if (!selectedTerminal || !selectedPr || !canMerge(selectedPr.pr)) return;
+    showMerging(selectedTerminal.id, selectedPr.location);
+    mergeUndo.start({ location: selectedPr.location, pr: selectedPr.pr, method });
   };
 
   // Chord `c`, the palette and the panels' Topos buttons show the Topos view in the companion for
@@ -943,6 +950,7 @@ export function App() {
           unfoldCompanion();
           setPendingView({ terminalId: terminal.id, view: "pull-request", pullRequest: { kind: "confirm-merge", method: DEFAULT_MERGE_METHOD } });
         } else {
+          showMerging(terminal.id, location);
           mergeUndoRef.current.start({ location, pr, method: DEFAULT_MERGE_METHOD });
         }
       },

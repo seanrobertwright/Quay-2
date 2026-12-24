@@ -291,6 +291,7 @@ export function useTerminalLinks(
           ? searchLinkChoices(query, prs, tickets[rootOf(terminal)] ?? [])
           : linkGuesses(findWorktree(projectWorktrees, terminal.project_path)?.branch ?? null, prs);
       },
+      ownRepoOf: (terminal) => contextOf(terminal).ownRepo,
     },
     recordLaunch,
     repoNameOf: (root) => repoNames[root] ?? null,
