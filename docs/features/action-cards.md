@@ -450,8 +450,10 @@ Quay keeps the [card record](../guide/surfaces.md#the-card-record), a daily file
 of action cards, without their titles, prompts, branch names or folders. It records each card from
 when it is first shown to its end: when you open its chip, edit its prompt, click **Run**, send it,
 or dismiss, undo or restore it, each send Quay refuses and why, and each card that goes away on its
-own, and why. It also records each ticket a terminal is linked to, and whether an action card's
-send linked it.
+own, and why. It also records each ticket and each pull request a terminal is linked to, as
+`linked` and `pull_request_linked` lines, and whether an action card's send linked it. Opening a
+ticket or pull request in the companion, from the Source control panel or the Ticket view, links
+nothing and records nothing; **Link to ‹terminal›** over it does both.
 
 Each card keeps one id from when it is first shown, so a card that comes back after a restart, or
 after a read that hid it for a while, is the same card and is not recorded as shown again. A card

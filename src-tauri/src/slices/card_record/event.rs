@@ -5,9 +5,10 @@ use std::collections::HashSet;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::slices::pty::models::{is_repo_name, LinkSource, TicketLinked};
+use crate::slices::pty::models::{is_repo_name, LinkSlotName, LinkSource, SlotLinked};
 
-/// The events the frontend may record. `linked` is not among them: Quay writes it itself.
+/// The events the frontend may record. `linked` and `pull_request_linked` are not among them: Quay
+/// writes those itself.
 const CARD_EVENTS: [&str; 10] = ["shown", "opened", "edited", "confirmed", "sent", "refused", "dismissed", "undone", "restored", "gone"];
 
 const CARD_TYPES: [&str; 2] = ["implement", "review"];
@@ -36,7 +37,8 @@ const MOST_RULES: u64 = 9_999;
 const MOST_EDIT_DISTANCE: u64 = 2_000;
 
 /// One line of the card record, without its time. It holds what became of an action card, or that a
-/// terminal's ticket slot was filled, and never a title, a prompt, a branch name or a folder path.
+/// terminal's ticket or pull request slot was filled, and never a title, a prompt, a branch name or a
+/// folder path.
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct CardLine {
     event: &'static str,
@@ -75,13 +77,20 @@ pub struct CardLine {
 }
 
 impl CardLine {
-    /// The `linked` line for a terminal's ticket slot that `linked` filled, which a card's send did when
-    /// `via_card`. It names the ticket's repository when `linked` does.
-    pub fn linked(linked: &TicketLinked, via_card: bool) -> Self {
+    /// The line for a terminal link slot that `linked` filled, which a card's send did when
+    /// `via_card`: `linked` with the ticket for the ticket slot, `pull_request_linked` with the pull
+    /// request for the pull request slot. It names the ref's repository when `linked` does.
+    pub fn linked(linked: &SlotLinked, via_card: bool) -> Self {
+        let number = Some(linked.target.number);
+        let (event, ticket, pull_request) = match linked.slot {
+            LinkSlotName::Ticket => ("linked", number, None),
+            LinkSlotName::PullRequest => ("pull_request_linked", None, number),
+        };
         Self {
-            event: "linked",
-            repo: linked.ticket.repo.clone(),
-            ticket: Some(linked.ticket.number),
+            event,
+            repo: linked.target.repo.clone(),
+            ticket,
+            pull_request,
             source: Some(linked.source),
             via_card: Some(via_card),
             archon: Some(linked.archon),
@@ -94,8 +103,8 @@ impl CardLine {
     /// field and never repeats its value.
     pub fn parse(value: &Value) -> Result<Self, String> {
         let fields = value.as_object().ok_or("A card event must be a JSON object")?;
-        if fields.get("event").and_then(Value::as_str) == Some("linked") {
-            return Err("A card event is never `linked`: Quay writes that itself as a link is saved".to_string());
+        if let Some(event @ ("linked" | "pull_request_linked")) = fields.get("event").and_then(Value::as_str) {
+            return Err(format!("A card event is never `{event}`: Quay writes that itself as a link is saved"));
         }
         let mut read = Fields { fields, read: HashSet::new() };
         let event = read.one_of("event", &CARD_EVENTS)?;

@@ -71,7 +71,7 @@ export function appCardPorts(moves: AppCardMoves): AppCardPorts {
       if (!terminal) throw new Error("no terminal started");
       return terminal;
     },
-    // A card's send made the link, which the card record's `linked` line says
+    // A card's send made the link, which the card record's `linked` and `pull_request_linked` lines say
     linkTicket: (terminal, ticket, pullRequest) => moves.recordLaunch(terminal, ticket, pullRequest, { viaCard: true }),
     readTerminal: async (terminalId) => {
       const listed: unknown = await invoke("list_terminals");

@@ -195,8 +195,11 @@ const isOneOf = <T extends string>(known: readonly T[], value: unknown): value i
 const isWhole = (value: unknown, least: number, most: number): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= least && value <= most;
 
-/** The line of the card record `text`, or why it is not one. */
-function parseLine(text: string): RecordLine | string {
+/**
+ * The line of the card record `text`, or why it is not one. A `pull_request_linked` line, a
+ * terminal's pull request slot filled, is null: the report reads it and counts it nowhere.
+ */
+function parseLine(text: string): RecordLine | string | null {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -211,6 +214,7 @@ function parseLine(text: string): RecordLine | string {
     if (typeof fields.via_card !== 'boolean' || typeof fields.archon !== 'boolean') return '`linked` without `via_card` and `archon`';
     return { event: 'linked', at, viaCard: fields.via_card, archon: fields.archon };
   }
+  if (fields.event === 'pull_request_linked') return null;
   if (!isOneOf(CARD_EVENTS, fields.event)) return 'an event the report does not know';
   if (typeof fields.card_id !== 'string' || fields.card_id === '') return 'a card event without `card_id`';
   if (!isOneOf(CARD_TYPES, fields.card_type)) return 'a card event without `card_type` implement or review';
@@ -474,6 +478,7 @@ export function cardReport(lines: string[], askSeanUses: number[], window: Repor
     // A file's last line ends with a line break, which leaves an empty text after it
     if (text.trim() === '') continue;
     const line = parseLine(text);
+    if (line === null) continue;
     if (typeof line === 'string') malformed[line] = (malformed[line] ?? 0) + 1;
     else if (line.at < start || line.at >= end) outsideWindow++;
     else read.push(line);

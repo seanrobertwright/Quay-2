@@ -300,7 +300,7 @@ const StatusCardView = ({ issue, acting, children }: { issue: IssueStatus; actin
         {action.kind === "show-blocker" && showTicket && (
           <button
             type="button"
-            title={`Pin #${action.blocker.number} to this terminal and show it`}
+            title={`Show #${action.blocker.number} in the companion`}
             onClick={() => showTicket({ repo: action.blocker.repo, number: action.blocker.number })}
             className={SECONDARY}
           >

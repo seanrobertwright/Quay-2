@@ -138,6 +138,7 @@ fn each_malformed_field_is_refused_and_logged_and_nothing_is_written() {
         (json!("opened"), "a JSON object"),
         (implement("clicked", json!({})), "`event`"),
         (implement("linked", json!({})), "never `linked`"),
+        (review("pull_request_linked", json!({})), "never `pull_request_linked`"),
         (implement("opened", json!({ "card_id": "card-1" })), "`card_id`"),
         (implement("opened", json!({ "card_type": "merge" })), "`card_type`"),
         (implement("opened", json!({ "repo": "quay" })), "`repo`"),
@@ -275,9 +276,46 @@ fn a_saved_link_writes_linked_only_when_its_ticket_slot_gets_a_ticket_it_did_not
         lines,
         [
             json!({ "event": "linked", "repo": "octo/quay", "ticket": 1118, "source": "launch", "via_card": true, "archon": false }),
+            json!({ "event": "pull_request_linked", "repo": "octo/quay", "pull_request": 1140, "source": "branch", "via_card": false, "archon": false }),
             json!({ "event": "linked", "repo": "octo/quay", "ticket": 1118, "source": "activity", "via_card": false, "archon": false }),
             json!({ "event": "linked", "repo": "octo/other", "ticket": 1118, "source": "pin", "via_card": false, "archon": false }),
             json!({ "event": "linked", "repo": "octo/quay", "ticket": 1119, "source": "branch", "via_card": false, "archon": true }),
+        ]
+    );
+}
+
+/// A link whose pull request slot holds `number` in `repo`, set by `source`, beside `ticket` in the ticket slot.
+fn pull_request_link(ticket: Option<u32>, repo: Option<&str>, number: u32, source: LinkSource, at: u64) -> TerminalLink {
+    let mut link = ticket.map_or(TerminalLink { ticket: None, pull_request: None, candidates: vec![] }, |t| ticket_link(None, t, LinkSource::Launch, at));
+    link.pull_request = ticket_link(repo, number, source, at).ticket;
+    link
+}
+
+#[test]
+fn a_saved_link_writes_pull_request_linked_only_when_its_pull_request_slot_gets_one_it_did_not_hold() {
+    let on = Recorded::start();
+    let terminals = PtyManager::new();
+    terminals.insert_test_terminal(test_terminal("term-card", RunKind::Claude, ClaudeStatus::Idle));
+    let save = |link: TerminalLink, via_card: bool| save_link(&terminals, &on.record, "term-card", link, via_card, Some("octo/quay"));
+
+    save(pull_request_link(None, None, 1430, LinkSource::Pin, 1), false).unwrap();
+    // The same pull request again, later, with its state read
+    let mut merged = pull_request_link(None, None, 1430, LinkSource::Pin, 2);
+    merged.pull_request.as_mut().unwrap().state = Some("MERGED".to_string());
+    save(merged, false).unwrap();
+    // Another pull request, made by a card's send, with a ticket filled beside it in the same save
+    save(pull_request_link(Some(1433), None, 1441, LinkSource::Launch, 3), true).unwrap();
+    // In another repository, the same number is another pull request
+    save(pull_request_link(Some(1433), Some("octo/other"), 1441, LinkSource::Activity, 4), false).unwrap();
+
+    let lines: Vec<Value> = on.lines().into_iter().map(without_time).collect();
+    assert_eq!(
+        lines,
+        [
+            json!({ "event": "pull_request_linked", "repo": "octo/quay", "pull_request": 1430, "source": "pin", "via_card": false, "archon": false }),
+            json!({ "event": "linked", "repo": "octo/quay", "ticket": 1433, "source": "launch", "via_card": true, "archon": false }),
+            json!({ "event": "pull_request_linked", "repo": "octo/quay", "pull_request": 1441, "source": "launch", "via_card": true, "archon": false }),
+            json!({ "event": "pull_request_linked", "repo": "octo/other", "pull_request": 1441, "source": "activity", "via_card": false, "archon": false }),
         ]
     );
 }

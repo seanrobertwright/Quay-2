@@ -13,7 +13,7 @@ import type { CompanionShowRequest, CompanionTicket } from "./Companion.tsx";
 import { companionPrefs } from "./companionPrefs.ts";
 import { memoryStorage, terminalInfo } from "./fixtures/companionFixtures.ts";
 
-const { Companion, COMPANION_VIEWS } = await import("./Companion.tsx");
+const { Companion, COMPANION_VIEWS, viewRequest } = await import("./Companion.tsx");
 
 let mounted: { root: Root; container: HTMLElement } | null = null;
 afterEach(() => {
@@ -196,30 +196,41 @@ function recordingLinking(link: TerminalLink) {
 const blocker: IssueRef = { repo: "o/r", number: 4, title: "Graph run events", state: "OPEN", url: "https://github.com/o/r/issues/4" };
 const openPr: IssuePullRequest = { repo: "o/r", number: 12, title: "Node phases", state: "OPEN", url: "https://github.com/o/r/pull/12", checkState: "FAILURE" };
 
-test("Blocked shows Show the blocker, which pins the blocker as the terminal's ticket", async () => {
+/** The ticket numbers the view asked GitHub for, in order. */
+const ticketReads = (calls: [string, Record<string, unknown>][]) =>
+  calls.filter(([cmd]) => cmd === "get_github_issue_status").map(([, args]) => args.number);
+/** The Link to control over a viewed ticket or pull request, if one shows. */
+const linkTo = (container: HTMLElement) => container.querySelector<HTMLElement>('[role="group"][aria-label="Not linked"]');
+
+test("Blocked shows Show the blocker, which shows the blocker without linking it", async () => {
   const { pins, linking } = recordingLinking(ticketOnly);
-  const { container } = await render(github({ blockedBy: [blocker], openBlockerCount: 1 }), { linking });
+  const { container, calls } = await render(github({ blockedBy: [blocker], openBlockerCount: 1 }), { linking });
   assert.equal(card(container)?.querySelector("h3")?.textContent, "Blocked by 1 open ticket");
   assert.equal(byName(card(container)!, "button", "Implement") === undefined, true);
   await click(byName(card(container)!, "button", "Show the blocker"));
-  assert.deepEqual(pins, [["a", "ticket", { repo: "o/r", number: 4 }]]);
+  assert.deepEqual(pins, [], "showing the blocker changes no slot of the terminal link");
+  assert.deepEqual(ticketReads(calls), [5, 4]);
+  assert.match(linkTo(container)?.textContent ?? "", /Ticket o\/r#4 is not linked to term-a\.\s*Link to term-a/);
 });
 
-test("Pull request open shows Open pull request #N with its check state, which shows the pull request", async () => {
+test("Pull request open shows Open pull request #N with its check state, which shows the pull request without linking it", async () => {
   const both: TerminalLink = { ...ticketOnly, pull_request: { repo: "o/r", number: 12, source: "activity", pinned: false, at: 2 } };
   const { pins, linking } = recordingLinking(both);
   const prefs = companionPrefs(memoryStorage({ quay_companion_opens_on: "ticket" }));
   const { container } = await render(github({ pullRequests: [openPr] }), { link: both, linking, prefs });
   assert.equal(card(container)?.querySelector("h3")?.textContent, "Pull request open · checks failing");
   await click(byName(card(container)!, "button", "Open pull request #12"));
-  assert.deepEqual(pins, [], "the terminal's pull request slot already holds it");
   assert.equal(container.querySelector("[data-companion-view]")?.getAttribute("data-companion-view"), "pull-request");
+  assert.equal(linkTo(container) === null, true, "the terminal's pull request slot already holds it");
+  assert.deepEqual(pins, []);
   unmount();
 
   const other = recordingLinking(ticketOnly);
   const again = await render(github({ pullRequests: [openPr] }), { linking: other.linking });
   await click(byName(card(again.container)!, "button", "Open pull request #12"));
-  assert.deepEqual(other.pins, [["a", "pull_request", { repo: "o/r", number: 12 }]]);
+  assert.deepEqual(other.pins, []);
+  assert.equal(again.container.querySelector("[data-companion-view]")?.getAttribute("data-companion-view"), "pull-request");
+  assert.match(linkTo(again.container)?.textContent ?? "", /Pull request o\/r#12 is not linked to term-a\./);
 });
 
 test("Closed shows Reopen, which reopens the ticket and reads it again", async () => {
@@ -479,10 +490,10 @@ test("the Assignees, Labels and Type Edit pickers offer the repository's choices
   });
 });
 
-test("Blocked by lists each blocker and the parent, and Show pins one as the terminal's ticket", async () => {
+test("Blocked by lists each blocker and the parent, and Show opens one in the companion without linking it", async () => {
   const { pins, linking } = recordingLinking(ticketOnly);
   const parent: IssueRef = { repo: "o/p", number: 2, title: "Graph runs", state: "OPEN", url: "https://github.com/o/p/issues/2" };
-  const { container } = await render(
+  const { container, calls } = await render(
     github({ blockedBy: [blocker, { ...blocker, number: 3, title: "Old", state: "CLOSED" }], openBlockerCount: 1, parent }),
     { linking },
   );
@@ -491,11 +502,9 @@ test("Blocked by lists each blocker and the parent, and Show pins one as the ter
   assert.match(items[0].textContent ?? "", /Graph run events #4.*Open/);
   assert.match(items[1].textContent ?? "", /Closed/);
   await click(byName(items[2], "button", "Show Graph runs #2"));
-  await click(byName(items[0], "button", "Show Graph run events #4"));
-  assert.deepEqual(pins, [
-    ["a", "ticket", { repo: "o/p", number: 2 }],
-    ["a", "ticket", { repo: "o/r", number: 4 }],
-  ]);
+  assert.deepEqual(pins, []);
+  assert.deepEqual(calls.filter(([cmd]) => cmd === "get_github_issue_status").at(-1)?.[1], { repoPath: "E:/alpha", repo: "o/p", number: 2 });
+  assert.match(linkTo(container)?.textContent ?? "", /Ticket o\/p#2 is not linked to term-a\./);
 });
 
 test("Pull request lists the pull requests that will close the ticket, and Show opens one in the companion", async () => {
@@ -508,7 +517,8 @@ test("Pull request lists the pull requests that will close the ticket, and Show 
   assert.match(items[0].textContent ?? "", /Node phases #12.*Open · checks failing/);
   assert.match(items[1].textContent ?? "", /Merged/);
   await click(byName(items[0], "button", "Show Node phases #12"));
-  assert.deepEqual(pins, [["a", "pull_request", { repo: "o/r", number: 12 }]]);
+  assert.deepEqual(pins, []);
+  assert.equal(container.querySelector("[data-companion-view]")?.getAttribute("data-companion-view"), "pull-request");
   unmount();
 
   const none = await render(github());
@@ -923,4 +933,122 @@ test("the view's Refresh, and Retry after a failed read, restart a stopped poll;
   assert.equal(restarts, 1);
   await click(byName(container, "button", "Refresh ticket"));
   assert.equal(restarts, 2);
+});
+
+/** Terminal links whose pins land in the link `linkOf` hands back, as `useTerminalLinks` does. */
+function pinningLinking(start: TerminalLink) {
+  const pins: [string, LinkSlotName, LinkRef][] = [];
+  let link = start;
+  return {
+    pins,
+    linking: {
+      linkOf: () => link,
+      pin: (terminalId: string, slot: LinkSlotName, ref: LinkRef) => {
+        pins.push([terminalId, slot, ref]);
+        link = { ...link, [slot]: { ...ref, source: "pin", pinned: true, at: 9 } };
+      },
+      unpin: () => {},
+      choices: () => [],
+      loadChoices: () => {},
+      ownRepoOf: () => "o/r",
+    },
+  };
+}
+
+const empty: TerminalLink = { ticket: null, pull_request: null, candidates: [] };
+
+test("a Source control pick of a ticket shows it for a terminal with no link, links nothing, and Link to pins it (#1433)", async () => {
+  const { pins, linking } = pinningLinking(empty);
+  const { container, calls, rerender } = await render(github({ number: 7 }), { link: empty, linking });
+  assert.equal(shownView(container), "repository");
+  await rerender({ showRequest: viewRequest("a", "ticket", { repo: "o/r", number: 7 }, 1) });
+  assert.equal(shownView(container), "ticket");
+  assert.deepEqual(calls.filter(([cmd]) => cmd === "get_github_issue_status").at(-1)?.[1], { repoPath: "E:/alpha", repo: "o/r", number: 7 });
+  assert.deepEqual(pins, [], "a pick makes no pin");
+  assert.equal(container.querySelector('[aria-label="Terminal link"]') === null, true, "the link bar still shows nothing linked");
+
+  await click(byName(linkTo(container)!, "button", "Link to term-a"));
+  assert.deepEqual(pins, [["a", "ticket", { repo: "o/r", number: 7 }]]);
+  await rerender({});
+  assert.equal(linkTo(container) === null, true, "the control goes once the slot holds the ticket");
+  assert.equal(shownView(container), "ticket");
+});
+
+test("a Source control pick of a pull request shows it for the terminal, links nothing, and Link to pins it (#1433)", async () => {
+  const { pins, linking } = pinningLinking(ticketOnly);
+  const { container, calls, rerender } = await render(github({}, (cmd) => (cmd === "get_github_pr_readiness" ? readiness() : undefined)), { linking });
+  await rerender({ showRequest: viewRequest("a", "pull_request", { repo: "o/r", number: 12 }, 1) });
+  assert.equal(shownView(container), "pull-request");
+  assert.deepEqual(calls.filter(([cmd]) => cmd === "get_github_pr_readiness").at(-1)?.[1], { repoPath: "E:/alpha", repo: "o/r", number: 12 });
+  assert.deepEqual(pins, []);
+  await click(byName(linkTo(container)!, "button", "Link to term-a"));
+  assert.deepEqual(pins, [["a", "pull_request", { repo: "o/r", number: 12 }]]);
+  await rerender({});
+  assert.equal(linkTo(container) === null, true);
+});
+
+test("a pick of what the slot already holds shows the link's own, with no Link to (#1433)", async () => {
+  const { pins, linking } = pinningLinking(ticketOnly);
+  const { container, rerender } = await render(github(), { linking, showRequest: null });
+  await rerender({ showRequest: viewRequest("a", "ticket", { repo: null, number: 5 }, 1) });
+  assert.equal(shownView(container), "ticket");
+  assert.equal(linkTo(container) === null, true);
+  assert.deepEqual(pins, []);
+});
+
+test("the viewed ticket goes when another terminal is selected, and the terminal's own link shows on coming back (#1433)", async () => {
+  const linking = { ...recordingLinking(ticketOnly).linking, linkOf: (terminal: TerminalInfo) => terminal.link ?? null };
+  const { container, calls, rerender } = await render(github(), { linking });
+  await rerender({ showRequest: viewRequest("a", "ticket", { repo: "o/r", number: 7 }, 1) });
+  assert.ok(linkTo(container));
+  const other: TerminalInfo = { ...terminalInfo("b", "E:/alpha"), link: empty };
+  await rerender({ selectedTerminal: other });
+  assert.equal(shownView(container), "repository");
+  await rerender({ selectedTerminal: { ...terminalInfo("a", "E:/alpha"), link: ticketOnly } });
+  assert.equal(shownView(container), "ticket");
+  assert.equal(linkTo(container) === null, true);
+  assert.deepEqual(ticketReads(calls).at(-1), 5, "the link's own ticket");
+});
+
+test("with both slots filled, a viewed ticket checks no slot, and the slot switch's Ticket shows the link's own (#1433)", async () => {
+  const both: TerminalLink = { ...ticketOnly, pull_request: { repo: "o/r", number: 12, source: "activity", pinned: false, at: 2 } };
+  const { container, calls, rerender } = await render(github({}, (cmd) => (cmd === "get_github_pr_readiness" ? readiness() : undefined)), { link: both });
+  await rerender({ showRequest: viewRequest("a", "ticket", { repo: "o/r", number: 7 }, 1) });
+  assert.equal(shownView(container), "ticket");
+  const radios = () => [...slotSwitch(container)!.querySelectorAll<HTMLElement>('[role="radio"]')];
+  assert.deepEqual(radios().map((r) => r.getAttribute("aria-checked")), ["false", "false"]);
+  await click(radios()[1]);
+  assert.equal(shownView(container), "ticket");
+  assert.equal(linkTo(container) === null, true);
+  assert.deepEqual(radios().map((r) => r.getAttribute("aria-checked")), ["false", "true"]);
+  assert.deepEqual(ticketReads(calls).at(-1), 5);
+});
+
+test("Implement on a viewed ticket starts work on that ticket and pins nothing (#1433)", async () => {
+  const { started, ticketActions } = recordingActions();
+  const { pins, linking } = pinningLinking(empty);
+  const { container, rerender } = await render(github({ number: 7 }), { link: empty, linking, ticketActions });
+  await rerender({ showRequest: viewRequest("a", "ticket", { repo: null, number: 7 }, 1) });
+  await click(byName(card(container)!, "button", "Implement"));
+  assert.deepEqual(started, [["implement", { repoPath: "E:/alpha", repo: null, number: 7, title: "Run canvas: node phases" }]]);
+  assert.deepEqual(pins, []);
+});
+
+test("a viewed ref without a repository is in the terminal's own, and one in another repository is not the slot's (#1433)", async () => {
+  const own: TerminalLink = { ...ticketOnly, ticket: { repo: null, number: 7, source: "launch", pinned: false, at: 1 } };
+  const { pins, linking } = pinningLinking(own);
+  const { container, calls, rerender } = await render(github({ number: 7 }), { link: own, linking });
+  await rerender({ showRequest: viewRequest("a", "ticket", { repo: "O/R", number: 7 }, 1) });
+  assert.equal(linkTo(container) === null, true, "o/r is the terminal's own repository, in any case");
+  await rerender({ showRequest: viewRequest("a", "ticket", { repo: "other/x", number: 7 }, 2) });
+  assert.deepEqual(calls.filter(([cmd]) => cmd === "get_github_issue_status").at(-1)?.[1], { repoPath: "E:/alpha", repo: "other/x", number: 7 });
+  assert.match(linkTo(container)?.textContent ?? "", /Ticket other\/x#7 is not linked to term-a\./);
+  assert.deepEqual(pins, []);
+  unmount();
+
+  // While the terminal's own repository is not known, a named ref is not one without a repository
+  const unknown = { ...pinningLinking(own).linking, ownRepoOf: () => null };
+  const again = await render(github({ number: 7 }), { link: own, linking: unknown });
+  await again.rerender({ showRequest: viewRequest("a", "ticket", { repo: "o/r", number: 7 }, 1) });
+  assert.ok(linkTo(again.container));
 });

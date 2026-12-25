@@ -3,28 +3,21 @@
 // chord `d` all ask `diffLensFor`; with no pull request, chord `d` falls back to the Diff Inspector.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { TerminalLink } from "../terminal/types.ts";
 import { diffLensFor } from "./diffLensTarget.ts";
 
-const ticketOnly: TerminalLink = {
-  ticket: { repo: null, number: 5, source: "launch", pinned: false, at: 1 },
-  pull_request: null,
-  candidates: [],
-};
-
-test("the lens opens on the terminal's pull request, in its repository, on the file asked for", () => {
-  const link: TerminalLink = { ...ticketOnly, pull_request: { repo: "o/r", number: 12, source: "branch", pinned: false, at: 2 } };
-  assert.deepEqual(diffLensFor("a", "E:/alpha", link, "src/a.ts"), {
+test("the lens opens on the pull request, in the terminal's repository, on the file asked for", () => {
+  const pullRequest = { repo: "o/r", number: 12 };
+  assert.deepEqual(diffLensFor("a", "E:/alpha", pullRequest, "src/a.ts"), {
     terminalId: "a",
     repoPath: "E:/alpha",
     repo: "o/r",
     number: 12,
     file: "src/a.ts",
   });
-  assert.equal(diffLensFor("a", "E:/alpha", link)?.file, null);
+  assert.equal(diffLensFor("a", "E:/alpha", pullRequest)?.file, null);
 });
 
-test("a terminal with no pull request has no diff lens", () => {
-  assert.equal(diffLensFor("a", "E:/alpha", ticketOnly), null);
+test("with no pull request there is no diff lens", () => {
   assert.equal(diffLensFor("a", "E:/alpha", null), null);
+  assert.equal(diffLensFor("a", "E:/alpha", undefined), null);
 });

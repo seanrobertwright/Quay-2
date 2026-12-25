@@ -166,6 +166,8 @@ test('a line that cannot be read is counted and reported by why, never thrown, a
     cardLine('sent', 4, '02T10:00:00.000', { prompt_edited: true }),
     cardLine('refused', 5, '02T10:00:00.000', { reason: 'tired' }),
     cardLine('opened', 6, '02T10:00:00.000', { card_type: 'deploy' }),
+    // A pull request slot filled is read, and counted neither as linked nor as malformed
+    JSON.stringify({ time: '2026-12-02T10:00:00.000Z', event: 'pull_request_linked', repo: 'acme/app', pull_request: 9, source: 'pin', via_card: false, archon: false }),
     '',
     // The first and last moments of the window, and one either side of it
     linkedLine('01T00:00:00.000', true, false),

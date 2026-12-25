@@ -103,6 +103,13 @@ A terminal's two recorded slots, a ticket and a pull request, each with the sour
 and whether it is pinned.
 _Avoid_: association, binding
 
+**Viewed ticket**, **viewed pull request**:
+A ticket or pull request the companion shows for the selected terminal that its terminal link does
+not hold, such as one picked in the Source control panel or a blocker the Ticket view shows. It
+never counts as a link and is not saved: selecting another terminal, merging the link's pull
+request, picking a slot on the terminal link's switch, or a restart ends it. **Link to** over the view pins it to the terminal.
+_Avoid_: opened ticket, since opening one no longer links it; preview
+
 **Readiness card**:
 The card at the top of the companion's pull request view: headline, merge control and the Checks,
 Comments, Files and Commits cells.
@@ -310,8 +317,8 @@ the `surfaces` folder beside the logs.
 _Avoid_: surface log, history, audit trail
 
 **Card record**:
-The daily file of what became of action cards, and of every ticket linked to a terminal, without their
-content. It is in the `cards` folder beside the logs and the surface record, which is the other record.
+The daily file of what became of action cards, and of every ticket and pull request linked to a
+terminal, without their content. It is in the `cards` folder beside the logs and the surface record, which is the other record.
 _Avoid_: card log, history, audit trail
 
 **Relay**:

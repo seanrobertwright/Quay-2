@@ -478,7 +478,7 @@ const RefRow = ({
   </li>
 );
 
-/** The ticket's blockers, open and closed, then its parent, each of which Show pins as the terminal's ticket. */
+/** The ticket's blockers, open and closed, then its parent, each of which Show opens in the companion. */
 const BlockedByDetail = ({ issue, acting }: DetailProps) => {
   const show = acting.showTicket;
   const row = (ref: IssueRef) => (

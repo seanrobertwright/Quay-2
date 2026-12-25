@@ -1,4 +1,4 @@
-import type { TerminalLink } from "../terminal/types.ts";
+import type { LinkRef } from "../terminal/types.ts";
 
 /** What the diff lens shows: a terminal's pull request, opened on one of its files. */
 export interface DiffLensTarget {
@@ -13,13 +13,12 @@ export interface DiffLensTarget {
   file: string | null;
 }
 
-/** The diff lens for the pull request in `link`, opened on `file`; null when the terminal has none. */
+/** The diff lens for `pullRequest`, opened on `file`; null when there is none. */
 export function diffLensFor(
   terminalId: string,
   repoPath: string,
-  link: TerminalLink | null,
+  pullRequest: LinkRef | null | undefined,
   file: string | null = null,
 ): DiffLensTarget | null {
-  const slot = link?.pull_request;
-  return slot ? { terminalId, repoPath, repo: slot.repo ?? null, number: slot.number, file } : null;
+  return pullRequest ? { terminalId, repoPath, repo: pullRequest.repo ?? null, number: pullRequest.number, file } : null;
 }

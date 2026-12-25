@@ -8,8 +8,9 @@ use uuid::Uuid;
 
 use super::handshake::Handshake;
 use super::models::{
-    ClaudeStatus, PermissionMode, PersistedTerminalSession, RunKind, SpawnTerminalRequest,
-    TerminalInfo, TerminalLink, TerminalOutputPayload, TerminalStatusPayload, TicketLinked,
+    ClaudeStatus, LinkSlot, LinkSlotName, PermissionMode, PersistedTerminalSession, RunKind,
+    SlotLinked, SpawnTerminalRequest, TerminalInfo, TerminalLink, TerminalOutputPayload,
+    TerminalStatusPayload,
 };
 use super::osc7501::{TurnReader, TurnReport};
 use super::plugin_watch::{LaunchRef, PluginWatch, Waiter, LAUNCH_HOLD_LIMIT, PLUGIN_SILENCE};
@@ -1770,21 +1771,28 @@ impl PtyManager {
     }
 
     /// Records `link` as the terminal's link and saves it with the terminal. Fails when the
-    /// terminal is not listed or the link is malformed. Returns the ticket its ticket slot now
-    /// holds when the slot was empty or held another ticket, and `None` when the slot is empty
-    /// or holds the ticket it held.
-    pub fn set_link(&self, terminal_id: &str, link: TerminalLink) -> Result<Option<TicketLinked>, String> {
+    /// terminal is not listed or the link is malformed. Returns each slot that now holds a ticket
+    /// or pull request it did not hold, the ticket slot first; a slot that is empty or holds what
+    /// it held is not among them.
+    pub fn set_link(&self, terminal_id: &str, link: TerminalLink) -> Result<Vec<SlotLinked>, String> {
         link.validate()?;
         let mut info_map = self.terminals_info.lock();
         let info = info_map
             .get_mut(terminal_id)
             .ok_or_else(|| format!("Terminal {} not found", terminal_id))?;
-        let held = info.link.as_ref().and_then(|link| link.ticket.as_ref()).map(|slot| &slot.target);
-        let linked = link.ticket.as_ref().filter(|slot| held.is_none_or(|held| !held.is_same(&slot.target))).map(|slot| TicketLinked {
-            ticket: slot.target.clone(),
-            source: slot.source,
-            archon: info.run_kind == RunKind::Archon,
-        });
+        let archon = info.run_kind == RunKind::Archon;
+        let filled = |slot: LinkSlotName, held: Option<&LinkSlot>, now: Option<&LinkSlot>| {
+            now.filter(|now| held.is_none_or(|held| !held.target.is_same(&now.target)))
+                .map(|now| SlotLinked { slot, target: now.target.clone(), source: now.source, archon })
+        };
+        let held = info.link.as_ref();
+        let linked = [
+            filled(LinkSlotName::Ticket, held.and_then(|l| l.ticket.as_ref()), link.ticket.as_ref()),
+            filled(LinkSlotName::PullRequest, held.and_then(|l| l.pull_request.as_ref()), link.pull_request.as_ref()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         info.link = Some(link);
         drop(info_map);
         self.save_sessions_to_disk();

@@ -166,7 +166,7 @@ Beside the surface record, Quay keeps the card record: what became of each [acti
 
 Each line of the file is one event in JSON, with the time Quay wrote it. No line holds a title, a prompt, a branch name or a folder path.
 
-Quay writes `linked` each time a terminal's ticket slot is filled with a ticket it did not hold, whatever filled it. Saving a link that leaves the ticket as it was writes nothing. Each action card's own events have the format below. A card keeps its `card_id` from its first `shown` across restarts, so a card that comes back is not shown twice. Quay writes `gone` only when it sees why the card ended, never because a read failed, and writes none for a card you sent, dismissed or reviewed.
+Quay writes `linked` each time a terminal's ticket slot is filled with a ticket it did not hold, and `pull_request_linked` each time its pull request slot is filled with a pull request it did not hold, whatever filled it. Saving a link that leaves a slot as it was writes nothing for that slot. Opening a ticket or pull request in the companion without linking it writes nothing. Each action card's own events have the format below. A card keeps its `card_id` from its first `shown` across restarts, so a card that comes back is not shown twice. Quay writes `gone` only when it sees why the card ended, never because a read failed, and writes none for a card you sent, dismissed or reviewed.
 
 | Event | When | The line holds |
 | :--- | :--- | :--- |
@@ -180,6 +180,7 @@ Quay writes `linked` each time a terminal's ticket slot is filled with a ticket 
 | `dismissed`, `undone`, `restored` | You dismiss a card, undo that, or restore it | Nothing more |
 | `gone` | A card stops qualifying with no action of yours | `reason`: `linked_elsewhere`, `pr_closed_or_merged`, `pr_draft`, `head_moved`, `review_decided`, `terminal_working` or `terminal_closed` |
 | `linked` | A terminal's ticket slot is filled with a ticket it did not hold | The time, the event, `ticket`, `repo` (`owner/name`; left out only when the ticket is in the terminal's own repository and Quay doesn't know that repository's GitHub name, for example before it has read it), `source` (`pin`, `launch`, `activity` or `branch`), `via_card` (whether an action card's send did it) and `archon` (whether the terminal is an Archon one). No `card_id` |
+| `pull_request_linked` | A terminal's pull request slot is filled with a pull request it did not hold | As `linked`, with `pull_request` in place of `ticket` |
 
 Quay refuses a card event that names an event or a value it doesn't know, a number out of range, a `head_sha` that isn't 40 hex digits, a `repo` that isn't `owner/name`, or a field the event doesn't hold, and says so in the error log.
 
@@ -196,7 +197,7 @@ It reads the day files from the `--since` day to the `--until` day, both counted
 It prints Markdown, with no titles, paths or line content:
 
 - **The four measures, each with PASS or FAIL:**
-  - Adoption: links made by an action card's send of all `linked`, at least 50%, also for Archon and other terminals.
+  - Adoption: links made by an action card's send of all `linked`, at least 50%, also for Archon and other terminals. `pull_request_linked` lines are read and counted nowhere.
   - Time to dispatch: the median from `shown` to `sent`, under 10 minutes, with the 90th percentile, and the median from the last `opened` and the last `confirmed` to `sent`. A send whose card was shown before the window is counted apart.
   - Prompt fit: the sends whose prompt was edited, under 30%, with the median edit distance of those sends.
   - Card quality: the cards dismissed of the cards shown, under 25%, and the refusals of all Send clicks, a send or a refusal each, under 10%.

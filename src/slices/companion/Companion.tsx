@@ -16,7 +16,8 @@ import { terminalRepository, type TerminalRepository } from "./terminalRepositor
 import { RepositoryView } from "./RepositoryView.tsx";
 import { PullRequestView, type NumberedPullRequestAsk, type PullRequestAsk } from "./PullRequestView.tsx";
 import { TicketView, type TicketActions, type TicketLocation } from "./TicketView.tsx";
-import { TerminalLinkBar } from "./TerminalLinkBar.tsx";
+import { refText, SLOT_LABELS, TerminalLinkBar } from "./TerminalLinkBar.tsx";
+import { SECONDARY } from "./buttonStyles.ts";
 import { LinkToPicker } from "./LinkToPicker.tsx";
 import type { LinkChoice } from "./linkChoices.ts";
 import { diffLensFor, type DiffLensTarget } from "./diffLensTarget.ts";
@@ -41,6 +42,8 @@ export interface CompanionLinking {
   choices: (terminal: TerminalInfo, query: string) => readonly LinkChoice[];
   /** Fetches what Link to... offers the terminal. */
   loadChoices: (terminal: TerminalInfo) => void;
+  /** The `owner/name` of the terminal's own repository, or null until it is read; without it, it is not known. */
+  ownRepoOf?: (terminal: TerminalInfo) => string | null;
 }
 
 /** The diff lens as the companion sees it: which one is open, and how to open or close it. */
@@ -70,12 +73,31 @@ export interface CompanionInspector {
   slot: (el: HTMLElement | null) => void;
 }
 
+/**
+ * The viewed ticket and the viewed pull request: what the companion shows for the selected terminal
+ * in each slot's view without it being in the terminal link, or null in a slot that has none. They
+ * are not saved, and go when another terminal is selected.
+ */
+export type ViewedRefs = Readonly<Record<LinkSlotName, LinkRef | null>>;
+
+/** No viewed ticket or pull request. */
+const NOTHING_VIEWED: ViewedRefs = { ticket: null, pull_request: null };
+
 /** What the companion knows about the selected terminal, handed to each view. */
 export interface CompanionContext {
   terminal: TerminalInfo;
   repository: TerminalRepository;
   /** The terminal's link, or null when it has none. */
   link: TerminalLink | null;
+  /** The `owner/name` of the terminal's own repository, which a ref without one is in, or null while it is not known. */
+  ownRepo: string | null;
+  /** The viewed ticket and pull request, which the Ticket and Pull request views show over the link's. */
+  viewed: ViewedRefs;
+  /**
+   * Shows `ref` in `slot`'s view as the viewed ticket or pull request, without changing the
+   * terminal link; a ref the slot already holds shows as the link's own.
+   */
+  showRef: (slot: LinkSlotName, ref: LinkRef) => void;
   /** Terminal links, or null where the companion has none to change (as in some tests). */
   linking: CompanionLinking | null;
   /** The diff lens, or null where the companion opens none (as in some tests). */
@@ -106,9 +128,45 @@ export interface CompanionContext {
   show: (view: CompanionViewId) => void;
 }
 
-/** Whether `slot` holds `ref`; a slot without a repository holds the terminal's own repository's. */
-const holds = (slot: LinkRef | null | undefined, ref: LinkRef) =>
-  !!slot && slot.number === ref.number && (slot.repo === null || ref.repo === null || slot.repo === ref.repo);
+/**
+ * Whether `slot` holds `ref`. A ref without a repository is in `ownRepo`, the terminal's own; while
+ * that is not known, such a ref is the same only as another without one. Names match in any case.
+ */
+const holds = (slot: LinkRef | null | undefined, ref: LinkRef, ownRepo: string | null) => {
+  if (!slot || slot.number !== ref.number) return false;
+  const held = slot.repo ?? ownRepo;
+  const asked = ref.repo ?? ownRepo;
+  return held === null || asked === null ? held === asked : held.toLowerCase() === asked.toLowerCase();
+};
+
+/** What `slot`'s view shows: the viewed ref when there is one, else the link's slot. */
+const shownRef = (slot: LinkSlotName, { link, viewed }: Pick<CompanionContext, "link" | "viewed">): LinkRef | null =>
+  viewed[slot] ?? link?.[slot] ?? null;
+
+/**
+ * Over a view that shows a viewed ticket or pull request, which the terminal link does not hold in
+ * `slot`: it says so, and its Link to control pins it to that slot. Nothing while the slot holds it.
+ */
+const LinkViewed = ({ slot, context }: { slot: LinkSlotName; context: CompanionContext }) => {
+  const { terminal, link, ownRepo, viewed, linking } = context;
+  const target = viewed[slot];
+  if (!target || !linking || holds(link?.[slot], target, ownRepo)) return null;
+  return (
+    <div role="group" aria-label="Not linked" className="px-3 pt-3 flex items-center gap-2 text-xs">
+      <span className="min-w-0 flex-1 text-[#8b949e]">
+        {SLOT_LABELS[slot]} {refText(target)} is not linked to {terminal.name}.
+      </span>
+      <button
+        type="button"
+        title={`Pin ${SLOT_LABELS[slot].toLowerCase()} ${refText(target)} to ${terminal.name}`}
+        onClick={() => linking.pin(terminal.id, slot, target)}
+        className={`shrink-0 ${SECONDARY}`}
+      >
+        Link to {terminal.name}
+      </button>
+    </div>
+  );
+};
 
 /** Whether `link` fills either slot. */
 export function isLinked(link: TerminalLink | null): boolean {
@@ -137,70 +195,78 @@ export const REPOSITORY_VIEW: CompanionView<CompanionContext> = {
 };
 
 /**
- * The Pull request view: the terminal's pull request slot, with its header and readiness card.
- * Keyed by the pull request, so another one starts with a fresh merge control.
+ * The Pull request view: the viewed pull request, else the terminal's pull request slot, with its
+ * header and readiness card, and Link to while the slot does not hold the viewed one. Keyed by the
+ * pull request, so another one starts with a fresh merge control.
  */
 export const PULL_REQUEST_VIEW: CompanionView<CompanionContext> = {
   id: "pull-request",
   label: "Pull request",
-  available: ({ link }) => !!link?.pull_request,
-  render: ({ terminal, repository, link, lens, topos, github, pullRequestAsk, takePullRequestAsk }) => {
-    const slot = link?.pull_request;
-    if (!slot) return null;
+  available: (context) => shownRef("pull_request", context) !== null,
+  render: (context) => {
+    const { terminal, repository, lens, topos, github, pullRequestAsk, takePullRequestAsk } = context;
+    const target = shownRef("pull_request", context);
+    if (!target) return null;
     return (
-      <PullRequestView
-        key={`${repository.path}|${slot.repo ?? ""}#${slot.number}`}
-        repoPath={repository.path}
-        repo={slot.repo}
-        number={slot.number}
-        ask={pullRequestAsk}
-        onAskTaken={takePullRequestAsk}
-        github={github}
-        lens={
-          lens || topos
-            ? {
-                openOn: (file) => {
-                  const target = diffLensFor(terminal.id, repository.path, link, file);
-                  if (target) lens?.openDiff(target);
-                },
-                // A click on a readiness cell closes whichever lens is open.
-                closeIfOpen: () => {
-                  if (lens?.shown) lens.close();
-                  if (topos?.wide) topos.closeWide();
-                },
-              }
-            : null
-        }
-      />
+      <>
+        <LinkViewed slot="pull_request" context={context} />
+        <PullRequestView
+          key={`${repository.path}|${target.repo ?? ""}#${target.number}`}
+          repoPath={repository.path}
+          repo={target.repo}
+          number={target.number}
+          ask={pullRequestAsk}
+          onAskTaken={takePullRequestAsk}
+          github={github}
+          lens={
+            lens || topos
+              ? {
+                  openOn: (file) => {
+                    const lensTarget = diffLensFor(terminal.id, repository.path, target, file);
+                    if (lensTarget) lens?.openDiff(lensTarget);
+                  },
+                  // A click on a readiness cell closes whichever lens is open.
+                  closeIfOpen: () => {
+                    if (lens?.shown) lens.close();
+                    if (topos?.wide) topos.closeWide();
+                  },
+                }
+              : null
+          }
+        />
+      </>
     );
   },
 };
 
 /**
- * The Ticket view: the terminal's ticket slot, with its header and status card. Keyed by the
- * ticket, so another one starts with its own arrival cell.
+ * The Ticket view: the viewed ticket, else the terminal's ticket slot, with its header and status
+ * card, and Link to while the slot does not hold the viewed one. A blocker or pull request it shows
+ * becomes the viewed one, and the link stays as it was. Keyed by the ticket, so another one starts
+ * with its own arrival cell.
  */
 export const TICKET_VIEW: CompanionView<CompanionContext> = {
   id: "ticket",
   label: "Ticket",
-  available: ({ link }) => !!link?.ticket,
-  render: ({ terminal, repository, link, linking, ticketActions, github, show }) => {
-    const slot = link?.ticket;
-    if (!slot) return null;
+  available: (context) => shownRef("ticket", context) !== null,
+  render: (context) => {
+    const { repository, ticketActions, github, showRef } = context;
+    const target = shownRef("ticket", context);
+    if (!target) return null;
     return (
-      <TicketView
-        key={`${repository.path}|${slot.repo ?? ""}#${slot.number}`}
-        repoPath={repository.path}
-        repo={slot.repo}
-        number={slot.number}
-        actions={ticketActions}
-        github={github}
-        showTicket={linking && ((ref) => linking.pin(terminal.id, "ticket", ref))}
-        showPullRequest={(ref) => {
-          if (!holds(link?.pull_request, ref)) linking?.pin(terminal.id, "pull_request", ref);
-          show("pull-request");
-        }}
-      />
+      <>
+        <LinkViewed slot="ticket" context={context} />
+        <TicketView
+          key={`${repository.path}|${target.repo ?? ""}#${target.number}`}
+          repoPath={repository.path}
+          repo={target.repo}
+          number={target.number}
+          actions={ticketActions}
+          github={github}
+          showTicket={(ref) => showRef("ticket", ref)}
+          showPullRequest={(ref) => showRef("pull_request", ref)}
+        />
+      </>
     );
   },
 };
@@ -287,6 +353,11 @@ export const COMPANION_VIEWS: readonly CompanionView<CompanionContext>[] = [
 export interface CompanionShowRequest {
   terminalId: string;
   view: CompanionViewId;
+  /**
+   * The ticket or pull request to show in `view`, the Ticket or Pull request view, as the viewed
+   * one, such as a Source control pick; the terminal link stays as it was.
+   */
+  ref?: LinkRef;
   /** The Activity entry to show, such as the message an Agents panel reply preview names. */
   entryId?: string;
   /** The surface to show, such as the one a terminal row's chip names. */
@@ -297,6 +368,17 @@ export interface CompanionShowRequest {
   pullRequest?: PullRequestAsk;
   seq: number;
 }
+
+/**
+ * The show request for a Source control pick of `ref` for the terminal `terminalId`, numbered `seq`:
+ * it shows `ref` in `slot`'s view as the viewed one, and links nothing.
+ */
+export const viewRequest = (terminalId: string, slot: LinkSlotName, ref: LinkRef, seq: number): CompanionShowRequest => ({
+  terminalId,
+  view: slot === "ticket" ? TICKET_VIEW.id : PULL_REQUEST_VIEW.id,
+  ref,
+  seq,
+});
 
 /**
  * A ticket to show that is not the selected terminal's, such as a Ready to start ticket picked in
@@ -394,6 +476,19 @@ export const Companion = ({
   // What the latest request asked of the pull request view, while its terminal stays selected and
   // until the view takes it, so a view that comes back later does not act on it again.
   const [prAsk, setPrAsk] = useState<(NumberedPullRequestAsk & { terminalId: string }) | null>(null);
+  // The viewed ticket and pull request, while their terminal stays selected.
+  const [viewed, setViewed] = useState<{ terminalId: string; refs: ViewedRefs } | null>(null);
+  const selectedLink = selectedTerminal ? (linking ? linking.linkOf(selectedTerminal) : (selectedTerminal.link ?? null)) : null;
+  const ownRepo = (selectedTerminal && linking?.ownRepoOf?.(selectedTerminal)) ?? null;
+  /** Makes `ref` the viewed one in `slot` for the terminal `terminalId`; none when `ref` is null or the slot holds it. */
+  const setViewedRef = useCallback(
+    (terminalId: string, slot: LinkSlotName, ref: LinkRef | null) =>
+      setViewed((current) => {
+        const refs = current?.terminalId === terminalId ? current.refs : NOTHING_VIEWED;
+        return { terminalId, refs: { ...refs, [slot]: ref && !holds(selectedLink?.[slot], ref, ownRepo) ? ref : null } };
+      }),
+    [selectedLink, ownRepo],
+  );
   const surfaces = useSurfacesIn(selectedTerminal?.id ?? null, "companion");
   const asking = askingOf(surfaces);
   const ready = useSurfacesRead() && activity?.permissionsRead !== false;
@@ -420,13 +515,21 @@ export const Companion = ({
     },
     [selectedId, hasInspector],
   );
+  const viewedRefs = viewed && viewed.terminalId === selectedId ? viewed.refs : NOTHING_VIEWED;
   const context = useMemo<CompanionContext | null>(
     () =>
       selectedTerminal
         ? {
             terminal: selectedTerminal,
             repository: terminalRepository(selectedTerminal, projects, projectWorktrees),
-            link: linking ? linking.linkOf(selectedTerminal) : (selectedTerminal.link ?? null),
+            link: selectedLink,
+            ownRepo,
+            viewed: viewedRefs,
+            showRef: (slot: LinkSlotName, ref: LinkRef) => {
+              setViewedRef(selectedTerminal.id, slot, ref);
+              leaveAsking();
+              showUnderneath(slot === "ticket" ? TICKET_VIEW.id : PULL_REQUEST_VIEW.id);
+            },
             linking,
             lens,
             ticketActions,
@@ -450,7 +553,7 @@ export const Companion = ({
             },
           }
         : null,
-    [selectedTerminal, projects, projectWorktrees, linking, lens, ticketActions, github, topos, activity, focus, surfaces, surfaceFocus, run, inspector, prAsk, asks, openAsking, leaveAsking, showUnderneath],
+    [selectedTerminal, projects, projectWorktrees, selectedLink, ownRepo, viewedRefs, setViewedRef, linking, lens, ticketActions, github, topos, activity, focus, surfaces, surfaceFocus, run, inspector, prAsk, asks, openAsking, leaveAsking, showUnderneath],
   );
   // A handed-in ticket shows until its Close, until a view is asked for over it, or until another
   // terminal is selected; a new seq shows it again.
@@ -492,13 +595,19 @@ export const Companion = ({
       setSurfaceFocus(surfaceId ? { terminalId, surfaceId, moved, seq } : null);
       if (ticket && isAsk) setClosedTicketSeq(ticket.seq);
       if (showRequest.pullRequest) setPrAsk({ ...showRequest.pullRequest, terminalId: showRequest.terminalId, seq: showRequest.seq });
+      const slot = showRequest.view === TICKET_VIEW.id ? "ticket" : showRequest.view === PULL_REQUEST_VIEW.id ? "pull_request" : null;
+      // A ref asked for is the viewed one. A merge's steps are of the link's own pull request, which then shows.
+      const ofMerge = showRequest.pullRequest?.kind === "confirm-merge" || showRequest.pullRequest?.kind === "merged";
+      if (slot && (showRequest.ref || ofMerge)) setViewedRef(showRequest.terminalId, slot, showRequest.ref ?? null);
     }
   }
   if (picked && picked.terminalId !== selectedId) setPicked(null);
+  if (viewed && viewed.terminalId !== selectedId) setViewed(null);
   if (surfaceFocus && surfaceFocus.terminalId !== selectedId) setSurfaceFocus(null);
   const choices = context ? switchableViews(views, context) : [];
   // While both slots are filled, the slot switch in the terminal link reaches the ticket, and the
-  // view switch lists the pull request alone for the pair.
+  // view switch lists the pull request alone for the pair. A pick on the slot switch shows the
+  // link's own ticket or pull request, over a viewed one.
   const bothSlots = !!(context?.link?.ticket && context.link.pull_request);
   const viewChoices = bothSlots ? choices.filter((view) => view.id !== TICKET_VIEW.id) : choices;
   const pickedView = !context
@@ -528,6 +637,7 @@ export const Companion = ({
   });
   const shownId = askingOver ? SURFACE_VIEW.id : underneathId;
   const shown = views.find((view) => view.id === shownId) ?? null;
+  const shownSlot: LinkSlotName | null = shownId === TICKET_VIEW.id ? "ticket" : shownId === PULL_REQUEST_VIEW.id ? "pull_request" : null;
   const looseTicket = askingOver ? null : handedIn;
   // With no terminal selected, the Inspector and Run views still show while they are given.
   const body: { view: CompanionView<CompanionContext>; content: ReactNode } | null =
@@ -607,8 +717,11 @@ export const Companion = ({
               slotSwitch={
                 bothSlots
                   ? {
-                      shown: shown.id === "ticket" ? "ticket" : shown.id === PULL_REQUEST_VIEW.id ? "pull_request" : null,
-                      onPick: (slot) => pick(slot === "ticket" ? "ticket" : PULL_REQUEST_VIEW.id),
+                      shown: shownSlot && !context.viewed[shownSlot] ? shownSlot : null,
+                      onPick: (slot) => {
+                        setViewedRef(context.terminal.id, slot, null);
+                        pick(slot === "ticket" ? TICKET_VIEW.id : PULL_REQUEST_VIEW.id);
+                      },
                     }
                   : null
               }
@@ -641,11 +754,12 @@ const headerToggleClass = (pressed: boolean) =>
   }`;
 
 /**
- * The companion header's Diff lens button, while the selected terminal has a pull request: it
- * opens the diff lens on that pull request, and closes it while it is open.
+ * The companion header's Diff lens button, while the companion has a pull request for the selected
+ * terminal, the viewed one or the link's: it opens the diff lens on that pull request, and closes
+ * it while it is open.
  */
 const DiffLensToggle = ({ context, lens }: { context: CompanionContext; lens: CompanionLens }) => {
-  const target = diffLensFor(context.terminal.id, context.repository.path, context.link);
+  const target = diffLensFor(context.terminal.id, context.repository.path, shownRef("pull_request", context));
   if (!target) return null;
   const open = lens.shown !== null;
   return (
