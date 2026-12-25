@@ -26,7 +26,9 @@ const PULL_URL = new RegExp(String.raw`https:\/\/github\.com\/(${OWNER_NAME_PATT
 
 /**
  * The link signals one tool call gives, read only from the commands the terminal link names:
- * `gh pr create` and the URL in its result. Any other output is never scanned.
+ * `gh pr create` and the URL in its result. Any other output is never scanned, but for an
+ * `archon workflow run`'s, read for its `working_path` and for whether Archon refused the run,
+ * which then gives no ticket and no folder.
  */
 export function toolCallActivity(call: ToolCall, at: number): ToolCallActivity {
   const signals: LinkSignal[] = [];
@@ -51,6 +53,7 @@ export function toolCallActivity(call: ToolCall, at: number): ToolCallActivity {
         activity.branch = added.branch;
       }
     } else if (words[0] === "archon" && words[1] === "workflow" && words[2] === "run") {
+      if (archonRefused(call.result)) continue;
       const ticket = archonTicket(words);
       if (ticket !== null) signals.push({ slot: "ticket", source: "activity", options: [{ repo: null, number: ticket }], at });
       const working = workingPath(call.result);
@@ -94,6 +97,24 @@ export function archonTicket(words: readonly string[]): number | null {
     if (input?.startsWith("ticket=")) return positiveNumber(input.slice("ticket=".length).replace(/^#/, ""));
   }
   return null;
+}
+
+/** A line Archon prints first for a start it admitted, queued or recorded, as text or as `--json`. */
+const ARCHON_STARTED = /^(?:Started workflow run |Queued workflow run |Start recorded;|[ \t]*(?:\{[ \t]*)?"ok"[ \t]*:[ \t]*true\b)/m;
+/**
+ * A line of Archon's refusal of a start: `Error: <message>` as text, or a line that opens with
+ * `"ok": false` as `--json`, which is the top level's while no start line shows.
+ */
+const ARCHON_REFUSED = /^(?:Error: |[ \t]*(?:\{[ \t]*)?"ok"[ \t]*:[ \t]*false\b)/m;
+
+/**
+ * Whether an `archon workflow run`'s `result` shows that Archon refused the start. A start it
+ * admitted prints a start line first, and the run it follows may print `Error:` later, so a
+ * result that holds a start line is never a refusal. A result that shows neither, such as one
+ * `head` cut short, is not one either.
+ */
+function archonRefused(result: string): boolean {
+  return ARCHON_REFUSED.test(result) && !ARCHON_STARTED.test(result);
 }
 
 /** The `working_path` an Archon run reports in its output, or null. */

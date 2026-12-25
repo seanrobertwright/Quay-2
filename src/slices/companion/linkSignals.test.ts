@@ -91,6 +91,58 @@ test("an Archon run gives its ticket input and the working path its result repor
   assert.deepEqual(toolCallActivity(call("archon workflow run x --input ticket=abc"), 7).signals, []);
 });
 
+// What Archon 0.20.2's `archon workflow run` printed when it refused a start, captured on 2026-12-25.
+const REFUSED_COMMAND = "archon workflow run --workflow=no-such-zz --project=seanrobertwright/Quay-2 --input=ticket=1407 --message=--dry-run";
+/** `--json` on stdout. */
+const REFUSED_JSON = `{
+  "ok": false,
+  "refusal": {
+    "code": "unknown_workflow",
+    "message": "Project seanrobertwright/Quay-2 cannot start it: workflow 'no-such-zz' is not in this project.",
+    "receiptId": "6900d26b-6931-4338-8a4c-fad45002d11d"
+  }
+}`;
+/** Without `--json`, on stderr, after the log lines Archon prints at warn. */
+const REFUSED_TEXT = `{"level":40,"time":1798197983367,"pid":58356,"module":"workflow.include-expander","msg":"include.workflow_level_fields_dropped"}
+Error: No project matches 'no-such/project-zz'. Name a project by its project id, project name or project key; projectList (on the CLI: \`archon project list\`) shows them.`;
+const TICKET_1407 = [{ slot: "ticket", source: "activity", options: [{ repo: null, number: 1407 }], at: 7 }];
+
+test("an Archon run that Archon refused gives no ticket and no folder, in JSON or text, whole or cut by head (#1434)", () => {
+  for (const [command, result] of [
+    [`${REFUSED_COMMAND} --json | head`, REFUSED_JSON],
+    [`${REFUSED_COMMAND} --json`, JSON.stringify(JSON.parse(REFUSED_JSON))],
+    [`${REFUSED_COMMAND} --json | head -3`, REFUSED_JSON.split("\n").slice(0, 3).join("\n")],
+    [`${REFUSED_COMMAND} 2>&1 | head`, REFUSED_TEXT],
+  ]) {
+    const refused = toolCallActivity(call(command, result), 7);
+    assert.deepEqual(refused, { signals: [], folder: null, branch: null }, result);
+  }
+});
+
+test("an Archon run that started, was queued or recorded still gives its ticket and folder, though its run later prints an error (#1434)", () => {
+  for (const result of [
+    "Started workflow run 84a5\nWorkflow: implement\nFollow it: archon workflow logs 84a5 --follow\nError: node build failed",
+    "Queued workflow run 84a5 behind the runs holding its slot\nWorkflow: implement",
+    "Start recorded; it waits for its host to prepare it.\nWorkflow: implement",
+    '{"ok":true,"result":{"runId":"84a5","checks":[{"ok":false}],"working_path":"C:/w/ticket-1407"}}',
+  ]) {
+    assert.deepEqual(toolCallActivity(call(`${REFUSED_COMMAND} --json`, result), 7).signals, TICKET_1407, result);
+  }
+  const started = toolCallActivity(call(REFUSED_COMMAND, '{"ok":true,"result":{"runId":"84a5","working_path":"C:/w/ticket-1407"}}'), 7);
+  assert.equal(started.folder, "C:/w/ticket-1407");
+});
+
+test("an Archon run whose result shows neither a start nor a refusal keeps its ticket signal (#1434)", () => {
+  assert.deepEqual(toolCallActivity(call(`${REFUSED_COMMAND} --json | head -1`, "{"), 7).signals, TICKET_1407);
+  assert.deepEqual(toolCallActivity(call(`${REFUSED_COMMAND} | head`, ""), 7).signals, TICKET_1407);
+});
+
+test("a refused Archon run on a command line leaves its gh and cd commands as they read (#1434)", () => {
+  const line = toolCallActivity(call(`cd E:/p && gh pr checkout 12 && ${REFUSED_COMMAND} --json`, REFUSED_JSON), 7);
+  assert.deepEqual(line.signals, [{ slot: "pull_request", source: "activity", options: [{ repo: null, number: 12 }], at: 7 }]);
+  assert.equal(line.folder, "E:/p");
+});
+
 test("a ticket-N or feat/issue-N branch names its ticket, and other branches name none", () => {
   assert.equal(branchTicket("ticket-637"), 637);
   assert.equal(branchTicket("feat/issue-12"), 12);
