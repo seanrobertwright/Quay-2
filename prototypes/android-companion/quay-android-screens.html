@@ -1,0 +1,766 @@
+<title>Quay Android Screens</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=Roboto:wght@400;500&family=Roboto+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a guided walkthrough card, then a bench of three columns: the variant switches, one
+   phone-sized mock of Quay for Android with a state strip above it, and a panel that says what the
+   screen is and what the PC was just told. Below: a comparison table, the recommendation and a
+   decision form with one Copy button.
+   Single dark look: Quay's own palette around the phone, Roboto inside it as Compose would draw it. */
+:root {
+  color-scheme: dark;
+  --bg: #0a0d12; --q-bg: #0d1117; --q-panel: #161b22; --q-raise: #21262d; --q-line: #30363d;
+  --fg: #c9d1d9; --muted: #8b949e; --hi: #f0f6fc; --blue: #58a6ff; --green: #3fb950; --amber: #d29922;
+  --red: #f85149; --sel: #132339; --guide: #f0b72f; --neon: #39d0ff; --scrim: rgba(1,4,9,.72);
+  --amber-wash: rgba(210,153,34,.14); --red-wash: rgba(248,81,73,.12); --blue-wash: rgba(88,166,255,.12);
+  --on-blue: #04101f; --bezel: #010409; --term: #010409; --snack: #e6edf3; --on-snack: #0d1117;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: Inter, "Segoe UI", system-ui, sans-serif;
+  --phone: Roboto, "Segoe UI", system-ui, sans-serif;
+  --mono: "Roboto Mono", "Cascadia Mono", Consolas, monospace;
+}
+body { background: var(--bg); color: var(--fg); font: 14px/1.55 var(--body); padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+h1, h2, h3, h4 { font-family: var(--display); font-weight: 600; margin: 0; color: var(--hi); text-wrap: balance; }
+h1 { font-size: 26px; } h2 { font-size: 18px; margin-top: 18px; } h3 { font-size: 14px; }
+p { margin: 0; max-width: 74ch; } .lede { color: var(--muted); margin-top: 6px; }
+.tag { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; } button:disabled { cursor: default; opacity: .45; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.scroll { overflow-x: auto; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.seg legend { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; padding: 0; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label { border: 1px solid var(--q-line); border-radius: 8px; padding: 7px 10px; cursor: pointer; background: var(--q-panel); display: flex; flex-direction: column; gap: 1px; flex: 1 1 100%; min-width: 0; }
+.seg label b { color: var(--hi); font: 600 13px var(--display); }
+.seg label small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.seg input:checked + label { border-color: var(--blue); background: var(--sel); }
+.seg input:focus-visible + label { outline: 2px solid var(--blue); outline-offset: 2px; }
+.seg.mini label { flex: 1 1 45%; }
+.rec-mark { font: 600 9px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bg); background: var(--guide); border-radius: 4px; padding: 0 4px; margin-left: 6px; vertical-align: 2px; }
+.seg label.seen b::after { content: " ✓"; color: var(--green); font-size: 12px; }
+.ghost { border: 1px solid var(--q-line); background: var(--q-panel); border-radius: 6px; padding: 5px 10px; }
+.ghost:hover { border-color: var(--muted); }
+.ghost[aria-pressed="true"] { border-color: var(--blue); background: var(--sel); color: var(--hi); }
+
+/* walkthrough */
+.walk { border: 1px solid rgba(240,183,47,.55); background: linear-gradient(180deg, rgba(240,183,47,.08), rgba(240,183,47,.02)); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.walk .wtop { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; }
+.walk .wstep { font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--guide); }
+.walk h2 { margin: 0; font-size: 19px; }
+.walk .wprog { font: 12px var(--mono); color: var(--hi); margin-left: auto; }
+.walk .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.walk .ok { color: var(--green); font-weight: 600; }
+.wdots { display: flex; gap: 5px; flex-wrap: wrap; }
+.wdots i { width: 18px; height: 4px; border-radius: 2px; background: var(--q-line); }
+.wdots i.on { background: var(--guide); } .wdots i.ok { background: var(--green); }
+.guide { outline: 2px solid var(--guide) !important; outline-offset: 2px; animation: gpulse 1.3s ease-in-out infinite; }
+@keyframes gpulse { 50% { box-shadow: 0 0 0 6px rgba(240,183,47,.28); } }
+@media (prefers-reduced-motion: reduce) { .guide, .dot.working { animation: none !important; } }
+
+/* bench */
+.bench { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 396px) minmax(220px, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 1020px) { .bench { grid-template-columns: minmax(0, 1fr); } .stagecol { justify-self: center; width: 100%; max-width: 396px; order: -1; } }
+.ctl { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.stagecol { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.strip { display: flex; flex-wrap: wrap; gap: 5px; }
+.strip button { font-size: 12px; padding: 3px 8px; }
+.strip.sub button { border-style: dashed; }
+.striplab { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.side .box { border: 1px solid var(--q-line); border-radius: 10px; padding: 12px 14px; background: var(--q-bg); display: flex; flex-direction: column; gap: 6px; }
+.side .box p { color: var(--fg); } .side .box .m { color: var(--muted); font-size: 13px; }
+.side h3 { font-size: 13px; }
+.pcbox { border: 1px solid var(--q-line); border-radius: 10px; background: var(--q-panel); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.pcbox .pchead { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--neon); }
+.pcbox .r { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pcbox input { width: 110px; background: var(--q-bg); border: 1px solid var(--q-line); border-radius: 6px; padding: 6px 8px; font: 500 16px var(--mono); letter-spacing: .12em; }
+.pcbox label { font-size: 12px; color: var(--muted); }
+.pcbox button { border: 1px solid var(--q-line); background: var(--q-raise); border-radius: 6px; padding: 6px 14px; }
+.pcbox button.go { background: var(--blue); border-color: var(--blue); color: var(--on-blue); font-weight: 600; }
+#pc-msg { color: var(--amber); min-height: 1.4em; }
+
+/* the phone */
+.phone { width: 100%; max-width: 380px; height: 790px; border: 8px solid var(--bezel); border-radius: 36px; background: var(--q-bg); overflow: hidden; display: flex; flex-direction: column; font: 400 14px/1.45 var(--phone); color: var(--fg); box-shadow: 0 0 0 1px var(--q-line), 0 18px 50px -20px rgba(57,208,255,.25); align-self: center; }
+.sbar { height: 28px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 20px; font: 500 12px var(--phone); color: var(--hi); }
+.scr { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.gest { height: 18px; flex: none; display: grid; place-items: center; } .gest i { width: 108px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .6; }
+.phone button { font-family: var(--phone); }
+.top { min-height: 60px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 4px; }
+.top .tt { flex: 1; min-width: 0; padding-left: 12px; display: flex; flex-direction: column; }
+.top .tt b { font: 500 20px/1.2 var(--phone); color: var(--hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top .tt small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib { width: 48px; height: 48px; flex: none; border: 0; background: none; border-radius: 50%; display: grid; place-items: center; color: var(--fg); }
+.ib:hover:not(:disabled) { background: var(--q-raise); } .ib.fillb { background: var(--blue); color: var(--on-blue); }
+.pcchip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); border: 1px solid var(--q-line); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+.body { flex: 1; min-height: 0; overflow-y: auto; } .body.padded { padding: 4px 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+.body.fabpad { padding-bottom: 88px; }
+.sec { display: flex; justify-content: space-between; font: 500 12px var(--phone); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); padding: 16px 16px 6px; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 60px; width: 100%; padding: 8px 16px; background: none; border: 0; text-align: left; color: var(--fg); }
+.row:hover:not(:disabled) { background: var(--q-panel); }
+.grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.t { font: 500 15px/1.3 var(--phone); color: var(--hi); } .s { font-size: 13px; color: var(--muted); } .s.q { color: var(--fg); }
+.s.warn, .warn { color: var(--amber); }
+.when { font-size: 12px; color: var(--amber); white-space: nowrap; align-self: flex-start; padding-top: 2px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--muted); margin: 0 5px; }
+.dot.waiting { background: var(--amber); } .dot.idle { background: var(--green); } .dot.exited { background: var(--red); }
+.dot.working { background: var(--neon); box-shadow: 0 0 8px var(--neon); animation: dpulse 1.6s ease-in-out infinite; }
+.dot.starting { background: none; border: 2px solid var(--muted); }
+@keyframes dpulse { 50% { opacity: .45; } }
+.kind { width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--amber-wash); color: var(--amber); display: grid; place-items: center; }
+.card { margin: 6px 12px; border: 1px solid var(--q-line); border-radius: 14px; background: var(--q-panel); overflow: hidden; }
+.card .row { padding: 10px 12px; align-items: flex-start; } .card .row:hover:not(:disabled) { background: var(--q-raise); }
+.acts { display: flex; gap: 8px; padding: 0 12px 12px; } .acts.end { justify-content: flex-end; padding: 4px 0 0; }
+.btn { min-height: 44px; border-radius: 22px; padding: 0 20px; border: 1px solid var(--q-line); background: none; font: 500 14px var(--phone); color: var(--blue); }
+.btn.fill { background: var(--blue); border-color: var(--blue); color: var(--on-blue); } .btn.sm { min-height: 36px; padding: 0 14px; } .btn.wide { width: 100%; }
+.btn.danger { color: var(--red); }
+.link { background: none; border: 0; color: var(--blue); font: 500 14px var(--phone); min-height: 44px; align-self: flex-start; padding: 0; }
+.fab { position: absolute; right: 16px; bottom: 16px; height: 56px; border-radius: 16px; padding: 0 20px 0 16px; border: 0; background: var(--sel); color: var(--blue); box-shadow: 0 6px 16px rgba(1,4,9,.6), 0 0 0 1px var(--blue-wash); display: flex; align-items: center; gap: 8px; font: 500 14px var(--phone); z-index: 2; }
+.fab.up { bottom: 88px; }
+.nav { height: 72px; flex: none; display: flex; background: var(--q-panel); border-top: 1px solid var(--q-line); }
+.nav button { flex: 1; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.nav .pill { width: 60px; height: 30px; border-radius: 15px; display: grid; place-items: center; position: relative; }
+.nav button[aria-current="page"] { color: var(--hi); } .nav button[aria-current="page"] .pill { background: var(--sel); color: var(--blue); }
+.badge { position: absolute; top: -2px; right: 8px; min-width: 16px; height: 16px; border-radius: 8px; background: var(--amber); color: var(--on-blue); font: 500 11px/16px var(--phone); font-style: normal; text-align: center; padding: 0 4px; }
+.segb { display: flex; border: 1px solid var(--q-line); border-radius: 22px; overflow: hidden; }
+.segb button { flex: 1; min-height: 40px; border: 0; border-right: 1px solid var(--q-line); background: none; font: 500 13px var(--phone); color: var(--fg); padding: 0 8px; }
+.segb button:last-child { border-right: 0; } .segb button[aria-pressed="true"] { background: var(--sel); color: var(--blue); }
+.topseg { margin: 10px 12px 4px; flex: none; }
+.banner { margin: 4px 12px 6px; flex: none; border: 1px solid rgba(210,153,34,.5); background: var(--amber-wash); border-radius: 12px; padding: 10px 12px; display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--hi); }
+.empty { padding: 28px 24px; text-align: center; color: var(--muted); }
+.ihead { display: flex; gap: 12px; align-items: center; }
+.lead { font-size: 15px; color: var(--hi); }
+.codebox { background: var(--term); border: 1px solid var(--q-line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.codebox .lab, .lab { font: 500 12px var(--phone); color: var(--muted); } .codebox code { font: 13px var(--mono); color: var(--hi); overflow-wrap: anywhere; }
+.check { display: flex; gap: 10px; align-items: center; min-height: 44px; } .check input, .opt input { width: 20px; height: 20px; accent-color: var(--blue); flex: none; }
+fieldset.q { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+fieldset.q legend { font: 500 15px var(--phone); color: var(--hi); padding: 0; margin-bottom: 4px; }
+.opt { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--q-line); border-radius: 12px; padding: 10px 12px; min-height: 48px; cursor: pointer; }
+.opt span { display: flex; flex-direction: column; min-width: 0; } .opt b { font-weight: 500; color: var(--hi); } .opt small { color: var(--muted); font-size: 13px; }
+.opt .rec { font: 500 11px var(--phone); font-style: normal; color: var(--green); } .mono { font-family: var(--mono); font-size: 12px; }
+.field { width: 100%; box-sizing: border-box; background: var(--q-bg); border: 1px solid var(--q-line); border-radius: 8px; padding: 12px; font: 14px/1.45 var(--phone); color: var(--hi); resize: none; }
+select.field { min-height: 48px; }
+.doc { border-left: 2px solid var(--q-line); padding-left: 12px; display: flex; flex-direction: column; gap: 8px; }
+.deckbar { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 4px; font-size: 13px; color: var(--muted); }
+.deckcard { margin: 0 12px 16px; border: 1px solid var(--q-line); border-radius: 16px; background: var(--q-panel); padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.board { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 12px; }
+.tile { border: 1px solid var(--q-line); border-radius: 12px; background: var(--q-panel); padding: 10px; min-height: 76px; text-align: left; display: flex; flex-direction: column; gap: 4px; color: var(--fg); }
+.tile .th { display: flex; align-items: center; gap: 4px; } .tile .dot { margin: 0 4px 0 0; }
+.needbar { flex: none; margin: 0 12px 8px; border: 1px solid rgba(210,153,34,.5); background: var(--amber-wash); border-radius: 12px; min-height: 48px; padding: 6px 12px; display: flex; gap: 10px; align-items: center; color: var(--hi); text-align: left; font-size: 13px; }
+.needbar b { color: var(--amber); }
+.term { flex: 1; min-height: 0; overflow: auto; background: var(--term); font: 11.5px/1.55 var(--mono); padding: 10px 12px; white-space: pre-wrap; color: var(--fg); border-block: 1px solid var(--q-line); }
+.term .d { color: var(--muted); } .term .a { color: var(--amber); } .term .g { color: var(--green); } .term .r { color: var(--red); } .term .n { color: var(--neon); }
+.tnote { flex: none; font-size: 11px; color: var(--muted); padding: 4px 12px; }
+.keys { flex: none; display: flex; gap: 6px; padding: 4px 12px; } .keys button { min-width: 48px; min-height: 40px; border: 1px solid var(--q-line); border-radius: 8px; background: var(--q-panel); font: 500 13px var(--mono); color: var(--hi); }
+.inbar { flex: none; display: flex; gap: 8px; padding: 6px 12px 8px; align-items: center; }
+.foot { flex: none; padding: 10px 16px 12px; display: flex; gap: 8px; border-top: 1px solid var(--q-line); } .foot .btn { flex: 1; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; } .chip { min-height: 40px; border: 1px solid var(--q-line); border-radius: 10px; background: var(--q-panel); padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; font: 500 13px var(--phone); color: var(--hi); }
+.scrim { position: absolute; inset: 0; background: var(--scrim); display: flex; align-items: flex-end; z-index: 5; } .scrim.mid { align-items: center; justify-content: center; }
+.sheet { width: 100%; max-height: 88%; overflow-y: auto; background: var(--q-panel); border-radius: 24px 24px 0 0; padding: 8px 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.sheet::before { content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .6; align-self: center; flex: none; }
+.sheet .row { padding: 8px 4px; }
+.dialog { width: 86%; background: var(--q-raise); border-radius: 24px; padding: 22px 22px 14px; display: flex; flex-direction: column; gap: 12px; }
+.dialog h4 { font: 500 20px var(--phone); } .dialog .acts { padding: 0; justify-content: flex-end; }
+.snack { position: absolute; left: 12px; right: 12px; bottom: 14px; background: var(--snack); color: var(--on-snack); border-radius: 8px; padding: 12px 14px; font-size: 13px; z-index: 6; }
+.heads { position: absolute; left: 10px; right: 10px; top: 6px; background: var(--q-raise); border: 1px solid var(--q-line); border-radius: 18px; padding: 12px 14px; z-index: 7; display: flex; flex-direction: column; box-shadow: 0 8px 24px rgba(1,4,9,.7); }
+.full { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px; padding: 24px 28px; }
+.full h3 { font: 500 22px/1.25 var(--phone); } .full p { color: var(--fg); } .full .s { color: var(--muted); }
+.big { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; background: var(--blue-wash); color: var(--blue); } .big.warn { background: var(--amber-wash); color: var(--amber); }
+.stackb { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.steps3 { list-style: none; counter-reset: s; padding: 0; margin: 0; text-align: left; display: flex; flex-direction: column; gap: 12px; }
+.steps3 li { counter-increment: s; display: flex; gap: 12px; } .steps3 li::before { content: counter(s); flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--sel); color: var(--blue); display: grid; place-items: center; font: 500 13px var(--phone); }
+.hints { text-align: left; color: var(--muted); padding-left: 18px; margin: 0; }
+.cam { flex: 1; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; text-align: center; color: #fff; }
+.cam .frame { border: 3px solid #fff; border-radius: 18px; padding: 10px; background: none; line-height: 0; }
+.codebig { font: 500 44px var(--mono); letter-spacing: .08em; color: var(--hi); }
+.sw { width: 52px; height: 32px; flex: none; border-radius: 16px; border: 2px solid var(--muted); background: none; position: relative; padding: 0; }
+.sw::after { content: ""; position: absolute; top: 6px; left: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: left .15s; }
+.sw[aria-checked="true"] { background: var(--blue); border-color: var(--blue); } .sw[aria-checked="true"]::after { left: 24px; top: 4px; width: 20px; height: 20px; background: var(--on-blue); }
+.srow { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 16px; }
+.lockscr { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 30px 12px 12px; background: linear-gradient(180deg, #101826, var(--q-bg)); }
+.lockscr .clock { font: 400 64px/1 var(--phone); color: var(--hi); text-align: center; } .lockscr .date { text-align: center; color: var(--muted); margin-bottom: 18px; }
+.noti { border: 0; background: var(--q-raise); border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; text-align: left; width: 100%; color: var(--fg); }
+.noti .nh { font-size: 12px; color: var(--muted); } .noti .nh b { color: var(--amber); font-weight: 500; } .noti .nt { font: 500 14px var(--phone); color: var(--hi); } .noti.quiet { background: none; border: 1px solid var(--q-line); }
+.stale .body, .stale .fab, .stale .deckbar, .stale .nav { opacity: .5; pointer-events: none; }
+
+/* tables and form */
+table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 13px; }
+th, td { border: 1px solid var(--q-line); padding: 8px 10px; text-align: left; vertical-align: top; }
+thead th { background: var(--q-panel); color: var(--hi); font: 600 13px var(--display); } tbody th { color: var(--hi); font-weight: 600; width: 170px; }
+.recbox { border: 1px solid rgba(240,183,47,.5); border-radius: 10px; padding: 14px 16px; background: var(--q-bg); display: flex; flex-direction: column; gap: 8px; }
+.recbox ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; max-width: 86ch; }
+form.ask { border: 1px solid var(--q-line); border-radius: 10px; padding: 16px; background: var(--q-bg); display: flex; flex-direction: column; gap: 16px; }
+form.ask fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+form.ask legend { font: 600 14px var(--display); color: var(--hi); padding: 0; margin-bottom: 4px; }
+form.ask label { display: flex; gap: 8px; align-items: baseline; } form.ask label em { font: 600 9px var(--mono); font-style: normal; letter-spacing: .06em; text-transform: uppercase; color: var(--bg); background: var(--guide); border-radius: 4px; padding: 0 4px; }
+form.ask textarea { background: var(--q-panel); border: 1px solid var(--q-line); border-radius: 6px; padding: 8px 10px; min-height: 70px; width: 100%; box-sizing: border-box; }
+.copybtn { align-self: flex-start; background: var(--blue); border: 0; color: var(--on-blue); font-weight: 600; border-radius: 6px; padding: 9px 18px; }
+#answer { background: var(--term); border: 1px solid var(--q-line); border-radius: 6px; padding: 10px 12px; font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+#copied { color: var(--green); min-height: 1.4em; }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="tag">Prototype · Quay for Android v1 · throwaway</div>
+    <h1>Quay Android Screens</h1>
+    <p class="lede">One phone, every screen of the companion app, with the choices that are still open as switches. Nothing here talks to Quay; the agents and projects are examples. Follow the yellow card: it tells you one thing to do at a time and outlines where to press.</p>
+  </header>
+
+  <section class="walk" id="walk" aria-live="polite"></section>
+
+  <div class="bench">
+    <div class="ctl" id="ctl">
+      <fieldset class="seg"><legend>Home screen</legend>
+        <input type="radio" name="home" id="home-A" value="A" checked><label for="home-A"><b>A · One list<span class="rec-mark">Recommended</span></b><small>Who needs you on top, then every agent by project. No tabs.</small></label>
+        <input type="radio" name="home" id="home-B" value="B"><label for="home-B"><b>B · Tabs</b><small>A bottom bar: Needs you, Agents, Settings.</small></label>
+        <input type="radio" name="home" id="home-C" value="C"><label for="home-C"><b>C · Deck</b><small>One waiting item fills the screen, answer and move to the next.</small></label>
+      </fieldset>
+      <fieldset class="seg mini"><legend>A waiting item opens as</legend>
+        <input type="radio" name="ans" id="ans-screen" value="screen" checked><label for="ans-screen"><b>Its own screen<span class="rec-mark">Rec</span></b></label>
+        <input type="radio" name="ans" id="ans-sheet" value="sheet"><label for="ans-sheet"><b>A sheet over the terminal</b></label>
+      </fieldset>
+      <fieldset class="seg mini"><legend>Allow and Deny on the list</legend>
+        <input type="radio" name="quick" id="quick-off" value="off" checked><label for="quick-off"><b>No, open it first<span class="rec-mark">Rec</span></b></label>
+        <input type="radio" name="quick" id="quick-on" value="on"><label for="quick-on"><b>Yes, one tap</b></label>
+      </fieldset>
+      <fieldset class="seg"><legend>New session screen</legend>
+        <input type="radio" name="start" id="start-A" value="A"><label for="start-A"><b>A · One form</b><small>Project, agent, permissions and prompt on one page.</small></label>
+        <input type="radio" name="start" id="start-B" value="B"><label for="start-B"><b>B · Three steps</b><small>Pick the project, then the agent, then write.</small></label>
+        <input type="radio" name="start" id="start-C" value="C" checked><label for="start-C"><b>C · Prompt first<span class="rec-mark">Recommended</span></b><small>Write straight away; project and agent are chips set to your last choice.</small></label>
+      </fieldset>
+      <fieldset class="seg mini"><legend>When the PC is out of reach</legend>
+        <input type="radio" name="lost" id="lost-stale" value="stale" checked><label for="lost-stale"><b>Keep the last list<span class="rec-mark">Rec</span></b></label>
+        <input type="radio" name="lost" id="lost-full" value="full"><label for="lost-full"><b>One blocking screen</b></label>
+      </fieldset>
+      <fieldset class="seg mini"><legend>First screen before pairing</legend>
+        <input type="radio" name="pair" id="pair-guided" value="guided" checked><label for="pair-guided"><b>Three steps, then scan<span class="rec-mark">Rec</span></b></label>
+        <input type="radio" name="pair" id="pair-scanner" value="scanner"><label for="pair-scanner"><b>Camera straight away</b></label>
+      </fieldset>
+    </div>
+
+    <div class="stagecol">
+      <span class="striplab" id="strip-l">Phone state</span>
+      <div class="strip" id="strip" role="group" aria-labelledby="strip-l"></div>
+      <div class="strip sub" id="substrip" role="group" aria-label="States of this screen"></div>
+      <div class="phone" aria-label="Phone mock">
+        <div class="sbar"><span>2:33</span><span>5G · 78%</span></div>
+        <div class="scr" id="screen"></div>
+        <div class="gest"><i></i></div>
+      </div>
+      <div class="pcbox" id="pc" hidden>
+        <div class="pchead">On your PC · Quay › Settings › Phones</div>
+        <p><b>moto g stylus 5G</b> wants to pair, from 100.84.12.7. The PC never shows the code; you read it off the phone.</p>
+        <div class="r"><label for="pc-code">Code on the phone</label><input id="pc-code" inputmode="numeric" maxlength="7" autocomplete="off">
+          <button type="button" class="go" id="pc-pair">Pair</button><button type="button" id="pc-reject">Reject</button></div>
+        <p id="pc-msg" role="status"></p>
+      </div>
+    </div>
+
+    <aside class="side">
+      <div class="box"><h3>What this screen is</h3><div id="note"></div></div>
+      <div class="box"><h3>What the PC was just told</h3><p id="last" role="status"></p></div>
+      <div class="box"><h3>Example state</h3><p class="m" id="state"></p></div>
+    </aside>
+  </div>
+
+  <section>
+    <h2>The three home screens side by side</h2>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col"></th><th scope="col">A · One list</th><th scope="col">B · Tabs</th><th scope="col">C · Deck</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">First thing on screen</th><td>Who needs you, with every agent's status one scroll below.</td><td>Who needs you. Every agent's status is on the second tab.</td><td>The item that has waited longest, ready to answer.</td></tr>
+        <tr><th scope="row">From a notification</th><td colspan="3">The same in all three: tap, unlock, land on that agent's waiting item.</td></tr>
+        <tr><th scope="row">Answering four waiting items</th><td>Open, answer, back, four times.</td><td>The same as A.</td><td>Answer, and the next one slides in. Fewest taps.</td></tr>
+        <tr><th scope="row">Seeing what everyone is doing</th><td>On the same screen.</td><td>One tap to the Agents tab.</td><td>One tap to All agents, as a two-column board.</td></tr>
+        <tr><th scope="row">Matches the desktop</th><td>Yes: the Agents panel also lists waiting first, then by project.</td><td>Partly.</td><td>No. It is a new way of looking at the queue.</td></tr>
+        <tr><th scope="row">Built from</th><td>One <code>LazyColumn</code> with sticky headers and a floating action button.</td><td><code>NavigationBar</code> with three destinations.</td><td><code>HorizontalPager</code> and a segmented button.</td></tr>
+        <tr><th scope="row">Weak point</th><td>With many agents the list gets long.</td><td>A bottom bar for two real destinations; Settings does not earn a tab.</td><td>You answer without seeing the rest, and a long review is cramped in a card.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="recbox">
+    <h2 style="margin:0">What I recommend, and why</h2>
+    <ul>
+      <li><b>Home: A, one list.</b> It keeps the desktop's order (waiting first, then by project), so who needs you and what everyone is doing are on one screen with nothing to learn.</li>
+      <li><b>A waiting item opens as its own screen.</b> A review can run to 20,000 characters and needs the whole screen, and one pattern then serves all three kinds. The terminal is one tap away.</li>
+      <li><b>No Allow or Deny on the list.</b> The list reorders as items arrive, which is where thumbs miss, and Allow runs a command on your PC. Opening the item is the one deliberate step.</li>
+      <li><b>New session: C, prompt first.</b> The prompt is what you came to write. Project and agent default to your last choice and are one tap to change.</li>
+      <li><b>PC out of reach: keep the last list,</b> dimmed, with the time and the fix on top. You still see what was running when contact dropped. The list is held in memory only and nothing is written to the phone's storage.</li>
+      <li><b>Pairing: three steps, then scan.</b> Android advises asking for the camera at the moment you press Scan, not the moment the app opens.</li>
+    </ul>
+  </section>
+
+  <form class="ask" id="ask">
+    <h2 style="margin:0">Your decision</h2>
+    <fieldset><legend>1. Home screen</legend>
+      <label><input type="radio" name="q_home" value="A, one list"> A · One list <em>Recommended</em></label>
+      <label><input type="radio" name="q_home" value="B, tabs"> B · Tabs</label>
+      <label><input type="radio" name="q_home" value="C, deck"> C · Deck</label>
+      <label><input type="radio" name="q_home" value="a mix, see notes"> A mix (say which parts in the notes)</label></fieldset>
+    <fieldset><legend>2. A waiting item opens as</legend>
+      <label><input type="radio" name="q_ans" value="its own screen"> Its own screen <em>Recommended</em></label>
+      <label><input type="radio" name="q_ans" value="a sheet over the terminal"> A sheet over the terminal</label></fieldset>
+    <fieldset><legend>3. Allow and Deny buttons on the list</legend>
+      <label><input type="radio" name="q_quick" value="no, open the item first"> No, open the item first <em>Recommended</em></label>
+      <label><input type="radio" name="q_quick" value="yes, one tap from the list"> Yes, one tap from the list</label></fieldset>
+    <fieldset><legend>4. New session screen</legend>
+      <label><input type="radio" name="q_start" value="A, one form"> A · One form</label>
+      <label><input type="radio" name="q_start" value="B, three steps"> B · Three steps</label>
+      <label><input type="radio" name="q_start" value="C, prompt first"> C · Prompt first <em>Recommended</em></label></fieldset>
+    <fieldset><legend>5. What a new session lets you choose, besides project, agent and prompt</legend>
+      <label><input type="checkbox" name="q_opts" value="ask or skip permissions" checked> Ask or skip permissions <em>Recommended</em></label>
+      <label><input type="checkbox" name="q_opts" value="the model"> The model</label>
+      <label><input type="checkbox" name="q_opts" value="a new worktree"> Start in a new worktree</label>
+      <label><input type="checkbox" name="q_opts" value="a name for the session"> A name for the session</label></fieldset>
+    <fieldset><legend>6. When the PC is out of reach</legend>
+      <label><input type="radio" name="q_lost" value="keep the last list, dimmed"> Keep the last list, dimmed <em>Recommended</em></label>
+      <label><input type="radio" name="q_lost" value="one blocking screen"> One blocking screen</label></fieldset>
+    <fieldset><legend>7. First screen before pairing</legend>
+      <label><input type="radio" name="q_pair" value="three steps, then scan"> Three steps, then scan <em>Recommended</em></label>
+      <label><input type="radio" name="q_pair" value="camera straight away"> Camera straight away</label></fieldset>
+    <fieldset><legend>8. Plain terminals (PowerShell, commands) on the phone</legend>
+      <label><input type="radio" name="q_shell" value="agents only"> Agents only in v1 <em>Recommended</em></label>
+      <label><input type="radio" name="q_shell" value="list plain terminals too"> List plain terminals too</label></fieldset>
+    <fieldset><legend>9. Anything to change: wording, a missing screen, a state that looks wrong</legend>
+      <label class="vh" for="notes">Notes</label><textarea id="notes" name="notes"></textarea></fieldset>
+    <button class="copybtn" type="submit" id="copy">Copy my answers</button>
+    <p id="copied" role="status"></p>
+    <pre id="answer"></pre>
+  </form>
+</div>
+
+<script>
+(() => {
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const PC = "DESKTOP-7", CODE = "418207", PROJECTS = ["Quay2", "AI-WS-SDK", "kb"];
+const DEFAULT_PROMPT = "Find why the surface budget gate fails when two runs overlap, and propose a fix.";
+
+/* ---------- icons ---------- */
+const IC = {
+  back: '<path d="M15 5l-7 7 7 7"/>', chev: '<path d="M9 5l7 7-7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+  send: '<path d="M4 12l16-8-6 16-3-7z"/>', bell: '<path d="M6 17v-6a6 6 0 0112 0v6l2 2H4zM10 21h4"/>',
+  term: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>',
+  key: '<circle cx="8" cy="12" r="4"/><path d="M12 12h9M17 12v3M20 12v2"/>',
+  ask: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 115 0c0 2-2.5 2-2.5 4M12 17v.5"/>',
+  doc: '<path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3"/>',
+  finger: '<path d="M7 19c-1-3-1-5-1-7a6 6 0 0112 0c0 3 0 5-1 8M9.5 20c-.5-3-.5-5-.5-8a3 3 0 016 0c0 3 0 5-.5 8M12 12v8"/>',
+  off: '<path d="M3 3l18 18M5 12a10 10 0 013-2M19 12a10 10 0 00-6-3M8.5 15.5a5 5 0 017 0M12 19h.01"/>',
+  grid: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>', down: '<path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>'
+};
+const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+function qr() {
+  let s = 7, out = "";
+  const on = (x, y) => { for (const [cx, cy] of [[0, 0], [14, 0], [0, 14]]) if (x >= cx && x < cx + 7 && y >= cy && y < cy + 7) { const dx = x - cx, dy = y - cy; return dx === 0 || dx === 6 || dy === 0 || dy === 6 || (dx > 1 && dx < 5 && dy > 1 && dy < 5); } s = (s * 1103515245 + 12345) & 0x7fffffff; return (s >> 8) % 2 === 0; };
+  for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) if (on(x, y)) out += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+  return `<svg viewBox="-2 -2 25 25" width="170" height="170" aria-hidden="true"><rect x="-2" y="-2" width="25" height="25" fill="#fff"/><g fill="#000">${out}</g></svg>`;
+}
+
+/* ---------- example data ---------- */
+const seed = () => [
+  { id: "t1", p: "Quay2", name: "Fix budget test flake", cli: "Claude Code", st: "waiting", since: 2, need: "perm" },
+  { id: "t2", p: "Quay2", name: "Docs retake", cli: "Claude Code", st: "waiting", since: 6, need: "review" },
+  { id: "t3", p: "Quay2", name: "P11 batch", cli: "Codex", st: "working", since: 14, tool: "Edit", detail: "attentionQueue.ts" },
+  { id: "t4", p: "AI-WS-SDK", name: "Engine handoff", cli: "Claude Code", st: "waiting", since: 1, need: "ask" },
+  { id: "t5", p: "AI-WS-SDK", name: "Lint sweep", cli: "Gemini", st: "idle", since: 9 },
+  { id: "t6", p: "kb", name: "Ingest rewrite", cli: "PiG", st: "waiting", since: 4, need: "trust" },
+  { id: "t7", p: "kb", name: "Nightly ingest", cli: "Aider", st: "exited", since: 25, code: 1 },
+  { id: "t8", p: "kb", name: "Schema notes", cli: "Codex", st: "starting", since: 0 }
+];
+const NEED = { perm: { k: "Permission", ic: "key" }, trust: { k: "Asks in its terminal", ic: "term" }, ask: { k: "Question", ic: "ask" }, review: { k: "Review", ic: "doc" } };
+const ASK = { context: "The engine change is on two branches. The handoff note has to name one.", questions: [
+  { question: "Which branch should the handoff build on?", options: [{ label: "master", description: "Has the merged timer fix. Safe, a day behind.", recommended: true }, { label: "feat/engine-v2", description: "Has the new scheduler, not reviewed yet." }] },
+  { question: "Run the full suite before I open the pull request?", options: [{ label: "Yes", description: "About 12 minutes.", recommended: true }, { label: "No, CI will run it", description: "Faster, but a failure shows up later." }] }] };
+const REVIEW = { title: "Plan: retake six stills for the Files tutorial", body: ["The Files section changed in v0.12.1, so six stills in the tutorial no longer match the app.", "I will open a private copy of Quay, walk the tutorial once and retake only the stills that differ. The masks stay as they are.", "Nothing is pushed until you approve the pull request."],
+  items: [{ title: "Retake stills 3 to 8", detail: "Six stills, at the same window size as before.", file: "docs/tutorials/files/" }, { title: "Update two captions", detail: "The button is now called Reveal in Explorer." }, { title: "Add a still of the empty state", detail: "New in v0.12.1 and not in the tutorial today." }] };
+const CLIS = [["Claude Code", 1], ["Codex", 1], ["Gemini", 1], ["OpenCode", 1], ["PiG", 1], ["Antigravity", 0], ["Aider", 0]];
+const MODES = [["Ask", "Ask before tools"], ["Skip", "Skip permissions"]];
+
+const S = { home: "A", ans: "screen", quick: "off", start: "C", lost: "stale", pair: "guided",
+  scene: "pair", sub: "intro", tab: "needs", deck: 0, item: null, agent: null, sheet: null, dlg: null, after: null,
+  agents: seed(), answered: {}, n: 0, setup: { notif: false, batt: false, vpn: false, test: false }, paused: false, details: false, lockMin: 5,
+  pcVal: "", pcTries: 3, pcMsg: "", askAns: [null, null], askNote: "", rev: { verdict: null, dropped: [] }, revNote: "", remember: false, tin: "", addr: "100.84.12.7:7829",
+  form: { project: "Quay2", cli: "Claude Code", mode: "Ask", prompt: DEFAULT_PROMPT, stepN: 1 },
+  step: 0, flags: {}, seen: {}, flip: {}, visited: {}, last: "Nothing yet.", snack: "", heads: false };
+
+const byId = id => S.agents.find(a => a.id === id);
+const queue = () => S.agents.filter(a => a.st === "waiting").sort((a, b) => b.since - a.since);
+const ready = () => S.agents.filter(a => a.st === "idle");
+const ago = m => m < 1 ? "just now" : `${m} min`;
+const what = a => ({ perm: "Wants to run Bash", trust: "Trust this folder?", ask: ASK.questions[0].question, review: REVIEW.title }[a.need]);
+const doing = a => a.st === "working" ? `${a.tool}${a.detail ? " " + a.detail : ""} · ${ago(a.since)}` : a.st === "waiting" ? `${NEED[a.need].k} · waiting ${ago(a.since)}` : a.st === "idle" ? `Finished ${ago(a.since)} ago` : a.st === "exited" ? `Stopped with an error (code ${a.code}) · ${ago(a.since)} ago` : "Starting";
+const word = a => ({ working: "Working", waiting: "Needs you", idle: "Finished", exited: "Stopped", starting: "Starting" }[a.st]);
+const takes = c => CLIS.find(x => x[0] === c)[1];
+const lostNow = () => S.scene === "lost";
+
+/* ---------- shared parts ---------- */
+const ib = (icon, label, act, arg = "", g = "") => `<button class="ib" aria-label="${label}" data-act="${act}" data-arg="${arg}" ${g ? `data-g="${g}"` : ""}>${ic(icon)}</button>`;
+const top = (title, right = "", left = "", sub = "") => `<div class="top">${left === "back" ? ib("back", "Back", "back") : left === "close" ? ib("x", "Close", "back") : ""}<div class="tt"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div>${right}</div>`;
+const pcChip = () => `<span class="pcchip"><i class="dot ${lostNow() ? "exited" : "idle"}" style="margin:0"></i>${PC}${lostNow() ? " · out of reach" : ""}</span>`;
+const sec = (t, n) => `<div class="sec"><span>${esc(t)}</span><span>${n}</span></div>`;
+const fab = up => `<button class="fab${up ? " up" : ""}" data-act="new" data-g="new">${ic("plus")}New session</button>`;
+function banner() {
+  const b = (icon, text, btn, act) => `<div class="banner" role="status">${ic(icon, 18)}<span class="grow">${text}</span><button class="btn sm" data-act="${act}">${btn}</button></div>`;
+  if (lostNow()) return b("off", `<b>Can't reach your PC since 2:14 PM</b><span>This is what it last sent. Answering and starting wait until it is back.</span>`, "Fix", "fix");
+  if (S.paused) return b("bell", "<b>Alerts are paused</b><span>You won't hear when an agent needs you.</span>", "Turn on", "unpause");
+  if (!S.setup.notif) return b("bell", "<b>Notifications are off for Quay</b><span>You won't hear when an agent needs you.</span>", "Fix", "to-setup");
+  if (!S.setup.batt) return b("bell", "<b>Alerts may arrive late</b><span>Android can stop Quay in the background.</span>", "Fix", "to-setup");
+  return "";
+}
+function needRow(a) {
+  const n = NEED[a.need], quick = S.quick === "on" && a.need === "perm";
+  return `<div class="card"><button class="row" data-act="open" data-arg="${a.id}" data-g="open-${a.id}"><span class="kind">${ic(n.ic)}</span><span class="grow"><span class="t">${esc(a.name)}</span><span class="s">${n.k} · ${a.p} · ${a.cli}</span><span class="s q">${esc(what(a))}</span></span><span class="when">${ago(a.since)}</span></button>${quick ? `<div class="acts"><button class="btn sm" data-act="deny" data-arg="${a.id}">Deny</button><button class="btn sm fill" data-act="allow" data-arg="${a.id}">Allow</button></div>` : ""}</div>`;
+}
+const agentRow = a => `<button class="row" data-act="agent" data-arg="${a.id}"><span class="dot ${a.st}"></span><span class="grow"><span class="t">${esc(a.name)}</span><span class="s">${a.cli} · ${esc(doing(a))}</span></span>${ic("chev", 16)}</button>`;
+const needList = () => { const q = queue(), r = ready(); return (q.length ? sec("Needs you", q.length) + q.map(needRow).join("") : `<div class="empty">Nobody needs you right now.</div>`) + (r.length ? sec("Finished", r.length) + r.map(agentRow).join("") : ""); };
+const byProject = () => PROJECTS.map(p => { const as = S.agents.filter(a => a.p === p); return as.length ? sec(p, as.length) + as.map(agentRow).join("") : ""; }).join("");
+
+/* ---------- a waiting item ---------- */
+function itemBody(a) {
+  if (a.need === "perm") return `<p class="lead"><b>${a.cli}</b> wants to run a tool.</p><div class="codebox"><span class="lab">Bash</span><code>pnpm test -- attention/budget</code></div>
+    <label class="check"><input type="checkbox" id="remember" data-chg="remember" ${S.remember ? "checked" : ""}><span>Allow Bash for the rest of this session</span></label>
+    <div class="acts end"><button class="btn" data-act="deny" data-arg="${a.id}">Deny</button><button class="btn fill" data-act="allow" data-arg="${a.id}" data-g="allow">Allow</button></div>`;
+  if (a.need === "trust") return `<p class="lead"><b>${a.cli}</b> is asking a question inside its terminal.</p><div class="codebox"><span class="lab">On its screen</span><code>Trust this folder?   1. Yes   2. No</code></div><p class="s">Quay can't answer this one for you. Open the terminal and type the answer.</p><div class="acts end"><button class="btn fill" data-act="agent" data-arg="${a.id}">Open terminal</button></div>`;
+  if (a.need === "ask") return `<p class="s">${esc(ASK.context)}</p>` + ASK.questions.map((q, i) => `<fieldset class="q"><legend>${esc(q.question)}</legend>${q.options.map((o, j) => `<label class="opt" ${j === 0 ? `data-g="opt${i}"` : ""}><input type="radio" name="ask-${i}" id="ask-${i}-${j}" value="${j}" data-chg="ask" data-arg="${i}" ${S.askAns[i] === j ? "checked" : ""}><span><b>${esc(o.label)}</b>${o.recommended ? `<i class="rec">The agent's pick</i>` : ""}<small>${esc(o.description)}</small></span></label>`).join("")}</fieldset>`).join("") +
+    `<label class="lab" for="ask-note">Add a note (optional)</label><textarea class="field" id="ask-note" rows="2" data-inp="askNote">${esc(S.askNote)}</textarea><div class="acts end"><button class="btn fill" data-act="send-ask" data-arg="${a.id}" data-g="send-ask" ${S.askAns.includes(null) ? "disabled" : ""}>Send answers</button></div>`;
+  const R = S.rev;
+  return `<h4 style="font:500 17px var(--phone)">${esc(REVIEW.title)}</h4><div class="doc">${REVIEW.body.map(p => `<p>${esc(p)}</p>`).join("")}</div>
+    <fieldset class="q"><legend>Items. Untick one to drop it.</legend>${REVIEW.items.map((it, i) => `<label class="opt"><input type="checkbox" id="rev-${i}" data-chg="rev-item" data-arg="${i}" ${R.dropped.includes(i) ? "" : "checked"}><span><b>${esc(it.title)}</b><small>${esc(it.detail)}</small>${it.file ? `<small class="mono">${esc(it.file)}</small>` : ""}</span></label>`).join("")}</fieldset>
+    <div class="segb" role="group" aria-label="Verdict">${[["approved", "Approve"], ["changes_requested", "Ask for changes"], ["rejected", "Reject"]].map(([v, l]) => `<button aria-pressed="${R.verdict === v}" data-act="verdict" data-arg="${v}" ${v === "approved" ? `data-g="verdict"` : ""}>${l}</button>`).join("")}</div>
+    <label class="lab" for="rev-note">Comment${R.verdict === "changes_requested" ? "" : " (optional)"}</label><textarea class="field" id="rev-note" rows="2" data-inp="revNote">${esc(S.revNote)}</textarea>
+    <div class="acts end"><button class="btn fill" data-act="send-review" data-arg="${a.id}" data-g="send-review" ${R.verdict ? "" : "disabled"}>Send review</button></div>`;
+}
+const itemHead = a => `<div class="ihead"><span class="kind">${ic(NEED[a.need].ic)}</span><span class="grow"><span class="t">${esc(a.name)}</span><span class="s">${NEED[a.need].k} · ${a.p} · ${a.cli} · waiting ${ago(a.since)}</span></span></div>`;
+const termLink = a => a.need === "trust" ? "" : `<button class="link" data-act="agent" data-arg="${a.id}">Open terminal</button>`;
+const itemScreen = a => top(NEED[a.need].k, "", "back", `${a.name} · ${a.p}`) + `<div class="body padded">${itemHead(a)}${itemBody(a)}${termLink(a)}</div>`;
+
+function termText(a) {
+  if (a.need === "perm") return `<span class="d">&gt; make the budget test stop flaking</span>\n\n<span class="n">●</span> The timer reads wall time. I'll run the\n  budget tests to confirm before I change it.\n\n<span class="a">● Bash(pnpm test -- attention/budget)</span>\n  <span class="a">Waiting for your permission</span>`;
+  if (a.need === "trust") return `<span class="n">PiG 0.5.1</span>\n\n<span class="a">Trust this folder?</span>\n  E:\\Projects\\kb\n\n  1. Yes\n  2. No\n\n<span class="d">Type 1 or 2</span>`;
+  if (a.need === "ask" || a.need === "review") return `<span class="n">●</span> I have a ${a.need === "ask" ? "question" : "plan"} for you.\n\n<span class="a">● ${a.need === "ask" ? "quay_ask" : "quay_review"}</span>\n  <span class="a">Waiting for your answer in Quay</span>`;
+  if (a.st === "starting") return `<span class="d">Starting ${a.cli}…</span>${a.prompt ? `\n\n<span class="d">&gt; ${esc(a.prompt)}</span>` : ""}`;
+  if (a.st === "exited") return `<span class="r">error: could not read ingest/config.toml</span>\n\n<span class="d">[process exited with code 1]</span>`;
+  if (a.st === "idle") return `<span class="n">●</span> Lint is clean. 14 files changed, nothing left to fix.\n\n<span class="g">✓ Turn finished</span>\n<span class="d">&gt;</span>`;
+  return `<span class="n">●</span> ${a.tool === "Edit" ? "Moving the merge rules into Rust." : "Working on it."}\n\n<span class="n">● ${esc(a.tool || "Thinking")}${a.detail ? `(${esc(a.detail)})` : ""}</span>\n  <span class="d">…</span>`;
+}
+function agentScreen(a, quiet) {
+  const need = a.st === "waiting" && !quiet;
+  return top(a.name, "", "back", `${a.p} · ${a.cli} · ${word(a)}`) +
+    (need && a.need !== "trust" ? `<button class="needbar" data-act="open" data-arg="${a.id}">${ic(NEED[a.need].ic, 18)}<span class="grow">${NEED[a.need].k}: ${esc(what(a))}</span><b>Answer</b></button>` : "") +
+    (need && a.need === "trust" ? `<div class="needbar">${ic("term", 18)}<span class="grow">It asks in the terminal. Type the answer below.</span></div>` : "") +
+    `<div class="term" role="img" aria-label="Terminal output, a stand-in">${termText(a)}</div><div class="tnote">Stand-in. How a terminal reads and types on a phone is its own prototype.</div>
+    <div class="keys" role="group" aria-label="Keys">${["1", "2", "Esc", "Enter"].map(k => `<button data-act="key" data-arg="${k}">${k}</button>`).join("")}</div>
+    <div class="inbar"><label class="vh" for="tin">Type to this agent</label><input class="field" id="tin" placeholder="Type to this agent" data-inp="tin" value="${esc(S.tin)}"><button class="ib fillb" aria-label="Send" data-act="type" data-arg="${a.id}">${ic("send")}</button></div>`;
+}
+
+/* ---------- home, three ways ---------- */
+const homeA = () => top("Quay", pcChip() + ib("gear", "Settings", "settings")) + banner() + `<div class="body fabpad">${needList()}${byProject()}</div>` + fab();
+function homeB() {
+  const q = queue().length, t = S.tab;
+  const nav = `<nav class="nav" aria-label="Sections">${[["needs", "Needs you", "bell"], ["agents", "Agents", "grid"], ["settings", "Settings", "gear"]].map(([k, l, i]) => `<button data-act="tab" data-arg="${k}" data-g="tab-${k}" ${t === k ? `aria-current="page"` : ""}><span class="pill">${ic(i)}${k === "needs" && q ? `<i class="badge">${q}</i>` : ""}</span>${l}</button>`).join("")}</nav>`;
+  if (t === "settings") return top("Settings") + `<div class="body">${settingsBody()}</div>` + nav;
+  return top(t === "needs" ? "Needs you" : "Agents", pcChip()) + banner() + `<div class="body fabpad">${t === "needs" ? needList() : byProject()}</div>` + fab(true) + nav;
+}
+function homeC() {
+  const q = queue(), t = S.tab === "agents" ? "agents" : "needs";
+  const seg = `<div class="segb topseg" role="group" aria-label="View"><button aria-pressed="${t === "needs"}" data-act="tab" data-arg="needs" data-g="tab-needs">Needs you${q.length ? ` · ${q.length}` : ""}</button><button aria-pressed="${t === "agents"}" data-act="tab" data-arg="agents" data-g="tab-agents">All agents · ${S.agents.length}</button></div>`;
+  const head = top("Quay", pcChip() + ib("plus", "New session", "new", "", "new") + ib("gear", "Settings", "settings")) + banner() + seg;
+  if (t === "agents") return head + `<div class="body">${PROJECTS.map(p => sec(p, S.agents.filter(a => a.p === p).length) + `<div class="board">${S.agents.filter(a => a.p === p).map(a => `<button class="tile" data-act="agent" data-arg="${a.id}"><span class="th"><span class="dot ${a.st}"></span><span class="t">${esc(a.name)}</span></span><span class="s">${a.cli}</span><span class="s">${esc(doing(a))}</span></button>`).join("")}</div>`).join("")}</div>`;
+  if (!q.length) return head + `<div class="body"><div class="empty">Nobody needs you right now.</div>${ready().length ? sec("Finished", ready().length) + ready().map(agentRow).join("") : ""}</div>`;
+  const i = Math.min(S.deck, q.length - 1), a = q[i];
+  return head + `<div class="deckbar"><button class="ib" aria-label="Previous item" data-act="deck" data-arg="-1" data-g="deck-prev" ${i === 0 ? "disabled" : ""}>${ic("back")}</button><span>${i + 1} of ${q.length} · longest wait first</span><button class="ib" aria-label="Next item" data-act="deck" data-arg="1" data-g="deck-next" ${i === q.length - 1 ? "disabled" : ""}>${ic("chev")}</button></div>
+    <div class="body"><div class="deckcard">${itemHead(a)}${itemBody(a)}${termLink(a)}</div></div>`;
+}
+
+/* ---------- new session, three ways ---------- */
+const promptField = rows => `<label class="lab" for="np">First prompt</label><textarea class="field" id="np" rows="${rows}" data-inp="prompt">${esc(S.form.prompt)}</textarea>${takes(S.form.cli) ? "" : `<p class="s warn">${S.form.cli} takes no prompt when it starts. Quay types it in once the agent is ready.</p>`}`;
+const modeSeg = () => `<span class="lab" id="mode-l">Before each tool</span><div class="segb" role="group" aria-labelledby="mode-l">${MODES.map(([v, l]) => `<button aria-pressed="${S.form.mode === v}" data-act="set" data-arg="mode:${v}">${l}</button>`).join("")}</div>`;
+const startBtn = () => `<button class="btn fill" data-act="start-go" data-g="start-go" ${S.form.prompt.trim() ? "" : "disabled"}>Start</button>`;
+const radios = (key, list) => list.map(([v, l, s], j) => `<label class="opt"><input type="radio" name="f-${key}" id="f-${key}-${j}" value="${esc(v)}" data-chg="form" data-arg="${key}" ${S.form[key] === v ? "checked" : ""}><span><b>${esc(l || v)}</b>${s ? `<small>${esc(s)}</small>` : ""}</span></label>`).join("");
+const cliList = () => CLIS.map(([c, t]) => [c, c, t ? "" : "Prompt is typed in after it starts"]);
+function startScreen() {
+  const f = S.form;
+  if (S.start === "A") return top("New session", "", "close") + `<div class="body padded">
+      <label class="lab" for="f-p">Project</label><select class="field" id="f-p" data-chg="form" data-arg="project">${PROJECTS.map(p => `<option ${f.project === p ? "selected" : ""}>${p}</option>`).join("")}</select>
+      <label class="lab" for="f-c">Agent</label><select class="field" id="f-c" data-chg="form" data-arg="cli">${CLIS.map(([c]) => `<option ${f.cli === c ? "selected" : ""}>${c}</option>`).join("")}</select>
+      ${modeSeg()}${promptField(5)}</div><div class="foot">${startBtn()}</div>`;
+  if (S.start === "B") {
+    const n = f.stepN, names = ["Project", "Agent", "Prompt"];
+    const body = n === 1 ? `<fieldset class="q"><legend>Which project?</legend>${radios("project", PROJECTS.map(p => [p, p, `${S.agents.filter(a => a.p === p).length} agents running`]))}</fieldset>` : n === 2 ? `<fieldset class="q"><legend>Which agent?</legend>${radios("cli", cliList())}</fieldset>` : modeSeg() + promptField(6);
+    return top("New session", "", "close", `Step ${n} of 3 · ${names[n - 1]}`) + `<div class="body padded">${body}</div><div class="foot">${n > 1 ? `<button class="btn" data-act="start-step" data-arg="-1">Back</button>` : ""}${n < 3 ? `<button class="btn fill" data-act="start-step" data-arg="1" data-g="start-next">Next</button>` : startBtn()}</div>`;
+  }
+  return top("New session", "", "close") + `<div class="body padded">${promptField(8)}
+    <div class="chips"><button class="chip" data-act="pick" data-arg="project">${esc(f.project)} ▾</button><button class="chip" data-act="pick" data-arg="cli">${esc(f.cli)} ▾</button><button class="chip" data-act="pick" data-arg="mode">${MODES.find(m => m[0] === f.mode)[1]} ▾</button></div>
+    <p class="s">Set to what you used last time.</p></div><div class="foot">${startBtn()}</div>`;
+}
+
+/* ---------- pairing, lock, out of reach, endings ---------- */
+const SU = [["notif", "Notifications", "Off. Quay can't alert you.", "Allowed", "Allow"], ["batt", "Keep running in the background", "Android may stop Quay overnight.", "Not restricted", "Allow"], ["vpn", "Tailscale always-on VPN", "Needed for alerts away from your Wi-Fi.", "Quay can't check this one", "Open settings"]];
+const scanner = caption => `<div class="cam"><p>${caption}</p><button class="frame" data-act="scanned" data-g="qr" aria-label="Scan the code (stands in for pointing the camera)">${qr()}</button><p style="opacity:.75">In this mock, tap the code to scan it.<br>Codes can't be typed or pasted, and last 2 minutes.</p></div>`;
+function pairScreen() {
+  const s = S.sub;
+  if (s === "nolock") return `<div class="full"><span class="big warn">${ic("lock", 40)}</span><h3>Set a screen lock first</h3><p>Quay unlocks with your fingerprint, face or PIN. This phone has no screen lock, so it can't pair yet.</p><div class="stackb"><button class="btn fill" data-act="say" data-arg="Opens Android's security settings.">Open security settings</button></div></div>`;
+  if (s === "scan" || (s === "intro" && S.pair === "scanner")) return (s === "scan" ? top("Scan the code", "", "back") : "") + scanner(s === "scan" ? "Point the camera at the code in Quay on your PC." : "On your PC, open Quay › Settings › Phones › Pair a phone, then point the camera at the code.");
+  if (s === "code") return top("Pair with your PC", "", "back") + `<div class="full"><p>Enter this code in Quay on your PC</p><div class="codebig" aria-label="4 1 8, 2 0 7">418 207</div><p class="s">Waiting for your PC. This request ends 2 minutes after the scan.</p><button class="btn" data-act="pair-cancel">Cancel</button></div>`;
+  if (s === "setup") return top("Set up alerts", "", "", `Paired with ${PC}`) + `<div class="body">${SU.map(([k, t, off, on, btn]) => `<div class="srow"><span class="dot ${S.setup[k] ? "idle" : "waiting"}"></span><span class="grow"><span class="t">${t}</span><span class="s">${S.setup[k] ? on : off}</span></span>${S.setup[k] && k !== "vpn" ? `<span class="s">Done</span>` :`<button class="btn sm" data-act="su" data-arg="${k}" data-g="su-${k}">${btn}</button>`}</div>`).join("")}
+      <div class="srow"><span class="dot starting"></span><span class="grow"><span class="t">Motorola battery setting</span><span class="s">A row goes here if the two-night test on your phone finds one.</span></span></div>
+      <div class="srow"><span class="grow"><span class="t">Check it works</span><span class="s">${S.setup.test ? "The test alert arrived." : "Your PC sends one alert to this phone."}</span></span><button class="btn sm ${S.setup.test ? "" : "fill"}" data-act="su-test" data-g="su-test">Send a test alert</button></div></div>
+      <div class="foot"><button class="btn ${S.setup.test ? "fill" : ""}" data-act="su-done">${S.setup.test ? "Done" : "Skip for now"}</button></div>`;
+  return `<div class="full"><span class="big">${ic("grid", 40)}</span><h3>Pair with your PC</h3><ol class="steps3"><li><span>On your PC, open Quay › Settings › Phones and choose <b>Pair a phone</b>.</span></li><li><span>Scan the code it shows.</span></li><li><span>Type the 6-digit code from this phone into Quay.</span></li></ol><div class="stackb"><button class="btn fill" data-act="scan-go" data-g="scan-go">Scan the code</button></div><p class="s">Quay connects straight to your PC, over your Wi-Fi or your own VPN. Nothing passes through a Quay server.</p></div>`;
+}
+const lockScreen = () => `<div class="full"><span class="big">${ic("lock", 40)}</span><h3>Quay is locked</h3><p class="s">Alerts still arrive while it is locked. Reading and answering need you.</p><div class="stackb"><button class="btn fill" data-act="unlock" data-g="unlock">Unlock</button></div></div>`;
+const lostFull = () => `<div class="full"><span class="big warn">${ic("off", 40)}</span><h3>Can't reach your PC</h3><p>${S.sub === "mismatch" ? "Something answered at 192.168.1.20, but it is not the PC this phone paired with. Nothing was sent to it." : `Last contact with ${PC} was at 2:14 PM.`}</p><ul class="hints"><li>Is the PC on, with Quay open?</li><li>Is Tailscale on, on this phone?</li></ul><div class="stackb"><button class="btn fill" data-act="retry">Try again</button><button class="btn" data-act="addr">Type an address</button><button class="btn" data-act="rescan">Scan a refresh addresses code</button></div><p class="s">The pairing is kept. Alerts can't arrive until the PC is back.</p></div>`;
+function endedScreen() {
+  if (S.sub === "gone") return `<div class="full"><span class="big warn">${ic("key", 40)}</span><h3>This phone needs to pair again</h3><p>Its key for ${PC} is gone. Android removes it when the screen lock is taken off.</p><div class="stackb"><button class="btn fill" data-act="repair">Pair again</button></div><p class="s">Afterwards, revoke the old entry for this phone in Quay on your PC.</p></div>`;
+  if (S.sub === "replace") return scanner("Point the camera at the code in Quay on your PC.");
+  if (S.sub === "forget") return top("Settings", "", "back") + `<div class="body">${settingsBody()}</div>`;
+  return `<div class="full"><span class="big warn">${ic("x", 40)}</span><h3>This PC no longer accepts this phone</h3><p>Pair again to reconnect.</p><div class="stackb"><button class="btn fill" data-act="repair">Pair again</button></div><p class="s">Everything this phone had saved from ${PC} has been removed.</p></div>`;
+}
+const updateScreen = () => S.sub === "required" ? `<div class="full"><span class="big warn">${ic("down", 40)}</span><h3>Update required</h3><p>Quay on ${PC} no longer accepts this version of the app (0.12.1).</p><div class="stackb"><button class="btn fill" data-act="download">Download 0.13.0</button></div><p class="s">Opens your browser at Quay's releases page on GitHub. The app installs nothing itself.</p></div>` : homeA();
+function settingsBody() {
+  const sw = (key, on) => `<button class="sw" role="switch" aria-checked="${on}" aria-labelledby="sw-${key}" data-act="sw" data-arg="${key}"></button>`;
+  if (S.sub === "about") return `<div class="srow"><span class="grow"><span class="t">Quay for Android</span><span class="s">Version 0.12.1</span></span></div><button class="row" data-act="say" data-arg="Asks the PC for the latest released version."><span class="grow"><span class="t">Check for updates</span><span class="s">Your PC tells this phone the latest version.</span></span></button><button class="row" data-act="say" data-arg="Opens the list of open-source notices."><span class="grow"><span class="t">Third-party notices</span></span>${ic("chev", 16)}</button>`;
+  return sec("Alerts", "") + `<div class="srow"><span class="grow" id="sw-details"><span class="t">Show details in notifications</span><span class="s">Adds the question or the tool. Off: only the kind, project, agent and time.</span></span>${sw("details", S.details)}</div>
+    <div class="srow"><span class="grow" id="sw-paused"><span class="t">Pause alerts</span><span class="s">Closes the connection. Your PC shows this phone as disconnected.</span></span>${sw("paused", S.paused)}</div>
+    <button class="row" data-act="say" data-arg="Opens Android's notification settings for Quay: Needs you, Finished, Stopped with an error, Lost contact."><span class="grow"><span class="t">Sounds and channels</span><span class="s">Needs you, Finished, Stopped with an error, Lost contact</span></span>${ic("chev", 16)}</button>
+    <button class="row" data-act="to-setup"><span class="grow"><span class="t">Alert setup</span><span class="s">${S.setup.notif && S.setup.batt ? "Everything Quay can check is in order" : "Something needs fixing"}</span></span>${ic("chev", 16)}</button>` +
+    sec("Lock", "") + `<div class="srow" style="flex-direction:column;align-items:stretch"><span class="t" id="lock-l">Lock after no touch for</span><div class="segb" role="group" aria-labelledby="lock-l">${[1, 5, 15].map(m => `<button aria-pressed="${S.lockMin === m}" data-act="lockmin" data-arg="${m}">${m} min</button>`).join("")}</div><span class="s">It always locks after 1 minute in the background.</span></div>` +
+    sec("This PC", "") + `<div class="srow"><span class="grow"><span class="t">${PC}</span><span class="s">100.84.12.7:7829 · Tailscale · ${lostNow() ? "out of reach" : "connected"}</span></span></div>
+    <button class="row" data-act="rescan"><span class="grow"><span class="t">Scan a refresh addresses code</span><span class="s">When your PC's address has changed</span></span>${ic("chev", 16)}</button>
+    <button class="row" data-act="forget"><span class="grow"><span class="t" style="color:var(--red)">Forget this PC</span></span></button>` +
+    sec("About", "") + `<button class="row" data-act="about"><span class="grow"><span class="t">About Quay for Android</span><span class="s">Version 0.12.1</span></span>${ic("chev", 16)}</button>`;
+}
+function shade() {
+  const q = queue(), r = ready(), status = `<div class="noti quiet"><span class="nh">Quay · silent</span><span class="nt">Connected to your PC</span></div>`;
+  if (S.sub === "lock") return `<div class="lockscr"><div class="clock">2:33</div><div class="date">Sat, Dec 26</div>${q.length ? `<button class="noti" data-act="noti" data-arg="${q[0].id}" data-g="noti"><span class="nh">Quay · now</span><span class="nt">${q.length} ${q.length === 1 ? "agent needs" : "agents need"} you</span></button>` : ""}${status}</div>`;
+  const det = a => a.need === "perm" ? "Bash: pnpm test -- attention/budget" : what(a);
+  return `<div class="lockscr" style="padding-top:14px">${q.length > 1 ? `<div class="noti quiet"><span class="nh">Quay</span><span class="nt">${q.length} need you${r.length ? `, ${r.length} finished` : ""}</span></div>` : ""}${q.map(a => `<button class="noti" data-act="noti" data-arg="${a.id}"><span class="nh"><b>Needs you</b> · ${a.p} · 2:${33 - a.since} PM</span><span class="nt">${esc(a.name)}</span>${S.sub === "details" ? `<span class="s">${esc(det(a))}</span>` : ""}</button>`).join("")}${r.map(a => `<button class="noti" data-act="noti-agent" data-arg="${a.id}"><span class="nh">Finished · ${a.p} · silent</span><span class="nt">${esc(a.name)}</span></button>`).join("")}${status}</div>`;
+}
+
+/* ---------- screen and overlays ---------- */
+function screen() {
+  const a = byId(S.scene === "item" ? S.item : S.agent);
+  if (S.scene === "item" && a && a.st === "waiting") return S.ans === "sheet" ? agentScreen(a, true) + `<div class="scrim" data-act="sheet-x"><div class="sheet">${itemHead(a)}${itemBody(a)}</div></div>` : itemScreen(a);
+  if ((S.scene === "agent" || S.scene === "item") && a) return agentScreen(a);
+  if (S.scene === "pair") return pairScreen();
+  if (S.scene === "lock") return lockScreen();
+  if (S.scene === "start") return startScreen();
+  if (S.scene === "lost" && S.lost === "full") return lostFull();
+  if (S.scene === "ended") return endedScreen();
+  if (S.scene === "update") return updateScreen();
+  if (S.scene === "settings") return top(S.sub === "about" ? "About" : "Settings", "", "back") + `<div class="body">${settingsBody()}</div>`;
+  if (S.scene === "shade") return shade();
+  return S.home === "B" ? homeB() : S.home === "C" ? homeC() : homeA();
+}
+function overlay() {
+  let o = "";
+  const sheet = (title, inner) => `<div class="scrim" data-act="sheet-x"><div class="sheet"><h4 style="font:500 18px var(--phone)">${title}</h4>${inner}</div></div>`;
+  const dialog = (title, text, btns) => `<div class="scrim mid"><div class="dialog" role="dialog" aria-label="${title}"><h4>${title}</h4><p>${text}</p><div class="acts">${btns}</div></div></div>`;
+  if (S.sheet === "fix") o += sheet("Reach your PC again", `<button class="row" data-act="retry"><span class="grow"><span class="t">Try again</span><span class="s">Tries every saved address now</span></span></button><button class="row" data-act="addr"><span class="grow"><span class="t">Type an address</span><span class="s">An address and port, such as 192.168.1.20:7829</span></span></button><button class="row" data-act="rescan"><span class="grow"><span class="t">Scan a refresh addresses code</span><span class="s">From Quay › Settings › Phones on your PC. It pairs nothing.</span></span></button>`);
+  if (S.sheet === "addr") o += sheet("Type your PC's address", `<label class="lab" for="addr">Address and port</label><input class="field" id="addr" inputmode="url" data-inp="addr" value="${esc(S.addr)}"><p class="s">It connects only if the PC there proves it is ${PC}.</p><div class="acts end"><button class="btn fill" data-act="connect">Connect</button></div>`);
+  if (S.sheet && S.sheet.startsWith("pick-")) { const k = S.sheet.slice(5), list = k === "project" ? PROJECTS.map(p => [p, p]) : k === "cli" ? cliList() : MODES; o += sheet({ project: "Project", cli: "Agent", mode: "Before each tool" }[k], list.map(([v, l, s]) => `<button class="row" data-act="set" data-arg="${k}:${v}"><span class="dot ${S.form[k] === v ? "idle" : "starting"}"></span><span class="grow"><span class="t">${esc(l)}</span>${s ? `<span class="s">${esc(s)}</span>` : ""}</span></button>`).join("")); }
+  if (S.dlg === "bio") o += `<div class="scrim" data-act="sheet-x"><div class="sheet" style="align-items:center;text-align:center"><h4 style="font:500 18px var(--phone)">Unlock Quay</h4><p class="s">Use your fingerprint, face or PIN</p><button class="ib" style="width:72px;height:72px;color:var(--blue);border:2px solid var(--blue)" aria-label="Fingerprint sensor" data-act="bio-ok" data-g="bio">${ic("finger", 36)}</button><p class="s">This is Android's own prompt.</p></div></div>`;
+  if (S.scene === "ended" && S.sub === "replace") o += dialog(`Replace ${PC}?`, `This phone pairs with one PC at a time. ${PC} will keep listing this phone until you revoke it there.`, `<button class="btn" data-act="say" data-arg="Cancelled. The pairing with ${PC} is kept.">Cancel</button><button class="btn fill" data-act="say" data-arg="Replaced. The phone now shows its 6-digit code for the new PC.">Replace</button>`);
+  if (S.scene === "ended" && S.sub === "forget") o += dialog("Forget this PC?", `This phone removes itself from ${PC}'s list and deletes its keys. To use Quay here again you pair again.`, `<button class="btn" data-act="say" data-arg="Cancelled.">Cancel</button><button class="btn danger" data-act="say" data-arg="Forgotten. The phone removed itself from the PC's list, then deleted its keys.">Forget</button>`);
+  if (S.scene === "update" && S.sub === "available") o += dialog("Version 0.13.0 is available", "You have 0.12.1. Download opens your browser at Quay's releases page on GitHub. The app installs nothing itself.", `<button class="btn" data-act="say" data-arg="Later. It asks again when the app is next opened.">Later</button><button class="btn fill" data-act="download">Download</button>`);
+  if (S.heads) o += `<div class="heads"><span class="s">Quay · now</span><span class="t">Test alert</span><span class="s">Alerts from ${PC} reach this phone.</span></div>`;
+  if (S.snack) o += `<div class="snack" role="status">${esc(S.snack)}</div>`;
+  return o;
+}
+
+/* ---------- side panel ---------- */
+function note() {
+  const n = (p, m) => `<p>${p}</p>${m ? `<p class="m">${m}</p>` : ""}`;
+  const sc = S.scene, sub = S.sub;
+  if (sc === "pair") return sub === "nolock" ? n("The phone refuses to pair when it has no screen lock, because the unlock key needs one.", "Decided in the pairing ticket.")
+    : sub === "code" ? n("The phone shows the code and the PC shows only a box. A code that exists only on the phone can't be approved without looking.", "Three wrong codes end the request.")
+    : sub === "setup" ? n("Shown once, right after pairing. Each row says its state and opens the right Android screen. Quay can't read the VPN setting, so that row says so.", "The Motorola row depends on the two-night measurement.")
+    : n("The first screen of a fresh install. The two variants differ only here.", "The camera permission is asked when you press Scan (three steps) or as the app opens (camera straight away).");
+  if (sc === "lock") return n("Shown on a fresh open, after 1 minute in the background and after 5 minutes without a touch. Until the unlock, the PC sends this phone alerts and nothing else.", "Unlock raises Android's own fingerprint, face or PIN prompt.");
+  if (sc === "item") return n(S.ans === "sheet" ? "The item sits in a sheet over the agent's terminal, so the terminal shows behind it." : "The item has the whole screen, with the buttons at the bottom in thumb reach.", "A question and a review are drawn as native controls. What the PC sends for them is decided in another ticket.");
+  if (sc === "agent") return n("One agent: its status, a stand-in terminal, and a box to type into it.", "The terminal's look and typing are a separate prototype.");
+  if (sc === "start") return n({ A: "One page with every choice visible.", B: "One choice per screen, three screens.", C: "The prompt comes first. The chips hold your last project, agent and permission mode." }[S.start], "Some agents take no prompt at launch (Antigravity, Aider). The app says so and Quay types it in after start. That behaviour is new and not built today.");
+  if (sc === "lost") return n(S.lost === "stale" ? "The last list stays, dimmed, with when contact was lost and one Fix button. Nothing can be answered or started." : "One screen replaces everything until the PC is back.", sub === "mismatch" ? "A device that answers but is not the paired PC never ends the pairing." : "Try the second state in the dashed row: something else answers at the PC's address.");
+  if (sc === "shade") return n(sub === "lock" ? "On the lock screen a notification gives the kind and a count, with no names." : sub === "details" ? "With Show details in notifications on, the PC adds the question or the tool, cut to 200 characters." : "One notification for each agent: kind, project, agent and time. No agent-written text unless details are on.", "A notification has no buttons. Tapping it opens the app, asks for the unlock and lands on that item.");
+  if (sc === "ended") return n({ refused: "The paired PC refused this phone, so the pairing is over: revoked at the PC, or the PC's identity was reset.", gone: "The phone's key is missing. The app says so plainly.", replace: "Scanning a second PC's code asks before replacing the first.", forget: "From Settings. Offline it reads: delete this phone's keys, then revoke the entry on the PC yourself." }[sub]);
+  if (sc === "update") return n(sub === "required" ? "The desktop refuses an app below its minimum version. Nothing else works until the update." : "The PC tells the phone the latest released version. Download opens the browser; the app has no installer of its own.");
+  if (sc === "settings") return n("Everything the phone lets you set. Pairing another phone, revoking and the remote-access switch stay on the PC.", "Try Pause alerts, then go back to Home to see the banner.");
+  return n({ A: "One scrolling list: who needs you, who finished, then every agent by project.", B: "Three destinations in a bottom bar. The badge counts who needs you.", C: "The waiting items as a deck, longest wait first, each answered in place. All agents is the second view." }[S.home], "Status is always a word as well as a colour: Needs you, Working, Finished, Stopped, Starting.");
+}
+const STRIP = [["pair", "Pairing"], ["lock", "Locked"], ["home", "Home"], ["start", "New session"], ["lost", "PC out of reach"], ["shade", "Notifications"], ["ended", "Pairing ended"], ["update", "Update"], ["settings", "Settings"]];
+const SUBS = { pair: [["intro", "First screen"], ["nolock", "No screen lock"], ["scan", "Scan"], ["code", "Code"], ["setup", "Alert setup"]], lost: [["", "Out of reach"], ["mismatch", "Not your PC"]], shade: [["lock", "Lock screen"], ["open", "Unlocked"], ["details", "With details"]], ended: [["refused", "Refused by the PC"], ["gone", "Key is gone"], ["replace", "Replace PC"], ["forget", "Forget PC"]], update: [["available", "Available"], ["required", "Required"]], settings: [["", "Settings"], ["about", "About"]] };
+function chrome() {
+  const cur = S.scene === "item" || S.scene === "agent" ? "home" : S.scene;
+  $("#strip").innerHTML = STRIP.map(([k, l]) => `<button type="button" class="ghost" data-scene="${k}" data-g="strip-${k}" aria-pressed="${cur === k}">${l}</button>`).join("");
+  $("#substrip").innerHTML = (SUBS[cur] || []).map(([k, l]) => `<button type="button" class="ghost" data-sub="${k}" aria-pressed="${S.sub === k}">${l}</button>`).join("");
+  $("#note").innerHTML = note(); $("#last").textContent = S.last;
+  const q = queue();
+  $("#state").textContent = `${S.agents.length} agents in ${PROJECTS.length} projects on ${PC}. ${q.length} need you (${q.map(a => NEED[a.need].k.toLowerCase()).join(", ") || "none"}), ${ready().length} finished, ${S.agents.filter(a => a.st === "working").length} working. Alerts: ${S.paused ? "paused" : S.setup.notif && S.setup.batt ? "set up" : "not set up"}. Details in notifications: ${S.details ? "on" : "off"}.`;
+  $("#pc").hidden = !(S.scene === "pair" && S.sub === "code"); $("#pc-msg").textContent = S.pcMsg;
+  for (const k of ["home", "ans", "quick", "start", "lost", "pair"]) $$(`#ctl input[name="${k}"]`).forEach(r => { r.checked = r.value === S[k]; r.nextElementSibling.classList.toggle("seen", !!S.seen[k + r.value]); });
+}
+function render() {
+  const scr = $("#screen"), key = S.scene + S.item + S.sheet, at = sel => { const e = $(sel, scr); return e ? e.scrollTop : 0; }, was = scr.dataset.key === key ? [at(".body"), at(".sheet")] : [0, 0];
+  scr.innerHTML = screen() + overlay(); scr.dataset.key = key;
+  [".body", ".sheet"].forEach((sel, i) => { const e = $(sel, scr); if (e && was[i]) e.scrollTop = was[i]; });
+  scr.className = "scr" + (S.scene === "lost" && S.lost === "stale" ? " stale" : "");
+  chrome(); walk(); check();
+}
+
+/* ---------- actions ---------- */
+const DEF = { pair: "intro", ended: "refused", update: "available", shade: "lock" };
+function go(scene, sub) {
+  S.scene = scene; S.sub = sub !== undefined ? sub : DEF[scene] || ""; S.sheet = null; S.dlg = null; S.visited[scene] = true;
+  if (scene === "home" && S.home === "B" && S.tab === "settings") S.tab = "needs";
+  if (scene === "pair" && S.sub === "code") { S.pcVal = ""; S.pcTries = 3; S.pcMsg = ""; $("#pc-code").value = ""; }
+  if (scene === "start") S.form.stepN = 1;
+}
+function resetQueue() { S.agents = seed(); S.answered = {}; S.askAns = [null, null]; S.rev = { verdict: null, dropped: [] }; S.remember = false; S.deck = 0; S.askNote = ""; S.revNote = ""; }
+function resolve(id, said, told) {
+  const a = byId(id); a.st = "working"; a.need = null; a.since = 0; a.tool = "Thinking"; a.detail = "";
+  S.answered[id] = said; S.snack = `${said}. ${a.name} is working again.`; S.last = told + " Recorded as an action from this phone.";
+  if (S.scene === "item") { S.scene = "home"; S.item = null; } S.deck = Math.max(0, Math.min(S.deck, queue().length - 1));
+}
+const ACT = {
+  "scan-go": () => { go("pair", "scan"); S.last = "Nothing yet. Android asks for the camera here, the moment it is needed."; },
+  scanned: () => { if (S.scene === "ended") { S.last = "Nothing. The phone asks before replacing its PC."; return; } go("pair", "code"); S.last = "The phone made its two keys, connected over the pinned link and presented the pairing secret, its public keys and its name. It can only wait until you approve."; },
+  "pair-cancel": () => { go("pair", "intro"); S.last = "The request was dropped."; },
+  su: k => { S.setup[k] = true; S.last = { notif: "Nothing. Android showed its notification permission prompt.", batt: "Nothing. Android showed its battery optimisation request.", vpn: "Nothing. Android's VPN settings opened; Quay can't read the result." }[k]; },
+  "su-test": () => { S.setup.test = true; S.heads = true; S.last = "Send a test alert to this phone. The PC wrote one alert to the held connection and the app posted it."; },
+  "su-done": () => { go("home"); S.last = "This phone's alert health: " + (S.setup.notif && S.setup.batt ? "alerts can arrive." : "alerts can't be relied on. The desktop's Phones section says so."); },
+  "to-setup": () => go("pair", "setup"),
+  unlock: () => { S.dlg = "bio"; },
+  "bio-ok": () => { const id = S.after; S.after = null; S.dlg = null; S.last = "A signature over the PC's fresh challenge, made with the unlock key. The PC now accepts reads and actions on this connection."; if (id && byId(id) && byId(id).st === "waiting") { go("item"); S.item = id; } else go("home"); },
+  open: id => { S.scene = "item"; S.item = id; S.agent = id; S.sheet = null; },
+  agent: id => { S.scene = "agent"; S.agent = id; S.item = null; S.tin = ""; },
+  back: () => { if (S.scene === "settings" && S.sub === "about") { S.sub = ""; return; } if (S.scene === "pair") { go("pair", "intro"); return; } go("home"); },
+  "sheet-x": () => { if (S.scene === "item") S.scene = "agent"; S.sheet = null; S.dlg = null; },
+  tab: t => { S.tab = t; },
+  deck: d => { S.deck = Math.max(0, Math.min(queue().length - 1, S.deck + Number(d))); },
+  allow: id => resolve(id, "Allowed", `Allow this request${S.remember ? ", and allow Bash for the rest of the session" : ", this time only"}.`),
+  deny: id => resolve(id, "Denied", "Deny this request."),
+  verdict: v => { S.rev.verdict = v; },
+  "send-ask": id => resolve(id, "Answers sent", `Answers: ${ASK.questions.map((q, i) => q.options[S.askAns[i]].label).join("; ")}${S.askNote.trim() ? ", with a note" : ""}.`),
+  "send-review": id => resolve(id, "Review sent", `Review verdict: ${S.rev.verdict.replace("_", " ")}${S.rev.dropped.length ? `, ${S.rev.dropped.length} item dropped` : ""}${S.revNote.trim() ? ", with a comment" : ""}.`),
+  key: k => { const a = byId(S.agent); if (a && a.need === "trust" && (k === "1" || k === "2")) resolve(a.id, k === "1" ? "Typed 1 (Yes)" : "Typed 2 (No)", `Type "${k}" into this agent's terminal.`); else S.last = `Type the ${k} key into this agent's terminal. Recorded as an action from this phone.`; },
+  type: () => { S.last = S.tin.trim() ? `Type "${S.tin.trim()}" and Enter into this agent's terminal. Recorded as an action from this phone.` : "Nothing. The box is empty."; S.tin = ""; },
+  new: () => { go("start"); S.seen["start" + S.start] = true; },
+  set: kv => { const [k, v] = kv.split(/:(.*)/); S.form[k] = v; S.sheet = null; },
+  pick: k => { S.sheet = "pick-" + k; },
+  "start-step": d => { S.form.stepN = Math.max(1, Math.min(3, S.form.stepN + Number(d))); },
+  "start-go": () => { const f = S.form, id = "n" + (++S.n); S.agents.push({ id, p: f.project, name: `New ${f.cli} session`, cli: f.cli, st: "starting", since: 0, prompt: f.prompt.trim() }); S.flags.started = true; S.scene = "agent"; S.agent = id; S.item = null;
+    S.snack = `Started ${f.cli} in ${f.project}.`; S.last = `Start ${f.cli} in ${f.project}, ${f.mode === "Ask" ? "asking before tools" : "skipping permissions"}, with the first prompt${takes(f.cli) ? " passed at launch" : " typed in once it is ready"}. The desktop shows the new terminal too. Recorded as an action from this phone.`; },
+  fix: () => { S.sheet = "fix"; },
+  retry: () => { S.sheet = null; S.last = "Nothing reached it. The phone tried every saved address again."; S.snack = "Still can't reach your PC."; },
+  addr: () => { S.sheet = "addr"; },
+  connect: () => { go("home"); S.snack = `Connected to ${PC}.`; S.last = "The phone connected to the typed address, and the PC there proved it holds the pinned key. The PC sent its current address list."; },
+  rescan: () => { go("pair", "scan"); S.last = "Nothing yet. A refresh addresses code holds only addresses and the PC's fingerprint, and pairs nothing."; },
+  repair: () => go("pair", "intro"),
+  download: () => { S.last = "Nothing. The app opened the browser at an address it built itself: Quay's GitHub releases page for v0.13.0."; S.snack = "Opening your browser…"; },
+  settings: () => go("settings"), about: () => { S.sub = "about"; },
+  forget: () => go("ended", "forget"),
+  sw: k => { S[k] = !S[k]; S.last = k === "details" ? `Show details for this phone: ${S.details ? "on" : "off"}. The PC keeps this setting and enforces it.` : S.paused ? "Goodbye. The phone closed its connection; the desktop shows it as disconnected." : "The phone connected again and fetched the current list."; },
+  unpause: () => { S.paused = false; S.last = "The phone connected again and fetched the current list."; },
+  lockmin: m => { S.lockMin = Number(m); S.last = "Nothing. The idle lock time is kept on the phone."; },
+  noti: id => { S.after = id; go("lock"); S.last = "Nothing. A notification only opens the app."; },
+  "noti-agent": () => { go("lock"); S.last = "Nothing. A notification only opens the app."; },
+  say: t => { S.last = t; if (S.scene === "ended" || S.scene === "update") S.snack = t; }
+};
+function act(name, arg) { S.snack = ""; S.heads = false; (ACT[name] || (() => {}))(arg); render(); }
+$("#screen").addEventListener("click", e => { const el = e.target.closest("[data-act]"); if (!el || el.disabled) return; if (el.classList.contains("scrim") && e.target !== el) return; act(el.dataset.act, el.dataset.arg); });
+const INP = { prompt: v => { S.form.prompt = v; }, askNote: v => { S.askNote = v; }, revNote: v => { S.revNote = v; }, tin: v => { S.tin = v; }, addr: v => { S.addr = v; } };
+$("#screen").addEventListener("input", e => { const k = e.target.dataset.inp; if (k) { INP[k](e.target.value); const b = $('[data-act="start-go"]'); if (k === "prompt" && b) b.disabled = !S.form.prompt.trim(); } });
+$("#screen").addEventListener("change", e => { const t = e.target, k = t.dataset.chg; if (!k) return;
+  if (k === "remember") S.remember = t.checked; else if (k === "ask") S.askAns[Number(t.dataset.arg)] = Number(t.value); else if (k === "form") S.form[t.dataset.arg] = t.value;
+  else if (k === "rev-item") { const i = Number(t.dataset.arg); S.rev.dropped = t.checked ? S.rev.dropped.filter(x => x !== i) : [...S.rev.dropped, i]; }
+  render(); });
+$("#strip").addEventListener("click", e => { const b = e.target.closest("[data-scene]"); if (!b) return; S.snack = ""; S.heads = false; go(b.dataset.scene); if (b.dataset.scene === "start") S.seen["start" + S.start] = true; render(); });
+$("#substrip").addEventListener("click", e => { const b = e.target.closest("[data-sub]"); if (!b) return; S.snack = ""; go(S.scene === "item" || S.scene === "agent" ? "home" : S.scene, b.dataset.sub); render(); });
+const VSCENE = { home: ["home"], ans: ["home"], quick: ["home"], start: ["start"], lost: ["lost"], pair: ["pair", "intro"] };
+$("#ctl").addEventListener("change", e => { const t = e.target; if (!(t.name in VSCENE)) return; S[t.name] = t.value; S.seen[t.name + t.value] = true; S.flip[t.name] = true; S.snack = "";
+  const [sc, sub] = VSCENE[t.name]; if (S.scene !== sc || t.name === "pair") go(sc, sub); if (t.name === "ans" || t.name === "quick") S.tab = "needs"; render(); });
+$("#pc-code").addEventListener("input", e => { S.pcVal = e.target.value; walk(); check(); });
+$("#pc-pair").addEventListener("click", () => { if (S.scene !== "pair" || S.sub !== "code") return;
+  if (S.pcVal.replace(/\D/g, "") === CODE) { go("pair", "setup"); S.last = `Paired. ${PC} stored this phone's name and two public keys, and sent its own name and address list.`; }
+  else if (--S.pcTries > 0) S.pcMsg = `That code doesn't match. ${S.pcTries} ${S.pcTries === 1 ? "try" : "tries"} left.`;
+  else { go("pair", "intro"); S.last = "Three wrong codes ended the request. A new code has to be scanned."; }
+  render(); });
+$("#pc-reject").addEventListener("click", () => { if (S.scene !== "pair" || S.sub !== "code") return; go("pair", "intro"); S.last = "Rejected at the PC. The phone's connection was closed."; render(); });
+
+/* ---------- walkthrough ---------- */
+const unseen = (k, vals) => vals.filter(v => !S.seen[k + v]).map(v => `label[for="${k}-${v}"]`).join(",");
+const unflipped = (k, a, b) => S.flip[k] ? "" : `label[for="${k}-${S[k] === a ? b : a}"]`;
+function toItem(id, fin) {
+  if (S.scene === "item" && S.item === id) return fin;
+  if (S.scene !== "home") return `[data-g="strip-home"]`;
+  if (S.home !== "A" && S.tab !== "needs") return `[data-g="tab-needs"]`;
+  if (S.home === "C") { const i = queue().findIndex(a => a.id === id), c = Math.min(S.deck, queue().length - 1); return i === c ? fin : i > c ? `[data-g="deck-next"]` : `[data-g="deck-prev"]`; }
+  return `[data-g="open-${id}"]`;
+}
+const ensure = id => { if (!byId(id) || byId(id).st !== "waiting") resetQueue(); S.tab = "needs"; S.deck = 0; };
+const mark = (k, vals) => { vals.forEach(v => delete S.seen[k + v]); S.seen[k + S[k]] = true; };
+const STEPS = [
+  { go: ["pair", "intro"], title: "Pair the phone", text: `This is the app the first time it opens. Press <b>Scan the code</b> on the phone.`, guide: () => [`[data-g="scan-go"]`, `[data-g="qr"]`], done: () => S.scene === "pair" && ["scan", "code", "setup"].includes(S.sub) },
+  { go: ["pair", "scan"], title: "Scan the code on your PC", text: `The camera is open. In real use you point it at the code in Quay's settings. Here, tap the code.`, guide: () => `[data-g="qr"]`, done: () => S.scene === "pair" && ["code", "setup"].includes(S.sub) },
+  { go: ["pair", "code"], title: "Approve it at the PC", text: `The phone shows a 6-digit code. A panel under the phone stands in for Quay on your PC: it shows a box, not the code. Type <b>418 207</b> into it and press <b>Pair</b>.`, guide: () => S.pcVal.replace(/\D/g, "") === CODE ? "#pc-pair" : "#pc-code", done: () => S.scene === "pair" && S.sub === "setup" },
+  { go: ["pair", "setup"], hold: true, title: "Set up alerts", text: `Right after pairing the app lists what alerts need. Press the button on each row, then <b>Send a test alert</b> and watch the top of the phone.`, guide: () => ["notif", "batt", "vpn"].filter(k => !S.setup[k]).map(k => `[data-g="su-${k}"]`).concat(`[data-g="su-test"]`), done: () => S.setup.test },
+  { go: ["lock"], title: "Unlock", text: `The app locks itself. Press <b>Unlock</b>, then the fingerprint sensor.`, guide: () => S.dlg === "bio" ? `[data-g="bio"]` : `[data-g="unlock"]`, done: () => S.scene === "home" },
+  { go: ["home"], pre: () => mark("home", ["A", "B", "C"]), title: "Three home screens", text: `This is home: who needs you, and what every agent is doing. Look at it, then pick each of the other two <b>Home screen</b> cards on the left.`, guide: () => unseen("home", ["A", "B", "C"]), done: () => ["A", "B", "C"].every(v => S.seen["home" + v]) },
+  { go: ["home"], pre: () => ensure("t1"), title: "Answer a permission request", text: `<b>Fix budget test flake</b> wants to run a command. Open it and press <b>Allow</b>.`, guide: () => toItem("t1", `[data-g="allow"]`), done: () => !!S.answered.t1 },
+  { go: ["home"], pre: () => ensure("t4"), title: "Answer a question", text: `<b>Engine handoff</b> asked two questions with <code>quay_ask</code>. Open it, pick an answer for each and press <b>Send answers</b>.`, guide: () => toItem("t4", S.askAns[0] === null ? `[data-g="opt0"]` : S.askAns[1] === null ? `[data-g="opt1"]` : `[data-g="send-ask"]`), done: () => !!S.answered.t4 },
+  { go: ["home"], pre: () => ensure("t2"), title: "Answer a review", text: `<b>Docs retake</b> sent a plan with <code>quay_review</code>. Open it, read it, choose <b>Approve</b> and press <b>Send review</b>.`, guide: () => toItem("t2", S.rev.verdict ? `[data-g="send-review"]` : `[data-g="verdict"]`), done: () => !!S.answered.t2 },
+  { go: ["home"], pre: () => { resetQueue(); S.tab = "needs"; delete S.flip.ans; delete S.flip.quick; }, hold: true, title: "Two switches for answering", text: `On the left, flip <b>A waiting item opens as</b> and <b>Allow and Deny on the list</b>. After each flip, look at the list and open an item to see the difference.`, guide: () => [unflipped("ans", "screen", "sheet"), unflipped("quick", "off", "on")].filter(Boolean).join(","), done: () => !!(S.flip.ans && S.flip.quick) },
+  { go: ["home"], pre: () => mark("start", ["A", "B", "C"]), title: "Start a session, three ways", text: `Press <b>New session</b> on the phone. Then pick each of the other two <b>New session screen</b> cards on the left.`, guide: () => S.scene !== "start" ? [`[data-g="new"]`, `[data-g="strip-start"]`] : unseen("start", ["A", "B", "C"]), done: () => S.scene === "start" && ["A", "B", "C"].every(v => S.seen["start" + v]) },
+  { go: ["start"], hold: true, title: "Start it", text: `Change the prompt, project or agent if you like, then press <b>Start</b>.`, guide: () => [`[data-g="start-go"]`, `[data-g="start-next"]`], done: () => !!S.flags.started },
+  { go: ["lost"], pre: () => mark("lost", ["stale", "full"]), hold: true, title: "The PC goes out of reach", text: `The phone lost its PC at 2:14 PM. Look at this, press <b>Fix</b> if you like, then pick the other <b>When the PC is out of reach</b> card on the left.`, guide: () => unseen("lost", ["stale", "full"]), done: () => ["stale", "full"].every(v => S.seen["lost" + v]) },
+  { go: ["shade", "lock"], pre: () => { S.visited = { shade: true }; }, hold: true, title: "The remaining screens", text: `Above the phone is the <b>Phone state</b> strip. You are on Notifications. Open <b>Pairing ended</b>, <b>Update</b> and <b>Settings</b> too. The dashed row under the strip holds each one's states.`, guide: () => ["ended", "update", "settings"].filter(k => !S.visited[k]).map(k => `[data-g="strip-${k}"]`).join(","), done: () => ["shade", "ended", "update", "settings"].every(k => S.visited[k]) },
+  { final: true, title: "Your decision", text: `That is every screen. Use the strip and the switches to look again at anything. Then answer the questions at the bottom of the page and press <b>Copy my answers</b>, and paste the result back to me.`, guide: () => `#copy`, done: () => false }
+];
+let advTimer = null;
+function enter(i) {
+  clearTimeout(advTimer); advTimer = null; S.step = i; const st = STEPS[i]; S.flags = {}; S.snack = ""; S.heads = false;
+  if (st.go) go(...st.go); if (st.pre) st.pre(); S.last = "Nothing yet."; render();
+}
+function walk() {
+  const i = S.step, st = STEPS[i], ok = st.done();
+  $("#walk").innerHTML = `<div class="wtop"><span class="wstep">Step ${i + 1} of ${STEPS.length}</span><h2>${st.title}</h2><span class="wprog">${ok ? `<span class="ok">Done ✓</span>` : ""}</span></div>
+    <p>${st.text}</p>${ok && st.hold ? `<p class="ok">Done. Look as long as you like, then press Next step.</p>` : ""}
+    <div class="row"><div class="wdots" aria-hidden="true">${STEPS.map((_, k) => `<i class="${k < i ? "ok" : k === i ? "on" : ""}"></i>`).join("")}</div>
+    <button class="ghost" type="button" id="w-back" ${i === 0 ? "disabled" : ""}>Back</button>${st.final ? "" : `<button class="ghost" type="button" id="w-next">${ok ? "Next step" : "Skip this step"}</button>`}<button class="ghost" type="button" id="w-again">Show me where</button></div>`;
+  $$(".guide").forEach(e => e.classList.remove("guide"));
+  const sels = ok ? (st.hold ? ["#w-next"] : []) : [].concat(st.guide()).filter(Boolean);
+  for (const sel of sels) { const all = $$(sel).filter(e => !e.disabled); if (all.length) { (sel.startsWith("label") ? all : all.slice(0, 1)).forEach(e => e.classList.add("guide")); break; } }
+  $("#w-back").onclick = () => enter(Math.max(0, i - 1));
+  if (!st.final) $("#w-next").onclick = () => enter(i + 1);
+  $("#w-again").onclick = () => { const g = $(".guide"); if (g && g.scrollIntoView) g.scrollIntoView({ block: "center", behavior: "smooth" }); else enter(i); };
+}
+function check() {
+  const i = S.step, st = STEPS[i];
+  if (st.final || st.hold || advTimer || !st.done()) return;
+  advTimer = setTimeout(() => { advTimer = null; if (S.step === i) enter(i + 1); }, 1100);
+}
+
+/* ---------- decision form ---------- */
+const ask = $("#ask");
+function answers() {
+  const f = new FormData(ask), g = k => f.get(k) || "(not answered)", opts = f.getAll("q_opts");
+  return ["Quay for Android screens prototype: my answers", `1. Home screen: ${g("q_home")}`, `2. A waiting item opens as: ${g("q_ans")}`, `3. Allow and Deny on the list: ${g("q_quick")}`,
+    `4. New session screen: ${g("q_start")}`, `5. A new session also lets me choose: ${opts.join(", ") || "nothing more"}`, `6. PC out of reach: ${g("q_lost")}`, `7. First screen before pairing: ${g("q_pair")}`,
+    `8. Plain terminals: ${g("q_shell")}`, `9. Notes: ${$("#notes").value.trim() || "(none)"}`].join("\n");
+}
+const showAnswers = () => { $("#answer").textContent = answers(); };
+ask.addEventListener("input", showAnswers); ask.addEventListener("change", showAnswers);
+ask.addEventListener("submit", e => { e.preventDefault(); const t = answers(); $("#answer").textContent = t; const done = m => { $("#copied").textContent = m; };
+  const fallback = () => { const r = document.createRange(); r.selectNodeContents($("#answer")); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); done("Copy was blocked. The text is selected below: press Ctrl+C."); };
+  try { navigator.clipboard.writeText(t).then(() => done("Copied. Paste it back to Claude."), fallback); } catch (err) { fallback(); } });
+
+window.__qa = { S, enter, act, go, render, STEPS, STRIP, SUBS, queue };
+enter(0); showAnswers();
+})();
+</script>
