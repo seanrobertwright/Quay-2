@@ -26,13 +26,18 @@ const PULL_URL = new RegExp(String.raw`https:\/\/github\.com\/(${OWNER_NAME_PATT
 
 /**
  * The link signals one tool call gives, read only from the commands the terminal link names:
- * `gh pr create` and the URL in its result. Any other output is never scanned.
+ * `gh pr create` and the URL in its result. Any other output is never scanned, but for an
+ * `archon workflow run`'s, read for its `working_path` and, while it is the line's only run, for
+ * whether Archon refused it, which then gives no ticket and no folder.
  */
 export function toolCallActivity(call: ToolCall, at: number): ToolCallActivity {
   const signals: LinkSignal[] = [];
   const activity: ToolCallActivity = { signals, folder: null, branch: null };
   if (!call.ok) return activity;
-  for (const words of commands(call.command)) {
+  const lines = commands(call.command);
+  // One output holds every command's, so a refusal is read only while it can be one run's.
+  const refused = lines.filter(isArchonRun).length === 1 && archonRefused(call.result);
+  for (const words of lines) {
     if (isGh(words, "pr", "create")) {
       const created = lastPullUrl(call.result);
       if (created) signals.push({ slot: "pull_request", source: "activity", options: [created], at });
@@ -50,7 +55,8 @@ export function toolCallActivity(call: ToolCall, at: number): ToolCallActivity {
         activity.folder = added.folder;
         activity.branch = added.branch;
       }
-    } else if (words[0] === "archon" && words[1] === "workflow" && words[2] === "run") {
+    } else if (isArchonRun(words)) {
+      if (refused) continue;
       const ticket = archonTicket(words);
       if (ticket !== null) signals.push({ slot: "ticket", source: "activity", options: [{ repo: null, number: ticket }], at });
       const working = workingPath(call.result);
@@ -92,6 +98,63 @@ export function archonTicket(words: readonly string[]): number | null {
     const w = words[i];
     const input = w === "--input" ? words[i + 1] : w.startsWith("--input=") ? w.slice("--input=".length) : undefined;
     if (input?.startsWith("ticket=")) return positiveNumber(input.slice("ticket=".length).replace(/^#/, ""));
+  }
+  return null;
+}
+
+/** Whether `words` run `archon workflow run`. */
+const isArchonRun = (words: readonly string[]) => words[0] === "archon" && words[1] === "workflow" && words[2] === "run";
+
+/** An ANSI escape sequence, such as a colour. */
+const ANSI_ESCAPE = /\u001b\[[0-9;?]*[A-Za-z]/g;
+/** A line of Archon's own log, which it prints as JSON at warn and above. */
+const ARCHON_LOG_LINE = /^\{"level":\d+,/;
+/** Archon's text refusal of a start, as the PowerShell tool may show its stderr too. */
+const ARCHON_ERROR_LINE = /^(?:archon(?:\.exe)? : )?Error: /;
+/** The line Archon adds to a refusal for missing inputs, saying how to pass them. */
+const ARCHON_PASS_INPUTS_LINE = /^Pass each with --input /;
+
+/**
+ * Whether an `archon workflow run`'s `result` shows that Archon refused the start, read from the
+ * first line it printed but its log lines. With `--json` Archon prints one object, and a refusal is
+ * one whose own `ok` is false; one that started has `ok` true, and a nested object's `ok` never
+ * counts. As text a refusal is all Archon prints: `Error: <message>`, with how to pass a missing
+ * input after it. A run it starts prints a start line first and may print `Error:` lines later, so
+ * any other line beside an `Error:` line is no refusal, and neither is a result that shows none,
+ * such as one `head` cut short.
+ */
+function archonRefused(result: string): boolean {
+  const lines = result
+    .replace(ANSI_ESCAPE, "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !ARCHON_LOG_LINE.test(line));
+  if (lines.length === 0) return false;
+  if (lines[0].startsWith("{")) return topLevelOk(lines.join("\n")) === false;
+  return ARCHON_ERROR_LINE.test(lines[0]) && lines.slice(1).every((line) => ARCHON_PASS_INPUTS_LINE.test(line));
+}
+
+/**
+ * The `ok` of the JSON object `json` opens with, at its top level and not a nested object's, read
+ * as far as `json` goes; null when it holds none before it ends or is cut off.
+ */
+function topLevelOk(json: string): boolean | null {
+  let depth = 0;
+  for (let i = 0; i < json.length; i++) {
+    const c = json[i];
+    if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") {
+      if (--depth === 0) return null;
+    } else if (c === '"') {
+      let end = i + 1;
+      while (end < json.length && json[end] !== '"') end += json[end] === "\\" ? 2 : 1;
+      if (end >= json.length) return null;
+      const name = json.slice(i + 1, end);
+      i = end;
+      if (depth !== 1 || name !== "ok") continue;
+      const value = /^\s*:\s*(true|false)\b/.exec(json.slice(end + 1));
+      if (value) return value[1] === "true";
+    }
   }
   return null;
 }
