@@ -1,0 +1,10 @@
+{
+  "name": "heldconn-server",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Throwaway server for the held-connection measurement (issue #1456). Not Quay code.",
+  "dependencies": {
+    "ws": "8.18.3"
+  }
+}
