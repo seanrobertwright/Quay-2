@@ -1,0 +1,549 @@
+<title>Quay Android Terminal</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=Roboto:wght@400;500&family=Roboto+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a guided walkthrough card, then the switches beside one phone that replays real, recorded
+   agent sessions in xterm.js, and a panel that says what the PC was told. On a real phone the frame
+   drops away and the terminal is its true size. Below: a comparison, the recommendation and a decision
+   form with one Copy button. Single dark look: Quay's palette, Roboto inside the phone. */
+:root {
+  color-scheme: dark;
+  --bg: #0a0d12; --q-bg: #0d1117; --q-panel: #161b22; --q-raise: #21262d; --q-line: #30363d;
+  --fg: #c9d1d9; --muted: #8b949e; --hi: #f0f6fc; --blue: #58a6ff; --green: #3fb950; --amber: #d29922;
+  --red: #f85149; --sel: #132339; --guide: #f0b72f; --neon: #39d0ff; --amber-wash: rgba(210,153,34,.14);
+  --on-blue: #04101f; --bezel: #010409; --term: #010409;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: Inter, "Segoe UI", system-ui, sans-serif;
+  --phone: Roboto, "Segoe UI", system-ui, sans-serif;
+  --mono: "Roboto Mono", "Cascadia Mono", Consolas, monospace;
+}
+body { background: var(--bg); color: var(--fg); font: 14px/1.55 var(--body); padding-block: 24px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.wrap > *, .bench > * { min-width: 0; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; color: var(--hi); text-wrap: balance; }
+h1 { font-size: 26px; } h2 { font-size: 18px; margin-top: 18px; } h3 { font-size: 13px; }
+p { margin: 0; max-width: 74ch; } .lede { color: var(--muted); margin-top: 6px; }
+.tag { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; } button:disabled { cursor: default; opacity: .45; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.scroll { overflow-x: auto; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.callout { border: 1px solid var(--q-line); border-left: 3px solid var(--neon); border-radius: 8px; padding: 10px 14px; background: var(--q-bg); }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; position: relative; }
+.seg legend { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; padding: 0; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label { border: 1px solid var(--q-line); border-radius: 8px; padding: 7px 10px; cursor: pointer; background: var(--q-panel); display: flex; flex-direction: column; gap: 1px; flex: 1 1 100%; min-width: 0; }
+.seg label b { color: var(--hi); font: 600 13px var(--display); }
+.seg label small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.seg input:checked + label { border-color: var(--blue); background: var(--sel); }
+.seg input:focus-visible + label { outline: 2px solid var(--blue); outline-offset: 2px; }
+.seg.mini label { flex: 1 1 45%; }
+.rec-mark { font: 600 9px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bg); background: var(--guide); border-radius: 4px; padding: 0 4px; margin-left: 6px; vertical-align: 2px; }
+.seg label.seen b::after { content: " ✓"; color: var(--green); font-size: 12px; }
+.ghost { border: 1px solid var(--q-line); background: var(--q-panel); border-radius: 6px; padding: 5px 10px; }
+.ghost:hover { border-color: var(--muted); }
+
+.walk { border: 1px solid rgba(240,183,47,.55); background: linear-gradient(180deg, rgba(240,183,47,.08), rgba(240,183,47,.02)); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.walk .wtop { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; }
+.walk .wstep { font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--guide); }
+.walk h2 { margin: 0; font-size: 19px; }
+.walk .wprog { font: 12px var(--mono); color: var(--hi); margin-left: auto; }
+.walk .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.walk .ok { color: var(--green); font-weight: 600; }
+.wdots { display: flex; gap: 5px; flex-wrap: wrap; }
+.wdots i { width: 18px; height: 4px; border-radius: 2px; background: var(--q-line); }
+.wdots i.on { background: var(--guide); } .wdots i.ok { background: var(--green); }
+.guide { outline: 2px solid var(--guide) !important; outline-offset: 2px; animation: gpulse 1.3s ease-in-out infinite; }
+@keyframes gpulse { 50% { box-shadow: 0 0 0 6px rgba(240,183,47,.28); } }
+@media (prefers-reduced-motion: reduce) { .guide { animation: none !important; } }
+
+.bench { display: grid; grid-template-columns: minmax(230px, 290px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.ctl { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.stage { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; min-width: 0; }
+.side { flex: 1 1 260px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.side .box { border: 1px solid var(--q-line); border-radius: 10px; padding: 12px 14px; background: var(--q-bg); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.side .m { color: var(--muted); font-size: 13px; }
+.side ol { margin: 0; padding-left: 18px; font: 12px/1.6 var(--mono); color: var(--fg); overflow-wrap: anywhere; }
+#deskbox .pane { border: 1px solid var(--q-line); border-radius: 6px; background: var(--term); overflow: hidden; padding: 4px; }
+@media (max-width: 900px) { .bench { grid-template-columns: minmax(0, 1fr); } .stage { order: -1; } }
+
+/* the phone and the app in it */
+.phone { width: 396px; max-width: 100%; height: 800px; flex: none; border: 8px solid var(--bezel); border-radius: 36px; background: var(--q-bg); overflow: hidden; display: flex; flex-direction: column; font: 400 14px/1.45 var(--phone); box-shadow: 0 0 0 1px var(--q-line), 0 18px 50px -20px rgba(57,208,255,.25); box-sizing: border-box; }
+.phone.land { width: 816px; height: 400px; }
+.sbar { height: 26px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 20px; font: 500 12px var(--phone); color: var(--hi); }
+.gest { height: 16px; flex: none; display: grid; place-items: center; } .gest i { width: 108px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .6; }
+.app { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.app button { font-family: var(--phone); }
+.atop { flex: none; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; }
+.atop b { font: 500 16px var(--phone); color: var(--hi); } .atop .st { font-size: 12px; border-radius: 999px; padding: 2px 9px; border: 1px solid var(--q-line); color: var(--muted); white-space: nowrap; }
+.atop .st.need { color: var(--amber); border-color: rgba(210,153,34,.6); background: var(--amber-wash); } .atop .st.work { color: var(--neon); } .atop .st.ready { color: var(--green); }
+.atop .sp { flex: 1; }
+.tb { min-height: 36px; border: 1px solid var(--q-line); background: var(--q-panel); border-radius: 18px; padding: 0 12px; font: 500 13px var(--phone); color: var(--hi); }
+.tb.go { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
+[hidden] { display: none !important; }
+.termarea { flex: 1; min-height: 0; position: relative; display: flex; }
+#termwrap { flex: 1; min-width: 0; overflow: auto; background: var(--term); border-block: 1px solid var(--q-line); position: relative; touch-action: none; padding: 4px; }
+#termwrap.flowing { touch-action: auto; }
+#term.off { position: absolute; left: -9999px; top: 0; visibility: hidden; }
+#flow, #seltext { font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); margin: 0; -webkit-user-select: text; user-select: text; }
+#flow { padding: 4px 6px 12px; }
+#selview { position: absolute; inset: 0; z-index: 4; background: var(--q-bg); display: flex; flex-direction: column; }
+#selview .bar { flex: none; display: flex; gap: 6px; padding: 6px 8px; align-items: center; border-bottom: 1px solid var(--q-line); flex-wrap: wrap; }
+#selview .sc { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px 16px; }
+.zoom { position: absolute; top: 6px; right: 6px; z-index: 3; display: flex; gap: 4px; }
+.zoom button { min-width: 36px; min-height: 36px; border-radius: 18px; border: 1px solid var(--q-line); background: rgba(22,27,34,.92); color: var(--hi); font: 500 13px var(--phone); padding: 0 8px; }
+#hint { flex: none; font-size: 12px; color: var(--amber); padding: 3px 12px; min-height: 0; } #hint:empty { display: none; }
+.chips { flex: none; display: flex; gap: 6px; padding: 6px 10px 0; overflow-x: auto; } .chips:empty { display: none; }
+.chips button { flex: none; min-height: 40px; max-width: 230px; border: 1px solid rgba(210,153,34,.6); background: var(--amber-wash); color: var(--hi); border-radius: 10px; padding: 0 12px; font: 500 13px var(--phone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.keys { flex: none; display: flex; gap: 4px; padding: 6px 8px; } .keys button { flex: 1; min-width: 0; min-height: 40px; border: 1px solid var(--q-line); border-radius: 8px; background: var(--q-panel); font: 500 13px var(--mono); color: var(--hi); padding: 0; }
+.inbar { flex: none; display: flex; gap: 8px; padding: 0 8px 8px; align-items: flex-end; }
+.inbar textarea { flex: 1; min-width: 0; box-sizing: border-box; background: var(--q-bg); border: 1px solid var(--q-line); border-radius: 20px; padding: 9px 14px; font: 14px/1.4 var(--phone); color: var(--hi); resize: none; max-height: 96px; }
+.inbar .sendb { width: 44px; height: 44px; flex: none; border-radius: 50%; border: 0; background: var(--blue); color: var(--on-blue); display: grid; place-items: center; }
+.directnote { flex: none; padding: 0 12px 8px; font-size: 12px; color: var(--muted); }
+#kbd { flex: none; height: 236px; background: var(--q-raise); border-top: 1px solid var(--q-line); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 13px; text-align: center; padding: 0 16px; }
+.phone.land #kbd { position: absolute; inset: 0; height: auto; z-index: 6; }
+#kbd .rows { display: flex; flex-direction: column; gap: 5px; width: 100%; max-width: 420px; } #kbd .rows i { display: block; height: 30px; border-radius: 6px; background: repeating-linear-gradient(90deg, var(--q-panel) 0 9%, transparent 9% 10%); }
+/* on a real phone the frame goes and the app is the true size */
+.real .phone, .real .phone.land { width: 100%; height: 66svh; border: 1px solid var(--q-line); border-radius: 12px; box-shadow: none; }
+.real .sbar, .real .gest, .real #kbd, .real .mockonly { display: none !important; }
+/* the card, the switches as one strip that scrolls sideways, and the app share one screen; the script sizes the app to fit */
+.real .walk { padding: 8px 12px; gap: 4px; scroll-margin-top: 6px; }
+.real .walk h2 { font-size: 15px; } .real .walk p { font-size: 13px; line-height: 1.4; } .real .wdots { display: none; } .real .walk .ghost { padding: 3px 9px; font-size: 12px; }
+.real .bench { display: flex; flex-direction: column; align-items: stretch; gap: 10px; } .real .stage { order: 0; }
+.real .ctl { order: -1; flex-direction: row; overflow-x: auto; gap: 14px; padding-bottom: 6px; }
+.real .seg { flex: none; flex-wrap: nowrap; } .real .seg label, .real .seg.mini label { flex: none; padding: 6px 10px; } .real .seg label small { display: none; }
+.realonly { display: none; } .real .realonly { display: block; }
+
+/* xterm.js 6.0.0 stylesheet, trimmed to the rules the DOM renderer uses */
+.xterm { cursor: text; position: relative; user-select: none; -webkit-user-select: none; }
+.xterm.focus, .xterm:focus { outline: none; }
+.xterm .xterm-helpers { position: absolute; top: 0; z-index: 5; }
+.xterm .xterm-helper-textarea { padding: 0; border: 0; margin: 0; position: absolute; opacity: 0; left: -9999em; top: 0; width: 0; height: 0; z-index: -5; white-space: nowrap; overflow: hidden; resize: none; }
+.xterm .composition-view { background: #000; color: #fff; display: none; position: absolute; white-space: nowrap; z-index: 1; }
+.xterm .composition-view.active { display: block; }
+.xterm .xterm-viewport { background-color: #000; overflow-y: scroll; cursor: default; position: absolute; right: 0; left: 0; top: 0; bottom: 0; }
+.xterm .xterm-screen { position: relative; }
+.xterm-char-measure-element { display: inline-block; visibility: hidden; position: absolute; top: 0; left: -9999em; line-height: normal; }
+.xterm .xterm-accessibility:not(.debug), .xterm .xterm-message { position: absolute; left: 0; top: 0; bottom: 0; right: 0; z-index: 10; color: transparent; pointer-events: none; }
+.xterm .live-region { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.xterm-dim { opacity: 1 !important; }
+.xterm-underline-1 { text-decoration: underline; } .xterm-strikethrough { text-decoration: line-through; }
+.xterm .xterm-scrollable-element > .scrollbar { cursor: default; }
+.xterm .xterm-scrollable-element > .visible { opacity: 1; background: rgba(0,0,0,0); transition: opacity 100ms linear; z-index: 11; }
+.xterm .xterm-scrollable-element > .invisible { opacity: 0; pointer-events: none; }
+.xterm .xterm-scrollable-element > .shadow { position: absolute; display: none; }
+
+table { border-collapse: collapse; width: 100%; min-width: 780px; font-size: 13px; }
+th, td { border: 1px solid var(--q-line); padding: 8px 10px; text-align: left; vertical-align: top; }
+thead th { background: var(--q-panel); color: var(--hi); font: 600 13px var(--display); } tbody th { color: var(--hi); font-weight: 600; width: 170px; }
+.recbox { border: 1px solid rgba(240,183,47,.5); border-radius: 10px; padding: 14px 16px; background: var(--q-bg); display: flex; flex-direction: column; gap: 8px; }
+.recbox ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; max-width: 86ch; }
+form.ask { border: 1px solid var(--q-line); border-radius: 10px; padding: 16px; background: var(--q-bg); display: flex; flex-direction: column; gap: 16px; }
+form.ask fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+form.ask legend { font: 600 14px var(--display); color: var(--hi); padding: 0; margin-bottom: 4px; }
+form.ask label { display: flex; gap: 8px; align-items: baseline; } form.ask label em { font: 600 9px var(--mono); font-style: normal; letter-spacing: .06em; text-transform: uppercase; color: var(--bg); background: var(--guide); border-radius: 4px; padding: 0 4px; }
+form.ask textarea { background: var(--q-panel); border: 1px solid var(--q-line); border-radius: 6px; padding: 8px 10px; min-height: 64px; width: 100%; box-sizing: border-box; }
+.copybtn { align-self: flex-start; background: var(--blue); border: 0; color: var(--on-blue); font-weight: 600; border-radius: 6px; padding: 9px 18px; }
+#answer { background: var(--term); border: 1px solid var(--q-line); border-radius: 6px; padding: 10px 12px; font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+#copied { color: var(--green); min-height: 1.4em; }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="tag">Prototype · Quay for Android v1 · throwaway</div>
+    <h1>Quay Android Terminal</h1>
+    <p class="lede">Real Claude Code and Codex sessions, recorded on this PC and replayed in the terminal library Quay uses. The replay stops wherever the agent waited for you, and carries on when you send the key it needs. Follow the yellow card.</p>
+  </header>
+  <p class="callout mockonly"><b>Judge it on your phone as well.</b> Open this same link on the Moto: the frame drops away and the terminal, the keys and the real Android keyboard are their true size. The steps are the same.</p>
+  <p class="callout realonly"><b>You are on a phone,</b> so this is the true size and the real keyboard. Turn the phone sideways at any time.</p>
+
+  <section class="walk" id="walk" aria-live="polite"></section>
+
+  <div class="bench">
+    <div class="ctl" id="ctl">
+      <fieldset class="seg"><legend>Width</legend>
+        <input type="radio" name="width" id="width-A" value="A" checked><label for="width-A"><b>A · Desktop width<span class="rec-mark">Recommended</span></b><small>The terminal stays 120 columns. You pan and zoom. Nothing changes on the PC.</small></label>
+        <input type="radio" name="width" id="width-B" value="B"><label for="width-B"><b>B · Reflowed copy<span class="rec-mark">As a reading view</span></b><small>A copy of the screen laid out at the phone's width. Text wraps; boxes break.</small></label>
+        <input type="radio" name="width" id="width-C" value="C"><label for="width-C"><b>C · Resize to the phone</b><small>The agent's terminal becomes 54 columns. Reads best; your desktop pane changes too.</small></label>
+      </fieldset>
+      <fieldset class="seg mini"><legend>Typing</legend>
+        <input type="radio" name="typing" id="typing-box" value="box" checked><label for="typing-box"><b>A box, then Send<span class="rec-mark">Rec</span></b></label>
+        <input type="radio" name="typing" id="typing-direct" value="direct"><label for="typing-direct"><b>Straight into the terminal</b></label>
+      </fieldset>
+      <fieldset class="seg mini"><legend>Quick replies</legend>
+        <input type="radio" name="chips" id="chips-on" value="on" checked><label for="chips-on"><b>On<span class="rec-mark">Rec</span></b></label>
+        <input type="radio" name="chips" id="chips-off" value="off"><label for="chips-off"><b>Off</b></label>
+      </fieldset>
+      <fieldset class="seg mini mockonly"><legend>Phone held</legend>
+        <input type="radio" name="land" id="land-off" value="off" checked><label for="land-off"><b>Upright</b></label>
+        <input type="radio" name="land" id="land-on" value="on"><label for="land-on"><b>Sideways</b></label>
+      </fieldset>
+      <fieldset class="seg mini"><legend>Recorded session</legend>
+        <input type="radio" name="agent" id="agent-claude" value="claude" checked><label for="agent-claude"><b>Claude Code</b></label>
+        <input type="radio" name="agent" id="agent-codex" value="codex"><label for="agent-codex"><b>Codex</b></label>
+      </fieldset>
+    </div>
+
+    <div class="stage">
+      <div class="phone" id="phone" aria-label="Phone mock">
+        <div class="sbar"><span>2:33</span><span>5G · 78%</span></div>
+        <div class="app" id="app">
+          <div class="atop"><b id="aname">Claude Code</b><span class="st" id="astate">Starting</span><span class="sp"></span>
+            <button class="tb" id="latest" data-g="latest" hidden>Latest ↓</button><button class="tb" id="selbtn" data-g="select">Select</button></div>
+          <div class="termarea">
+            <div id="termwrap" tabindex="0" aria-label="Terminal"><div id="term"></div><pre id="flow" hidden></pre></div>
+            <div class="zoom" id="zoom"><button type="button" data-zoom="-1" aria-label="Smaller text">−</button><button type="button" data-zoom="1" aria-label="Larger text">+</button><button type="button" data-zoom="fit" data-g="zoom-fit">Fit</button></div>
+            <div id="selview" hidden><div class="bar"><button class="tb go" id="copyall" data-g="copyall">Copy all</button><button class="tb" id="copyscreen">Copy this screen</button><span class="sp" style="flex:1"></span><button class="tb" id="seldone">Done</button></div><div class="sc"><pre id="seltext"></pre></div></div>
+          </div>
+          <div id="hint" role="status"></div>
+          <div class="chips" id="chips" role="group" aria-label="Quick replies"></div>
+          <div class="keys" id="keys" role="group" aria-label="Keys"></div>
+          <div class="inbar" id="inbar"><label class="vh" for="compose">Message to the agent</label><textarea id="compose" rows="1" placeholder="Message the agent" enterkeyhint="send"></textarea><button class="sendb" id="send" aria-label="Send" data-g="send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l16-8-6 16-3-7z"/></svg></button></div>
+          <div class="directnote" id="directnote" hidden>Tap the terminal to type. Every key goes to the agent as you press it.</div>
+          <div id="kbd" hidden aria-hidden="true"><div class="rows"><i></i><i></i><i></i><i></i></div><span id="kbdnote">The Android keyboard takes this much of the screen.</span></div>
+        </div>
+        <div class="gest"><i></i></div>
+      </div>
+
+      <aside class="side">
+        <div class="box"><h3>What you are looking at</h3><div id="note"></div></div>
+        <div class="box"><h3>What the PC was just told</h3><ol id="sent" reversed></ol><p class="m" id="drops"></p></div>
+        <div class="box" id="deskbox" hidden><h3>Your desktop pane meanwhile</h3><div class="pane"><div id="desk"></div></div><p class="m">The agent now draws for 54 columns, so the desktop's wide pane shows a narrow strip until the phone lets go. Worked out from Quay's code, not run.</p></div>
+      </aside>
+    </div>
+  </div>
+
+  <section>
+    <h2>The three widths side by side</h2>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col"></th><th scope="col">A · Desktop width</th><th scope="col">B · Reflowed copy</th><th scope="col">C · Resize to the phone</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Reading</th><td>About half the columns at a readable size. Agents draw from the left, so most lines are in view; long ones need a sideways drag.</td><td>Prose wraps to the phone. Boxes, rules and anything right-aligned break.</td><td>Reads as if made for the phone, because the agent drew it for the phone.</td></tr>
+        <tr><th scope="row">Is it live?</th><td>Yes. It is the terminal.</td><td>No. It is a copy that refreshes, with no cursor.</td><td>Yes. It is the terminal.</td></tr>
+        <tr><th scope="row">Effect on the PC</th><td>None.</td><td>None.</td><td>The desktop pane shows a narrow strip, and the agent redraws whenever a phone joins, leaves, turns or opens its keyboard.</td></tr>
+        <tr><th scope="row">History</th><td colspan="3">Claude Code writes into the normal screen, so its history is terminal scrollback. Codex takes over the whole screen and keeps its own history, which only its own wheel and keys can scroll. This holds for all three.</td></tr>
+        <tr><th scope="row">What Quay must add</th><td>A second viewer on the output stream.</td><td>A call that returns the screen copy for a running terminal. No terminal library is needed on the phone for this view.</td><td>A rule for one terminal with two sizes, a resize event, and restoring the size afterwards.</td></tr>
+        <tr><th scope="row">What Orca found</th><td>This is what Orca does.</td><td>Not offered.</td><td>Orca's longest run of bugs.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="recbox">
+    <h2 style="margin:0">What I recommend, and why</h2>
+    <ul>
+      <li><b>Width: A as the live terminal, with B one tap away for reading and copying.</b> A changes nothing on your PC and works with every agent. B is where long answers are read and text is selected. C reads best but takes the desktop pane with it, and resizing was Orca's worst source of bugs.</li>
+      <li><b>Typing: a box, then Send.</b> Android's own text field gets autocorrect, swipe typing, voice and paste right. Typing straight into the terminal library is the part most likely to misbehave with Gboard; try it on the phone and say what you see.</li>
+      <li><b>Quick replies on.</b> One tap answers the commonest question. Quay already reads the screen for the folder-trust question, so finding numbered options is the same kind of work.</li>
+      <li><b>A key row of Esc, Tab, Ctrl+C, the arrows and Enter, always shown.</b> The folder-trust question cannot be answered without ↓ and Enter.</li>
+      <li><b>Select opens the text copy.</b> Android's own selection handles work there. Selection handles on the terminal grid would be custom work.</li>
+      <li><b>Sideways is supported with the same layout.</b> The phone is then nearly as wide as the desktop pane, so A needs almost no panning. The keyboard takes the whole screen while you type, as in any Android app.</li>
+    </ul>
+  </section>
+
+  <form class="ask" id="ask">
+    <h2 style="margin:0">Your decision</h2>
+    <fieldset><legend>1. Width</legend>
+      <label><input type="radio" name="q_width" value="A live, with B as a reading view"> A as the live terminal, with B as a reading view <em>Recommended</em></label>
+      <label><input type="radio" name="q_width" value="A only"> A only</label>
+      <label><input type="radio" name="q_width" value="B only"> B only</label>
+      <label><input type="radio" name="q_width" value="C, resize to the phone"> C · Resize to the phone</label></fieldset>
+    <fieldset><legend>2. Typing</legend>
+      <label><input type="radio" name="q_typing" value="a box, then Send"> A box, then Send <em>Recommended</em></label>
+      <label><input type="radio" name="q_typing" value="straight into the terminal"> Straight into the terminal</label>
+      <label><input type="radio" name="q_typing" value="both, with a switch"> Both, with a switch</label></fieldset>
+    <fieldset><legend>3. Quick replies for numbered questions</legend>
+      <label><input type="radio" name="q_chips" value="yes"> Yes <em>Recommended</em></label>
+      <label><input type="radio" name="q_chips" value="no"> No</label></fieldset>
+    <fieldset><legend>4. Keys in the row</legend>
+      <label><input type="checkbox" name="q_keys" value="Esc" checked> Esc</label>
+      <label><input type="checkbox" name="q_keys" value="Tab" checked> Tab</label>
+      <label><input type="checkbox" name="q_keys" value="Ctrl+C" checked> Ctrl+C</label>
+      <label><input type="checkbox" name="q_keys" value="arrows" checked> The four arrows</label>
+      <label><input type="checkbox" name="q_keys" value="Enter" checked> Enter</label>
+      <label class="vh" for="q_morekeys">Keys that are missing</label><input type="text" id="q_morekeys" name="q_morekeys" placeholder="Keys that are missing, if any" style="background:var(--q-panel);border:1px solid var(--q-line);border-radius:6px;padding:6px 10px"></fieldset>
+    <fieldset><legend>5. Selecting and copying</legend>
+      <label><input type="checkbox" name="q_copy" value="Select opens the text copy" checked> Select opens the text copy <em>Recommended</em></label>
+      <label><input type="checkbox" name="q_copy" value="Copy all" checked> A Copy all button</label>
+      <label><input type="checkbox" name="q_copy" value="Copy this screen" checked> A Copy this screen button</label></fieldset>
+    <fieldset><legend>6. Phone held sideways</legend>
+      <label><input type="radio" name="q_land" value="supported, same layout"> Supported, same layout <em>Recommended</em></label>
+      <label><input type="radio" name="q_land" value="upright only in v1"> Upright only in v1</label></fieldset>
+    <fieldset><legend>7. Did you try it on the phone?</legend>
+      <label><input type="radio" name="q_phone" value="yes"> Yes</label>
+      <label><input type="radio" name="q_phone" value="no, desktop only"> No, on the desktop only</label>
+      <label class="vh" for="q_phonenotes">What went wrong on the phone</label><textarea id="q_phonenotes" name="q_phonenotes" placeholder="On the phone: anything wrong with typing, scrolling, zooming, the letters or the boxes"></textarea></fieldset>
+    <fieldset><legend>8. Anything else to change</legend>
+      <label class="vh" for="notes">Notes</label><textarea id="notes" name="notes"></textarea></fieldset>
+    <button class="copybtn" type="submit" id="copy">Copy my answers</button>
+    <p id="copied" role="status"></p>
+    <pre id="answer"></pre>
+  </form>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js" integrity="sha384-f/1U6Z9wM4D71a5eRXEZnyOTMOvjqxr2XLwh+Go1OvIl3L3tOcvUrzudnhbECwl4" crossorigin="anonymous"></script>
+<script src="captures.js"></script>
+<script>
+(() => {
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const E = String.fromCharCode(27), CR = String.fromCharCode(13), DEL = String.fromCharCode(127), BS = String.fromCharCode(8);
+const REAL = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 620;
+document.documentElement.classList.toggle("real", REAL);
+const MONO = '"Roboto Mono", "Cascadia Mono", Consolas, monospace';
+const THEME = { background: "#010409", foreground: "#c9d1d9", cursor: "#58a6ff", cursorAccent: "#010409", selectionBackground: "#264f78",
+  black: "#484f58", red: "#ff7b72", green: "#3fb950", yellow: "#d29922", blue: "#58a6ff", magenta: "#bc8cff", cyan: "#39c5cf", white: "#b1bac4",
+  brightBlack: "#6e7681", brightRed: "#ffa198", brightGreen: "#56d364", brightYellow: "#e3b341", brightBlue: "#79c0ff", brightMagenta: "#d2a8ff", brightCyan: "#56d4dd", brightWhite: "#f0f6fc" };
+const PAL = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"].map(k => THEME[k]);
+const color = n => { if (n < 16) return PAL[n]; if (n < 232) { n -= 16; const v = [0, 95, 135, 175, 215, 255]; return `rgb(${v[Math.floor(n / 36)]},${v[Math.floor(n / 6) % 6]},${v[n % 6]})`; } const g = 8 + (n - 232) * 10; return `rgb(${g},${g},${g})`; };
+const KEYS = [["esc", "Esc"], ["tab", "Tab"], ["ctrlc", "^C"], ["left", "←"], ["up", "↑"], ["down", "↓"], ["right", "→"], ["enter", "⏎"]];
+const KEYNAME = { esc: "Esc", tab: "Tab", ctrlc: "Ctrl+C", left: "←", up: "↑", down: "↓", right: "→", enter: "Enter" };
+
+const S = { agent: "claude", width: "A", typing: "box", chips: "on", land: "off", zoom: 12, sel: false, kbd: false, buf: "",
+  step: 0, flags: {}, seen: {}, sent: [], drops: 0, hint: "" };
+const P = { cap: null, i: 0, m: 0, wait: null, playing: false, timer: null };
+let term = null, desk = null, cellW = 7.2, cellH = 14, flowTimer = null;
+const wrap = $("#termwrap");
+const capName = () => `${S.agent}-${S.width === "C" && S.land === "off" ? 54 : 120}`;
+
+/* ---------- the terminal ---------- */
+function measure() { const scr = $("#term .xterm-screen"); if (scr && scr.offsetWidth) { cellW = scr.offsetWidth / term.cols; cellH = scr.offsetHeight / term.rows; } }
+const fitSize = () => Math.max(4, Math.min(16, Math.floor((term.options.fontSize * (wrap.clientWidth - 10) / (cellW * term.cols)) * 2) / 2));
+function setFont(px) { term.options.fontSize = px; measure(); }
+function sizeTerm() { if (S.width === "A") setFont(S.zoom); else if (S.width === "C") { setFont(12); setFont(fitSize()); } }
+function pinBottom() { wrap.scrollTop = wrap.scrollHeight; if (S.sel) { const sc = $("#selview .sc"); sc.scrollTop = sc.scrollHeight; } }
+function build(m) {
+  clearTimeout(P.timer); P.timer = null; P.playing = false; P.wait = null; S.buf = ""; S.sel = false;
+  if (term) term.dispose(); if (desk) { desk.dispose(); desk = null; }
+  const cap = P.cap = window.CAPTURES[capName()];
+  $("#term").innerHTML = ""; $("#desk").innerHTML = "";
+  term = new Terminal({ cols: cap.cols, rows: cap.rows, fontSize: 12, fontFamily: MONO, scrollback: 2000, theme: THEME, cursorBlink: false, allowProposedApi: true });
+  term.open($("#term")); term.onData(onData); term.onScroll(scrolled);
+  measure(); sizeTerm(); typingMode();
+  if (S.width === "C" && S.land === "off") { $("#deskbox").hidden = false; desk = new Terminal({ cols: 120, rows: 30, fontSize: REAL ? 4 : 5, fontFamily: MONO, scrollback: 0, theme: THEME, disableStdin: true }); desk.open($("#desk")); }
+  const evs = cap.events; let i = 0, waits = 0, data = "";
+  for (; i < evs.length; i++) { const e = evs[i]; if (e[1] === "o") data += e[2]; else if (e[1] === "p") { if (waits === m) break; waits++; } else break; }
+  P.i = i; P.m = waits; ui();
+  out(data, () => { arrive(); wrap.scrollLeft = 0; pinBottom(); });
+}
+function out(data, done) { term.write(data, done); if (desk) desk.write(data); if (S.width === "B" || S.sel) flowSoon(); }
+function arrive() { const e = P.cap.events[P.i]; P.playing = false; P.wait = !e || e[1] !== "p" ? { need: "free" } : { need: e[2], key: e[3], opts: e[4] }; ui(); }
+function play() {
+  P.playing = true; P.wait = null; ui();
+  const tick = () => { const e = P.cap.events[P.i]; if (!e || e[1] !== "o") return arrive(); out(e[2]); P.i++; const n = P.cap.events[P.i]; P.timer = setTimeout(tick, n ? Math.min(180, Math.max(0, n[0] - e[0])) : 0); };
+  tick();
+}
+function pass() { if (S.buf) { term.write((BS + " " + BS).repeat(S.buf.length)); S.buf = ""; } P.m++; P.i++; play(); }
+function scrolled() { const b = term.buffer.active, up = b.viewportY < b.baseY; if (up) S.flags.scrolled = true; $("#latest").hidden = !up || S.width === "B"; walk(); check(); }
+function typingMode() { if (!term) return; const direct = S.typing === "direct"; term.options.disableStdin = !direct; if (term.textarea) term.textarea.setAttribute("inputmode", direct ? "text" : "none"); }
+
+/* the copy of the screen as text: wrapped rows joined, colours kept */
+function cellStyle(c) {
+  let fg = c.isFgRGB() ? "#" + c.getFgColor().toString(16).padStart(6, "0") : c.isFgPalette() ? color(c.getFgColor()) : "", bg = c.isBgRGB() ? "#" + c.getBgColor().toString(16).padStart(6, "0") : c.isBgPalette() ? color(c.getBgColor()) : "";
+  if (c.isInverse()) { const t = fg || THEME.foreground; fg = bg || THEME.background; bg = t; }
+  return (fg ? `color:${fg};` : "") + (bg ? `background:${bg};` : "") + (c.isBold() ? "font-weight:500;" : "") + (c.isDim() ? "opacity:.6;" : "");
+}
+function copyHtml(from, to) {
+  const b = term.buffer.active, cell = b.getNullCell(), lines = []; let html = "";
+  for (let y = from; y < to; y++) {
+    const L = b.getLine(y); if (!L) continue;
+    const last = L.translateToString(true).length; let run = "", cur = "";
+    const flush = () => { if (run) html += cur ? `<span style="${cur}">${esc(run)}</span>` : esc(run); run = ""; };
+    for (let x = 0, w = 0; x < L.length && w < last; x++) { L.getCell(x, cell); const ch = cell.getChars(); if (cell.getWidth() === 0) continue; const st = cellStyle(cell); if (st !== cur) { flush(); cur = st; } run += ch || " "; w += (ch || " ").length; }
+    flush(); const next = b.getLine(y + 1);
+    if (!(next && next.isWrapped)) { lines.push(html); html = ""; }
+  }
+  if (html) lines.push(html);
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  return lines.join("\n");
+}
+function copyText(from, to) { const b = term.buffer.active; let t = ""; for (let y = from; y < to; y++) { const L = b.getLine(y); if (!L) continue; const next = b.getLine(y + 1); t += L.translateToString(!(next && next.isWrapped)) + (next && next.isWrapped ? "" : "\n"); } return t.replace(/\n+$/, "\n"); }
+function flowNow() { flowTimer = null; const b = term.buffer.active, html = copyHtml(0, b.length); if (S.width === "B") { const stick = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 40; $("#flow").innerHTML = html; if (stick) wrap.scrollTop = wrap.scrollHeight; } if (S.sel) $("#seltext").innerHTML = html; }
+function flowSoon() { if (!flowTimer) flowTimer = setTimeout(flowNow, 120); }
+
+/* ---------- what the operator sends ---------- */
+function told(text, merge) { if (merge && S.sent[0] && S.sent[0].startsWith(merge)) S.sent[0] = text; else S.sent.unshift(text); S.sent.length = Math.min(S.sent.length, 6); }
+function input(kind, v) {
+  const w = P.wait, isKey = k => kind === "key" && v === k; S.hint = "";
+  told(kind === "key" ? `Key ${KEYNAME[v]}` : kind === "reply" ? `Key ${v}, from a quick reply` : `Text “${v.length > 40 ? v.slice(0, 40) + "…" : v}”, then Enter`);
+  if (!w) S.hint = "The agent is working. In a live session this would be typed ahead.";
+  else if (w.need === "down") { if (isKey("down")) pass(); else S.hint = isKey("enter") ? "The highlight is on No, exit, so Enter would close Claude Code. Press ↓ first." : "This question is answered with ↓ and then ⏎."; }
+  else if (w.need === "enter") { if (isKey("enter")) pass(); else S.hint = isKey("up") ? "That would move back to No, exit. Press ⏎." : "Press ⏎ to confirm."; }
+  else if (w.need === "prompt") { if (kind === "text" && v.trim()) { pass(); S.flags.sentPrompt = S.typing; S.hint = "The replay shows the prompt that was recorded, not the one you sent."; } else S.hint = isKey("enter") ? "There is nothing to send yet. Type a prompt first." : "The agent is waiting for a prompt."; }
+  else if (w.need === "answer") {
+    const t = kind === "text" ? v.trim() : "", first = (kind === "reply" && v === w.opts[0][0]) || isKey("enter") || (t && (t === w.key || t === w.opts[0][0]));
+    const other = kind === "reply" || (t && w.opts.some(o => o[0] === t));
+    if (first) pass(); else if (other) { pass(); S.hint = "The recording only holds the answer Yes, so the replay carries on as if you chose it."; }
+    else S.hint = isKey("esc") ? "Esc would cancel the question. The recording only holds Yes." : "Pick an answer: a quick reply, ⏎ for the highlighted one, or its number.";
+  } else S.hint = "Sent. The recording ends here, so nothing answers.";
+  ui();
+}
+const REPORT = new RegExp("^" + E + "\\[[?>]?[0-9;]*[cRnu]$|^" + E + "\\[[IO]$|^" + E + "\\[<[0-9;]+[Mm]$|^" + E + "\\[M|^" + E + "[\\]P]");
+const ARROWS = { A: "up", B: "down", C: "right", D: "left" };
+function onData(d) {
+  if (REPORT.test(d)) { S.drops++; side(); return; }
+  if (S.typing !== "direct") return;
+  const arrow = d.length === 3 && d[0] === E && (d[1] === "[" || d[1] === "O") && ARROWS[d[2]];
+  if (arrow) return input("key", arrow);
+  if (d === E) return input("key", "esc"); if (d === "\t") return input("key", "tab"); if (d === String.fromCharCode(3)) return input("key", "ctrlc");
+  const composing = P.wait && (P.wait.need === "prompt" || P.wait.need === "free");
+  if (d === CR) { if (S.buf) { const t = S.buf; if (P.wait && P.wait.need === "free") { term.write(CR + "\n"); S.buf = ""; } input("text", t); } else input("key", "enter"); return; }
+  if (d === DEL) { if (S.buf) { S.buf = S.buf.slice(0, -1); term.write(BS + " " + BS); } return; }
+  if (d.charCodeAt(0) < 32) return;
+  if (composing) { S.buf += d; term.write(d); told(`Typing “${S.buf.slice(-40)}” key by key`, "Typing"); side(); } else input("text", d);
+}
+
+/* ---------- touch: drag to pan and scroll, pinch to zoom ---------- */
+const pts = new Map(); let pinch0 = 0, zoom0 = 12, accY = 0, moved = 0;
+const spread = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+function dragY(dy) {
+  const before = wrap.scrollTop; wrap.scrollTop -= dy; const rest = dy - (before - wrap.scrollTop); if (Math.abs(rest) < 0.5) return;
+  if (term.modes.mouseTrackingMode !== "none") { accY += rest; if (Math.abs(accY) > 40) { told(`Wheel ${accY > 0 ? "up" : "down"}, sent to the agent`, "Wheel"); S.hint = "This agent scrolls its own history, so the drag is sent to it as wheel turns. A replay can't answer them."; accY = 0; ui(); } return; }
+  accY += rest; const lines = Math.trunc(accY / cellH); if (lines) { term.scrollLines(-lines); accY -= lines * cellH; }
+}
+wrap.addEventListener("pointerdown", e => { if (e.pointerType !== "touch" || S.width === "B" || S.sel) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; if (pts.size === 2) { pinch0 = spread(); zoom0 = S.zoom; } });
+wrap.addEventListener("pointermove", e => { const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
+  if (pts.size === 1) { wrap.scrollLeft -= dx; dragY(dy); } else if (pts.size === 2 && S.width === "A" && pinch0) zoomTo(zoom0 * spread() / pinch0); });
+const lift = e => { if (!pts.delete(e.pointerId)) return; if (moved < 8 && S.typing === "direct" && term) term.focus(); };
+wrap.addEventListener("pointerup", lift); wrap.addEventListener("pointercancel", lift);
+wrap.addEventListener("scroll", () => { if (wrap.scrollLeft > 30 && !S.flags.panned) { S.flags.panned = true; walk(); check(); } });
+function zoomTo(px) { px = Math.max(4, Math.min(18, Math.round(px * 2) / 2)); if (px === S.zoom) return; S.zoom = px; S.flags.zoomed = true; setFont(px); walk(); check(); }
+$("#zoom").addEventListener("click", e => { const b = e.target.closest("[data-zoom]"); if (!b) return; zoomTo(b.dataset.zoom === "fit" ? fitSize() : S.zoom + Number(b.dataset.zoom)); });
+
+/* ---------- the app's chrome ---------- */
+$("#keys").innerHTML = KEYS.map(([k, l]) => `<button type="button" data-key="${k}" aria-label="${KEYNAME[k]}">${l}</button>`).join("");
+$("#keys").addEventListener("click", e => { const b = e.target.closest("[data-key]"); if (b) input("key", b.dataset.key); });
+$("#chips").addEventListener("click", e => { const b = e.target.closest("[data-reply]"); if (b) input("reply", b.dataset.reply); });
+const box = $("#compose");
+const sendBox = () => { const v = box.value; if (!v.trim()) { S.hint = "Type something first."; return ui(); } box.value = ""; box.style.height = ""; input("text", v.trim()); };
+$("#send").addEventListener("click", sendBox);
+box.addEventListener("input", () => { box.style.height = ""; box.style.height = Math.min(96, box.scrollHeight) + "px"; walk(); });
+box.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendBox(); } });
+$("#app").addEventListener("focusin", e => { if (e.target === box || (S.typing === "direct" && e.target.classList.contains("xterm-helper-textarea"))) { S.kbd = true; ui(); requestAnimationFrame(pinBottom); } });
+$("#app").addEventListener("focusout", () => setTimeout(() => { const a = document.activeElement; if (S.kbd && !(a === box || (a && a.classList.contains("xterm-helper-textarea")))) { S.kbd = false; ui(); } }, 150));
+$("#latest").addEventListener("click", () => { term.scrollToBottom(); S.flags.latest = true; scrolled(); });
+$("#selbtn").addEventListener("click", () => { S.sel = !S.sel; S.flags.sel = true; if (S.sel) flowNow(); ui(); if (S.sel) pinBottom(); });
+$("#seldone").addEventListener("click", () => { S.sel = false; ui(); });
+function copy(text, what) {
+  const fallback = () => { const r = document.createRange(); r.selectNodeContents($("#seltext")); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); S.hint = "Copy was blocked here. The text is selected: copy it by hand."; ui(); };
+  S.flags.copied = true; try { navigator.clipboard.writeText(text).then(() => { S.hint = `Copied ${what}.`; ui(); }, fallback); } catch (err) { fallback(); }
+}
+$("#copyall").addEventListener("click", () => { const b = term.buffer.active; copy(copyText(0, b.length), "everything the terminal holds"); });
+$("#copyscreen").addEventListener("click", () => { const b = term.buffer.active; copy(copyText(b.viewportY, b.viewportY + term.rows), "this screen"); });
+
+function note() {
+  const codex = S.agent === "codex" ? `<p class="m">Codex takes over the whole screen and keeps its own history, so there is no terminal scrollback to drag through.</p>` : "";
+  const w = { A: `<p>The terminal at the desktop's 120 columns. The phone shows a window onto it: drag to pan, pinch or use − + to zoom, Fit to see every column.</p>`,
+    B: `<p>A copy of the screen as text, laid out at this width. It refreshes as output arrives. It is not a terminal: there is no cursor, and what was drawn as a box is now loose lines.</p>`,
+    C: S.land === "on" ? `<p>Held sideways the phone is nearly as wide as the desktop pane, so the resize is small and this replay uses the 120-column recording.</p>` : `<p>The agent's terminal resized to 54 columns, recorded that way. Everything fits. The keyboard opening would change the rows too; this mock keeps them and scrolls.</p>` }[S.width];
+  const t = S.typing === "direct" ? `<p class="m">Typing goes straight into the terminal, key by key, through the terminal library's own hidden text field.</p>` : `<p class="m">Typing goes into a text box and is sent whole. The keys in the row are sent one at a time.</p>`;
+  return w + t + codex;
+}
+function side() {
+  $("#note").innerHTML = note();
+  $("#sent").innerHTML = S.sent.length ? S.sent.map(t => `<li>${esc(t)}</li>`).join("") : `<li>Nothing yet.</li>`;
+  $("#drops").textContent = S.drops ? `${S.drops} automatic ${S.drops === 1 ? "reply" : "replies"} from the phone's terminal held back. A session asks its terminal questions as it runs, such as which terminal it is. The desktop pane already answers, and a second answer from the phone would reach the agent as stray typing.` : "";
+}
+function ui() {
+  const w = P.wait, st = $("#astate");
+  $("#aname").textContent = S.agent === "codex" ? "Codex" : "Claude Code";
+  st.textContent = P.playing ? "Working" : !w ? "Starting" : w.need === "prompt" || w.need === "free" ? "Ready" : "Needs you";
+  st.className = "st " + (P.playing ? "work" : w && (w.need === "prompt" || w.need === "free") ? "ready" : w ? "need" : "");
+  $("#phone").classList.toggle("land", S.land === "on" && !REAL);
+  wrap.classList.toggle("flowing", S.width === "B");
+  $("#term").classList.toggle("off", S.width === "B"); $("#flow").hidden = S.width !== "B"; $("#zoom").hidden = S.width !== "A" || S.sel; $("#selview").hidden = !S.sel;
+  $("#selbtn").textContent = S.sel ? "Terminal" : "Select";
+  $("#hint").textContent = S.hint;
+  $("#chips").innerHTML = w && w.need === "answer" && S.chips === "on" && w.opts ? w.opts.map(([n, t]) => `<button type="button" data-reply="${esc(n)}" title="${esc(t)}">${esc(n)} · ${esc(t)}</button>`).join("") : "";
+  $("#inbar").hidden = S.typing !== "box"; $("#directnote").hidden = S.typing !== "direct";
+  $("#kbd").hidden = !S.kbd || REAL; $("#kbdnote").textContent = S.land === "on" ? "Held sideways, the Android keyboard takes the whole screen while you type." : "The Android keyboard takes this much of the screen.";
+  $("#deskbox").hidden = !desk;
+  for (const k of ["agent", "width", "typing", "chips", "land"]) $$(`#ctl input[name="${k}"]`).forEach(r => { r.checked = r.value === S[k]; r.nextElementSibling.classList.toggle("seen", !!S.seen[k + r.value]); });
+  side(); walk(); check();
+}
+$("#ctl").addEventListener("change", e => { const t = e.target; if (!(t.name in S)) return; S[t.name] = t.value; S.seen[t.name + t.value] = true; S.hint = "";
+  if (t.name === "agent") build(0); else if (t.name === "width" || t.name === "land") { ui(); build(P.m); } else { typingMode(); ui(); } });
+let rs = null;
+window.addEventListener("resize", () => { clearTimeout(rs); rs = setTimeout(() => { if (REAL) { const l = matchMedia("(orientation: landscape)").matches ? "on" : "off"; if (l !== S.land) { S.land = l; S.seen["land" + l] = true; } } if (term) build(P.m); }, 250); });
+
+/* ---------- walkthrough ---------- */
+const unseen = (k, vals) => vals.filter(v => !S.seen[k + v]).map(v => `label[for="${k}-${v}"]`).join(",");
+const BASE = { agent: "claude", width: "A", typing: "box", chips: "on", land: "off" }, KEEPW = { agent: "claude", typing: "box", chips: "on", land: "off" };
+const STEPS = [
+  { set: BASE, m: 0, title: "A question that needs arrow keys", text: `This is a real Claude Code session, recorded and replayed. It starts by asking whether to trust the folder, and the highlight is on <b>No, exit</b>. In the row of keys under the terminal press <b>↓</b>, then <b>⏎</b>.`, guide: () => P.wait && P.wait.need === "enter" ? `[data-key="enter"]` : `[data-key="down"]`, done: () => P.m >= 2 },
+  { set: BASE, m: 2, title: "Send a prompt", text: `Claude Code is ready. Type anything in the box at the bottom and press the round <b>Send</b> button. The replay then shows the prompt that was recorded, not yours.`, guide: () => box.value.trim() ? "#send" : "#compose", done: () => P.m >= 3 },
+  { set: BASE, m: 3, hold: true, title: "A wide terminal on a narrow phone", text: `Claude Code now asks whether to create a file. The terminal is 120 columns wide, as on your desktop, and the phone shows about half. <b>Drag sideways</b> on it to see the rest (with a mouse, use the scroll bar under it). Then press <b>Fit</b> to see every column at once, and <b>−</b> <b>+</b> to settle on a size.`, guide: () => S.flags.panned ? `[data-g="zoom-fit"]` : "#termwrap", done: () => !!(S.flags.panned && S.flags.zoomed) },
+  { set: KEEPW, m: 3, hold: true, title: "The same screen as reflowed text", text: `Pick <b>B · Reflowed copy</b>. It is a copy of the screen laid out at the phone's width: sentences wrap, and the rules and boxes drawn for 120 columns break.`, guide: () => `label[for="width-B"]`, done: () => S.width === "B" },
+  { set: KEEPW, m: 3, hold: true, title: "The terminal resized to the phone", text: `Pick <b>C · Resize to the phone</b>. This is a second recording, made with the agent's terminal 54 columns wide. It reads best. The panel headed <b>Your desktop pane meanwhile</b> shows the cost.`, guide: () => `label[for="width-C"]`, done: () => S.width === "C" },
+  { set: BASE, m: 3, title: "Answer with a quick reply", text: `Back at desktop width. The numbered answers on the screen are offered as buttons above the keys. Press <b>1 · Yes</b>.`, guide: () => `[data-reply="1"]`, done: () => P.m >= 4 },
+  { set: { ...BASE, chips: "off" }, m: 4, title: "Answer without quick replies", text: `Claude Code asks again, this time to run the file. Quick replies are switched off now. Press <b>⏎</b> in the key row, which picks the highlighted Yes. Typing 1 in the box and pressing Send does the same.`, guide: () => `[data-key="enter"]`, done: () => P.m >= 5 },
+  { set: { ...BASE, typing: "direct" }, m: 5, title: "Type straight into the terminal", text: `The box is gone: typing now goes straight into the terminal. <b>Tap the terminal</b>, type a few words and press Enter on the keyboard. On the phone, watch how the Android keyboard behaves here compared with the box.`, guide: () => "#termwrap", done: () => P.m >= 6 },
+  { set: BASE, m: 6, title: "Scroll back", text: `The answer ran past the top of the screen. <b>Drag down</b> on the terminal to read the start of it (with a mouse, turn the wheel). Then press <b>Latest</b>.`, guide: () => S.flags.scrolled ? `[data-g="latest"]` : "#termwrap", done: () => !!(S.flags.scrolled && S.flags.latest) },
+  { set: BASE, m: 6, hold: true, title: "Select and copy", text: `Press <b>Select</b>. The terminal's text opens as ordinary text: long-press to select as in any app, or press <b>Copy all</b>. Press <b>Done</b> to go back.`, guide: () => S.sel ? `[data-g="copyall"]` : `[data-g="select"]`, done: () => !!(S.flags.sel && S.flags.copied) },
+  { set: BASE, m: 6, hold: true, pre: () => { delete S.seen.landon; if (REAL && S.land === "on") S.seen.landon = true; }, title: "Hold the phone sideways", text: REAL ? `Turn the phone sideways. The terminal is now nearly as wide as the desktop pane. Tap the box to see how much room the keyboard leaves. Turn it back when you have looked.` : `Under <b>Phone held</b> pick <b>Sideways</b>. The terminal is now nearly as wide as the desktop pane. Click the box at the bottom to see what the keyboard does.`, guide: () => REAL ? "" : `label[for="land-on"]`, done: () => !!S.seen.landon },
+  { set: { ...BASE, agent: "codex" }, m: 0, hold: true, title: "Codex", text: `This is a Codex session. Send it a prompt, then answer its question with the quick reply. Codex draws the whole screen itself and keeps its own history, so a drag does not scroll the terminal: it is sent to Codex.`, guide: () => !P.wait ? "" : P.wait.need === "prompt" ? (box.value.trim() ? "#send" : "#compose") : `[data-reply="1"]`, done: () => S.agent === "codex" && P.m >= 2 },
+  { final: true, title: "Your decision", text: `That is all of it. Flip any switch to look again. Then answer the questions at the bottom of the page and press <b>Copy my answers</b>, and paste the result back to me.`, guide: () => "#copy", done: () => false }
+];
+/* on a real phone held upright, size the app so the card, the switches and the app fill one screen */
+function fitReal() {
+  if (!REAL) return;
+  const land = matchMedia("(orientation: landscape)").matches, h = land ? innerHeight - 12 : Math.max(320, innerHeight - $("#walk").offsetHeight - $("#ctl").offsetHeight - 46);
+  if ($("#phone").style.height !== h + "px") { $("#phone").style.height = h + "px"; if (term) requestAnimationFrame(pinBottom); }
+}
+let advTimer = null;
+function enter(i) {
+  if (REAL && i > 0 && !STEPS[i].final) $("#walk").scrollIntoView({ block: "start", behavior: "smooth" });
+  clearTimeout(advTimer); advTimer = null; S.step = i; const st = STEPS[i]; S.flags = {}; S.hint = ""; let rebuild = false;
+  for (const k in st.set || {}) { if (k === "land" && REAL) continue; if (S[k] !== st.set[k]) { S[k] = st.set[k]; if (k !== "typing" && k !== "chips") rebuild = true; } }
+  if (st.pre) st.pre();
+  if (st.m !== undefined && (rebuild || P.m !== st.m || !term)) build(st.m); else { typingMode(); ui(); }
+}
+function walk() {
+  const i = S.step, st = STEPS[i], ok = st.done();
+  const w = $("#walk"), sig = i + "|" + ok;
+  if (w.dataset.sig !== sig) {
+    w.dataset.sig = sig;
+    w.innerHTML = `<div class="wtop"><span class="wstep">Step ${i + 1} of ${STEPS.length}</span><h2>${st.title}</h2><span class="wprog">${ok ? `<span class="ok">Done ✓</span>` : ""}</span></div>
+      <p>${st.text}</p>${ok && st.hold ? `<p class="ok">Done. Look as long as you like, then press Next step.</p>` : ""}
+      <div class="row"><div class="wdots" aria-hidden="true">${STEPS.map((_, k) => `<i class="${k < i ? "ok" : k === i ? "on" : ""}"></i>`).join("")}</div>
+      <button class="ghost" type="button" id="w-back" ${i === 0 ? "disabled" : ""}>Back</button>${st.final ? "" : `<button class="ghost" type="button" id="w-next">${ok ? "Next step" : "Skip this step"}</button>`}<button class="ghost" type="button" id="w-again">Show me where</button></div>`;
+    $("#w-back").onclick = () => enter(Math.max(0, i - 1));
+    if (!st.final) $("#w-next").onclick = () => enter(i + 1);
+    $("#w-again").onclick = () => { const g = $(".guide"); if (g && g.scrollIntoView) g.scrollIntoView({ block: "center", behavior: "smooth" }); };
+    fitReal();
+  }
+  $$(".guide").forEach(e => e.classList.remove("guide"));
+  const sel = ok ? (st.hold ? "#w-next" : "") : st.guide();
+  if (sel) $$(sel).filter(e => !e.disabled).slice(0, sel.startsWith("label") ? 9 : 1).forEach(e => e.classList.add("guide"));
+}
+function check() {
+  const i = S.step, st = STEPS[i];
+  if (st.final || st.hold || advTimer || !st.done()) return;
+  advTimer = setTimeout(() => { advTimer = null; if (S.step === i) enter(i + 1); }, 1400);
+}
+
+/* ---------- decision form ---------- */
+const ask = $("#ask");
+function answers() {
+  const f = new FormData(ask), g = k => f.get(k) || "(not answered)", list = k => f.getAll(k).join(", ") || "none", txt = k => (f.get(k) || "").trim();
+  return ["Quay for Android terminal prototype: my answers", `1. Width: ${g("q_width")}`, `2. Typing: ${g("q_typing")}`, `3. Quick replies: ${g("q_chips")}`,
+    `4. Keys in the row: ${list("q_keys")}${txt("q_morekeys") ? `; missing: ${txt("q_morekeys")}` : ""}`, `5. Selecting and copying: ${list("q_copy")}`, `6. Sideways: ${g("q_land")}`,
+    `7. Tried on the phone: ${g("q_phone")}${txt("q_phonenotes") ? `; ${txt("q_phonenotes")}` : ""}`, `8. Notes: ${txt("notes") || "(none)"}`].join("\n");
+}
+const showAnswers = () => { $("#answer").textContent = answers(); };
+ask.addEventListener("input", showAnswers); ask.addEventListener("change", showAnswers);
+ask.addEventListener("submit", e => { e.preventDefault(); const t = answers(); $("#answer").textContent = t; const done = m => { $("#copied").textContent = m; };
+  const fallback = () => { const r = document.createRange(); r.selectNodeContents($("#answer")); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); done("Copy was blocked. The text is selected below: copy it by hand."); };
+  try { navigator.clipboard.writeText(t).then(() => done("Copied. Paste it back to Claude."), fallback); } catch (err) { fallback(); } });
+
+window.__qt = { S, P, STEPS, enter, input, build, real: REAL, term: () => term };
+showAnswers();
+if (typeof Terminal === "undefined" || !window.CAPTURES) { $("#note").innerHTML = `<p class="m">The terminal library or the recordings did not load, so the phone is empty. Reload the page.</p>`; return; }
+S.seen.widthA = true; S.seen.landoff = true;
+if (REAL && matchMedia("(orientation: landscape)").matches) S.land = "on";
+const start = () => enter(0);
+let begun = false; const once = () => { if (!begun) { begun = true; start(); } };
+(document.fonts && document.fonts.load ? document.fonts.load('12px "Roboto Mono"') : Promise.resolve()).then(once, once); setTimeout(once, 1500);
+})();
+</script>

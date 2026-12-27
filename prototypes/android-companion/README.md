@@ -14,3 +14,15 @@ example data; nothing is wired to Quay.
   a sheet, Allow and Deny on the list, three new-session screens (one form,
   three steps, prompt first), two out-of-reach states and two first screens.
   It has a guided walkthrough and a decision form with one Copy button.
+- `quay-android-terminal.html`: an agent's terminal on a phone. It replays
+  recorded Claude Code and Codex sessions in xterm.js and waits wherever the
+  agent waited for the operator. Switches change the width (the desktop's 120
+  columns with pan and zoom, a reflowed text copy, the terminal resized to 54
+  columns), typing (a box and Send, or straight into the terminal), quick
+  replies, and how the phone is held. On a phone the frame drops away and the
+  page is the true size. It needs `captures.js` beside it and loads xterm.js
+  from a CDN.
+- `captures.js`: the four recordings, made by `capture2.py` (run with a Python
+  that has `pywinpty` and `pyte`) and packed by `make_captures.py`. The
+  recorder starts each CLI in an empty git repo, accepts the folder-trust
+  question, sends two prompts and answers each permission question.
