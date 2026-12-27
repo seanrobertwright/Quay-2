@@ -40,8 +40,9 @@ node server.mjs run --host <the same address> --port 7829
 ```
 
 `init` makes the server key and writes `state/pairing.properties`, which the
-app's build reads. A new phone key is accepted only while the empty file
-`state/allow-pairing` exists; delete it once the phone has connected.
+app's build reads. The empty file `state/allow-pairing` admits one new phone
+key, once, within a day of being made. The server removes the file as it
+accepts the key, so make it again to pair another phone.
 
 ```sh
 cd app

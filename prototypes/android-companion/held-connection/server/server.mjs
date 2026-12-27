@@ -7,7 +7,7 @@
 //   node server.mjs init                 make the server key and pairing.properties
 //   node server.mjs run [--host <ip>]... [--port 7829] [--alert-min 25] [--alert-max 95]
 //
-// A new phone key is accepted only while state/allow-pairing exists.
+// state/allow-pairing admits one new phone key, once, within a day of being made.
 
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash, X509Certificate } from 'node:crypto'
@@ -30,6 +30,7 @@ const PHONE_LOG = path.join(STATE, 'phone-log.jsonl')
 const HEARTBEAT_MS = 60_000
 // The notifications decision: each side treats the link as dead after two missed.
 const MISSED_BEFORE_DEAD = 2
+const PAIRING_OFFER_MS = 24 * 60 * 60_000
 
 function parseArgs(argv) {
   const out = { hosts: [], port: 7829, alertMin: 25, alertMax: 95 }
@@ -92,13 +93,27 @@ function loadClients() {
   return JSON.parse(fs.readFileSync(CLIENTS_FILE, 'utf8'))
 }
 
+// The offer is the file state/allow-pairing. It admits one new key, once, and
+// only within a day of being made. It is removed before the key is saved, so a
+// failure to remove it refuses the key.
+function takePairingOffer() {
+  let made
+  try {
+    made = fs.statSync(ALLOW_PAIRING).mtimeMs
+    fs.unlinkSync(ALLOW_PAIRING)
+  } catch {
+    return false
+  }
+  return Date.now() - made <= PAIRING_OFFER_MS
+}
+
 // Returns the pin when the client key is known, or was just paired.
 function admitClient(cert) {
   if (!cert) return { ok: false, why: 'no client certificate' }
   const pin = spkiPin(cert)
   const clients = loadClients()
   if (clients.some((c) => c.pin === pin)) return { ok: true, pin, fresh: false }
-  if (!fs.existsSync(ALLOW_PAIRING)) return { ok: false, pin, why: 'unknown key and pairing is closed' }
+  if (!takePairingOffer()) return { ok: false, pin, why: 'unknown key and pairing is closed' }
   clients.push({ pin, firstSeen: new Date().toISOString(), keyType: cert.publicKey.asymmetricKeyType })
   fs.writeFileSync(CLIENTS_FILE, JSON.stringify(clients, null, 2))
   return { ok: true, pin, fresh: true }
