@@ -1,4 +1,5 @@
 import { neonPart } from "../../lib/neon.ts";
+import { useChordHint } from "../workspace/useChordHint.ts";
 import { FC, CSSProperties, MouseEvent, ReactNode, useState, useEffect, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -86,6 +87,7 @@ export const TerminalView: FC<TerminalViewProps> = ({
   className = "",
   style,
 }) => {
+  const chord = useChordHint();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const { menu, isRenaming, startRename, renameDone, onContextMenu, onKeyDown } = useTerminalMenu(terminalId, onRename);
   // The terminal body menu (#511), for the xterm terminal it acts on. Focus goes back to that
@@ -350,7 +352,7 @@ export const TerminalView: FC<TerminalViewProps> = ({
                     onZoomPane();
                   }}
                   className="p-1 hover:bg-[#30363d] text-[#8b949e] hover:text-white rounded transition-colors cursor-pointer"
-                  title="Zoom pane (Ctrl+Shift+B z)"
+                  title={`Zoom pane (${chord("z")})`}
                 >
                   <Maximize2 className="w-3 h-3" />
                 </button>

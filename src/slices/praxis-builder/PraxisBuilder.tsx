@@ -140,6 +140,7 @@ import { hostGroupHeader, hostOnlySection, rowBadges, withHostBadge, type RowBad
 import { openPraxisTerminal, type InteractiveCommand, type RunInTerminal } from "./praxisHost.ts";
 import { deletedSinceCommit } from "./changes.ts";
 import { isTextField } from "../workspace/ctrlBPrefix.ts";
+import { useChordHint } from "../workspace/useChordHint.ts";
 import { InspectorSlotContext, type InspectorSlot } from "./inspectorSlot.ts";
 import {
   addNewDraft,
@@ -357,6 +358,7 @@ export const PraxisBuilder: FC<PraxisBuilderProps> = ({
   ref,
 }) => {
   const listId = useId();
+  const chord = useChordHint();
   const builderRef = useRef<HTMLElement | null>(null);
   const conflictRef = useRef<HTMLDivElement | null>(null);
   const helpRef = useRef<HTMLDivElement | null>(null);
@@ -2118,7 +2120,7 @@ export const PraxisBuilder: FC<PraxisBuilderProps> = ({
             Praxis Builder
           </h2>
           <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#21262d] text-[#bc8cff] font-mono border border-[#30363d] shrink-0">
-            Ctrl+Shift+B P
+            {chord("P")}
           </span>
           {project && (
             <span className="text-xs text-[#8b949e] truncate min-w-0" title={project.path}>

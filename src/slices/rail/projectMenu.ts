@@ -3,6 +3,7 @@
 
 import type { ContextMenuItem } from "../overlay/ContextMenu.tsx";
 import type { Project } from "../workspace/types.ts";
+import type { ChordHint } from "../workspace/chordPrefix.ts";
 
 /** What a project menu item asks for. */
 export type ProjectMenuAction =
@@ -33,11 +34,11 @@ export interface ProjectMenuState {
   hideBlocked: string;
 }
 
-/** The project menu for a row in `state`, in order, its groups kept together. */
-export function projectMenu({ collapsed, first, last, hideBlocked }: ProjectMenuState): ProjectMenuEntry[] {
+/** The project menu for a row in `state`, in order, its groups kept together; `chord` writes its chord hints. */
+export function projectMenu({ collapsed, first, last, hideBlocked }: ProjectMenuState, chord: ChordHint): ProjectMenuEntry[] {
   return [
     { action: "newTerminal", name: "New terminal", group: "new", enabled: true },
-    { action: "newWorktree", name: "New worktree…", group: "new", enabled: true, hint: "Ctrl+Shift+B w" },
+    { action: "newWorktree", name: "New worktree…", group: "new", enabled: true, hint: chord("w") },
     { action: "swarm", name: "Swarm preset…", group: "new", enabled: true },
     { action: "topos", name: "Open Topos", group: "tools", enabled: true },
     { action: "settings", name: "Project settings…", group: "tools", enabled: true },

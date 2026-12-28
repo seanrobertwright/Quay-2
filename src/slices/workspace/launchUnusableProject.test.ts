@@ -49,7 +49,7 @@ async function renderRail(): Promise<{ current: Workspace }> {
   const out = { current: null as unknown as Workspace };
   const noop = () => {};
   const Rail = () => {
-    const workspace = useWorkspace();
+    const workspace = useWorkspace("ctrl-shift-b");
     out.current = workspace;
     return createElement(ProjectsPanel, {
       projects: workspace.projects,

@@ -1,4 +1,5 @@
 import { neonPart } from "../../lib/neon.ts";
+import { useChordHint } from "../workspace/useChordHint.ts";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Columns2, Grid2x2, Maximize2, Minimize2, PanelRightClose, PanelRightOpen, Plus, Rows2, Square, X } from "lucide-react";
 import type { StageLayout, TerminalInfo } from "../terminal/types";
@@ -87,11 +88,12 @@ export const StageTabBar = ({
   companion,
 }: StageTabBarProps) => {
   const layoutRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const chord = useChordHint();
   const choices: LayoutChoice[] = [
-    { layout: "single", label: "Single", chord: "Ctrl+Shift+B x", icon: <Square className="w-3.5 h-3.5" />, run: onUnsplit },
-    { layout: "split-horizontal", label: "Split horizontal", chord: "Ctrl+Shift+B %", icon: <Columns2 className="w-3.5 h-3.5" />, run: onSplitHorizontal },
-    { layout: "split-vertical", label: "Split vertical", chord: 'Ctrl+Shift+B "', icon: <Rows2 className="w-3.5 h-3.5" />, run: onSplitVertical },
-    { layout: "grid", label: "2 x 2 grid", chord: "Ctrl+Shift+B g", icon: <Grid2x2 className="w-3.5 h-3.5" />, run: onSplitGrid },
+    { layout: "single", label: "Single", chord: chord("x"), icon: <Square className="w-3.5 h-3.5" />, run: onUnsplit },
+    { layout: "split-horizontal", label: "Split horizontal", chord: chord("%"), icon: <Columns2 className="w-3.5 h-3.5" />, run: onSplitHorizontal },
+    { layout: "split-vertical", label: "Split vertical", chord: chord('"'), icon: <Rows2 className="w-3.5 h-3.5" />, run: onSplitVertical },
+    { layout: "grid", label: "2 x 2 grid", chord: chord("g"), icon: <Grid2x2 className="w-3.5 h-3.5" />, run: onSplitGrid },
   ];
   // A zoomed pane shows in the single layout, but the layout the user chose is the one it came from.
   const zoomed = zoomedFromLayout !== null;
@@ -131,7 +133,7 @@ export const StageTabBar = ({
               onClick={() => onSelectTerminal(term.id)}
               aria-label={term.name}
               aria-current={current ? "true" : undefined}
-              title={index < 9 ? `${term.name} (Ctrl+Shift+B ${index + 1})` : term.name}
+              title={index < 9 ? `${term.name} (${chord(String(index + 1))})` : term.name}
               className={`relative shrink-0 max-w-[12rem] px-3 flex items-center gap-1.5 border-r border-[#30363d] transition-colors ${
                 current ? "bg-[#0d1117] text-white" : "text-[#8b949e] hover:text-[#c9d1d9] hover:bg-[#21262d]"
               }`}
@@ -195,7 +197,7 @@ export const StageTabBar = ({
         type="button"
         onClick={onNewTerminal}
         aria-label="New terminal"
-        title="New terminal (Ctrl+Shift+B n)"
+        title={`New terminal (${chord("n")})`}
         className="shrink-0 w-[34px] grid place-items-center text-[#58a6ff] hover:text-white hover:bg-[#21262d] transition-colors"
       >
         <Plus className="w-4 h-4" />
@@ -235,7 +237,7 @@ export const StageTabBar = ({
           onClick={onToggleZoom}
           aria-label="Zoom pane"
           aria-pressed={zoomed}
-          title={zoomed ? "Restore layout (Ctrl+Shift+B z)" : "Zoom pane (Ctrl+Shift+B z)"}
+          title={`${zoomed ? "Restore layout" : "Zoom pane"} (${chord("z")})`}
           className={`w-6 h-6 grid place-items-center rounded transition-colors ${
             zoomed ? "bg-[#58a6ff]/20 text-[#58a6ff]" : "text-[#8b949e] hover:text-white hover:bg-[#21262d]"
           }`}
@@ -254,6 +256,7 @@ export const StageTabBar = ({
  * own, so the amber waiting dot its view switch would carry shows here instead.
  */
 const CompanionToggleButton = ({ folded, waiting, onToggle }: CompanionToggle) => {
+  const chord = useChordHint();
   const action = folded ? "Unfold companion" : "Fold companion";
   const marked = folded && waiting;
   return (
@@ -262,7 +265,7 @@ const CompanionToggleButton = ({ folded, waiting, onToggle }: CompanionToggle) =
       {...COMPANION_TOGGLE_MARK}
       onClick={onToggle}
       aria-label={marked ? `${action}, a question is waiting` : action}
-      title={`${action} (Ctrl+Shift+B b)`}
+      title={`${action} (${chord("b")})`}
       className="relative w-6 h-6 grid place-items-center rounded text-[#8b949e] hover:text-white hover:bg-[#21262d] transition-colors"
     >
       {folded ? <PanelRightOpen className="w-3.5 h-3.5" aria-hidden="true" /> : <PanelRightClose className="w-3.5 h-3.5" aria-hidden="true" />}

@@ -80,7 +80,7 @@ function fakeBackend(projects: Project[], active: string | null): Backend {
 async function renderWorkspace(): Promise<{ current: Workspace }> {
   const out = { current: null as unknown as Workspace };
   const Probe = () => {
-    out.current = useWorkspace();
+    out.current = useWorkspace("ctrl-shift-b");
     return null;
   };
   await mount(createElement(Probe));

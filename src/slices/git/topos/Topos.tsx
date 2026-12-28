@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useChordHint } from "../../workspace/useChordHint.ts";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { AlertTriangle, ExternalLink, GitBranch, RefreshCw, WifiOff } from "lucide-react";
 import type { RunKind, TerminalInfo } from "../../terminal/types";
@@ -127,6 +128,7 @@ export const Topos: React.FC<ToposProps> = ({
   fileRequest = null,
 }) => {
   const titleId = useId();
+  const chord = useChordHint();
   // One modal layer for every confirm in Topos (#421): while one is open everything else in the panel
   // is inert. A click on the backdrop waits for it too.
   const modal = useToposModal();
@@ -559,7 +561,7 @@ export const Topos: React.FC<ToposProps> = ({
           </h2>
           {wide && (
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#21262d] text-[#bc8cff] font-mono border border-[#30363d] shrink-0">
-              Ctrl+Shift+B C
+              {chord("C")}
             </span>
           )}
           {target && (

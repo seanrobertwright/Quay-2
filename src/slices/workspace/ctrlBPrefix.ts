@@ -1,4 +1,6 @@
-/** How long the `Ctrl+Shift+B` prefix waits for its second key before it lapses. */
+import { isChordPrefixKey, type ChordPrefix, type PrefixKeyEvent } from "./chordPrefix.ts";
+
+/** How long the chord prefix waits for its second key before it lapses. */
 export const CTRL_B_PREFIX_TIMEOUT_MS = 1500;
 
 /** The timer functions the prefix uses, so tests can drive the timeout by hand. */
@@ -13,23 +15,28 @@ const windowClock: PrefixClock = {
 };
 
 /**
- * The pending half of a `Ctrl+Shift+B` chord (tmux/psmux style). The workspace hook owns one for its
+ * The pending half of a chord (tmux/psmux style). The workspace hook owns one for its
  * whole life, so a re-render between the two keys, which tears down and rebuilds the keydown
  * listener, does not drop the prefix.
  */
 export interface CtrlBPrefix {
-  /** Whether `Ctrl+Shift+B` was pressed and no later key has ended it, nor has it timed out. */
+  /** Whether the chord prefix was pressed and no later key has ended it, nor has it timed out. */
   readonly pending: boolean;
+  /** Whether the last press of the chord prefix was left for whatever has focus, as its repeats then are. */
+  readonly passing: boolean;
   /** Starts, or restarts, the prefix window. */
   arm(): void;
   /** Ends the prefix: a chord used it, or a key that is not a chord ended it. */
   end(): void;
+  /** Ends the prefix because its second press goes to whatever has focus. */
+  pass(): void;
   /** Ends the prefix and cancels its timer. Called when the hook unmounts. */
   dispose(): void;
 }
 
 export function createCtrlBPrefix(clock: PrefixClock = windowClock): CtrlBPrefix {
   let pending = false;
+  let passing = false;
   let timer: unknown = null;
 
   const clearTimer = () => {
@@ -43,8 +50,12 @@ export function createCtrlBPrefix(clock: PrefixClock = windowClock): CtrlBPrefix
     get pending() {
       return pending;
     },
+    get passing() {
+      return passing;
+    },
     arm() {
       pending = true;
+      passing = false;
       clearTimer();
       timer = clock.setTimeout(() => {
         pending = false;
@@ -53,15 +64,21 @@ export function createCtrlBPrefix(clock: PrefixClock = windowClock): CtrlBPrefix
     },
     end() {
       pending = false;
+      passing = false;
+    },
+    pass() {
+      pending = false;
+      passing = true;
     },
     dispose() {
       pending = false;
+      passing = false;
       clearTimer();
     },
   };
 }
 
-/** What each `Ctrl+Shift+B` chord does. */
+/** What each chord does. */
 export interface CtrlBActions {
   openNewTerminal(): void;
   splitHorizontal(): void;
@@ -99,17 +116,12 @@ export interface CtrlBActions {
   focusNextPane(): void;
   toggleZoom(): void;
   unsplit(): void;
-  /** `Ctrl+Shift+B 1`..`9`: the zero-based index of the visible terminal to select. */
+  /** The chords `1`..`9`: the zero-based index of the visible terminal to select. */
   selectTerminalAt(index: number): void;
 }
 
 /** The parts of a `KeyboardEvent` the chord handler reads and calls. */
-export interface ChordKeyEvent {
-  key: string;
-  ctrlKey: boolean;
-  shiftKey: boolean;
-  altKey: boolean;
-  metaKey: boolean;
+export interface ChordKeyEvent extends PrefixKeyEvent {
   /** True for the auto-repeat keydowns the OS sends while a key is held. */
   repeat: boolean;
   target: EventTarget | null;
@@ -117,7 +129,7 @@ export interface ChordKeyEvent {
   stopPropagation(): void;
 }
 
-/** The action each lower-cased `Ctrl+Shift+B` chord key runs. `1`..`9` are handled apart from this. */
+/** The action each lower-cased chord key runs. `1`..`9` are handled apart from this. */
 const CHORD_ACTIONS = new Map<string, Exclude<keyof CtrlBActions, "selectTerminalAt">>([
   ["n", "openNewTerminal"],
   ["%", "splitHorizontal"],
@@ -190,11 +202,6 @@ export function isTextField(target: EventTarget | null): boolean {
   }
 }
 
-/** `Ctrl+Shift+B`, the chord prefix. With Shift held the browser reports `B`. */
-function isPrefixKey(e: ChordKeyEvent): boolean {
-  return e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "b";
-}
-
 function chordFor(key: string, actions: CtrlBActions): (() => void) | null {
   const action = CHORD_ACTIONS.get(key.toLowerCase());
   if (action) return actions[action];
@@ -204,11 +211,15 @@ function chordFor(key: string, actions: CtrlBActions): (() => void) | null {
 }
 
 /**
- * Builds the keydown handler for `Ctrl+Shift+B` chords, tmux style. Returns true when it handled,
- * and swallowed, the key; on false the key is left for the terminal or the focused field.
+ * Builds the keydown handler for chords, tmux style, with `chosen` as the chord prefix:
+ * `Ctrl+Shift+B` unless the operator picked another in Settings. Returns true when it handled, and
+ * swallowed, the key; on false the key is left for the terminal or the focused field.
  *
- * - `Ctrl+Shift+B` is swallowed and arms the prefix. Pressing or holding it again restarts the
- *   window. A plain `Ctrl+B` is not the prefix: it goes to the terminal's shell.
+ * - The chord prefix is swallowed and arms the prefix. Holding it restarts the window. No other key
+ *   is the prefix: with `Ctrl+Shift+B` picked, a plain `Ctrl+B` goes to the terminal's shell.
+ * - Pressing `Ctrl+Shift+B` again restarts the window too. Pressing any other chord prefix again
+ *   ends the prefix and leaves that second press for whatever has focus, so the terminal can still
+ *   get the key (`secondPressPasses`). Holding that second press repeats it there.
  * - A chord key runs its action and ends the prefix. The chord key is pressed without `Ctrl`, so a
  *   `Ctrl` key, such as `Ctrl+A` for the shell, ends the prefix and goes to the terminal instead of
  *   running the `a` chord. A modifier-only key leaves the prefix pending. Any other key ends it and
@@ -217,7 +228,8 @@ function chordFor(key: string, actions: CtrlBActions): (() => void) | null {
  */
 export function createCtrlBKeyHandler(
   prefix: CtrlBPrefix,
-  actions: CtrlBActions
+  actions: CtrlBActions,
+  chosen: ChordPrefix
 ): (e: ChordKeyEvent) => boolean {
   const swallow = (e: ChordKeyEvent) => {
     e.preventDefault();
@@ -230,7 +242,14 @@ export function createCtrlBKeyHandler(
       return false;
     }
 
-    if (isPrefixKey(e)) {
+    if (isChordPrefixKey(chosen, e)) {
+      // A repeat goes where its press went: a held first press keeps the prefix pending, and a
+      // held second press keeps reaching whatever has focus.
+      if (e.repeat && prefix.passing) return false;
+      if (prefix.pending && chosen.secondPressPasses && !e.repeat) {
+        prefix.pass();
+        return false;
+      }
       swallow(e);
       prefix.arm();
       return true;

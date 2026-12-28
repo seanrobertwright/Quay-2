@@ -4,7 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shownMenu as shown } from "../../test-support/menuEntries.ts";
-import { projectMenu, projectMenuLabel } from "./projectMenu.ts";
+import { projectMenu as projectMenuWith, projectMenuLabel, type ProjectMenuState } from "./projectMenu.ts";
+import { chordHint } from "../workspace/chordPrefix.ts";
+
+/** The project menu as it reads with the default chord prefix. */
+const projectMenu = (state: ProjectMenuState) => projectMenuWith(state, chordHint("ctrl-shift-b"));
 
 const MIDDLE = { collapsed: false, first: false, last: false, hideBlocked: "" };
 
@@ -50,4 +54,12 @@ test("Hide project is off while the project has running work, with what runs as 
 
 test("the menu is named for the project it acts on", () => {
   assert.equal(projectMenuLabel({ name: "Quay-2" }), "Project Quay-2");
+});
+
+test("the New worktree hint names the chord prefix the operator picked", () => {
+  const hint = (id: Parameters<typeof chordHint>[0]) =>
+    projectMenuWith(MIDDLE, chordHint(id)).find((i) => i.action === "newWorktree")?.hint;
+  assert.equal(hint("ctrl-shift-b"), "Ctrl+Shift+B w");
+  assert.equal(hint("ctrl-a"), "Ctrl+A w");
+  assert.equal(hint("alt-q"), "Alt+Q w");
 });

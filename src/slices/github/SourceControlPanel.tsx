@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useChordHint } from "../workspace/useChordHint.ts";
 import { FileDiff, GitGraph, GitPullRequest, Search, ShieldCheck, Zap } from "lucide-react";
 import { ThinkingOrb } from "../thinking-orbs/ThinkingOrb.tsx";
 import type { LinkRef, LinkSlotName } from "../terminal/types.ts";
@@ -399,10 +400,11 @@ export const SourceControlPanel = ({
     const area = listRef.current;
     (area?.querySelector<HTMLElement>("button[data-row]:not([disabled]), li[tabindex]") ?? area)?.focus();
   }, [outdated, kind, repoPath]);
+  const chord = useChordHint();
   const tools: PanelLauncher[] = [
-    { id: "topos", label: "Topos", shortcut: "Ctrl+Shift+B c", icon: <GitGraph className="w-4 h-4 text-[#58a6ff]" />, onClick: onOpenTopos },
-    { id: "diffs", label: "Diffs", shortcut: "Ctrl+Shift+B d", icon: <FileDiff className="w-4 h-4 text-[#3fb950]" />, onClick: onOpenDiffs },
-    { id: "audit", label: "Pre-PR Audit", shortcut: "Ctrl+Shift+B a", icon: <ShieldCheck className="w-4 h-4 text-[#f85149]" />, onClick: onOpenPrePrAudit },
+    { id: "topos", label: "Topos", shortcut: chord("c"), icon: <GitGraph className="w-4 h-4 text-[#58a6ff]" />, onClick: onOpenTopos },
+    { id: "diffs", label: "Diffs", shortcut: chord("d"), icon: <FileDiff className="w-4 h-4 text-[#3fb950]" />, onClick: onOpenDiffs },
+    { id: "audit", label: "Pre-PR Audit", shortcut: chord("a"), icon: <ShieldCheck className="w-4 h-4 text-[#f85149]" />, onClick: onOpenPrePrAudit },
   ];
 
   return (

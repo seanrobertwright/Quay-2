@@ -2,7 +2,7 @@
 // machine, validated on load, and discrete settings exposed as `Preferences: …` palette commands.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readShellPrefs, writeShellPref, preferenceCommands, parseSpendLimit } from "./shellPrefs.ts";
+import { readShellPrefs, writeShellPref, preferenceCommands, parseSpendLimit, shellSetting } from "./shellPrefs.ts";
 import { memoryStorage } from "../companion/fixtures/companionFixtures.ts";
 
 test("with nothing stored every setting reads its default", () => {
@@ -12,6 +12,7 @@ test("with nothing stored every setting reads its default", () => {
     pieDisplayDelayMs: 150,
     mergeUndoSeconds: 5,
     companionOpensOn: "pull-request",
+    chordPrefix: "ctrl-shift-b",
     statusBar: true,
     soundChime: true,
     chimeVolume: 0.3,
@@ -26,6 +27,7 @@ test("a value set is read back by a later read of the same storage, as after a r
   writeShellPref(storage, "pieDisplayDelayMs", 0);
   writeShellPref(storage, "mergeUndoSeconds", 0);
   writeShellPref(storage, "companionOpensOn", "activity");
+  writeShellPref(storage, "chordPrefix", "alt-q");
   writeShellPref(storage, "statusBar", false);
   writeShellPref(storage, "soundChime", false);
   writeShellPref(storage, "chimeVolume", 0.75);
@@ -36,6 +38,7 @@ test("a value set is read back by a later read of the same storage, as after a r
     pieDisplayDelayMs: 0,
     mergeUndoSeconds: 0,
     companionOpensOn: "activity",
+    chordPrefix: "alt-q",
     statusBar: false,
     soundChime: false,
     chimeVolume: 0.75,
@@ -51,6 +54,7 @@ test("a bad stored value reads as that setting's default and leaves the others a
       quay_pie_display_delay_ms: "200",
       quay_merge_undo_seconds: "NaN",
       quay_companion_opens_on: "repository",
+      quay_chord_prefix: "Ctrl+B",
       quay_status_bar: "1",
       quay_chime_enabled: "",
       quay_chime_volume: "loud",
@@ -63,6 +67,7 @@ test("a bad stored value reads as that setting's default and leaves the others a
     pieDisplayDelayMs: 150,
     mergeUndoSeconds: 5,
     companionOpensOn: "pull-request",
+    chordPrefix: "ctrl-shift-b",
     statusBar: true,
     soundChime: true,
     chimeVolume: 0.3,
@@ -154,6 +159,11 @@ test("every choice is a Preferences palette command per value, and every toggle 
       ["Preferences: Companion opens on: Pull request", true],
       ["Preferences: Companion opens on: Ticket", false],
       ["Preferences: Companion opens on: Activity", false],
+      ["Preferences: Chord prefix: Ctrl+Shift+B", true],
+      ["Preferences: Chord prefix: Ctrl+B", false],
+      ["Preferences: Chord prefix: Ctrl+A", false],
+      ["Preferences: Chord prefix: Alt+Q", false],
+      ["Preferences: Chord prefix: Ctrl+Space", false],
       ["Preferences: Status bar: Turn off", false],
       ["Preferences: Sound chime: Turn on", false],
     ]
@@ -174,4 +184,32 @@ test("running a Preferences command stores its value", () => {
   assert.equal(readShellPrefs(storage).pieLabelOutline, false);
   set("Preferences: Pie label outline: Turn on");
   assert.equal(readShellPrefs(storage).pieLabelOutline, true);
+});
+
+test("the chord prefix is stored by its id, and a value that is not on the list is neither stored nor read", () => {
+  const storage = memoryStorage();
+  writeShellPref(storage, "chordPrefix", "ctrl-a");
+  assert.equal(storage.data.get("quay_chord_prefix"), "ctrl-a");
+  assert.equal(readShellPrefs(storage).chordPrefix, "ctrl-a");
+
+  writeShellPref(storage, "chordPrefix", "ctrl-k" as never);
+  assert.equal(storage.data.get("quay_chord_prefix"), "ctrl-a", "a prefix off the list is not stored");
+  for (const stored of ["", "ctrl-k", "CTRL-A", " ctrl-a", "toString", "0"]) {
+    assert.equal(readShellPrefs(memoryStorage({ quay_chord_prefix: stored })).chordPrefix, "ctrl-shift-b", JSON.stringify(stored));
+  }
+});
+
+test("each chord prefix option says what picking it takes from the terminal", () => {
+  const setting = shellSetting("chordPrefix");
+  assert.deepEqual(
+    setting.options.map((option) => option.label),
+    ["Ctrl+Shift+B", "Ctrl+B", "Ctrl+A", "Alt+Q", "Ctrl+Space"]
+  );
+  for (const option of setting.options) assert.ok(option.detail, option.label);
+  // Its palette command says it too, since picking there applies at once.
+  const commands = preferenceCommands(readShellPrefs(memoryStorage())).filter((c) => c.key === "chordPrefix");
+  assert.deepEqual(
+    commands.map((c) => c.detail),
+    setting.options.map((option) => option.detail)
+  );
 });

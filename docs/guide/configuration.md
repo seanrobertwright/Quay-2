@@ -83,6 +83,14 @@ The [CLI flags reference](../reference/cli-flags.md#how-a-command-line-is-built)
 
 ---
 
+## Chord Prefix
+
+Quay's chords start with `Ctrl+Shift+B`. To start them with another key combination, pick it under **Chord prefix** in **Settings** → **General**, or run one of the command palette's `Preferences: Chord prefix` commands: `Ctrl+B`, `Ctrl+A`, `Alt+Q` or `Ctrl+Space`. The change applies at once and is kept between launches.
+
+Quay keeps the chord prefix, so the terminal does not get that key. With any choice but the default, press it twice to send it to the terminal. [Chord prefix](../reference/shortcuts.md#chord-prefix) in the shortcuts reference lists what each choice takes from the terminal.
+
+---
+
 ## Audio Chimes
 
 Quay 2 can play a chime when an agent needs you:

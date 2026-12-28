@@ -1,5 +1,6 @@
 import { Terminal, Plus } from "lucide-react";
 import { LAUNCH_TERMINAL_MARK } from "./stageElements.ts";
+import { useChordHint } from "../workspace/useChordHint.ts";
 
 interface PlaceholderProps {
   onNewTerminal: () => void;
@@ -8,6 +9,7 @@ interface PlaceholderProps {
 }
 
 export const Placeholder: React.FC<PlaceholderProps> = ({ onNewTerminal, reason }) => {
+  const chord = useChordHint();
   return (
     // The empty stage is a pie surface: plain right-click opens the pie (#648).
     <div data-pie-surface="pie" data-pie-target="empty-stage" className="flex-1 flex flex-col items-center justify-center p-8 bg-[#0d1117] text-[#8b949e] select-none">
@@ -23,7 +25,7 @@ export const Placeholder: React.FC<PlaceholderProps> = ({ onNewTerminal, reason 
         </p>
       )}
       <p className="text-xs text-[#8b949e] max-w-sm text-center mb-6 font-mono">
-        Press <kbd className="px-1.5 py-0.5 bg-[#21262d] border border-[#30363d] rounded text-white text-[11px]">Ctrl+Shift+B N</kbd> or click below to launch an AI Agent, PowerShell, or a custom Command.
+        Press <kbd className="px-1.5 py-0.5 bg-[#21262d] border border-[#30363d] rounded text-white text-[11px]">{chord("N")}</kbd> or click below to launch an AI Agent, PowerShell, or a custom Command.
       </p>
       <button
         {...LAUNCH_TERMINAL_MARK}

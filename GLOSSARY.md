@@ -222,6 +222,16 @@ that one saved setting off and on, from wherever it is done, and Quay stays mute
 until it is unmuted. The chime volume is kept while muted.
 _Avoid_: silent mode, do not disturb, sound off
 
+**Chord prefix**:
+The key combination that starts a chord: `Ctrl+Shift+B`, unless the operator picks another in
+Settings. Quay keeps it, so the terminal doesn't get it.
+_Avoid_: prefix chord, prefix key chord, leader key, plain "prefix" where an A2A message prefix could be meant
+
+**Chord**:
+The chord prefix, then one more key, which runs an action: `Ctrl+Shift+B z` zooms the pane. A
+shortcut pressed in one go, such as `Ctrl+K` or `Alt+1`, is not a chord.
+_Avoid_: chord for the chord prefix alone, key sequence
+
 ## Agent surfaces
 
 The terms of the A2UI surfaces spec.

@@ -4,7 +4,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shownMenu as shown } from "../../test-support/menuEntries.ts";
-import { terminalBodyMenu, terminalMenu, terminalMenuLabel, type TerminalMenuTarget } from "./terminalMenu.ts";
+import {
+  terminalBodyMenu as terminalBodyMenuWith,
+  terminalMenu as terminalMenuWith,
+  terminalMenuLabel,
+  type TerminalMenuSurface,
+  type TerminalMenuTarget,
+} from "./terminalMenu.ts";
+import { chordHint } from "../workspace/chordPrefix.ts";
+
+const DEFAULT_CHORD = chordHint("ctrl-shift-b");
+/** The menus as they read with the default chord prefix. */
+const terminalMenu = (terminal: TerminalMenuTarget, surface: TerminalMenuSurface) => terminalMenuWith(terminal, surface, DEFAULT_CHORD);
+const terminalBodyMenu = (terminal: TerminalMenuTarget, paneCount: number, hasSelection: boolean) =>
+  terminalBodyMenuWith(terminal, paneCount, hasSelection, DEFAULT_CHORD);
 
 const claude: TerminalMenuTarget = { name: "claude-1", run_kind: "claude", claude_status: "working", live_mode: "skip" };
 
@@ -114,4 +127,12 @@ test("Copy is disabled with its reason when nothing is selected, and the rest of
     "Find… [Ctrl+F]",
     "Copy scrollback",
   ]);
+});
+
+test("the Zoom pane hint names the chord prefix the operator picked, in the pane menu and the body menu", () => {
+  const ctrlB = chordHint("ctrl-b");
+  const zoom = (items: { action: string; hint?: string }[]) => items.find((i) => i.action === "zoomPane")?.hint;
+  assert.equal(zoom(terminalMenuWith(claude, { kind: "pane", paneCount: 2 }, ctrlB)), "Ctrl+B z");
+  assert.equal(zoom(terminalBodyMenuWith(claude, 2, false, ctrlB)), "Ctrl+B z");
+  assert.equal(zoom(terminalBodyMenuWith(claude, 2, false, chordHint("ctrl-space"))), "Ctrl+Space z");
 });

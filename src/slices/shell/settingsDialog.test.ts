@@ -18,6 +18,7 @@ const DEFAULTS: ShellPrefs = {
   pieDisplayDelayMs: 150,
   mergeUndoSeconds: 5,
   companionOpensOn: "pull-request",
+  chordPrefix: "ctrl-shift-b",
   statusBar: true,
   soundChime: true,
   chimeVolume: 0.3,
@@ -437,4 +438,35 @@ test("an amount the daily spend limit can't take is not stored and says why", as
   await act(async () => field.dispatchEvent(new Event("focusout", { bubbles: true })));
   assert.equal(field.getAttribute("aria-invalid"), "false");
   assert.deepEqual(set, [["dailySpendLimitUsd", 30]]);
+});
+
+test("General holds the Chord prefix setting, and the picked prefix says what it takes from the terminal", async () => {
+  const { container, set, rerender } = await render();
+  const dlg = dialog(container);
+  const group = () => radioGroup(dlg, "Chord prefix");
+  assert.deepEqual(radios(group()), [
+    ["Ctrl+Shift+B", "true"],
+    ["Ctrl+B", "false"],
+    ["Ctrl+A", "false"],
+    ["Alt+Q", "false"],
+    ["Ctrl+Space", "false"],
+  ]);
+  const described = () => {
+    const checked = group().querySelector<HTMLElement>('[role=radio][aria-checked="true"]');
+    const id = checked?.getAttribute("aria-describedby");
+    return id ? document.getElementById(id)?.textContent ?? "" : "";
+  };
+  assert.match(described(), /takes no key from the terminal/);
+  assert.equal(
+    group().querySelectorAll("[role=radio][aria-describedby]").length,
+    1,
+    "only the picked prefix is described"
+  );
+
+  const ctrlA = [...group().querySelectorAll<HTMLElement>("[role=radio]")].find((r) => r.textContent?.trim() === "Ctrl+A")!;
+  await act(async () => ctrlA.click());
+  assert.deepEqual(set, [["chordPrefix", "ctrl-a"]]);
+
+  await rerender({ prefs: { ...DEFAULTS, chordPrefix: "ctrl-a" } });
+  assert.match(described(), /only when you press it twice/);
 });

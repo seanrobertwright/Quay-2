@@ -16,6 +16,7 @@ import {
   type TerminalMenuSurface,
 } from "./terminalMenu.ts";
 import type { TerminalInfo } from "./types.ts";
+import { useChordHint } from "../workspace/useChordHint.ts";
 
 /** What each of a surface's items does; the folder actions are this module's own. */
 export type TerminalMenuHandlers = Record<Exclude<TerminalMenuAction, "copyWorkingDirectory" | "openFolder">, () => void>;
@@ -38,7 +39,8 @@ interface TerminalMenuProps {
 }
 
 export const TerminalMenu: FC<TerminalMenuProps> = ({ terminal, surface, at, onClose, handlers }) => {
-  const items = bindMenuItems<TerminalMenuAction>(terminalMenu(terminal, surface), { ...handlers, ...folderHandlers(terminal) });
+  const chord = useChordHint();
+  const items = bindMenuItems<TerminalMenuAction>(terminalMenu(terminal, surface, chord), { ...handlers, ...folderHandlers(terminal) });
   return <ContextMenu label={terminalMenuLabel(terminal)} items={items} at={at} onClose={onClose} />;
 };
 
@@ -58,7 +60,8 @@ interface TerminalBodyMenuProps {
 
 /** The menu Shift+right-click, Shift+F10 or the Menu key opens in a terminal's body. Copy reads whether there is a selection as the menu opens. */
 export const TerminalBodyMenu: FC<TerminalBodyMenuProps> = ({ terminal, paneCount, term, scrollback, at, onClose, handlers }) => {
-  const items = bindMenuItems<TerminalMenuAction | ClipboardMenuAction>(terminalBodyMenu(terminal, paneCount, term.hasSelection()), {
+  const chord = useChordHint();
+  const items = bindMenuItems<TerminalMenuAction | ClipboardMenuAction>(terminalBodyMenu(terminal, paneCount, term.hasSelection(), chord), {
     ...handlers,
     ...folderHandlers(terminal),
     copy: () => copySelection(term),

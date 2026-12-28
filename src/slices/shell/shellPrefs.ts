@@ -3,6 +3,7 @@
 // is read: a missing or unknown stored value reads as the setting's default.
 import { OPENS_ON_KEY, type CompanionOpensOn, type PrefsStorage } from "../companion/companionPrefs.ts";
 import { PIE_PALETTES, paletteColors, type PiePaletteId } from "../pie/piePalettes.ts";
+import { CHORD_PREFIXES, DEFAULT_CHORD_PREFIX, type ChordPrefixId } from "../workspace/chordPrefix.ts";
 
 /** Every shell preference's current value. */
 export interface ShellPrefs {
@@ -13,6 +14,8 @@ export interface ShellPrefs {
   /** How long a Merge waits, with Cancel, before it runs, in s; 0 is Off. */
   mergeUndoSeconds: 0 | 3 | 5 | 10;
   companionOpensOn: CompanionOpensOn;
+  /** The key combination that starts a chord. */
+  chordPrefix: ChordPrefixId;
   /** Whether the full-width status bar along the bottom of the window is shown. */
   statusBar: boolean;
   soundChime: boolean;
@@ -31,6 +34,8 @@ export type SetShellPref = <K extends ShellPrefKey>(key: K, value: ShellPrefs[K]
 export interface PrefOption<V> {
   value: V;
   label: string;
+  /** What picking this value means: under the setting while it is picked, and on its palette command. */
+  detail?: string;
 }
 
 interface ShellSettingBase<K extends ShellPrefKey> {
@@ -80,6 +85,7 @@ type SettingTable = {
   pieDisplayDelayMs: DiscreteShellSetting<"pieDisplayDelayMs">;
   mergeUndoSeconds: DiscreteShellSetting<"mergeUndoSeconds">;
   companionOpensOn: DiscreteShellSetting<"companionOpensOn">;
+  chordPrefix: DiscreteShellSetting<"chordPrefix">;
   statusBar: DiscreteShellSetting<"statusBar">;
   soundChime: DiscreteShellSetting<"soundChime">;
   chimeVolume: RangeShellSetting<"chimeVolume">;
@@ -156,6 +162,14 @@ const SETTINGS: SettingTable = {
       { value: "activity", label: "Activity" },
     ],
     defaultValue: "pull-request",
+  },
+  chordPrefix: {
+    key: "chordPrefix",
+    label: "Chord prefix",
+    storageKey: "quay_chord_prefix",
+    kind: "choice",
+    options: CHORD_PREFIXES.map((prefix) => ({ value: prefix.id, label: prefix.label, detail: prefix.detail })),
+    defaultValue: DEFAULT_CHORD_PREFIX,
   },
   statusBar: {
     key: "statusBar",
@@ -282,6 +296,8 @@ export interface PreferenceCommand {
   title: string;
   key: ShellPrefKey;
   value: ShellPrefs[ShellPrefKey];
+  /** What picking the value means, for a value that says so. */
+  detail?: string;
   /** Whether the setting already has this value. */
   current: boolean;
 }
@@ -310,6 +326,7 @@ export function preferenceCommands(prefs: ShellPrefs): PreferenceCommand[] {
       title: `Preferences: ${setting.label}: ${option.label}`,
       key: setting.key,
       value: option.value,
+      detail: option.detail,
       current: option.value === now,
     }));
   });
