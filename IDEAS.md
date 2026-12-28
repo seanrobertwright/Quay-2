@@ -39,12 +39,13 @@ This document captures the strategic features, architectural proposals, and futu
 * **Hide and Show Projects**: **Hide project** in a project's menu takes a project out of the Projects panel but keeps its views, settings and place in the project order, and it stays hidden between launches. A "N hidden" line at the bottom of the project list opens the hidden projects, each with **Show**, which puts it back where it was. Quay won't hide a project while a terminal runs or a Group chat is live in it or one of its worktrees, and starting work in a hidden project, or opening its folder from the Open Project dialog, shows it again. A hidden project leaves the command palette and the terminal status list, and gets no background reads and no action cards. Spec #1183, PRs #1194, #1229, #1230, #1231 and #1234, with follow-ups #1233, #1243, #1246 and #1248. The live check is recorded in #1189. This covers enhancement 15 and priority P21 below.
 * **Expand All / Collapse All Projects**: One button in the Projects panel header toggles every project's fold state at once — it collapses all project cards when any is open and expands them all otherwise, and leaves each project's own header toggles untouched. This covers enhancement 18 and priority P26 below.
 * **Files Section**: Each project card in the Projects panel has a folded **Files** section that shows, as a tree, the folders and files of the project's folder or of the worktree of the card's selected row. Folders list when expanded, a page of 500 at a time; entries git ignores are dimmed; links are listed but never followed; clicking a file opens it in VS Code, and a row menu offers Reveal in Explorer, Copy path and Copy relative path. Expanded folders update live, with a **Refresh** button as backup. Spec #1310; see [the Files section feature page](docs/features/files-section.md). This covers enhancement 9 and priority P13 below.
+* **System One Connection**: Quay knows which System One backend answers quick typed judgments, the local Laya or the hosted Jev, and shows whether it can. One app-wide choice in the **System One** part of Settings → Connections is *local only* (the default), *local first* or *hosted first*. A **Local-only project** mark, the marker file `.claude/system-one-local-only` set by a checkbox in the project's settings, overrides the choice for that project and the folders below it. With **Run laya-serve when Quay starts** on, Quay runs one `laya-serve`, probes it, restarts it a limited number of times and writes its output to `laya-serve.log`; a `laya-serve` that is already running is adopted and never stopped. The Jev key is kept in Windows Credential Manager. A **System One** item in the status bar names the backend that answers. No Quay feature calls System One yet, and the `quay_system_one_eval` MCP tool for agents is not built. Spec #1342, PRs #1354, #1355, #1356, #1360, #1361, #1362, #1366 and #1367, shipped in v0.12.1. This covers the first version of strategic Feature 3 and priority P15 below.
 
 ---
 
 ## 2. Leftover Proposed Features (Strategic Roadmap)
 
-During the analysis of your local Claude Code session logs across `AI-WS-SDK`, `claude-mods`, `AIC-reader`, and `fpv`, **3 major strategic features** were recommended. Feature 2 is done, and Feature 1's first version is done as action cards. Feature 3 remains on the roadmap.
+During the analysis of your local Claude Code session logs across `AI-WS-SDK`, `claude-mods`, `AIC-reader`, and `fpv`, **3 major strategic features** were recommended. Feature 2 is done, Feature 1's first version is done as action cards, and Feature 3's first version is done as the System One connection.
 
 ---
 
@@ -108,9 +109,14 @@ Selecting any node on the graph displays the spec requirements, dependency statu
 
 ---
 
-### Feature 3: "System One" Local LLM Sidecar & Laya/Jev Lifecycle Supervisor
+### Feature 3: "System One" Local LLM Sidecar & Laya/Jev Lifecycle Supervisor [V1 COMPLETED ✅]
 
-#### Overview
+#### Outcome
+
+Built as the **System One connection** in v0.12.1 (spec #1342, PRs #1354, #1355, #1356, #1360, #1361, #1362, #1366 and #1367; map #1331). The spec built the connection only: the app-wide choice of backend, the Local-only project mark, the supervised or adopted `laya-serve`, the Jev key in Windows Credential Manager, the status bar item and the System One part of Settings → Connections. See the status overview.
+* **Still open**: No Quay feature calls System One yet; spec #1342 leaves each caller to its own spec. The `quay_system_one_eval` MCP tool described below is not built, so agents in Quay's terminals cannot ask System One through Quay. Other local servers (Ollama) and other hosted models (Anthropic, OpenAI) are not supported.
+
+#### Overview (as first proposed)
 
 A local model supervisor embedded in Quay 2's Rust backend that manages the lifecycle of local loopback endpoints (such as `laya-serve` or local Ollama instances) and provides a secure proxy for cloud fallback models (Jev / Anthropic / OpenAI).
 
@@ -264,8 +270,9 @@ Two notebook pages, kept in `.ideas/`. The numbers are the notebook's own.
 ### Ideas to explore
 
 * **1.** **Praxis server, with a backend UI and an Android app.** It reads as a
-  server that lets Quay be reached away from the desk, which is also what
-  idea 3 needs.
+  server that lets Quay be reached away from the desk. Idea 3 no longer
+  waits on it: map #1438 plans the phone app to connect straight to Quay on
+  the PC. The server itself is not planned.
 * **2.** **Agentic group chat.** Create an orchestrated "chat room" for agents. The
   user picks how many agents and states the problem, and a chat-room window
   opens so the user can watch. Example: ten agents asked to "recommend
@@ -279,7 +286,11 @@ Two notebook pages, kept in `.ideas/`. The numbers are the notebook's own.
     begin the work on consensus: the operator approves the plan at a gate first.
 * **3.** **Quay mobile app for Android, built with Tauri.** Quay's core is Windows
   ConPTY terminals, so a phone app is a remote client for a desktop Quay.
-  It depends on a server like idea 1.
+  Being planned in map #1438, charted 2026-12-26, as a companion app: agents
+  keep running on the PC, and the phone connects to Quay there directly, on
+  the same Wi-Fi or over the operator's own private network, with no server
+  like idea 1 and no cloud service. The map chose Kotlin with Jetpack
+  Compose, not Tauri. Its spec and build tickets are not written yet (#1452).
 * **4.** **GitKraken-like functionality ("GitKraken in Quay", or GiQ).** Done as
   Topos; see the status overview.
 * **5.** **Observability in Quay.** May belong to AI-WS-SDK: the SDK provides the
@@ -396,7 +407,10 @@ P24, the attention queue bug, was fixed out of turn from spec #1176, which
 closed on 2026-12-08. P11 shipped as polling from spec #1236, which closed on
 2026-12-11; its webhooks and fetch on push were deferred. P13 was done out
 of turn as the Files section from spec #1310, on 2026-12-13. P26 was done out
-of turn on 2026-12-14. P8 is the next unfinished priority.
+of turn on 2026-12-14. P15 was done out of turn as the System One connection
+from spec #1342, which closed on 2026-12-17. The Android app of P19 is being
+planned in map #1438, with no Praxis server before it. P8 is the next
+unfinished priority.
 The next items are the quickest to build: each is a small first step on code
 that already exists. The rest are ranked by value against effort. Effort is
 S, M or L.
@@ -417,11 +431,11 @@ S, M or L.
 | **P12** ✅ | **Status bar** (enhancement 6) | M | **Done.** Full-width 26 px status bar along the bottom edge of the window (`src/slices/shell/StatusBar.tsx`) with selected project & branch, Archon health (`archon_check_health`), Waiting on you count, and today's spend; toggled in Settings → General, Command Palette, or right-click **Hide status bar**, hiding the module bar's duplicate spend ticker while shown. P5 daily limit colours are wired (#1091); agent usage/rate-limit meters and plugin items remain follow-ups. |
 | **P13** ✅ | **File explorer** (enhancement 9) | M | **Done as the Files section** from spec #1310 in PRs #1320, #1321, #1322, #1323, #1324, #1325 and #1329: a folded card section in each project card that shows the folder of the card's selected row, the project's or a worktree's, as a tree. Folders list a page at a time, entries git ignores are dimmed, links are never followed, a file opens in VS Code, and expanded folders update live. See [the Files section feature page](docs/features/files-section.md). |
 | **P14** ✅ | **Visual "What's Next?" Pipeline Runner** | M | **Done as action cards** in v0.11.0 (spec #1108, PRs #1122 to #1135): **Implement ticket** and **Review changes** cards in the Projects panel, sent on the operator's click, with a card record and `pnpm cards:report`. Judging v1 is #1121, due on or after 2026-12-20. See [the Action cards feature page](docs/features/action-cards.md). |
-| **P15** | **"System One" Laya Process Supervisor** | M | Self-contained in the backend, but no current work depends on it. |
+| **P15** ✅ | **"System One" Laya Process Supervisor** | M | **Done as the System One connection** in v0.12.1, from spec #1342 in PRs #1354, #1355, #1356, #1360, #1361, #1362, #1366 and #1367: one app-wide choice of backend (local only by default), a Local-only project mark, a `laya-serve` that Quay runs and restarts or adopts, the Jev key in Windows Credential Manager, a status bar item and a System One part of Settings → Connections. No Quay feature calls System One yet, and the `quay_system_one_eval` MCP tool is not built. |
 | **P16** | **Administrator PowerShell** (idea 9) | M–L | Needed for admin tasks such as the kill audit, but a security boundary; design first. |
 | **P17** ✅ | **Agentic group chat** (idea 2) | L | **Built as Group chat** from spec #882: a read-only deliberation in a stage tab with fixed phases, a round cap, a room budget and a gate the operator decides at. See [the Group chat feature page](docs/features/group-chat.md). |
 | **P18** | **Observability** (idea 5) | L | Cross-repo with AI-WS-SDK; the error logs it builds on are done. |
-| **P19** | **Praxis server** (idea 1) and **Android app** (idea 3) | L | Largest scope; the server comes first. |
+| **P19** | **Praxis server** (idea 1) and **Android app** (idea 3) | L | Largest scope. **The Android app is being planned** in map #1438, charted 2026-12-26, as a companion app in Kotlin with Jetpack Compose that connects straight to Quay on the PC, on the same Wi-Fi or over the operator's own private network, so it no longer waits on a server. Its spec and build tickets are not written yet (#1452). The Praxis server is not planned. |
 | **P20** | **Edit a swarm** (enhancement 14) | M–L | Added after the ranking above, so it sits last rather than by value. Quay first needs a saved record of a launched swarm; adding an agent to it then builds on the swarm builder's form and the A2A bus. |
 | **P21** ✅ | **Hide and show projects** (enhancement 15) | S | **Done** from spec #1183 in PRs #1194, #1229, #1230, #1231 and #1234, with follow-ups #1233, #1243, #1246 and #1248. **Hide project** in the project menu, a "N hidden" line with **Show**, a saved hidden flag, and no hide while a terminal runs or a Group chat is live; starting work in a hidden project or opening it from the Open Project dialog shows it again. A hidden project leaves the command palette and the terminal status list, and gets no background reads and no action cards. |
 | **P22** ✅ | **Mute button in the status bar** (enhancement 16) | S | **Done.** A speaker button at the right end of the status bar (`src/slices/shell/StatusBar.tsx`) that turns the saved **Sound chime** setting off and on, with `aria-pressed` and a crossed-out speaker while muted. The chime volume is kept, and Quay stays muted across launches until unmuted. |
