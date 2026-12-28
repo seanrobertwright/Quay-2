@@ -1,9 +1,13 @@
 import { neonPart } from "../../lib/neon.ts";
 import { useChordHint } from "../workspace/useChordHint.ts";
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Columns2, Grid2x2, Maximize2, Minimize2, PanelRightClose, PanelRightOpen, Plus, Rows2, Square, X } from "lucide-react";
 import type { StageLayout, TerminalInfo } from "../terminal/types";
+import type { ContextMenuItem } from "../overlay/ContextMenu.tsx";
 import type { StageToolTab } from "./stageTools.ts";
+import { AllTabsButton, TabFade, TabScrollArrow } from "./TabScrollControls.tsx";
+import { TAB_FADE } from "./tabScroll.ts";
+import { useTabScroll } from "./useTabScroll.ts";
 
 /** The stage tab bar's height, in CSS px. */
 export const STAGE_TAB_BAR_HEIGHT = 34;
@@ -64,7 +68,8 @@ interface LayoutChoice {
 /**
  * The bar on top of the stage, `STAGE_TAB_BAR_HEIGHT` tall: a tab per terminal of the active
  * project, then a tab per open stage tab tool, then the locked surface tabs' menu, then New terminal, with the layout switchers,
- * Zoom and the companion's toggle on the right. A terminal tab selects its terminal: it focuses the pane that shows it, or
+ * Zoom and the companion's toggle on the right. While the tabs don't fit, an arrow at each end
+ * scrolls them, and the All tabs button after them lists them in a menu. A terminal tab selects its terminal: it focuses the pane that shows it, or
  * else takes over the focused pane. A tool tab brings its tool in front of the panes. Tabs are plain
  * buttons marked current, not ARIA tabs, since the panes they show are not tab panels.
  */
@@ -111,86 +116,123 @@ export const StageTabBar = ({
   };
 
   // A terminal selected from elsewhere, such as a chord, brings its tab into view.
-  const tabsRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const tab = tabsRef.current?.querySelector<HTMLElement>('[aria-current="true"]');
-    tab?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [currentTerminalId, frontToolId]);
+  const scroll = useTabScroll(frontToolId === null ? `terminal ${currentTerminalId}` : `tool ${frontToolId}`);
+  // The current tab may have been scrolled away, and choosing it again changes nothing that would bring it back.
+  const choose = (select: () => void, current: boolean) => {
+    if (current) scroll.reveal();
+    select();
+  };
+  const allTabs: ContextMenuItem[] = [
+    ...terminals.map((term) => ({
+      id: `terminal ${term.id}`,
+      name: term.name,
+      enabled: true,
+      group: "terminals",
+      hint: term.run_kind,
+      checked: frontToolId === null && term.id === currentTerminalId,
+      onChoose: () => choose(() => onSelectTerminal(term.id), frontToolId === null && term.id === currentTerminalId),
+    })),
+    ...tools.map((tool) => ({
+      id: `tool ${tool.id}`,
+      name: tool.label,
+      enabled: true,
+      group: "tools",
+      hint: [tool.from, tool.waits ? "waiting on you" : undefined].filter(Boolean).join(", ") || undefined,
+      title: tool.name,
+      checked: tool.id === frontToolId,
+      onChoose: () => choose(() => onSelectTool?.(tool.id), tool.id === frontToolId),
+    })),
+  ];
 
   return (
     <div
       style={{ height: STAGE_TAB_BAR_HEIGHT }}
       className="shrink-0 z-10 flex items-stretch bg-[#161b22] border-b border-[#30363d] text-xs select-none"
     >
-      <div ref={tabsRef} role="group" aria-label="Stage tabs" className="min-w-0 flex items-stretch overflow-x-auto">
-        {terminals.map((term, index) => {
-          const current = frontToolId === null && term.id === currentTerminalId;
-          return (
-            <button
-              key={term.id}
-              type="button"
-              data-terminal-id={term.id}
-              onClick={() => onSelectTerminal(term.id)}
-              aria-label={term.name}
-              aria-current={current ? "true" : undefined}
-              title={index < 9 ? `${term.name} (${chord(String(index + 1))})` : term.name}
-              className={`relative shrink-0 max-w-[12rem] px-3 flex items-center gap-1.5 border-r border-[#30363d] transition-colors ${
-                current ? "bg-[#0d1117] text-white" : "text-[#8b949e] hover:text-[#c9d1d9] hover:bg-[#21262d]"
-              }`}
-            >
-              {current && <span aria-hidden="true" data-neon={neonPart("edge", true)} className="absolute left-0 right-0 bottom-0 h-[2px]" />}
-              <span className="truncate">{term.name}</span>
-              <span aria-hidden="true" className="shrink-0 text-[10px] text-[#8b949e] font-mono">
-                {term.run_kind}
-              </span>
-            </button>
-          );
-        })}
-        {tools.map((tool) => {
-          const current = tool.id === frontToolId;
-          return (
-            <div
-              key={tool.id}
-              className={`relative shrink-0 flex items-stretch border-r border-[#30363d] ${
-                current ? "bg-[#0d1117] text-white" : "text-[#8b949e] hover:text-[#c9d1d9] hover:bg-[#21262d]"
-              }`}
-            >
-              {current && <span aria-hidden="true" data-neon={neonPart("edge", true)} className="absolute left-0 right-0 bottom-0 h-[2px]" />}
-              <button
-                type="button"
-                data-stage-tool={tool.id}
-                onClick={() => onSelectTool?.(tool.id)}
-                aria-label={tool.name ?? tool.label}
-                title={tool.name}
-                aria-current={current ? "true" : undefined}
-                className="max-w-[12rem] pl-3 pr-1 flex items-center gap-1.5"
-              >
-                <span
-                  aria-hidden="true"
-                  className={`shrink-0 w-3.5 h-3.5 grid place-items-center ${tool.waits && !current ? "motion-safe:animate-pulse" : ""}`}
+      <div ref={scroll.groupRef} className="min-w-0 flex items-stretch">
+        {scroll.overflow && <TabScrollArrow side="left" more={scroll.more.left} waits={scroll.waits.left} onStep={scroll.step} />}
+        <div className="relative min-w-0 flex items-stretch">
+          <div
+            ref={scroll.stripRef}
+            role="group"
+            aria-label="Stage tabs"
+            style={{ scrollPaddingInline: TAB_FADE }}
+            className="min-w-0 flex items-stretch overflow-x-auto [scrollbar-width:none] motion-safe:scroll-smooth"
+          >
+            {terminals.map((term, index) => {
+              const current = frontToolId === null && term.id === currentTerminalId;
+              return (
+                <button
+                  key={term.id}
+                  type="button"
+                  data-terminal-id={term.id}
+                  onClick={() => onSelectTerminal(term.id)}
+                  aria-label={term.name}
+                  aria-current={current ? "true" : undefined}
+                  title={index < 9 ? `${term.name} (${chord(String(index + 1))})` : term.name}
+                  className={`relative shrink-0 max-w-[12rem] px-3 flex items-center gap-1.5 border-r border-[#30363d] transition-colors ${
+                    current ? "bg-[#0d1117] text-white" : "text-[#8b949e] hover:text-[#c9d1d9] hover:bg-[#21262d]"
+                  }`}
                 >
-                  {tool.icon}
-                </span>
-                <span className="truncate">{tool.label}</span>
-                {tool.from !== undefined && (
-                  <span aria-hidden="true" data-tab-from className="max-w-[5rem] shrink-0 truncate font-mono text-[10px] text-[#8b949e]">
-                    {tool.from}
+                  {current && <span aria-hidden="true" data-neon={neonPart("edge", true)} className="absolute left-0 right-0 bottom-0 h-[2px]" />}
+                  <span className="truncate">{term.name}</span>
+                  <span aria-hidden="true" className="shrink-0 text-[10px] text-[#8b949e] font-mono">
+                    {term.run_kind}
                   </span>
-                )}
-                {tool.waits && <span aria-hidden="true" data-waiting-dot className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#d29922]" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => onCloseTool?.(tool.id)}
-                aria-label={`Close ${tool.label}`}
-                title={`Close ${tool.label}`}
-                className="w-6 my-auto mr-1 h-6 grid place-items-center rounded hover:bg-[#30363d]"
-              >
-                <X className="w-3 h-3" aria-hidden="true" />
-              </button>
-            </div>
-          );
-        })}
+                </button>
+              );
+            })}
+            {tools.map((tool) => {
+              const current = tool.id === frontToolId;
+              return (
+                <div
+                  key={tool.id}
+                  className={`relative shrink-0 flex items-stretch border-r border-[#30363d] ${
+                    current ? "bg-[#0d1117] text-white" : "text-[#8b949e] hover:text-[#c9d1d9] hover:bg-[#21262d]"
+                  }`}
+                >
+                  {current && <span aria-hidden="true" data-neon={neonPart("edge", true)} className="absolute left-0 right-0 bottom-0 h-[2px]" />}
+                  <button
+                    type="button"
+                    data-stage-tool={tool.id}
+                    onClick={() => onSelectTool?.(tool.id)}
+                    aria-label={tool.name ?? tool.label}
+                    title={tool.name}
+                    aria-current={current ? "true" : undefined}
+                    className="max-w-[12rem] pl-3 pr-1 flex items-center gap-1.5"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`shrink-0 w-3.5 h-3.5 grid place-items-center ${tool.waits && !current ? "motion-safe:animate-pulse" : ""}`}
+                    >
+                      {tool.icon}
+                    </span>
+                    <span className="truncate">{tool.label}</span>
+                    {tool.from !== undefined && (
+                      <span aria-hidden="true" data-tab-from className="max-w-[5rem] shrink-0 truncate font-mono text-[10px] text-[#8b949e]">
+                        {tool.from}
+                      </span>
+                    )}
+                    {tool.waits && <span aria-hidden="true" data-waiting-dot className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#d29922]" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onCloseTool?.(tool.id)}
+                    aria-label={`Close ${tool.label}`}
+                    title={`Close ${tool.label}`}
+                    className="w-6 my-auto mr-1 h-6 grid place-items-center rounded hover:bg-[#30363d]"
+                  >
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          {scroll.more.left && <TabFade side="left" />}
+          {scroll.more.right && <TabFade side="right" />}
+        </div>
+        {scroll.overflow && <TabScrollArrow side="right" more={scroll.more.right} waits={scroll.waits.right} onStep={scroll.step} />}
+        {scroll.overflow && <AllTabsButton items={allTabs} />}
       </div>
       {earlierTabs}
       <button
@@ -202,7 +244,7 @@ export const StageTabBar = ({
       >
         <Plus className="w-4 h-4" />
       </button>
-      <div className="flex-1" />
+      <div ref={scroll.spareRef} className="flex-1" />
 
       <div className="shrink-0 flex items-center gap-1.5 px-2">
         <div role="radiogroup" aria-label="Layout" className="flex items-center bg-[#0d1117] border border-[#30363d] rounded p-0.5 gap-0.5">

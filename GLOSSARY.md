@@ -83,6 +83,11 @@ The 34 px bar on top of the stage that holds terminal and tool tabs, the layout 
 the button that folds and unfolds the companion.
 _Avoid_: stage header, which it replaces
 
+**All tabs**:
+The menu on the stage tab bar that lists every terminal and tool tab. It shows only while the tabs
+don't fit, with the arrows that scroll them.
+_Avoid_: tab list, tab overflow menu; and Earlier, which holds only locked surfaces
+
 **Companion**:
 The right-hand column that shows what the selected terminal is working on. The operator can fold
 it, which gives the stage its width; it unfolds when the operator asks for something in it, not when
