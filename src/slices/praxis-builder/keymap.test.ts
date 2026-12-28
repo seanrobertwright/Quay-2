@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { CHORD_PREFIXES } from "../workspace/chordPrefix.ts";
 import {
   ariaKeyShortcuts,
   chordLabel,
@@ -175,4 +176,18 @@ test("the focus region is text for typed-into fields, node on a card, canvas ins
   assert.equal(focusRegion(el("button"), canvas), "other");
   assert.equal(focusRegion(canvasChild, canvas), "canvas");
   assert.equal(focusRegion(canvasChild, null), "other");
+});
+
+test("of the chord prefixes the operator can pick, only Ctrl+A is also a builder key", () => {
+  const taken = CHORD_PREFIXES.filter((prefix) => {
+    const press = key(prefix.shift ? prefix.key.toUpperCase() : prefix.key, {
+      ctrlKey: prefix.ctrl,
+      shiftKey: prefix.shift,
+      altKey: prefix.alt,
+    });
+    return ALL_REGIONS.some((region) => route(press, region) !== null);
+  });
+  // With Ctrl+A picked, the first press starts a chord and the second reaches the builder.
+  assert.deepEqual(taken.map((prefix) => prefix.label), ["Ctrl+A"]);
+  assert.equal(route(ctrl("a"), "canvas"), "select-all");
 });

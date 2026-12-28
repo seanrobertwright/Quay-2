@@ -1,7 +1,21 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createCtrlBPrefix, createCtrlBKeyHandler, type CtrlBActions, type PrefixClock } from "./ctrlBPrefix.ts";
+import {
+  createCtrlBPrefix,
+  createCtrlBKeyHandler as createKeyHandler,
+  type CtrlBActions,
+  type CtrlBPrefix,
+  type PrefixClock,
+} from "./ctrlBPrefix.ts";
+import { CHORD_PREFIXES, DEFAULT_CHORD_PREFIX, chordPrefix, type ChordPrefix } from "./chordPrefix.ts";
+
+/** The key handler, with the default chord prefix unless a test picks another. */
+const createCtrlBKeyHandler = (
+  prefix: CtrlBPrefix,
+  actions: CtrlBActions,
+  chosen: ChordPrefix = chordPrefix(DEFAULT_CHORD_PREFIX)
+) => createKeyHandler(prefix, actions, chosen);
 
 /** A clock the test advances by hand, so the 1.5 s prefix window runs instantly. */
 function fakeClock() {
@@ -362,5 +376,171 @@ test("Ctrl+Shift+B from xterm's helper textarea, or from no element, arms the pr
     assert.equal(handle(keydown("B", { ctrlKey: true, shiftKey: true, target })), true);
     assert.equal(handle(keydown("n", { target })), true);
     assert.deepEqual(calls, ["openNewTerminal"]);
+  }
+});
+
+/** The keydown that presses `prefix`, as the browser reports it. */
+function press(prefix: ChordPrefix, { repeat = false, target = xtermTextarea as EventTarget | null } = {}) {
+  return keydown(prefix.shift ? prefix.key.toUpperCase() : prefix.key, {
+    ctrlKey: prefix.ctrl,
+    shiftKey: prefix.shift,
+    altKey: prefix.alt,
+    repeat,
+    target,
+  });
+}
+
+/** The chord prefixes other than the default. */
+const PICKED_PREFIXES = CHORD_PREFIXES.filter((prefix) => prefix.id !== DEFAULT_CHORD_PREFIX);
+
+test("every chord prefix is swallowed, arms the prefix and runs its chords", () => {
+  for (const prefix of CHORD_PREFIXES) {
+    const calls: string[] = [];
+    const handle = createCtrlBKeyHandler(createCtrlBPrefix(fakeClock().clock), recordingActions(calls), prefix);
+
+    const first = press(prefix);
+    assert.equal(handle(first), true, prefix.label);
+    assert.equal(first.defaultPrevented && first.propagationStopped, true, `${prefix.label} is swallowed`);
+    assert.equal(handle(keydown("z")), true, `${prefix.label} z`);
+    assert.equal(handle(press(prefix)), true, prefix.label);
+    assert.equal(handle(keydown("3")), true, `${prefix.label} 3`);
+    assert.deepEqual(calls, ["toggleZoom", "selectTerminalAt(2)"], prefix.label);
+  }
+});
+
+test("with another prefix picked, Ctrl+Shift+B is left for the terminal and arms nothing", () => {
+  for (const prefix of PICKED_PREFIXES) {
+    const calls: string[] = [];
+    const handle = createCtrlBKeyHandler(createCtrlBPrefix(fakeClock().clock), recordingActions(calls), prefix);
+
+    const old = press(chordPrefix(DEFAULT_CHORD_PREFIX));
+    assert.equal(handle(old), false, prefix.label);
+    assert.equal(old.defaultPrevented || old.propagationStopped, false, `${prefix.label}: Ctrl+Shift+B is not swallowed`);
+    assert.equal(handle(keydown("z")), false, `${prefix.label}: Ctrl+Shift+B armed no prefix`);
+    assert.deepEqual(calls, [], prefix.label);
+  }
+});
+
+test("a second press of a picked prefix ends it and reaches whatever has focus", () => {
+  for (const prefix of PICKED_PREFIXES) {
+    const calls: string[] = [];
+    const handle = createCtrlBKeyHandler(createCtrlBPrefix(fakeClock().clock), recordingActions(calls), prefix);
+
+    assert.equal(handle(press(prefix)), true, prefix.label);
+    const second = press(prefix);
+    assert.equal(handle(second), false, `the second ${prefix.label} is left alone`);
+    assert.equal(second.defaultPrevented || second.propagationStopped, false, `the second ${prefix.label} is not swallowed`);
+    assert.equal(handle(keydown("z")), false, `the second ${prefix.label} ended the prefix`);
+    assert.deepEqual(calls, [], prefix.label);
+
+    // A third press starts over.
+    assert.equal(handle(press(prefix)), true, `a third ${prefix.label} arms the prefix again`);
+    assert.equal(handle(keydown("z")), true);
+    assert.deepEqual(calls, ["toggleZoom"], prefix.label);
+  }
+});
+
+test("holding a picked prefix never sends it to the terminal", () => {
+  for (const prefix of PICKED_PREFIXES) {
+    const { clock, advance } = fakeClock();
+    const calls: string[] = [];
+    const handle = createCtrlBKeyHandler(createCtrlBPrefix(clock), recordingActions(calls), prefix);
+
+    assert.equal(handle(press(prefix)), true, prefix.label);
+    for (let i = 0; i < 3; i++) {
+      advance(1000);
+      const held = press(prefix, { repeat: true });
+      assert.equal(handle(held), true, `a held ${prefix.label} is not a second press`);
+      assert.equal(held.defaultPrevented && held.propagationStopped, true, `the held ${prefix.label} is swallowed`);
+    }
+    assert.equal(handle(keydown("z")), true, `each repeat of ${prefix.label} restarted the window`);
+    assert.deepEqual(calls, ["toggleZoom"], prefix.label);
+  }
+});
+
+test("a held picked prefix with no prefix pending arms it instead of reaching the terminal", () => {
+  for (const prefix of PICKED_PREFIXES) {
+    const { clock, advance } = fakeClock();
+    const calls: string[] = [];
+    const handle = createCtrlBKeyHandler(createCtrlBPrefix(clock), recordingActions(calls), prefix);
+
+    handle(press(prefix));
+    advance(1500);
+    assert.equal(handle(press(prefix, { repeat: true })), true, `${prefix.label} held past the window`);
+    assert.equal(handle(keydown("z")), true);
+    assert.deepEqual(calls, ["toggleZoom"], prefix.label);
+  }
+});
+
+test("the prefix rules hold for every chord prefix", () => {
+  for (const prefix of CHORD_PREFIXES) {
+    const { clock, advance } = fakeClock();
+    const pending = createCtrlBPrefix(clock);
+    const calls: string[] = [];
+    const handle = createCtrlBKeyHandler(pending, recordingActions(calls), prefix);
+
+    // It survives a re-render between its two keys (#217).
+    handle(press(prefix));
+    const rerendered = createCtrlBKeyHandler(pending, recordingActions(calls), prefix);
+    assert.equal(rerendered(keydown("o")), true, `${prefix.label} o across a re-render`);
+
+    // A key that is not a chord ends it and reaches the terminal; a modifier key does not (#232).
+    handle(press(prefix));
+    const notAChord = keydown("e");
+    assert.equal(handle(notAChord), false, `${prefix.label} e`);
+    assert.equal(notAChord.defaultPrevented, false, `${prefix.label}: e is not swallowed`);
+    assert.equal(handle(keydown("o")), false, `${prefix.label}: e ended the prefix`);
+    handle(press(prefix));
+    assert.equal(handle(keydown("Shift", { shiftKey: true })), false);
+    assert.equal(handle(keydown("%", { shiftKey: true })), true, `${prefix.label} Shift+5`);
+
+    // It lapses after 1.5 s.
+    handle(press(prefix));
+    advance(1500);
+    assert.equal(handle(keydown("z")), false, `${prefix.label} lapsed`);
+
+    // In a text field it neither arms nor is swallowed (#232).
+    const input = element("input");
+    const typed = press(prefix, { target: input });
+    assert.equal(handle(typed), false, `${prefix.label} in an input`);
+    assert.equal(typed.defaultPrevented || typed.propagationStopped, false, `${prefix.label} in an input is not swallowed`);
+    assert.equal(handle(keydown("n")), false, `${prefix.label} in an input left no prefix behind`);
+
+    assert.deepEqual(calls, ["focusNextPane", "splitHorizontal"], prefix.label);
+  }
+});
+
+test("with Ctrl+A picked, A after the prefix still runs its chord", () => {
+  const calls: string[] = [];
+  const handle = createCtrlBKeyHandler(createCtrlBPrefix(fakeClock().clock), recordingActions(calls), chordPrefix("ctrl-a"));
+
+  handle(keydown("a", { ctrlKey: true }));
+  assert.equal(handle(keydown("a")), true);
+  assert.deepEqual(calls, ["openPrePrAudit"]);
+});
+
+test("holding the second press of a picked prefix repeats it to whatever has focus and arms nothing", () => {
+  for (const prefix of PICKED_PREFIXES) {
+    const pending = createCtrlBPrefix(fakeClock().clock);
+    const calls: string[] = [];
+    let handle = createCtrlBKeyHandler(pending, recordingActions(calls), prefix);
+
+    handle(press(prefix));
+    assert.equal(handle(press(prefix)), false, `the second ${prefix.label}`);
+    for (let i = 0; i < 3; i++) {
+      // Quay re-renders while the key is held.
+      handle = createCtrlBKeyHandler(pending, recordingActions(calls), prefix);
+      const held = press(prefix, { repeat: true });
+      assert.equal(handle(held), false, `the held second ${prefix.label} is left alone`);
+      assert.equal(held.defaultPrevented || held.propagationStopped, false, `the held second ${prefix.label} is not swallowed`);
+    }
+    assert.equal(handle(keydown("x")), false, `x after the held second ${prefix.label} is no chord`);
+    assert.deepEqual(calls, [], prefix.label);
+
+    // A new press is a first press again, and so are its repeats.
+    assert.equal(handle(press(prefix)), true);
+    assert.equal(handle(press(prefix, { repeat: true })), true);
+    assert.equal(handle(keydown("z")), true);
+    assert.deepEqual(calls, ["toggleZoom"], prefix.label);
   }
 });

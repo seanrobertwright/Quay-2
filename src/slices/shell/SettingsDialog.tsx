@@ -71,7 +71,8 @@ const PREVIOUS_KEYS = new Set(["ArrowLeft", "ArrowUp"]);
 
 /**
  * A choice setting as a radio group: one click picks a value. Arrow keys move to, and pick, the
- * next or previous value, and only the checked value is in the tab order.
+ * next or previous value, and only the checked value is in the tab order. A checked value with a
+ * detail shows it under the group, as that radio's description.
  */
 function ChoiceSetting<K extends ShellPrefKey>({
   setting,
@@ -90,6 +91,8 @@ function ChoiceSetting<K extends ShellPrefKey>({
   );
   const swatchOf = setting.swatch;
   const palette = swatchOf !== undefined;
+  const detail = options[checked]?.detail;
+  const detailId = useId();
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     const step = NEXT_KEYS.has(e.key) ? 1 : PREVIOUS_KEYS.has(e.key) ? -1 : 0;
     if (step === 0) return;
@@ -118,6 +121,7 @@ function ChoiceSetting<K extends ShellPrefKey>({
               type="button"
               role="radio"
               aria-checked={isChecked}
+              aria-describedby={isChecked && detail ? detailId : undefined}
               tabIndex={isChecked ? 0 : -1}
               onClick={() => onSet(option.value)}
               onKeyDown={onKeyDown}
@@ -135,6 +139,11 @@ function ChoiceSetting<K extends ShellPrefKey>({
           );
         })}
       </div>
+      {detail && (
+        <div id={detailId} className="text-[11px] text-[#8b949e]">
+          {detail}
+        </div>
+      )}
     </div>
   );
 }
@@ -293,6 +302,7 @@ const PREVIEW_RING = pieRing({ surface: "terminal", terminalId: "", zoomable: tr
 
 const COMPANION_OPENS_ON = shellSetting("companionOpensOn");
 const MERGE_UNDO = shellSetting("mergeUndoSeconds");
+const CHORD_PREFIX = shellSetting("chordPrefix");
 const PIE_PALETTE = shellSetting("piePalette");
 const PIE_DELAY = shellSetting("pieDisplayDelayMs");
 const CHIME_VOLUME = shellSetting("chimeVolume");
@@ -437,6 +447,11 @@ export const SettingsDialog = ({
                   setting={MERGE_UNDO}
                   value={prefs.mergeUndoSeconds}
                   onSet={(value) => onSetPref("mergeUndoSeconds", value)}
+                />
+                <ChoiceSetting
+                  setting={CHORD_PREFIX}
+                  value={prefs.chordPrefix}
+                  onSet={(value) => onSetPref("chordPrefix", value)}
                 />
                 <div className="pt-4 border-t border-[#30363d]">
                   <ToggleSetting

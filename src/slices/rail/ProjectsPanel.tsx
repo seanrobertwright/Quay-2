@@ -1,6 +1,7 @@
 import { Fragment, useLayoutEffect, useRef, useState, useId, type MouseEvent, type KeyboardEvent } from "react";
 import type { PermissionMode, TerminalInfo } from "../terminal/types.ts";
 import type { Project } from "../workspace/types.ts";
+import { useChordHint, useChosenChordPrefix } from "../workspace/useChordHint.ts";
 import { confirmProjectRemoval, projectRemovalFailure } from "../workspace/projectRemoval.ts";
 import {
   anchoredOrder,
@@ -149,6 +150,8 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
   onOpenInVsCode,
   pipeline = null,
 }) => {
+  const chord = useChordHint();
+  const chordPrefix = useChosenChordPrefix();
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
   // The operator's own fold of each project's sections, kept between launches. A Worktrees list with no
   // entry is collapsed only while none of its worktrees holds a terminal; other sections start collapsed.
@@ -440,7 +443,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
               <button
                 onClick={onOpenSwarm}
                 className="flex items-center gap-1 px-1.5 py-0.5 hover:bg-[#21262d] text-[#d29922] hover:text-white rounded text-xs transition-colors"
-                title="Launch Multi-Agent Swarm Preset (Ctrl+Shift+B s)"
+                title={`Launch Multi-Agent Swarm Preset (${chord("s")})`}
               >
                 <Zap className="w-3.5 h-3.5 fill-current" />
                 <span>Swarm</span>
@@ -449,7 +452,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
             <button
               onClick={() => onNewTerminal()}
               className="flex items-center gap-1 px-1.5 py-0.5 hover:bg-[#21262d] text-[#58a6ff] hover:text-white rounded text-xs transition-colors"
-              title="New Terminal in active project (Ctrl+Shift+B n)"
+              title={`New Terminal in active project (${chord("n")})`}
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Term</span>
@@ -629,7 +632,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
                           onOpenNewWorktree(proj.path);
                         }}
                         className="opacity-0 group-hover:opacity-100 p-0.5 hover:bg-[#30363d] text-[#8b949e] hover:text-[#58a6ff] rounded transition-all"
-                        title={`New Git Worktree for ${proj.name} (Ctrl+Shift+B w)`}
+                        title={`New Git Worktree for ${proj.name} (${chord("w")})`}
                       >
                         <GitBranch className="w-3.5 h-3.5" />
                       </button>
@@ -968,7 +971,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
               aria-label="Token spend"
               title={`All-time API-equivalent Claude spend · today (UTC) $${(
                 claudeStats?.windows?.find((w) => w.key === "today")?.cost_usd ?? 0
-              ).toFixed(2)} (Ctrl+Shift+B t)`}
+              ).toFixed(2)} (${chord("t")})`}
               className="flex items-center gap-1 px-1 -mx-1 rounded hover:bg-[#21262d] hover:text-white transition-colors"
             >
               <Coins className="w-3 h-3 text-[#e3b341]" />
@@ -979,7 +982,7 @@ export const ProjectsPanel: React.FC<ProjectsPanelProps> = ({
           ) : (
             <span />
           )}
-          <span title="New terminal: Ctrl+Shift+B n · Jump to terminal: Ctrl+Shift+B 1..9">^⇧b n · ^⇧b 1..9</span>
+          <span title={`New terminal: ${chord("n")} · Jump to terminal: ${chord("1..9")}`}>{chordPrefix.short} n · {chordPrefix.short} 1..9</span>
           <span className="flex items-center gap-1" title="Windows ConPTY backend">
             <Activity className="w-3 h-3 text-[#3fb950]" />
             <span>ConPTY</span>

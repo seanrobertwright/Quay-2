@@ -8,8 +8,10 @@ import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { StageLayout, TerminalInfo } from "../terminal/types.ts";
+import type { ChordPrefixId } from "../workspace/chordPrefix.ts";
 
 const { StageTabBar, STAGE_TAB_BAR_HEIGHT } = await import("./StageTabBar.tsx");
+const { ChordPrefixContext } = await import("../workspace/useChordHint.ts");
 
 const terminal = (id: string, name: string): TerminalInfo => ({
   id,
@@ -40,6 +42,7 @@ function render({
   tools = [] as { id: string; label: string }[],
   frontToolId = null as string | null,
   companion = null as { folded: boolean; waiting: boolean } | null,
+  chordPrefix = "ctrl-shift-b" as ChordPrefixId,
 } = {}) {
   const calls: string[] = [];
   const log = (name: string) => () => void calls.push(name);
@@ -48,7 +51,8 @@ function render({
   const root = createRoot(container);
   act(() =>
     root.render(
-      createElement(StageTabBar, {
+      // The app provides the operator's chord prefix, which every chord hint on the bar names.
+      createElement(ChordPrefixContext.Provider, { value: chordPrefix }, createElement(StageTabBar, {
         terminals: TERMINALS,
         currentTerminalId: currentId,
         layout,
@@ -65,7 +69,7 @@ function render({
         onSelectTool: (id: string) => void calls.push(`tool ${id}`),
         onCloseTool: (id: string) => void calls.push(`close ${id}`),
         companion: companion ? { ...companion, onToggle: log("companion") } : undefined,
-      }),
+      })),
     ),
   );
   mounted = { root, container };
@@ -230,4 +234,19 @@ test("the toggle has no waiting mark while the companion shows, since its view s
 test("the toggle of a folded companion has no waiting mark while nothing waits", () => {
   const { named } = render({ companion: { folded: true, waiting: false } });
   assert.equal(named("Unfold companion").querySelector("[data-waiting-dot]") === null, true);
+});
+
+test("every chord hint on the bar names the chord prefix the operator picked", () => {
+  const { bar, tabs, named } = render({ layout: "split-horizontal", companion: { folded: false, waiting: false }, chordPrefix: "ctrl-a" });
+  assert.equal(tabs()[0].title, "planner (Ctrl+A 1)");
+  assert.equal(named("New terminal").title, "New terminal (Ctrl+A n)");
+  assert.equal(named("Zoom pane").title, "Zoom pane (Ctrl+A z)");
+  assert.equal(named("Fold companion").title, "Fold companion (Ctrl+A b)");
+  const titles = ([...bar.querySelectorAll("[title]")] as HTMLElement[]).map((el) => el.title);
+  assert.deepEqual(
+    titles.filter((title) => title.includes("Ctrl+Shift+B")),
+    [],
+    "no hint still names the default prefix"
+  );
+  assert.equal(titles.filter((title) => title.includes("Ctrl+A ")).length, titles.length, "every titled control names Ctrl+A");
 });

@@ -57,6 +57,7 @@ import { APP_CURRENT_VERSION } from "../updater/updaterService.ts";
 import { isSamePath } from "../../utils/paths.ts";
 import { toposPaletteEntries, type ToposRequestKind } from "../git/topos/toposPalette.ts";
 import { preferenceCommands, type SetShellPref, type ShellPrefs } from "../shell/shellPrefs.ts";
+import { useChordHint } from "../workspace/useChordHint.ts";
 
 export interface CommandItem {
   id: string;
@@ -202,6 +203,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const { backdropProps, panelProps } = useOverlay({ isOpen, onClose, initialFocusRef: inputRef });
 
+  const chord = useChordHint();
+
   // Build command items
   const allCommands = useMemo<CommandItem[]>(() => {
     const items: CommandItem[] = [];
@@ -214,7 +217,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Single Pane Layout",
         subtitle: "Maximize active terminal",
         icon: <Square className="w-4 h-4 text-[#8b949e]" />,
-        shortcut: "Ctrl+Shift+B x",
+        shortcut: chord("x"),
         action: () => onSetLayout("single"),
       },
       {
@@ -223,7 +226,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Side-by-Side Split",
         subtitle: "Two vertical panes side by side",
         icon: <Columns2 className="w-4 h-4 text-[#58a6ff]" />,
-        shortcut: "Ctrl+Shift+B %",
+        shortcut: chord("%"),
         action: () => onSetLayout("split-horizontal"),
       },
       {
@@ -232,7 +235,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Stacked Split",
         subtitle: "Two horizontal panes stacked",
         icon: <Rows2 className="w-4 h-4 text-[#58a6ff]" />,
-        shortcut: 'Ctrl+Shift+B "',
+        shortcut: chord('"'),
         action: () => onSetLayout("split-vertical"),
       },
       {
@@ -241,7 +244,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "2x2 Quad Grid Layout",
         subtitle: "Four terminal panes arranged in a grid",
         icon: <LayoutGrid className="w-4 h-4 text-[#bc8cff]" />,
-        shortcut: "Ctrl+Shift+B g",
+        shortcut: chord("g"),
         action: () => onSetLayout("grid"),
       },
       {
@@ -250,7 +253,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Toggle Zoom Active Pane",
         subtitle: "Expand current pane to full screen and back",
         icon: <Maximize2 className="w-4 h-4 text-[#d29922]" />,
-        shortcut: "Ctrl+Shift+B z",
+        shortcut: chord("z"),
         action: () => onToggleZoom(),
       },
       {
@@ -259,7 +262,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Cycle Next Pane Focus",
         subtitle: "Shift focus to next terminal pane",
         icon: <RotateCcw className="w-4 h-4 text-[#8b949e]" />,
-        shortcut: "Ctrl+Shift+B o",
+        shortcut: chord("o"),
         action: () => onFocusNextPane(),
       }
     );
@@ -272,7 +275,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "New Claude Code Agent",
         subtitle: "Launch a new Claude Code AI session",
         icon: <ClaudeIcon className="w-4 h-4 text-[#f0883e]" />,
-        shortcut: "Ctrl+Shift+B n",
+        shortcut: chord("n"),
         action: () => onNewTerminal("claude"),
       },
       {
@@ -368,7 +371,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         category: "Tools & Actions",
         title: "Swarm builder",
         subtitle: "Every swarm preset and the custom roster, in a stage tab",
-        shortcut: "Ctrl+Shift+B s",
+        shortcut: chord("s"),
         icon: <Zap className="w-4 h-4 text-[#d29922]" />,
         action: () => onOpenSwarmBuilder(),
       },
@@ -377,7 +380,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         category: "Tools & Actions",
         title: "Visual Diff & File Changes",
         subtitle: "Repo-wide Diffs from the Source control panel: code edits and writes from Claude tools",
-        shortcut: "Ctrl+Shift+B d",
+        shortcut: chord("d"),
         icon: <GitCompare className="w-4 h-4 text-[#3fb950]" />,
         action: () => onOpenDiffInspector(),
       },
@@ -435,7 +438,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "New Git Worktree...",
         subtitle: "Create isolated working tree branch and launch Claude Code",
         icon: <GitBranch className="w-4 h-4 text-[#58a6ff]" />,
-        shortcut: "Ctrl+Shift+B w",
+        shortcut: chord("w"),
         action: () => onOpenNewWorktree(),
       });
     }
@@ -447,7 +450,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Source control: Pull Requests & Issues",
         subtitle: "Open the Source control panel; pick a row to open it in the companion",
         icon: <GithubIcon className="w-4 h-4 text-white" />,
-        shortcut: "Ctrl+Shift+B i",
+        shortcut: chord("i"),
         action: () => onOpenSourceControl(),
       });
     }
@@ -459,7 +462,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Pre-PR Audit Gate...",
         subtitle: "From the Source control panel: scan git diff & untracked files for secrets, paths, and claim leaks",
         icon: <ShieldAlert className="w-4 h-4 text-[#f85149]" />,
-        shortcut: "Ctrl+Shift+B a",
+        shortcut: chord("a"),
         action: () => onOpenPrePrAudit(),
       });
     }
@@ -471,7 +474,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Session History & Auto-Resume...",
         subtitle: "The Agents panel's Session history: resume a past Claude session",
         icon: <History className="w-4 h-4 text-[#58a6ff]" />,
-        shortcut: "Ctrl+Shift+B h",
+        shortcut: chord("h"),
         action: () => onOpenSessionHistory(),
       });
     }
@@ -494,7 +497,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Next Waiting Terminal",
         subtitle: "Select the next terminal waiting on you",
         icon: <BellRing className="w-4 h-4 text-[#d29922]" />,
-        shortcut: "Ctrl+Shift+B q",
+        shortcut: chord("q"),
         action: () => onSelectNextWaiting(),
       });
     }
@@ -506,7 +509,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Activity",
         subtitle: "The selected terminal's tool calls and messages, in the companion",
         icon: <ListOrdered className="w-4 h-4 text-[#bc8cff]" />,
-        shortcut: "Ctrl+Shift+B m",
+        shortcut: chord("m"),
         action: () => onOpenActivity(),
       });
     }
@@ -518,7 +521,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: companion.folded ? "Unfold companion" : "Fold companion",
         subtitle: companion.folded ? "Bring the companion back beside the stage" : "Give the stage the companion's width",
         icon: companion.folded ? <PanelRightOpen className="w-4 h-4 text-[#58a6ff]" /> : <PanelRightClose className="w-4 h-4 text-[#58a6ff]" />,
-        shortcut: "Ctrl+Shift+B b",
+        shortcut: chord("b"),
         action: () => companion.onToggle(),
       });
     }
@@ -552,7 +555,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Workflows panel",
         subtitle: "Archon runs, Machina Factory work orders and Praxis runs by state: Needs you, Running, Recent",
         icon: <Cpu className="w-4 h-4 text-[#58a6ff]" />,
-        shortcut: "Ctrl+Shift+B r",
+        shortcut: chord("r"),
         action: () => onOpenWorkflows(),
       });
     }
@@ -597,7 +600,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Praxis Builder...",
         subtitle: "Browse the project's Praxis graphs, contracts, grants, triggers, workflow templates and graph workflows",
         icon: <Workflow className="w-4 h-4 text-[#58a6ff]" />,
-        shortcut: "Ctrl+Shift+B p",
+        shortcut: chord("p"),
         action: () => onOpenPraxisBuilder(),
       });
     }
@@ -609,7 +612,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: "Topos: Git Cockpit",
         subtitle: "Show the selected terminal's repository in the companion's Topos view",
         icon: <GitBranch className="w-4 h-4 text-[#06B6D4]" />,
-        shortcut: "Ctrl+Shift+B c",
+        shortcut: chord("c"),
         action: () => onOpenTopos(),
       });
     }
@@ -668,7 +671,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: command.id,
           category: "Preferences",
           title: command.title,
-          subtitle: "Quay settings",
+          subtitle: command.detail ?? "Quay settings",
           icon: <Settings className="w-4 h-4 text-[#8b949e]" />,
           badge: command.current ? "Current" : undefined,
           action: () => onSetShellPref(command.key, command.value),
@@ -768,6 +771,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     return items;
   }, [
+    chord,
     projects,
     activeProject,
     terminals,

@@ -1,15 +1,33 @@
 # Complete Keyboard Shortcuts Reference
 
-Quay 2 is engineered for complete keyboard navigability. Inspired by `tmux`, all primary window, stage, and tool commands use the `Ctrl+Shift+B` prefix chord: press `Ctrl+Shift+B`, let go, then press the next key within a second and a half.
+Quay 2 is engineered for complete keyboard navigability. Inspired by `tmux`, all primary window, stage, and tool commands are chords: press the chord prefix, let go, then press the next key within a second and a half. The chord prefix is `Ctrl+Shift+B` unless you pick another under [Chord prefix](#chord-prefix). This page, and the rest of Quay's docs and tutorials, write every chord with `Ctrl+Shift+B`.
 
 - **Press the second key without `Ctrl`.** A `Ctrl` key, such as `Ctrl+A`, ends the prefix and goes to the terminal as typed, so it never runs a chord by accident. `Shift` and the other modifier keys do not end it, so `Ctrl+Shift+B %` and `Ctrl+Shift+B "` work.
 - **A key that is not a chord** ends the prefix and goes to the terminal as typed.
-- **Text fields:** in an input box, such as a modal's branch name field, `Ctrl+Shift+B` does not start a chord and keys are typed as usual.
+- **Text fields:** in an input box, such as a modal's branch name field, the chord prefix does not start a chord and keys are typed as usual.
 - **Command palette:** `Ctrl+Shift+P` opens it from anywhere. `Ctrl+K` opens it too when a terminal does not have focus; in a terminal, `Ctrl+K` goes to the shell.
+
+## Chord prefix
+
+**Chord prefix** in **Settings → General** picks the key combination that starts a chord. The command palette's `Preferences: Chord prefix` commands pick it too. A change applies at once and is kept between launches, and every shortcut hint in Quay then names the prefix you picked.
+
+Quay keeps the chord prefix, so the terminal does not get it. Each choice takes something different from the terminal:
+
+| Chord prefix | What the terminal loses |
+| :--- | :--- |
+| `Ctrl+Shift+B` (the default) | Nothing: `Ctrl+B` still reaches the shell |
+| `Ctrl+B` | tmux's own prefix. Claude Code's background key, and `Ctrl+B` in tmux, vim and readline |
+| `Ctrl+A` | screen's prefix. Start of line in bash and agent prompts, and Select all in PowerShell |
+| `Alt+Q` | `Alt+Q` |
+| `Ctrl+Space` | PowerShell's menu completion. Windows may use `Ctrl+Space` itself to switch input method |
+
+**Press it twice to send it.** With any chord prefix but the default, pressing the prefix a second time ends the prefix and leaves that second press for whatever has focus, so `Ctrl+B Ctrl+B` gives the terminal one `Ctrl+B`. Holding the first press down does not count as a second press. Pressing `Ctrl+Shift+B` a second time sends nothing: it only restarts the second and a half.
+
+The second press goes to whatever has focus, not only to a terminal. With `Ctrl+A` picked, **Select all nodes** on the Praxis Builder's canvas therefore takes two presses of `Ctrl+A`. With `Ctrl+Space` picked, adding a commit to compare in Topos takes two presses of `Ctrl+Space`, or one of `Shift+Space`. In a text field nothing changes, because the chord prefix never starts a chord there.
 
 ## Inside a Terminal
 
-While a terminal pane has focus, the shell's control keys reach it, as in any other terminal. `Ctrl+A`, `Ctrl+B`, `Ctrl+K` and `Ctrl+X` go to the shell, so readline, vim, emacs, tmux and Claude Code get the keys they expect.
+While a terminal pane has focus, the shell's control keys reach it, as in any other terminal. With the default chord prefix, `Ctrl+A`, `Ctrl+B`, `Ctrl+K` and `Ctrl+X` go to the shell, so readline, vim, emacs, tmux and Claude Code get the keys they expect. If you pick `Ctrl+A` or `Ctrl+B` as the [chord prefix](#chord-prefix), press it twice to send it to the shell.
 
 | Shortcut | Action | Description |
 | :--- | :--- | :--- |

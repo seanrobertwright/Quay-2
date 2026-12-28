@@ -7,6 +7,7 @@
 
 import type { ContextMenuItem } from "../overlay/ContextMenu.tsx";
 import { offersAskToggle, relaunchLabel, type TerminalInfo } from "./types.ts";
+import type { ChordHint } from "../workspace/chordPrefix.ts";
 
 /** What a terminal menu item asks for. */
 export type TerminalMenuAction =
@@ -34,8 +35,8 @@ export type TerminalMenuTarget = Pick<TerminalInfo, "name" | "run_kind" | "claud
 const STILL_RUNNING = "Still running";
 const ONLY_ONE_PANE = "Only one pane";
 
-/** The terminal menu for `terminal` on `surface`, in order, its groups kept together. */
-export function terminalMenu(terminal: TerminalMenuTarget, surface: TerminalMenuSurface): TerminalMenuEntry[] {
+/** The terminal menu for `terminal` on `surface`, in order, its groups kept together; `chord` writes its chord hints. */
+export function terminalMenu(terminal: TerminalMenuTarget, surface: TerminalMenuSurface, chord: ChordHint): TerminalMenuEntry[] {
   const onPane = surface.kind === "pane";
   const exited = terminal.claude_status === "exited";
   const severalPanes = surface.kind === "pane" && surface.paneCount > 1;
@@ -46,7 +47,7 @@ export function terminalMenu(terminal: TerminalMenuTarget, surface: TerminalMenu
       ? { action: "toggleAsk", name: "Ask before tool calls", group: "session", enabled: true, checked: terminal.live_mode === "normal" }
       : null,
     onPane ? null : { action: "showInFocusedPane", name: "Show in focused pane", group: "view", enabled: true },
-    onPane ? { action: "zoomPane", name: "Zoom pane", group: "view", enabled: true, hint: "Ctrl+Shift+B z" } : null,
+    onPane ? { action: "zoomPane", name: "Zoom pane", group: "view", enabled: true, hint: chord("z") } : null,
     { action: "redraw", name: "Redraw", group: "view", enabled: true, hint: "Ctrl+L", ariaKeyShortcuts: "Control+L" },
     { action: "find", name: "Find…", group: "view", enabled: true, hint: "Ctrl+F", ariaKeyShortcuts: "Control+F" },
     { action: "copyWorkingDirectory", name: "Copy working directory", group: "folder", enabled: true },
@@ -72,7 +73,12 @@ const NO_SELECTION = "No selection";
  * clipboard group, then the pane's terminal menu. Find… sits in the clipboard group, so the
  * terminal menu below leaves its own out rather than show it twice.
  */
-export function terminalBodyMenu(terminal: TerminalMenuTarget, paneCount: number, hasSelection: boolean): TerminalBodyMenuEntry[] {
+export function terminalBodyMenu(
+  terminal: TerminalMenuTarget,
+  paneCount: number,
+  hasSelection: boolean,
+  chord: ChordHint
+): TerminalBodyMenuEntry[] {
   const clipboard: TerminalBodyMenuEntry[] = [
     {
       action: "copy",
@@ -87,7 +93,7 @@ export function terminalBodyMenu(terminal: TerminalMenuTarget, paneCount: number
     { action: "find", name: "Find…", group: "clipboard", enabled: true, hint: "Ctrl+F", ariaKeyShortcuts: "Control+F" },
     { action: "copyScrollback", name: "Copy scrollback", group: "clipboard", enabled: true },
   ];
-  const rest = terminalMenu(terminal, { kind: "pane", paneCount }).filter((item) => item.action !== "find");
+  const rest = terminalMenu(terminal, { kind: "pane", paneCount }, chord).filter((item) => item.action !== "find");
   return [...clipboard, ...rest];
 }
 

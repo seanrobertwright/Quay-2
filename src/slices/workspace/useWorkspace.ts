@@ -29,6 +29,7 @@ import { isUsable } from "./projectFolder";
 import { emptyStageReason, launchProject, projectToOpen, PROJECT_LIST_CHANGED_EVENT } from "./projectVisibility.ts";
 import { createCtrlBKeyHandler, type CtrlBActions } from "./ctrlBPrefix";
 import { useCtrlBPrefix } from "./useCtrlBPrefix";
+import { chordPrefix, type ChordPrefixId } from "./chordPrefix";
 import { taskTitle } from "./taskTitle";
 import { opensCommandPalette, opensSettingsDialog } from "./paletteKey";
 import { chooseGridSlots } from "./gridSlots";
@@ -64,7 +65,8 @@ function refusalOf(path: string, err: unknown, name?: string): ProjectRefusal {
   return { path, name: name ?? path.split(/[/\\]/).filter(Boolean).pop() ?? path, message };
 }
 
-export function useWorkspace() {
+/** `chordPrefixId` is the operator's chord prefix, from the Chord prefix setting. */
+export function useWorkspace(chordPrefixId: ChordPrefixId) {
   const [projects, setProjects] = useState<Project[]>([]);
   // Empty until the backend reports the persisted active project
   const [activeProject, setActiveProject] = useState<string>("");
@@ -1314,11 +1316,13 @@ export function useWorkspace() {
   };
 
 
-  // Keyboard shortcut listener: the command palette keys in paletteKey.ts, the Ctrl+Shift+B prefix
-  // chords in ctrlBPrefix.ts, and Alt+1..9. Ctrl+B, Ctrl+K and the other shell keys pass through
-  // to a focused terminal. The prefix outlives each render, so a re-render between Ctrl+Shift+B and
-  // its second key keeps it.
+  // Keyboard shortcut listener: the command palette keys in paletteKey.ts, the chords in
+  // ctrlBPrefix.ts, which start with the operator's chord prefix, and Alt+1..9. Ctrl+K and the other
+  // shell keys pass through to a focused terminal; so does Ctrl+B unless it is the chord prefix. The
+  // prefix outlives each render, so a re-render between the chord prefix and its second key keeps it.
   const ctrlBPrefix = useCtrlBPrefix();
+  // A prefix armed with one chord prefix ends when the operator picks another.
+  useEffect(() => () => ctrlBPrefix.end(), [ctrlBPrefix, chordPrefixId]);
   // Chord `d` asks the app to open the diff lens, which needs the terminal links the app works out
   // from what this hook returns. The app sets the opener each render; it returns false when the
   // selected terminal has no pull request, and the chord then opens the repo-wide Diffs (the Diff
@@ -1391,7 +1395,7 @@ export function useWorkspace() {
           selectTerminal(target.id);
         }
       },
-    });
+    }, chordPrefix(chordPrefixId));
 
     const handleKeyDown = (e: KeyboardEvent) => {
       // Ctrl+Shift+P anywhere, or Ctrl+K / Cmd+K outside a terminal, toggles the command palette
@@ -1427,6 +1431,7 @@ export function useWorkspace() {
     return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [
     ctrlBPrefix,
+    chordPrefixId,
     visibleTerminals,
     layout,
     focusedPane,

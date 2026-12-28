@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useId } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useWorkspace } from "./slices/workspace/useWorkspace";
+import { ChordPrefixContext } from "./slices/workspace/useChordHint";
 import { useBridgeEvents } from "./slices/bridge/useBridgeEvents";
 import { startSurfaces } from "./slices/surface/surfaceHost";
 import type { SurfaceKey } from "./slices/surface/surfaceTypes";
@@ -170,6 +171,8 @@ const FACTORY_CONFIG_TOOL = "factory-config";
 const PRAXIS_BUILDER_TOOL = "praxis-builder";
 
 export function App() {
+  // The Settings dialog's app-wide preferences, kept per machine in the WebView's storage.
+  const { prefs: shellPrefs, setPref: setShellPref } = useShellPrefs(window.localStorage);
   const {
     projects,
     activeProject,
@@ -259,12 +262,10 @@ export function App() {
     settingsToggler,
     openRepoDiffs,
     openPrePrAudit,
-  } = useWorkspace();
+  } = useWorkspace(shellPrefs.chordPrefix);
 
   const { events, activeTools, getTerminalEvents } = useBridgeEvents();
   useEffect(startSurfaces, []);
-  // The Settings dialog's app-wide preferences, kept per machine in the WebView's storage.
-  const { prefs: shellPrefs, setPref: setShellPref } = useShellPrefs(window.localStorage);
   // Group chat rooms that wait on the operator: each is a room item in the attention queue
   const waitingRooms = useWaitingRooms();
   // The day's spend alert (P5): an attention item and a chime, once a day, at the daily spend limit
@@ -1481,6 +1482,7 @@ export function App() {
   };
 
   return (
+    <ChordPrefixContext.Provider value={shellPrefs.chordPrefix}>
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#0d1117] text-[#c9d1d9]">
       <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden">
       <ModuleBar
@@ -2077,6 +2079,7 @@ export function App() {
         </div>
       )}
     </div>
+    </ChordPrefixContext.Provider>
   );
 }
 

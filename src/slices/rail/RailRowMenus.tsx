@@ -5,6 +5,7 @@ import type { FC } from "react";
 import { ContextMenu, type MenuPoint } from "../overlay/ContextMenu.tsx";
 import { bindMenuItems, copyToClipboard, revealInExplorer } from "../overlay/menuActions.ts";
 import type { Project } from "../workspace/types.ts";
+import { useChordHint } from "../workspace/useChordHint.ts";
 import type { GitWorktree } from "../git/types.ts";
 import { projectMenu, projectMenuLabel, type ProjectMenuAction, type ProjectMenuState } from "./projectMenu.ts";
 import { worktreeBranch, worktreeMenu, worktreeMenuLabel, type WorktreeMenuAction } from "./worktreeMenu.ts";
@@ -29,7 +30,8 @@ export const ProjectMenu: FC<MenuProps<keyof ProjectMenuHandlers> & { project: P
   onClose,
   handlers,
 }) => {
-  const items = bindMenuItems<ProjectMenuAction>(projectMenu({ collapsed, first, last, hideBlocked }), {
+  const chord = useChordHint();
+  const items = bindMenuItems<ProjectMenuAction>(projectMenu({ collapsed, first, last, hideBlocked }, chord), {
     ...handlers,
     copyPath: () => copyToClipboard(project.path, "path"),
     openFolder: () => revealInExplorer(project.path),

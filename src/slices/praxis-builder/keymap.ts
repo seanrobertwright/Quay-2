@@ -1,8 +1,9 @@
 // The builder's keys (#248): one table drives the key handler, the hints on buttons and the
 // `?` help overlay, so what is documented can't drift from what is wired. The builder
 // listens on its modal root in the bubble phase, so Quay's capture-phase keys (`Ctrl/Cmd+K`,
-// the `Ctrl+Shift+B` prefix, `Alt+1..9`) always see a key first, and no entry here takes
-// one of them.
+// the chord prefix, `Alt+1..9`) always see a key first, and no entry here takes one of them.
+// The one exception is `Ctrl+A`, Select all nodes, while the operator has picked `Ctrl+A` as
+// the chord prefix: the first press then starts a chord, and a second press reaches the builder.
 import { isTextField } from "../workspace/ctrlBPrefix.ts";
 
 /** Everything a builder key can ask for. */
