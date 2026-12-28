@@ -35,8 +35,7 @@ pub struct TerminalChoice {
     /// The seat whose session the terminal resumes. None is the Synthesizer.
     #[serde(default)]
     pub seat_id: Option<String>,
-    /// The mode the terminal launches in. None is Interactive Approvals: a handoff never defaults
-    /// to Skip.
+    /// The mode the terminal launches in. None is Interactive Approvals.
     #[serde(default)]
     pub permission_mode: Option<PermissionMode>,
 }

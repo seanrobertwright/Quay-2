@@ -3,6 +3,7 @@ import { AlertTriangle } from "lucide-react";
 import type { PermissionMode } from "../terminal/types.ts";
 import { useGateCommand } from "./GateActions.tsx";
 import { handOffToTerminal, type HandoffWorkspace } from "./handoffApi.ts";
+import { onHandoffModeChange, rememberHandoffMode, rememberedHandoffMode } from "./handoffMode.ts";
 import { handedOffLine, handoffPicker, permissionModes, trustQuestionNote } from "./handoffView.ts";
 import type { Room } from "./roomTypes.ts";
 import { WorkOrderReview } from "./WorkOrderReview.tsx";
@@ -41,8 +42,9 @@ function useFactoryReadiness(folder: string, machina: MachinaHandoff | undefined
  * the reason and a link to Factory config. For a terminal: whose session it resumes, the
  * handoff view's `defaultSeat` by default, with why each seat that can't take it is off and whether
  * its CLI may first ask to trust the folder, and the
- * permission mode it launches in, Interactive Approvals by default; Open terminal sends the choice
- * to the room manager, which opens the terminal and hands the room off. For work orders: Draft the
+ * permission mode it launches in, which starts on the one the project's last handoff used, or on
+ * Interactive Approvals; Open terminal sends the choice to the room manager, which opens the
+ * terminal and hands the room off. While that mode is Skip, the bar with Open terminal warns of it. For work orders: Draft the
  * work orders asks the Synthesizer for drafts and opens the review list, which a room with drafts
  * opens on; beside it, a line says when the room's drafts
  * were made for an earlier plan. In a short gate the choices scroll inside the picker, and its
@@ -72,7 +74,18 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
   const trustNoteId = useId();
   const seatDescribedBy = [seat ? seatNoteId : null, trustNote ? trustNoteId : null, offSeats.length > 0 ? offSeatsId : null].filter(Boolean).join(" ");
   const modes = seat ? permissionModes(seat.cli) : null;
-  const [mode, setMode] = useState<PermissionMode>(modes?.defaultMode ?? "normal");
+  // The mode the project's last handoff used, until the operator picks one here
+  const [remembered, setRemembered] = useState(() => rememberedHandoffMode(window.localStorage, room));
+  // Another room of the project may take it off Skip while this picker is open. One that shows
+  // Interactive Approvals never turns to Skip under the operator.
+  useEffect(
+    () => onHandoffModeChange(() => setRemembered((was) => (was === "skip" ? rememberedHandoffMode(window.localStorage, room) : was))),
+    [room],
+  );
+  const [picked, setPicked] = useState<PermissionMode | null>(null);
+  const mode = picked ?? remembered;
+  const startsInSkip = mode === "skip" && modes !== null && modes.options.length > 0;
+  const skipNoteId = useId();
   const { busy, error, run } = useGateCommand();
 
   const draft = () => {
@@ -90,14 +103,19 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
 
   const open = () => {
     if (!seat) return;
+    const cli = permissionModes(seat.cli);
+    // A CLI that never asks has no mode to choose, so it takes none from the project and leaves none
+    const offersMode = cli.options.length > 0;
     void run(async () => {
-      const { terminal } = await handOffToTerminal(room.id, { seatId: seat.id, permissionMode: mode }, handoff.terminalSize());
+      const choice = { seatId: seat.id, permissionMode: offersMode ? mode : cli.defaultMode };
+      const { terminal } = await handOffToTerminal(room.id, choice, handoff.terminalSize());
+      if (offersMode) rememberHandoffMode(window.localStorage, room, mode);
       handoff.onOpened(terminal);
     });
   };
 
   return (
-    <section aria-labelledby={headingId} className="mt-3 flex min-h-0 scroll-pb-12 flex-col gap-3 overflow-y-auto rounded border border-[#30363d] p-3 text-xs">
+    <section aria-labelledby={headingId} className={`mt-3 flex min-h-0 flex-col gap-3 overflow-y-auto rounded border border-[#30363d] p-3 text-xs ${startsInSkip && !machinaChosen ? "scroll-pb-24" : "scroll-pb-12"}`}>
       <h3 id={headingId} className="text-sm font-semibold text-[#c9d1d9]">
         Approve and start work
       </h3>
@@ -181,7 +199,8 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
                         type="radio"
                         name={modeName}
                         checked={mode === option.mode}
-                        onChange={() => setMode(option.mode)}
+                        aria-describedby={startsInSkip && option.mode === "skip" ? skipNoteId : undefined}
+                        onChange={() => setPicked(option.mode)}
                         className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#58a6ff]"
                       />
                       {option.label}
@@ -190,12 +209,6 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
                 </div>
               )}
               {modes.note && <p className="text-[#8b949e]">{modes.note}</p>}
-              {mode === "skip" && modes.options.length > 0 && (
-                <p className="flex items-center gap-1 text-[#ff7b72]">
-                  <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  The agent will run shell tools and edit files without asking.
-                </p>
-              )}
             </fieldset>
           )}
         </>
@@ -214,9 +227,21 @@ export function HandoffPicker({ room, handoff, onBack }: { room: Room; handoff: 
             )}
           </>
         ) : (
-          <button type="button" disabled={busy || !seat} onClick={open} className={GATE_BUTTON}>
-            Open terminal
-          </button>
+          <>
+            {/* In the bar, since the picker may open on Skip with the choices scrolled out of view */}
+            {startsInSkip && (
+              <div id={skipNoteId} className="flex w-full flex-col gap-1 pt-2">
+                <p className="flex items-center gap-1 text-[#ff7b72]">
+                  <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  The agent will run shell tools and edit files without asking.
+                </p>
+                {picked === null && <p className="text-[#8b949e]">Chosen because your last handoff in this project used it.</p>}
+              </div>
+            )}
+            <button type="button" disabled={busy || !seat} onClick={open} aria-describedby={startsInSkip ? skipNoteId : undefined} className={GATE_BUTTON}>
+              Open terminal
+            </button>
+          </>
         )}
         <button type="button" disabled={busy} onClick={onBack} className={GATE_BUTTON}>
           Back

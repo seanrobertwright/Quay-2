@@ -256,12 +256,12 @@ Beyond the three strategic features above, several tactical enhancements have em
 * **Proposed Enhancement**: An **Expand all** / **Collapse all** button in the panel header beside **Workspaces**, which folds or unfolds every project card in one click. It shows **Collapse all** while any project is expanded, and **Expand all** once every project is folded. Matching **Expand all projects** and **Collapse all projects** commands could go in the command palette.
 * **Open questions**: Whether worktree lists, which start folded on their own unless a worktree holds a terminal (`collapsedWorktrees`), follow the same button. Whether the folded state should be saved between launches, which would make the button more useful.
 
-### 19. Group chat: the handoff defaults to Skip (YOLO) mode
+### 19. Group chat: the handoff remembers Skip (YOLO) mode [COMPLETED ✅]
 
-* **Source**: Idea log, 2026-12-06.
-* **Current Behavior**: When the operator approves a Group chat plan and picks **Run in one terminal**, the handoff picker (`src/slices/group-chat/HandoffPicker.tsx`) defaults the terminal's permission mode to **Interactive Approvals**, never to Skip. That default was chosen on purpose in spec #882 and is documented in [the Group chat feature page](docs/features/group-chat.md). Skip can still be picked by hand.
-* **Proposed Enhancement**: Default the handoff's permission mode to **Skip** (YOLO), since the operator has already read and approved the plan at the gate. Interactive Approvals stays one click away.
-* **Open questions**: This reverses a safety default from spec #882, so it needs a decision before it is built: always Skip, or a remembered choice that keeps the operator's last pick. The **Submit as Machina work orders** handoff and CLIs that have no Skip mode (PiG) need their own rule. The feature page must change with it.
+* **Source**: Idea log, 2026-12-06, which asked for the handoff to default to Skip.
+* **Implementation**: **Run in one terminal**'s picker (`src/slices/group-chat/HandoffPicker.tsx`) opens on the permission mode the project's last handoff used, and on **Interactive Approvals** in a project with none on record (`handoffMode.ts`). A project's worktrees share its mode. When it opens on Skip, the picker shows its usual warning and says why Skip is chosen. Only a handoff that went through is remembered, and one on Interactive Approvals takes the project off Skip again. See [Handoff](docs/features/group-chat.md#handoff).
+* **Decided (2026-12-28)**: Not always Skip, so nobody starts there without having chosen it in that project. Spec #882 contradicted itself here: the mode was to be the one a new terminal of the CLI would get, which is Skip, and also never Skip.
+* **Not affected**: **Submit as Machina work orders**, and PiG, which has no mode to choose: a handoff to a PiG seat neither uses nor changes the remembered mode.
 
 ---
 
@@ -324,7 +324,7 @@ Two notebook pages, kept in `.ideas/`. The numbers are the notebook's own.
 ## 5. Idea Log (added 2026-12-06)
 
 From `.ideas/2026-12-06 - Idea log.md`. Its two enhancements are enhancements 18
-(Expand all / Collapse all) and 19 (Group chat handoff defaults to Skip) above.
+(Expand all / Collapse all) and 19 (Group chat handoff remembers Skip) above.
 Its two bugs follow. The log listed no new features.
 
 ### Bug 1. Group chat seats don't debate each other [DEBATE ROUND COMPLETED ✅]
@@ -412,8 +412,8 @@ of turn as the Files section from spec #1310, on 2026-12-13. P26 was done out
 of turn on 2026-12-14. P15 was done out of turn as the System One connection
 from spec #1342, which closed on 2026-12-17. The Android app of P19 is being
 planned in map #1438, with no Praxis server before it. P8 was done as the
-Chord prefix setting. P23 was done out of turn on 2026-12-28. P16 is the next
-unfinished priority.
+Chord prefix setting. P23 and P27 were done out of turn on 2026-12-28. P16 is
+the next unfinished priority.
 The next items are the quickest to build: each is a small first step on code
 that already exists. The rest are ranked by value against effort. Effort is
 S, M or L.
@@ -446,7 +446,7 @@ S, M or L.
 | **P24** ✅ | **Attention queue shows Waiting while an agent works** (Bug 2) | S–M | **Done** from spec #1176 in PRs #1244, #1250, #1252 and #1255. A Claude Code terminal shows Waiting only for a permission request or a notification type that means you must act, and another agent's work in the same terminal no longer ends it. A terminal whose turn has ended while its background subagents still run reads Working. See [Agent status](docs/features/agent-support.md#agent-status). |
 | **P25** ✅ | **Group chat seats debate each other** (Bug 1) | M–L | **Built as the Debate round** from spec #1207 in PRs #1253, #1254, #1274, #1276, #1278 and #1280, with follow-up #1282: one optional Debate between Proposals and the first Synthesis, off by default. It stays *experimental* after the pilot, #1214, which found it improved the first draft every time but made one gate plan worse; see [the pilot's result](https://github.com/seanrobertwright/Quay-2/issues/1214#issuecomment-7677036326). See [The Debate](docs/features/group-chat.md#the-debate). |
 | **P26** ✅ | **Expand all / Collapse all projects** (enhancement 18) | S | **Done**: one header button in `ProjectsPanel.tsx` toggles every project's fold state at once. |
-| **P27** | **Group chat handoff defaults to Skip** (enhancement 19) | S | Added 2026-12-06. A one-line default change, but it reverses a safety default from spec #882; decide the rule first, then update the feature page with it. |
+| **P27** ✅ | **Group chat handoff remembers Skip** (enhancement 19) | S | **Done.** The handoff picker opens on the permission mode the project's last handoff used, and on Interactive Approvals until one there used Skip. |
 
 Done and removed from the ranking: the Archon & SDD Graph Inspector, session
 scrollback persistence, GitKraken-like functionality and the dual-pane diff

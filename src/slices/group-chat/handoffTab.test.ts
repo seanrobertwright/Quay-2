@@ -32,6 +32,7 @@ afterEach(() => {
     mounted.container.remove();
     mounted = null;
   }
+  window.localStorage.clear();
 });
 
 function atGate() {
@@ -219,4 +220,101 @@ test("Under the seat choice, a note says the seat's CLI may first ask to trust t
   // OpenCode asks no such question
   await choose(seatSelect(tab), "seat-2");
   assert.equal(seatDescription(tab).includes("trust"), false, seatDescription(tab));
+});
+
+const REMEMBERED = "Chosen because your last handoff in this project used it.";
+
+async function openPicker(raw: unknown) {
+  const tab = await render(raw, hooks().handoff);
+  await click(button(tab, "Approve and start work"));
+  return tab;
+}
+
+function unmount() {
+  act(() => mounted?.root.unmount());
+  mounted?.container.remove();
+  mounted = null;
+}
+
+/** Opens the picker, chooses `mode`, and presses Open terminal. */
+async function handOff(raw: unknown, mode: string) {
+  const tab = await openPicker(raw);
+  await click(radio(tab, mode));
+  await click(button(tab, "Open terminal"));
+  unmount();
+}
+
+test("the picker opens on Skip once a handoff in the project used it, with the warning and why", async () => {
+  recordCommands(() => ({ room: handedOff(), terminal: TERMINAL }));
+  await handOff(atGate(), "Skip Permissions");
+  const tab = await openPicker(atGate());
+  assert.equal(radio(tab, "Skip Permissions")?.checked, true);
+  assert.ok(tab.textContent?.includes("without asking"));
+  assert.ok(tab.textContent?.includes(REMEMBERED));
+  for (const control of [radio(tab, "Skip Permissions"), button(tab, "Open terminal")]) {
+    const note = document.getElementById(control?.getAttribute("aria-describedby") ?? "");
+    assert.ok(note?.textContent?.includes("without asking") && note.textContent.includes(REMEMBERED), "the control is described by the warning and why");
+  }
+  // The bar stays in view while the choices scroll, so the warning can't be scrolled out of sight.
+  assert.ok(tab.querySelector("[data-picker-buttons]")?.textContent?.includes("without asking"));
+  // A mode the operator picks here needs no reason.
+  await click(radio(tab, "Interactive Approvals"));
+  await click(radio(tab, "Skip Permissions"));
+  assert.ok(tab.textContent?.includes("without asking"));
+  assert.equal(tab.textContent?.includes(REMEMBERED), false);
+});
+
+test("a handoff on Interactive Approvals makes the project start there again", async () => {
+  recordCommands(() => ({ room: handedOff(), terminal: TERMINAL }));
+  await handOff(atGate(), "Skip Permissions");
+  await handOff(atGate(), "Interactive Approvals");
+  assert.equal(radio(await openPicker(atGate()), "Interactive Approvals")?.checked, true);
+});
+
+test("another project still starts on Interactive Approvals", async () => {
+  recordCommands(() => ({ room: handedOff(), terminal: TERMINAL }));
+  await handOff(atGate(), "Skip Permissions");
+  const tab = await openPicker({ ...atGate(), folder: "E:/Projects/beta", projectFolder: "E:/Projects/beta" });
+  assert.equal(radio(tab, "Interactive Approvals")?.checked, true);
+  assert.equal(tab.textContent?.includes(REMEMBERED), false);
+});
+
+test("Skip is not remembered from a refused handoff, nor from going back", async () => {
+  fakeInvoke(async () => {
+    throw "claude isn't installed.";
+  });
+  await handOff(atGate(), "Skip Permissions");
+  const tab = await openPicker(atGate());
+  assert.equal(radio(tab, "Interactive Approvals")?.checked, true);
+  await click(radio(tab, "Skip Permissions"));
+  await click(button(tab, "Back"));
+  await click(button(tab, "Approve and start work"));
+  assert.equal(radio(tab, "Interactive Approvals")?.checked, true);
+});
+
+test("a PiG seat takes no Skip from the project, and a handoff to it leaves the remembered mode alone", async () => {
+  const calls = recordCommands(() => ({ room: handedOff(), terminal: TERMINAL }));
+  await handOff(atGate(), "Skip Permissions");
+  const raw = atGate();
+  const tab = await openPicker({ ...raw, seats: raw.seats.map((seat, i) => (i === 0 ? { ...seat, cli: "pig" } : seat)) });
+  await choose(seatSelect(tab), "seat-1");
+  assert.equal(radio(tab, "Skip Permissions") === undefined, true, "PiG has no mode to choose");
+  await click(button(tab, "Open terminal"));
+  assert.deepEqual(calls.at(-1)?.[1].choice, { seatId: "seat-1", permissionMode: "normal" });
+  unmount();
+  assert.equal(radio(await openPicker(atGate()), "Skip Permissions")?.checked, true);
+});
+
+test("a picker left open leaves Skip when another room of the project does, and never turns to it", async () => {
+  recordCommands(() => ({ room: handedOff(), terminal: TERMINAL }));
+  await handOff(atGate(), "Skip Permissions");
+  const tab = await openPicker(atGate());
+  assert.equal(radio(tab, "Skip Permissions")?.checked, true);
+  const { rememberHandoffMode } = await import("./handoffMode.ts");
+  const record = (mode: "skip" | "normal") => act(async () => rememberHandoffMode(window.localStorage, parseRoom(atGate()), mode));
+  await record("normal");
+  assert.equal(radio(tab, "Interactive Approvals")?.checked, true);
+  assert.equal(tab.textContent?.includes("without asking"), false);
+  await record("skip");
+  assert.equal(radio(tab, "Interactive Approvals")?.checked, true);
 });
