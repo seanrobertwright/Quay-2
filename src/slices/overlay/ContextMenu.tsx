@@ -103,6 +103,9 @@ export const ContextMenu: FC<ContextMenuProps> = ({ label, id, items, at, align 
       if (!inside(target) && !anchorRef?.current?.contains(target)) onClose(false);
     };
     const onScroll = (e: Event) => {
+      // A scroll that can't move the button the menu hangs from leaves the menu open.
+      const anchor = anchorRef?.current;
+      if (anchor && e.target instanceof Node && !e.target.contains(anchor)) return;
       if (!inside(e.target)) onClose(true);
     };
     const onResize = () => onClose(true);
