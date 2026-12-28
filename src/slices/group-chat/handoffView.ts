@@ -106,7 +106,7 @@ export function trustQuestionNote(cli: SeatCli): string | null {
 export interface PermissionModes {
   /** Quay's launch modes the terminal can take; none for a CLI that never asks before a tool call. */
   options: { mode: PermissionMode; label: string }[];
-  /** What a new terminal of the CLI gets from a handoff: Interactive Approvals, never Skip. */
+  /** What a handoff terminal of the CLI gets when its project remembers no other: Interactive Approvals. */
   defaultMode: PermissionMode;
   /** Why there is no choice, for a CLI that never asks. */
   note: string | null;
