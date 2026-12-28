@@ -3,6 +3,7 @@
 #   upgrade one deliberately when there's a reason to. Its first run (2026-12-08) treated 0.x
 #   bumps such as base64 0.22 to 0.23 as majors too, each in a pull request of its own.
 # - Minor and patch updates come grouped, one pull request per ecosystem.
+# - The A2UI engine packages (@a2ui/*) get no version updates at all; see the npm entry.
 # - At most two of its version update pull requests stay open per ecosystem.
 version: 2
 updates:
@@ -38,6 +39,16 @@ updates:
       - dependency-name: "*"
         update-types:
           - "version-update:semver-major"
+      # The A2UI engine is pinned to exact versions in package.json and moved by hand, so no
+      # version update is proposed for it. Its releases do not follow semver:
+      # @a2ui/web_core 0.18.0 changed what ExpressionParser accepts, and @a2ui/react 0.17.1,
+      # a patch release, requires it. A group pull request that carries them fails
+      # engineBundle.budget.ts (#1425, #1463).
+      - dependency-name: "@a2ui/*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
     groups:
       npm-minor-and-patch:
         patterns:
